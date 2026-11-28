@@ -42,7 +42,10 @@ Demeter/
     uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
     check-change-request.py # the ping's link resolution order, over every profile copy; `rules` prints it
     check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and arg forwarding; `rules` prints it
-    check-run-checklist.py  # the run checklist's schema, flag gating, nothing-armed rendering and page round-trip; `rules` prints it
+    check-run-checklist.py  # the run checklist's schema, flag gating, nothing-armed rendering and page round-trip,
+                            # plus autopilot Step 4b's two link fields: that `items` refuses an items file with the
+                            # message the prose quotes, that no SKILL.md prescribes `items` against such a file, and
+                            # that the prohibition's own pattern is pinned in both directions; `rules` prints it
     check-plan-gate.py      # the plan gate's Stop-hook interlock, its TTL and its url validation; `rules` prints it
     check-checklist-gate.py # the run checklist's Stop-hook interlock — what holds a turn end, what
                             # never does, that the escape hatch refuses while items are open and
