@@ -24,6 +24,7 @@ DEFAULTS = {
     "diagram_folder": "",
     "tasks_folder": "",
     "default_remote": "origin",
+    "merge_claim_label": "",
     "require_human_approval": False,
     "fix_autopilot": True,
     "fix_branch": "new",

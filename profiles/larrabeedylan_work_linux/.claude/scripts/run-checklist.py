@@ -20,6 +20,8 @@ GATE_CLEARED = ("done", "skipped")
 GATE_STARTED = ("in-flight", "done")
 LEDGER_ITEM = "ledger"
 LEDGER_DEPENDENT = ("merge", "ready")
+BASECHECK_ITEM = "basecheck"
+BASECHECK_DEPENDENT = ("apply", "merge", "ready")
 ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "note",
                "link", "stage")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
@@ -107,6 +109,9 @@ def request_items(options, branch, suffix, belongs_to):
         items.append(member("review", "Review the diff with the swarm",
                             "review-code", branch))
     items.append(member("threads", "Clear every review thread", "fix-feedback", request))
+    items.append(member("basecheck",
+                        "Account for every change that landed on the base since this "
+                        "branch was cut", "autopilot", branch))
     if options.iac and options.merge:
         items.append(member("apply", "Apply the infrastructure plan before the merge",
                             "autopilot", request))
@@ -1029,6 +1034,31 @@ def ledger_first(items):
             ledger["id"], ledger["id"]))
 
 
+BASECHECK_REFUSED = (
+    "a branch that went green against a base it no longer lands on was never"
+    " tested against the tree it will land on: %s is pending, so %s cannot be"
+    " in flight or done. Tick %s=done once every commit that landed since this"
+    " branch was cut has been accounted for, or %s=skipped:<reason> when"
+    " nothing landed - a reason is required and lands on the page. Either can"
+    " go in this same command."
+)
+
+
+def basecheck_first(items):
+    by_id = {entry["id"]: entry for entry in items}
+    for entry in items:
+        if base_id(entry["id"]) not in BASECHECK_DEPENDENT:
+            continue
+        if entry["state"] not in GATE_STARTED:
+            continue
+        guard = by_id.get(BASECHECK_ITEM + id_suffix(entry["id"]))
+        if guard is None or guard["state"] in GATE_CLEARED:
+            continue
+        raise ValueError(BASECHECK_REFUSED % (
+            guard["id"], "%s=%s" % (entry["id"], entry["state"]),
+            guard["id"], guard["id"]))
+
+
 def apply_ticks(document, ticks):
     by_id = {entry["id"]: entry for entry in document["items"]}
     for tick in ticks:
@@ -1055,6 +1085,7 @@ def apply_ticks(document, ticks):
                 entry["note"] = text
     plan_first(document["items"])
     ledger_first(document["items"])
+    basecheck_first(document["items"])
     return document
 
 
@@ -1414,6 +1445,42 @@ what it guarantees, and what each one is written against:
   a page listing the record after the merge describes an order the run no
   longer follows - the same reason the diagram item sits where it does
 
+  tick refuses to put apply, merge or ready in flight or done while the paired
+  basecheck item is still pending, because a branch that went green against a
+  base it no longer lands on was never tested against the tree it will land
+  on. git does not close this: merge-tree reports a conflict for same-line and
+  adjacent-line overlap and reports CLEAN for two branches editing one file 33
+  lines apart, and for two branches editing different files where one breaks
+  the other's contract - measured on git 2.54.0. so the signal git cannot
+  produce is owed a deliberate look, and this is the refusal that makes it
+  owed rather than suggested. the way through is basecheck=done once every
+  commit that landed since the branch was cut has been accounted for, or
+  basecheck=skipped:<reason> when nothing landed. it is paired by SUFFIX for
+  the ledger's reason - a stack's merge@2 answers to basecheck@2 and never to
+  another member's, each member landing on its own base
+
+  apply is in that set because on an infrastructure run the apply IS the
+  landing: it mutates real resources at a step before the merge, so a gate
+  that caught only the merge would fire after the infrastructure had already
+  moved. basecheck therefore sits ahead of apply in the seeded order, not just
+  ahead of merge - a page listing a gate after the thing it gates describes an
+  order the run cannot follow
+
+  basecheck is NOT derived, and that is the one thing about it worth writing
+  down, because the obvious reading is that it should be. the trigger looks
+  like pure local git, which is one of reconcile's four sources - but what git
+  reports is a COUNT, and the count's meaning depends entirely on when it was
+  read and whether the ref was fresh. reconcile controls neither. a branch cut
+  from a freshly fetched base reads zero at the start of every run, so a
+  derived waiver recorded on the watcher's first poll is both permanent (a
+  skipped item is never revived) and false by the time the merge comes round;
+  an unfetched origin ref reads zero whatever has landed; and merging the base
+  in - which the merge sequence itself prescribes - moves the merge-base and
+  returns the count to zero with the item still owed. all four were
+  reproduced. so this joins plan, review, apply, verify and close as an item
+  only the run can discharge, for the reason those have: a signal that is not
+  solid is worse derived than left manual
+
   tick clears waiting_on when an item leaves in-flight, so a finished item
   cannot keep advertising a blocker that is gone
 
@@ -1588,10 +1655,12 @@ what it guarantees, and what each one is written against:
                         decision fold)
     from session state  arm (armed_at is present)
 
-  reconcile never touches plan, review, apply, verify or close - no signal for
-  those is solid, and deriving one badly is worse than leaving it manual. apply
-  is also seeded only on a merging run, so on --merge false there is no item to
-  derive
+  reconcile never touches plan, review, basecheck, apply, verify or close - no
+  signal for those is solid, and deriving one badly is worse than leaving it
+  manual. apply is also seeded only on a merging run, so on --merge false there
+  is no item to derive. basecheck looks like the exception and is not: the
+  count git reports is observable, the moment it was taken is not, and a zero
+  read at the start of a run becomes a permanent false waiver by the merge
 
   every local signal only ever promotes: it ticks an item done when it can see
   the obligation discharged, and says nothing when it cannot. absence is not

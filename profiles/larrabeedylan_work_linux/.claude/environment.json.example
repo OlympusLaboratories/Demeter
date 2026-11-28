@@ -12,6 +12,9 @@
   "iac_plan_marker": "Ran Plan for dir:",
   "iac_apply_marker": "Apply complete!",
 
+  "_merge_claim_label": "Label a run applies to the change request it is merging, so parallel runs in one repository land one at a time. Empty here because merge trains already serialize the merge on this forge, and the empty value comes from this profile's own skill-env.sh rather than from this line: the loader discards an empty string and falls back to the compiled default.",
+  "merge_claim_label": "",
+
   "artifact_store": "claude",
   "require_human_approval": true,
 
