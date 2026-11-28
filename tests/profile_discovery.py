@@ -71,10 +71,14 @@ why it is declared in run-all.sh HELPERS
   itself a helper: forgetting the declaration is loud rather than silent.
   `rules` and `list` are the read-only forms and exit 0.
 
-  check-profile-discovery.py is what pins the behaviour above. twelve checkers
-  trust this file to answer which profiles are real, and nothing asserted what
-  it returned until that checker existed - so deleting a link guard left all
-  twelve green while the set they covered silently changed.
+  check-profile-discovery.py is what pins the behaviour above. every checker
+  that asserts about a profile trusts this file to answer which ones are real,
+  and nothing asserted what it returned until that checker existed - so
+  deleting a link guard left all of them green while the set they covered
+  silently changed. the number of callers is deliberately not written down
+  here: it is a hand-maintained count inside the file whose whole subject is
+  that a hand-maintained roster goes stale, and it went stale the first time a
+  checker was converted.
 """
 
 

@@ -9,6 +9,10 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
 SKILL = os.path.join('.claude', 'skills', 'review-kludge', 'SKILL.md')
 FENCE = re.compile(r'^(`{3,})js$', re.M)
 
@@ -66,8 +70,26 @@ what it checks, and what each one is written against:
   these fields, and a clean run is the one path where nothing is wrong - so it
   is the worst place to hand the reporting step an undefined
 
-  the three profile copies are driven independently and must agree. skipped when
-  node is absent, which is reported rather than passed over in silence."""
+  the discovered profile copies are driven independently and must agree.
+  skipped when node is absent, which is reported rather than passed over in
+  silence.
+
+  the roster comes from profile_discovery.discover("skills"), the one owner of
+  which profiles are real. this file carried its own copy of the guards and
+  that copy was missing the .claude guard between the profile directory and
+  skills/ - os.path.isdir resolves through a symlink, so a profile laid out as
+  a real directory holding one .claude symlink counted as owning a real copy
+  and was driven twice under two names. a second copy of the guards held
+  together by prose is a copy that drifts, which this repo measured once
+  already on check-publish-artifact.sh. zero discovered profiles is an error,
+  that being the one state in which every assertion passes vacuously.
+
+  the capability is skills rather than this file's own SKILL.md, because keying
+  discovery on the asserted artefact turns a missing one into a silent skip -
+  the roster defect arriving by the back door. a discovered profile that ships
+  no review-kludge/SKILL.md is reported against that profile, naming the
+  missing file rather than handing back whatever node said about it, and the
+  rest carry on."""
 
 DRIVER = r"""
 const SCRIPT = process.argv[2]
@@ -183,20 +205,6 @@ const P = (over) => Object.assign({
 """
 
 OPTIONAL = ['area', 'category', 'ideal_pattern', 'impact', 'risk', 'effort']
-
-
-def profiles():
-    root = os.path.join(REPO, 'profiles')
-    found = []
-    for name in sorted(os.listdir(root)):
-        where = os.path.join(root, name)
-        if os.path.islink(where) or not os.path.isdir(where):
-            continue
-        if os.path.islink(os.path.join(where, '.claude', 'skills')):
-            continue
-        if os.path.isfile(os.path.join(where, SKILL)):
-            found.append(name)
-    return found
 
 
 def node_available():
@@ -344,10 +352,9 @@ def main():
         print(RULES)
         return 0
 
-    found = profiles()
+    found = discover('skills')
     if not found:
-        print('0 problem(s): no profile carries review-kludge/SKILL.md - '
-              'discovery is broken, since every assertion would pass vacuously')
+        print(f'0 problem(s): {vacuous("skills")}')
         return 1
 
     if not node_available():
@@ -355,13 +362,24 @@ def main():
         return 0
 
     problems = []
+    driven = 0
     for profile in found:
         skill_path = os.path.join(REPO, 'profiles', profile, SKILL)
+        if not os.path.isfile(skill_path):
+            fail(problems, f'{profile}: no review-kludge/SKILL.md at {skill_path}, '
+                           f'but the profile ships its own .claude/skills')
+            continue
         cases, error = drive(skill_path)
         if error:
             fail(problems, f'{profile}: {error}')
             continue
+        driven += 1
         assert_case(problems, profile, cases)
+
+    if not driven and not problems:
+        print('0 problem(s): no discovered profile was driven, so every assertion '
+              'would pass vacuously')
+        return 1
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -369,7 +387,8 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: review-kludge Stage 2 driven under node across {len(found)} profile(s)')
+    print(f'ok: review-kludge Stage 2 driven under node across {driven} discovered '
+          f'profile(s): {", ".join(found)}')
     return 0
 
 

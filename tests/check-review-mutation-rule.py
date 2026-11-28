@@ -9,6 +9,10 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
 SCRIPT = os.path.join('.claude', 'skills', 'review-code', 'workflow.js')
 SENTINEL = '/fixture/repo-root-SENTINEL'
 
@@ -51,10 +55,20 @@ what it checks, and what each one is written against:
   the hole this file exists in, and the same one check-swarm-opt-in-rule.py was
   written against
 
-  profiles are DISCOVERED from capability - a real directory under profiles/
-  carrying that workflow.js, with a symlinked skills/ excluded - so the Pi
-  profile excludes itself without a denylist. zero discovered profiles is an
-  error, that being the one state in which every assertion passes vacuously
+  the roster comes from profile_discovery.discover("skills"), the one owner of
+  which profiles are real. this file carried its own copy of the guards and
+  that copy was missing the .claude guard between the profile directory and
+  skills/ - os.path.isdir resolves through a symlink, so a profile laid out as
+  a real directory holding one .claude symlink counted as owning a real copy
+  and was asserted about twice under two names. a second copy of the guards
+  held together by prose is a copy that drifts, which this repo measured once
+  already on check-publish-artifact.sh. zero discovered profiles is an error,
+  that being the one state in which every assertion passes vacuously
+
+  the capability is skills rather than this file's own workflow.js, because
+  keying discovery on the asserted artefact turns a missing one into a silent
+  skip - the roster defect arriving by the back door. a discovered profile that
+  ships no workflow.js is reported against that profile and the rest carry on
 
   skipped when node is absent, which is reported rather than passed over in
   silence."""
@@ -133,20 +147,6 @@ def fail(problems, message):
     problems.append(message)
 
 
-def profiles():
-    root = os.path.join(REPO, 'profiles')
-    found = []
-    for name in sorted(os.listdir(root)):
-        where = os.path.join(root, name)
-        if os.path.islink(where) or not os.path.isdir(where):
-            continue
-        if os.path.islink(os.path.join(where, '.claude', 'skills')):
-            continue
-        if os.path.isfile(os.path.join(where, SCRIPT)):
-            found.append(name)
-    return found
-
-
 def node_available():
     try:
         subprocess.run(['node', '--version'], capture_output=True, check=True)
@@ -195,10 +195,9 @@ def main():
         print(RULES)
         return 0
 
-    found = profiles()
+    found = discover('skills')
     if not found:
-        print('0 problem(s): no profile carries review-code/workflow.js - discovery is '
-              'broken, since every assertion would pass vacuously')
+        print(f'0 problem(s): {vacuous("skills")}')
         return 1
 
     if not node_available():
@@ -206,12 +205,24 @@ def main():
         return 0
 
     problems = []
+    driven = 0
     for profile in found:
-        payload, error = drive(os.path.join(REPO, 'profiles', profile, SCRIPT))
+        script = os.path.join(REPO, 'profiles', profile, SCRIPT)
+        if not os.path.isfile(script):
+            fail(problems, f'{profile}: no review-code/workflow.js at {script}, but '
+                           f'the profile ships its own .claude/skills')
+            continue
+        payload, error = drive(script)
         if error:
             fail(problems, f'{profile}: {error}')
             continue
+        driven += 1
         assert_prompts(problems, profile, payload)
+
+    if not driven and not problems:
+        print('0 problem(s): no discovered profile was driven, so every assertion '
+              'would pass vacuously')
+        return 1
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -220,7 +231,7 @@ def main():
         return 1
 
     print(f'ok: both review-code swarm prompts forbid in-place mutation across '
-          f'{len(found)} profile(s)')
+          f'{driven} discovered profile(s): {", ".join(found)}')
     return 0
 
 
