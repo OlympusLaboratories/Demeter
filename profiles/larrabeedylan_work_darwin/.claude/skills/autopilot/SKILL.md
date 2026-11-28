@@ -535,7 +535,7 @@ Poll the forge no more often than every 60 seconds; these are remote APIs with r
 
 **Smoke-test the script before arming it.** Write the loop so a single pass is expressible — `MAX_POLLS=1 SLEEP=0` — run exactly that, and read what it prints. A real line about the merge request means the script works *on this machine*; empty output or a `POLL ERROR` means the monitor you were about to arm would have waited forever. It costs one command, and it is the only check that catches a tool this box does not have. Never infer the toolchain instead — these skills are shared across machines that have different ones, and the script is the thing that knows.
 
-**There is a ready-made watcher, so prefer it to hand-rolling one.** `~/.claude/tools/forge-watch/watch.sh <owner> <repo> <number>` emits one line per change, repeats nothing per commit, gives up after three consecutive failed polls, and takes `MAX_POLLS=1 SLEEP=0` for exactly the smoke test above. **It ends only on the request's own end states** — merged, closed, the poll budget, or a watch that cannot see. Checks going green is a line and never an exit, because green on an open merge request is the ordinary mid-run condition of one waiting on a verdict or another push, and a watch that exits there leaves the rest of the run unobserved. It makes one `gh api graphql` call per poll and uses nothing else, which is what lets it run on a box with no external `jq` and a `gh` too old for the `--json` flag this step used to reach for. Write your own only when what needs watching is not a change request.
+**There is a ready-made watcher, so prefer it to hand-rolling one.** `~/.claude/tools/forge-watch/watch.sh <owner> <repo> <number>` emits one line per change, repeats nothing per commit, gives up after three consecutive failed polls, and takes `MAX_POLLS=1 SLEEP=0` for exactly the smoke test above. **It ends only on the request's own end states** — merged, closed, the poll budget, or a watch that cannot see. Checks going green is a line and never an exit, because green on an open merge request is the ordinary mid-run condition of one waiting on a verdict or another push, and a watch that exits there leaves the rest of the run unobserved. **It also reports whether the request can merge at all**, which is the one state no check can tell you about: where the pipeline runs against a merge commit, a conflicted request gets **no checks whatsoever**, because that commit cannot be created while the branch conflicts. So the conflict used to arrive as `CHECKS none reported yet` for as long as it lasted — the same line a healthy request emits in its first few seconds, which is a permanent condition reported in the words used for a transient one. It is now a `MERGE conflicting` line naming the consequence, beside a `MERGE behind` line for a forge that requires an up-to-date branch. Both are reported and **neither ends the watch**, because a conflict is resolvable and the watch has to survive it to see the checks that follow. It makes one `gh api graphql` call per poll and uses nothing else, which is what lets it run on a box with no external `jq` and a `gh` too old for the `--json` flag this step used to reach for. Write your own only when what needs watching is not a change request.
 
 **Pass it `--checklist <items>.json`, always.** With that flag every poll syncs the page's forge-observable items — `open`, `pipeline`, `threads`, `merge` — from what the poll already saw, so the checklist tracks the change request whether or not anything remembers to tick it. It costs no extra API call: the watcher is already holding the state, review decision, unresolved-thread count and per-check conclusions. It syncs four more from **local git and the request body** — `arm`, `commit`, `implement` from the branch's own commits and the session marker, `describe` from prose beyond the checklist link, and `ledger` from the decision fold being present in the body, which is what discharges that item once Step 4b or a refresh has put the fold there. The items it does **not** touch are the ones nothing can observe — `plan`, `review` (the swarm), `link`, `basecheck`, `apply`, `diagram`, `verify`, `close` — and those stay yours to tick. **`basecheck` is the one on that list that looks derivable and is not**: git reports the sibling count, but the count's meaning depends on when it was taken, and a zero read on the watcher's first poll would record a permanent waiver that is false by the merge. **A derived `ledger=done` means the fold exists, never that it is current**; keeping it current is the refresh rule in **The decision record**, and nothing mechanical can see a ledger entry that was never written out. A `skipped` item is never revived. This is the mechanism that keeps the page true across a long run; the Stop gate is only the backstop for the items it cannot see.
 
@@ -600,6 +600,8 @@ Each time the watcher wakes you, gather the current state — MR state, pipeline
 3. **Approved and green, with every review this run commissioned already reported** → Step 8. Approved and green while the Step 5b swarm is still in flight is **not** this branch — that is branch 5, keep waiting. On a repository with no infrastructure plan this distinction costs one wait; on one with a plan, Step 8's gate depends on it.
 4. **Approved, pipeline still running** → keep waiting.
 5. **No verdict yet** → keep waiting. Do not babysit jobs unrelated to the review.
+
+**A `MERGE conflicting` line outranks every waiting branch, because nothing is coming.** Branches 2, 4 and 5 all assume something is on its way, and a conflicted request has nothing on its way: where the pipeline runs against a merge commit there are no checks to finish, and where the reviewer runs as a CI job there is no verdict that can ever arrive. So branch 5 waits out the whole window on a permanent condition — which is the defect this line was added for, observed twice. Resolve it instead: merge the base in, or rebase, and push. **If threads are open too, fold both into the same push**, exactly as branch 1 requires and for the same reason — a conflict resolution is a push like any other, and two pushes throw away a CI run. A `MERGE behind` line is the same shape with a smaller cause, the forge wanting an up-to-date branch, and the same answer: merge the base in and push. Neither line ends the watch, so there is nothing to re-arm — it survives both and reports the checks that follow the push.
 
 **Before waiting on a verdict, confirm the reviewer can actually run in *this* repository.** Step 0's values are read from one machine-wide config, so `review_bots` and `review_job` are whatever the user's main repo uses and say nothing about the repo this run is in. Check that the job exists here — look for `review_job` by name in the repository's own CI configuration, and confirm the pipeline running on this MR lists it among its jobs — before branch 5 can ever be correct. A configured reviewer with no such job in the repository produces a verdict that *cannot arrive*, and branch 5 then waits forever on it. The same goes for the forge's own approval verdict: where the repository has no approval rule configured it stays permanently empty, so an empty verdict is not evidence that review is outstanding. When the reviewer cannot run here, say so once and substitute a review you perform yourself, sized to what the change actually contains — then merge on green CI plus that review. Never report a reviewer as silent when it was never installed.
 
@@ -698,14 +700,23 @@ Then go to **Step 9**. On `--merge false` that is where the run ends, so the dia
 
 Several of these runs per repository is the normal mode of work, and the isolation between them is physical only: a worktree each, one branch each, and nothing that lets a run learn another exists. Each one cut from a freshly fetched default branch at Step 2 and has not looked since. So before anything lands or is handed over, ask what arrived underneath it.
 
-Two commands, and they cost nothing on a repository with one run in flight:
+Three commands, one per call, and they cost nothing on a repository with one run in flight:
 
 ```bash
 git fetch "$DEFAULT_REMOTE" <DEFAULT_BRANCH> --quiet
-git rev-list --count $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
+```
+
+```bash
+git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>"
+```
+
+```bash
+git rev-list --count <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
 ```
 
 **Zero means nothing landed since this branch was cut.** Tick `basecheck=skipped:<reason>` and go on.
+
+**Read the merge base in its own call and write the SHA into the next command as a literal.** This step is reached from inside a worktree on every `--branch new` run, which is this machine's default, and the one-line form — `git rev-list --count $(git merge-base …)..` — is refused there: *names git in a form too complex to verify that it stays inside the worktree*. Measured from inside one, against the live guard, which is also what settles the shape of the fix: two plain `git` lines in a single call **run**, so the substitution is what offends and the newline is not. Do not read this as a reason to split every block that names `git`. Shell state does not survive between calls either — only the working directory does — so the SHA cannot be carried in a variable and has to be pasted in. `changes-description` Step 1a and `changes-branch` both already prescribe exactly this, which makes it the house form rather than a local workaround. The step that prescribes a command the guard refuses prescribes nothing, and at the merge boundary a run left to invent its own is improvising about whether the tree it is about to land on was ever tested.
 
 **Nothing derives this for you, and the reason is worth holding on to.** The count is observable, but what it *means* depends on when it was taken: a branch cut from a freshly fetched base reads zero at the start of every run, so a waiver recorded from an early reading is permanent — a skipped item is never revived — and false by the time the merge comes round. An unfetched ref reads zero whatever has landed, and merging the base in moves the merge-base and returns the count to zero with the work still owed. All of that was reproduced, which is why `basecheck` sits with `plan` and `review` among the items only the run can discharge, and why the reading that discharges it is the one taken under the claim rather than this one.
 
@@ -730,11 +741,14 @@ Exit `1` is a textual conflict to resolve before going further. **Exit `0` is we
 
 The two rows git calls clean are the ones that ship broken code: two runs editing distant parts of one file, and two runs editing different files where one breaks the other's contract — a changed signature in one branch and a new caller in another. Both merge clean and both go green.
 
-Second, scope the question to what actually landed:
+Second, scope the question to what actually landed. Two calls, both taking the merge base you read above as a literal — the same SHA, for the same reason:
 
 ```bash
-git diff --name-only $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
-git diff --name-only $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..HEAD
+git diff --name-only <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
+```
+
+```bash
+git diff --name-only <merge base>..HEAD
 ```
 
 A file in both lists is the same-file-distant-lines row. For the cross-file row, collect the symbols the sibling commits changed and grep this branch's touched files for references to them — that is the signal git has no way to produce.
