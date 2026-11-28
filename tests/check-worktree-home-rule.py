@@ -25,11 +25,16 @@ ENV_FORM = re.compile(r'`env\s+HOME=<scratch>')
 EXPORT_FORM = re.compile(r'`export\s+HOME=<scratch>')
 ONE_MESSAGE = re.compile(r'injecting\s+git\s+configuration', re.I)
 
-VAR_REDIRECT = re.compile(r'<\s*\$[A-Za-z_]')
-LITERAL_OPERAND = re.compile(r'operand[^.]{0,120}?literal|literal[^.]{0,120}?operand', re.I)
-NEITHER_ALONE = re.compile(r'neither\s+is\s+the\s+redirect|not\s+the\s+redirect', re.I)
-POSITIONAL_RUNS = re.compile(r'positional', re.I)
+ENTRY_START = re.compile(
+    r"redirect's\s+path\s+operand\s+must\s+be\s+written\s+out\s+literally", re.I)
+ENTRY_STOP = re.compile(r'Setting\s+`?HOME`?\s+is\s+refused', re.I)
+VAR_REDIRECT = re.compile(r'<\s*["\']?\$[A-Za-z_{]')
+LITERAL_OPERAND = ENTRY_START
+NEITHER_ALONE = re.compile(
+    r'assignment\s+is\s+not\s+the\s+trigger\s+and\s+neither\s+is\s+the\s+redirect', re.I)
+POSITIONAL_RUNS = re.compile(r'\*?positional\*?\s+argument\s+runs', re.I)
 TOO_COMPLEX = re.compile(r'too\s+complex\s+to\s+verify')
+ENTRY_API = re.compile(r'([A-Za-z0-9_-]+-api\.sh)')
 
 EXIT_TOOL = re.compile(r'`ExitWorktree`')
 KEEP_ACTION = re.compile(r'action:\s*"keep"')
@@ -85,28 +90,57 @@ what the guard catalogue owes, in both fix skills in every profile
   leaves the reader exactly where the missing entry left them, which is the
   whole defect one step along.
 
-  it carries an entry for a variable in a redirect operand, and that entry is
-  bounded as its own paragraph. the catalogue tells a run to keep prose out of
-  the command by redirecting from a file, and the obvious way to issue six such
-  commands is to hoist the directory into a variable -- which is refused. the
-  entry owes four things, each against a way the reader goes wrong. the LITERAL
-  operand rule, because that one substitution is the entire fix. the refusal
-  message, because it names git while no git appears in the command at all --
-  github-api.sh carries the word in its own filename -- so a reader who greps
-  their command concludes the refusal is not about them, the same trap HOME=
-  recorded for its own message. an explicit clearing of the REDIRECT, because
-  the ticket that reported this blamed the assignment and a reader who blames
-  the redirect retreats to the heredoc, which is refused whenever the prose
-  names git. and the POSITIONAL argument running, because without it the reader
-  over-corrects and gives up variables wholesale.
+  it carries an entry for a variable in a redirect operand. the catalogue tells
+  a run to keep prose out of the command by redirecting from a file, and the
+  obvious way to issue six such commands is to hoist the directory into a
+  variable -- which is refused. the entry owes five things, each against a way
+  the reader goes wrong. the LITERAL operand rule, because that one
+  substitution is the entire fix. the refusal message, because it names git
+  while no git appears in the command at all -- the forge adapter carries the
+  word in its own filename -- so a reader who greps their command concludes the
+  refusal is not about them, the same trap HOME= recorded for its own message.
+  an explicit clearing of BOTH the assignment and the redirect, because the
+  ticket that reported this blamed the assignment, and a reader who blames the
+  redirect instead retreats to the heredoc, which is refused whenever the prose
+  names git. the POSITIONAL argument RUNNING, because without it the reader
+  over-corrects and gives up variables wholesale. and the adapter it names
+  being one THIS PROFILE SHIPS.
 
-  the four are pinned inside the entry's own paragraph rather than anywhere in
-  the catalogue, and that is not fussiness: "too complex to verify" already
-  appears in the symlink paragraph, so a catalogue-wide pin of the message
-  would have passed with no entry present at all. that is the vacuous
-  assertion this file has already shipped twice, caught both times only by
-  running it, and the paragraph boundary is the same both-ends rule one level
-  down from the section.
+  the adapter assertion is the one that earns its place by having already
+  fired. the entry shipped naming github-api.sh in all six copies, so the four
+  work-profile copies prescribed a script those profiles do not have, two
+  paragraphs below one correctly naming gitlab-api.sh. check-transform.py
+  cannot see that and never will: its rule rewrites gitlab-api.sh to
+  github-api.sh, so the github spelling is a FIXED POINT of the transform and
+  passes on both sides. the expected adapter is therefore derived from
+  profiles/<p>/.claude/scripts/ -- what the profile actually ships -- rather
+  than written down here, and it is checked over every *-api.sh the entry
+  names rather than only the ones under a ~/.claude/scripts/ path, because a
+  bare name in the reason sentence misleads a reader exactly as much as a dead
+  path does.
+
+  the five are pinned to the entry's own SPAN rather than anywhere in the
+  catalogue, and that is not fussiness: "too complex to verify" already appears
+  in the symlink paragraph, so a catalogue-wide pin of the message would have
+  passed with no entry present at all. that is the vacuous assertion this file
+  has already shipped twice, caught both times only by running it.
+
+  that span is bounded at BOTH ends on content this checker independently
+  requires -- the entry's own headline, and the HOME= headline that follows it
+  -- which is the same rule the section boundary above follows. it deliberately
+  is NOT a blank-line-delimited block: the entry's two examples sit either side
+  of its mid-point, so reflowing it into two paragraphs would have failed two
+  assertions while naming content still present a few lines below, and the
+  message would have blamed a deletion that never happened. an unterminated
+  span is an error rather than a fallback to end-of-catalogue, for the reason
+  the section slice records.
+
+  every one of these was proved by mutation rather than by reading, and the
+  reword mutations are the point: deleting a claim is the easy case, while
+  inverting one -- "a positional argument IS REFUSED", "the assignment IS the
+  trigger" -- is what the first draft's keyword patterns passed. the suite also
+  pins the two shapes that must NOT fail: a quoted redirect operand, which
+  shellcheck prefers, and the two-paragraph reflow.
 
   it quotes the one refusal message. the ticket that reported this predicted
   the compound form would answer with the "too complex to verify" wording other
@@ -206,6 +240,33 @@ def split_sections(problems, label, lines):
     return catalogue, installer
 
 
+def entry_span(problems, label, catalogue):
+    lines = catalogue.split('\n')
+    starts = [i for i, line in enumerate(lines) if ENTRY_START.search(line)]
+    if len(starts) != 1:
+        problems.append(f'{label}: {len(starts)} catalogue entry(ies) prescribe a literal '
+                        f'redirect operand; expected 1. a reader batching six redirects '
+                        f'hoists the directory into a variable, and a list this thorough '
+                        f'reads as exhaustive, so the omission is a claim')
+        return None
+    stop = next((i for i in range(starts[0] + 1, len(lines))
+                 if ENTRY_STOP.search(lines[i])), None)
+    if stop is None:
+        problems.append(f'{label}: the entry is not followed by the HOME= entry, so its '
+                        f'span has no far end. an assertion scoped to a slice is only as '
+                        f'strong as the slice, and an unterminated slice runs to the end '
+                        f'of the catalogue')
+        return None
+    return '\n'.join(lines[starts[0]:stop])
+
+
+def profile_scripts(profile):
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts')
+    if not os.path.isdir(path):
+        return set()
+    return set(os.listdir(path))
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES, end='')
@@ -247,30 +308,35 @@ def main():
                                     f'way out, which leaves the reader where the '
                                     f'missing entry left them')
 
-            entries = [block for block in catalogue.split('\n\n')
-                       if VAR_REDIRECT.search(block)]
-            if len(entries) != 1:
-                problems.append(f'{label}: {len(entries)} catalogue entry(ies) show a '
-                                f'variable in a redirect operand; expected 1. a reader '
-                                f'batching six redirects hoists the directory into a '
-                                f'variable, and a list this thorough reads as exhaustive')
-            else:
-                entry = entries[0]
-                if not LITERAL_OPERAND.search(entry):
-                    problems.append(f'{label}: the entry does not say the redirect operand '
-                                    f'must be a literal path, which is the whole fix')
+            entry = entry_span(problems, label, catalogue)
+            if entry is not None:
+                if not VAR_REDIRECT.search(entry):
+                    problems.append(f'{label}: the entry never shows a variable standing in '
+                                    f'a redirect operand, which is the shape it is about')
                 if not TOO_COMPLEX.search(entry):
                     problems.append(f'{label}: the entry does not quote the refusal '
                                     f'message, so a reader greps for the wrong wording '
                                     f'and concludes the refusal is not about them')
                 if not NEITHER_ALONE.search(entry):
-                    problems.append(f'{label}: the entry does not clear the redirect, so a '
-                                    f'reader blames the form just prescribed and retreats '
-                                    f'to the heredoc, refused for a different reason')
+                    problems.append(f'{label}: the entry does not clear BOTH the assignment '
+                                    f'and the redirect, so a reader blames the form just '
+                                    f'prescribed and retreats to the heredoc, refused for a '
+                                    f'different reason')
                 if not POSITIONAL_RUNS.search(entry):
-                    problems.append(f'{label}: the entry does not record that a variable '
-                                    f'as a positional argument runs, so the reader '
-                                    f'over-corrects and abandons variables wholesale')
+                    problems.append(f'{label}: the entry does not record that a positional '
+                                    f'argument RUNS, so the reader over-corrects and '
+                                    f'abandons variables wholesale')
+                named = set(ENTRY_API.findall(entry))
+                shipped = profile_scripts(profile)
+                stray = sorted(n for n in named if n not in shipped)
+                if stray:
+                    problems.append(
+                        f'{label}: the entry names {", ".join(stray)}, which this profile '
+                        f'does not ship '
+                        f'({", ".join(sorted(n for n in shipped if n.endswith("-api.sh"))) or "no forge adapter"}). '
+                        f'check-transform.py cannot see this: its rule rewrites '
+                        f'gitlab-api.sh to github-api.sh, so the github spelling is a '
+                        f'fixed point and passes on both sides')
 
             if not MKTEMP.search(installer):
                 problems.append(f'{label}: the installer bullet no longer carries the '
