@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import ast
-import glob
 import importlib.machinery
 import importlib.util
 import inspect
@@ -12,6 +11,9 @@ import tempfile
 import textwrap
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
 
 SHAPES = ('json', 'ndjson', 'text', 'mixed')
 
@@ -128,7 +130,25 @@ Why the oracle is a table rather than a derivation. It used to be a derivation
 copied from the adapter, which made the python half compare the adapter against its
 own algorithm: a wrong rule was wrong identically in both copies and the test
 passed. A hand-written table cannot agree with a bug by construction, and it is
-also what makes an unclassified new subcommand fail."""
+also what makes an unclassified new subcommand fail.
+
+Which profiles it covers. The roster comes from profile_discovery.discover("scripts"),
+the one owner of which profiles are real; each discovered profile is then searched for
+each adapter name, so a profile shipping neither is a named failure rather than a
+silent skip, and no adapter at all anywhere stays a failure.
+
+  It used to glob profiles/*/.claude/scripts/<adapter> and guard only
+  islink(dirname(path)) -- the leaf, with no guard on the profile directory and none
+  on the .claude between them. os.path.islink answers about the one segment handed
+  to it, so a profile laid out as a real directory holding one .claude symlink
+  counted as owning a real copy and was asserted about twice under two names.
+  Measured: planting profiles/zz_probe/.claude as a symlink made it report four.
+
+  The conversion is behaviour-preserving and loses no pi coverage, which is worth
+  stating because it reads otherwise. The leaf guard already excluded the pi profile
+  -- its .claude/scripts IS a symlink -- so this file never covered it. The checker
+  that does is check-verdict-commands.sh, which is shell, cannot import this helper,
+  carries no guards on purpose, and says so at its own glob."""
 
 
 def load_module(path):
@@ -313,18 +333,35 @@ def main():
         print(RULES)
         return 0
 
-    scripts = sorted(
-        path for pattern in (PYTHON_ADAPTER, BASH_ADAPTER)
-        for path in glob.glob(f'{REPO}/profiles/*/.claude/scripts/{pattern}')
-        if not os.path.islink(os.path.dirname(path))
-    )
+    found = discover('scripts')
+    if not found:
+        print(vacuous('scripts'))
+        return 1
+
+    scripts = []
+    barren = []
+    for profile in found:
+        here = [
+            path for pattern in (PYTHON_ADAPTER, BASH_ADAPTER)
+            for path in [os.path.join(REPO, 'profiles', profile,
+                                      '.claude', 'scripts', pattern)]
+            if os.path.isfile(path)
+        ]
+        if here:
+            scripts.extend(sorted(here))
+        else:
+            barren.append(profile)
+
     if not scripts:
         print('no forge adapters found')
         return 1
 
     print('forge adapter help output shape')
     print()
-    broken = 0
+    broken = len(barren)
+    for profile in barren:
+        print(f'  fail — {profile}: ships its own .claude/scripts but neither '
+              f'{PYTHON_ADAPTER} nor {BASH_ADAPTER}')
     for path in scripts:
         relative = os.path.relpath(path, REPO)
         failures = check(path)
@@ -340,7 +377,8 @@ def main():
     if broken:
         print('failed')
         return 1
-    print('passed (%d adapter copies)' % len(scripts))
+    print('passed (%d adapter copies across %d discovered profile(s): %s)'
+          % (len(scripts), len(found), ', '.join(found)))
     return 0
 
 

@@ -9,6 +9,10 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
 SCRIPT = os.path.join('.claude', 'skills', 'review-code', 'workflow.js')
 SENTINEL = '/fixture/repo-root-SENTINEL'
 
@@ -51,13 +55,31 @@ what it checks, and what each one is written against:
   the hole this file exists in, and the same one check-swarm-opt-in-rule.py was
   written against
 
-  profiles are DISCOVERED from capability - a real directory under profiles/
-  carrying that workflow.js, with a symlinked skills/ excluded - so the Pi
-  profile excludes itself without a denylist. zero discovered profiles is an
-  error, that being the one state in which every assertion passes vacuously
+  the roster comes from profile_discovery.discover("skills"), the one owner of
+  which profiles are real. this file carried its own copy of the guards and
+  that copy was missing the .claude guard between the profile directory and
+  skills/ - os.path.isdir resolves through a symlink, so a profile laid out as
+  a real directory holding one .claude symlink counted as owning a real copy
+  and was asserted about twice under two names. a second copy of the guards
+  held together by prose is a copy that drifts, which this repo measured once
+  already on check-publish-artifact.sh. zero discovered profiles is an error,
+  that being the one state in which every assertion passes vacuously
 
-  skipped when node is absent, which is reported rather than passed over in
-  silence."""
+  the capability is skills rather than this file's own workflow.js, because
+  keying discovery on the asserted artefact turns a missing one into a silent
+  skip - the roster defect arriving by the back door. a discovered profile that
+  ships no workflow.js is reported against that profile and the rest carry on
+
+  that scan runs BEFORE the node gate, and the ordering is the assertion. it is
+  pure filesystem work and needs no node, and the first draft put it after the
+  gate - so on a box without node a profile whose workflow.js was deleted
+  printed `note: node is absent` and exited 0, never naming the missing file.
+  caught in review. the gate now only skips the driving, a problem found before
+  it still exits 1, and the note counts the profiles that were going to be
+  driven rather than every profile discovered
+
+  the driving is skipped when node is absent, which is reported rather than
+  passed over in silence."""
 
 PINS = (
     (
@@ -133,20 +155,6 @@ def fail(problems, message):
     problems.append(message)
 
 
-def profiles():
-    root = os.path.join(REPO, 'profiles')
-    found = []
-    for name in sorted(os.listdir(root)):
-        where = os.path.join(root, name)
-        if os.path.islink(where) or not os.path.isdir(where):
-            continue
-        if os.path.islink(os.path.join(where, '.claude', 'skills')):
-            continue
-        if os.path.isfile(os.path.join(where, SCRIPT)):
-            found.append(name)
-    return found
-
-
 def node_available():
     try:
         subprocess.run(['node', '--version'], capture_output=True, check=True)
@@ -195,23 +203,31 @@ def main():
         print(RULES)
         return 0
 
-    found = profiles()
+    found = discover('skills')
     if not found:
-        print('0 problem(s): no profile carries review-code/workflow.js - discovery is '
-              'broken, since every assertion would pass vacuously')
+        print(f'0 problem(s): {vacuous("skills")}')
         return 1
 
-    if not node_available():
-        print(f'note: node is absent, so the {len(found)} profile(s) were not driven')
-        return 0
-
     problems = []
+    present = []
     for profile in found:
-        payload, error = drive(os.path.join(REPO, 'profiles', profile, SCRIPT))
-        if error:
-            fail(problems, f'{profile}: {error}')
+        script = os.path.join(REPO, 'profiles', profile, SCRIPT)
+        if not os.path.isfile(script):
+            fail(problems, f'{profile}: no review-code/workflow.js at {script}, but '
+                           f'the profile ships its own .claude/skills')
             continue
-        assert_prompts(problems, profile, payload)
+        present.append((profile, script))
+
+    have_node = node_available()
+    driven = 0
+    if have_node:
+        for profile, script in present:
+            payload, error = drive(script)
+            if error:
+                fail(problems, f'{profile}: {error}')
+                continue
+            driven += 1
+            assert_prompts(problems, profile, payload)
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -219,8 +235,12 @@ def main():
             print(f'  {problem}')
         return 1
 
+    if not have_node:
+        print(f'note: node is absent, so the {len(present)} profile(s) were not driven')
+        return 0
+
     print(f'ok: both review-code swarm prompts forbid in-place mutation across '
-          f'{len(found)} profile(s)')
+          f'{driven} discovered profile(s): {", ".join(found)}')
     return 0
 
 

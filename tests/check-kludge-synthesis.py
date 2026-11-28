@@ -9,6 +9,10 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
 SKILL = os.path.join('.claude', 'skills', 'review-kludge', 'SKILL.md')
 FENCE = re.compile(r'^(`{3,})js$', re.M)
 
@@ -66,8 +70,34 @@ what it checks, and what each one is written against:
   these fields, and a clean run is the one path where nothing is wrong - so it
   is the worst place to hand the reporting step an undefined
 
-  the three profile copies are driven independently and must agree. skipped when
-  node is absent, which is reported rather than passed over in silence."""
+  the discovered profile copies are driven independently and must agree.
+  skipped when node is absent, which is reported rather than passed over in
+  silence.
+
+  the roster comes from profile_discovery.discover("skills"), the one owner of
+  which profiles are real. this file carried its own copy of the guards and
+  that copy was missing the .claude guard between the profile directory and
+  skills/ - os.path.isdir resolves through a symlink, so a profile laid out as
+  a real directory holding one .claude symlink counted as owning a real copy
+  and was driven twice under two names. a second copy of the guards held
+  together by prose is a copy that drifts, which this repo measured once
+  already on check-publish-artifact.sh. zero discovered profiles is an error,
+  that being the one state in which every assertion passes vacuously.
+
+  the capability is skills rather than this file's own SKILL.md, because keying
+  discovery on the asserted artefact turns a missing one into a silent skip -
+  the roster defect arriving by the back door. a discovered profile that ships
+  no review-kludge/SKILL.md is reported against that profile, naming the
+  missing file rather than handing back whatever node said about it, and the
+  rest carry on.
+
+  that scan runs BEFORE the node gate, and the ordering is the assertion. it is
+  pure filesystem work and needs no node, and the first draft put it after the
+  gate - so on a box without node a profile whose SKILL.md was deleted printed
+  `note: node is absent` and exited 0, never naming the missing file. caught in
+  review. the gate now only skips the driving, a problem found before it still
+  exits 1, and the note counts the profiles that were going to be driven rather
+  than every profile discovered. the pi profile is the box this matters on."""
 
 DRIVER = r"""
 const SCRIPT = process.argv[2]
@@ -183,20 +213,6 @@ const P = (over) => Object.assign({
 """
 
 OPTIONAL = ['area', 'category', 'ideal_pattern', 'impact', 'risk', 'effort']
-
-
-def profiles():
-    root = os.path.join(REPO, 'profiles')
-    found = []
-    for name in sorted(os.listdir(root)):
-        where = os.path.join(root, name)
-        if os.path.islink(where) or not os.path.isdir(where):
-            continue
-        if os.path.islink(os.path.join(where, '.claude', 'skills')):
-            continue
-        if os.path.isfile(os.path.join(where, SKILL)):
-            found.append(name)
-    return found
 
 
 def node_available():
@@ -344,24 +360,31 @@ def main():
         print(RULES)
         return 0
 
-    found = profiles()
+    found = discover('skills')
     if not found:
-        print('0 problem(s): no profile carries review-kludge/SKILL.md - '
-              'discovery is broken, since every assertion would pass vacuously')
+        print(f'0 problem(s): {vacuous("skills")}')
         return 1
 
-    if not node_available():
-        print(f'note: node is absent, so the {len(found)} profile(s) were not driven')
-        return 0
-
     problems = []
+    present = []
     for profile in found:
         skill_path = os.path.join(REPO, 'profiles', profile, SKILL)
-        cases, error = drive(skill_path)
-        if error:
-            fail(problems, f'{profile}: {error}')
+        if not os.path.isfile(skill_path):
+            fail(problems, f'{profile}: no review-kludge/SKILL.md at {skill_path}, '
+                           f'but the profile ships its own .claude/skills')
             continue
-        assert_case(problems, profile, cases)
+        present.append((profile, skill_path))
+
+    have_node = node_available()
+    driven = 0
+    if have_node:
+        for profile, skill_path in present:
+            cases, error = drive(skill_path)
+            if error:
+                fail(problems, f'{profile}: {error}')
+                continue
+            driven += 1
+            assert_case(problems, profile, cases)
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -369,7 +392,12 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: review-kludge Stage 2 driven under node across {len(found)} profile(s)')
+    if not have_node:
+        print(f'note: node is absent, so the {len(present)} profile(s) were not driven')
+        return 0
+
+    print(f'ok: review-kludge Stage 2 driven under node across {driven} discovered '
+          f'profile(s): {", ".join(found)}')
     return 0
 
 

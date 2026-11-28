@@ -4,6 +4,9 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
 
 GLOBAL_START = re.compile(r'^## Spawn subagents freely\s*$')
 STEP_5B_START = re.compile(r'^## Step 5b\b')
@@ -148,18 +151,43 @@ the slices, bounded at both ends
 the profile list is derived, not written down
 
   the reviewer asked for this and was right: a hardcoded list of three
-  profiles needs a human to remember it when a fourth arrives. it is derived
-  from capability rather than from names -- a real directory under profiles/
-  carrying .claude/CLAUDE.md -- which is how larrabeedylan_home_pi excludes
-  itself without a denylist, since it ships no user-level CLAUDE.md and
-  reaches these skills through a symlink.
+  profiles needs a human to remember it when a fourth arrives. the roster now
+  comes from profile_discovery.discover("skills"), the one owner of which
+  profiles are real, and larrabeedylan_home_pi still excludes itself without a
+  denylist -- it reaches these skills through a symlinked skills/, so it owns
+  no copy to assert about.
 
   a denylist was the reviewer's own suggestion and is the worse half of it: it
-  fails on a CORRECT repo the next time a profile legitimately ships no
-  CLAUDE.md, and a check that fires on correct runs is one people learn to
-  read past. deriving from the file's presence fails the other way, so the
-  discovered count goes in the ok line and zero profiles is an error -- that
-  being the state in which every assertion below would pass vacuously.
+  fails on a CORRECT repo the next time a profile legitimately ships one
+  directory fewer, and a check that fires on correct runs is one people learn
+  to read past. deriving from capability fails the other way, so the discovered
+  count goes in the ok line and zero profiles is an error -- that being the
+  state in which every assertion below would pass vacuously.
+
+  it is NOT keyed on this file's own .claude/CLAUDE.md, which is what it did
+  before. keying discovery on the asserted artefact turns a missing one into a
+  silent skip - read_lines() reports an absent CLAUDE.md as a named failure,
+  and the old key meant that failure could never fire; profile_discovery.py's
+  own rules say it deliberately does not do this, for exactly that reason. the
+  old local copy of the guards was also missing the .claude guard between the
+  profile directory and the file, so a profile laid out as a real directory
+  holding one .claude symlink counted as owning a real copy and was asserted
+  about twice under two names. os.path.isfile resolves through a symlink.
+
+  TWO rosters, because this file drives two artefacts and the filter must name
+  everything it drives. check_global reads .claude/CLAUDE.md and rosters on
+  discover("instructions"); check_autopilot and check_review_code read
+  .claude/skills/<skill>/SKILL.md and roster on discover("skills"). a single
+  skills roster shipped first and the review caught what it cost: a profile
+  owning a real CLAUDE.md while reaching skills/ through a symlink - the pi
+  profile's layout plus its own instruction file - was dropped entirely, so
+  every CLAUDE.md assertion for it passed behind a green ok line. that is the
+  mirror of the hole the conversion closed, and one roster could not cover
+  both directions.
+
+  zero profiles for BOTH is the error, not zero for either. a repo where no
+  profile ships skills still wants its CLAUDE.md sections checked, and the ok
+  line reports each roster's size so a roster quietly emptying is visible.
 
 what it deliberately does not check
 
@@ -184,18 +212,6 @@ why a separate checker at all
   and passes every existing check. the agreement between the global rule and
   the two clauses it overrides is the one property nothing else pins.
 """
-
-
-def discover_profiles():
-    root = os.path.join(REPO, 'profiles')
-    found = []
-    for name in sorted(os.listdir(root)):
-        path = os.path.join(root, name)
-        if os.path.islink(path) or not os.path.isdir(path):
-            continue
-        if os.path.isfile(os.path.join(path, '.claude', 'CLAUDE.md')):
-            found.append(name)
-    return found
 
 
 def fenced_mask(lines):
@@ -337,18 +353,22 @@ def main():
         print(RULES, end='')
         return 0
 
-    profiles = discover_profiles()
-    if not profiles:
+    instructions = discover('instructions')
+    skills = discover('skills')
+    if not instructions and not skills:
         print('1 problem(s):')
-        print('  no profile under profiles/ carries .claude/CLAUDE.md, so every '
-              'assertion below would pass vacuously')
+        print(f'  {vacuous("instructions")}')
         return 1
 
     problems = []
     checked = 0
 
-    for profile in profiles:
-        for check in (check_global, check_autopilot, check_review_code):
+    for profile in instructions:
+        if check_global(problems, profile):
+            checked += 1
+
+    for profile in skills:
+        for check in (check_autopilot, check_review_code):
             if check(problems, profile):
                 checked += 1
 
@@ -358,8 +378,10 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {checked} section(s) across {len(profiles)} discovered '
-          f'profile(s): {", ".join(profiles)}')
+    covered = sorted(set(instructions) | set(skills))
+    print(f'ok: {checked} section(s) across {len(covered)} discovered '
+          f'profile(s): {", ".join(covered)} '
+          f'({len(instructions)} with CLAUDE.md, {len(skills)} with skills)')
     return 0
 
 
