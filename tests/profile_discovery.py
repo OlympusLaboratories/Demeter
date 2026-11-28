@@ -18,6 +18,12 @@ RULES = """profile_discovery.py - the one owner of "which profiles are real".
   That is the set no checker may write down, and it is what
   check-profile-literals.py greps for.
 
+  `profile_discovery.py discover <capability>...` prints the same answer one
+  name per line, which is how a SHELL checker reaches it. check-publish-artifact.sh
+  carried its own inline copy of the guards and drifted the first time a guard
+  was added here and not there - caught in review. A second copy held together
+  by prose is a copy that drifts, so there is one copy and shell calls it.
+
 what it is written against:
 
   eleven checkers under tests/ used to write the profile list down by hand. a
@@ -130,6 +136,15 @@ def main(argv):
         return 0
     if len(argv) > 1 and argv[1] == 'list':
         report()
+        return 0
+    if len(argv) > 2 and argv[1] == 'discover':
+        try:
+            found = discover(*argv[2:])
+        except ValueError as error:
+            print('profile_discovery.py: %s' % error, file=sys.stderr)
+            return 2
+        for name in found:
+            print(name)
         return 0
     print('profile_discovery.py is a helper, not a checker. it discovers:')
     report()

@@ -3,15 +3,7 @@ set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 discover_profiles() {
-  local path name
-  for path in "$REPO"/profiles/*; do
-    [ -L "$path" ] && continue
-    [ -d "$path" ] || continue
-    name="$(basename "$path")"
-    [ -L "$path/.claude/scripts" ] && continue
-    [ -d "$path/.claude/scripts" ] || continue
-    printf '%s\n' "$name"
-  done | LC_ALL=C sort
+  python3 "$REPO/tests/profile_discovery.py" discover scripts
 }
 
 PROFILES=()
@@ -90,10 +82,16 @@ so the omission has to fail the suite rather than be made harmless.
 
 The profile list is derived, not written down: every real directory under profiles/ that
 ships its own .claude/scripts, which is where the script under test lives. A hardcoded
-roster keeps passing when a fourth profile arrives and silently stops covering it. The
-derivation is inline here because this checker is shell and cannot import the Python
-helper the others share. Zero discovered profiles is an error, and the discovered count
-and names go in the ok line.
+roster keeps passing when a fourth profile arrives and silently stops covering it. Zero
+discovered profiles is an error, and the discovered count and names go in the ok line.
+
+This checker is shell and cannot import the Python helper, so it SHELLS OUT to it —
+`profile_discovery.py discover scripts` — rather than carrying its own copy of the guards.
+It did carry one, and it drifted the first time a link guard was added to the helper and
+not here: the two then disagreed about which profiles were real, which is the whole defect
+discovery was meant to remove, reintroduced one layer down. Two copies held together by a
+comment is one copy and a comment, so there is one copy. A python3 that cannot run leaves
+the list empty, which the zero-profiles check below turns into a loud failure.
 RULES
   exit 0
 fi
