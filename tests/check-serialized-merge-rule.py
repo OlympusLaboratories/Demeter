@@ -4,6 +4,9 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
 
 SKILL = 'skills/autopilot/SKILL.md'
 
@@ -127,11 +130,13 @@ why a separate checker at all
   reworded into prose that drops the advisory sentence identically in all three
   profiles is not drift and passes every existing check.
 
-  the profile list is derived from capability - a real directory under
-  profiles/ carrying .claude/CLAUDE.md - so larrabeedylan_home_pi excludes
-  itself without a denylist, reaching these skills through a symlink. zero
-  profiles is an error, that being the state in which every assertion above
-  would pass vacuously.
+  the profile list is derived, not written down:
+  profile_discovery.discover("skills", "scripts") answers it. BOTH are named
+  because this checker asserts about autopilot/SKILL.md AND about
+  scripts/skill-env.sh, so discovering on skills alone would admit a profile
+  owning skills without scripts and then die on a path that is not there. zero
+  discovered profiles is an error, that being the state in which every
+  assertion above would pass vacuously.
 """
 
 
@@ -368,29 +373,16 @@ def check_seam(problems, profile):
     return 1
 
 
-def discover_profiles():
-    root = os.path.join(REPO, 'profiles')
-    found = []
-    for name in sorted(os.listdir(root)):
-        path = os.path.join(root, name)
-        if os.path.islink(path) or not os.path.isdir(path):
-            continue
-        if os.path.isfile(os.path.join(path, '.claude', 'CLAUDE.md')):
-            found.append(name)
-    return found
-
-
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES.strip())
         return 0
 
     problems = []
-    profiles = discover_profiles()
+    profiles = discover('skills', 'scripts')
     if not profiles:
         print('1 problem(s):')
-        print('  no profile under profiles/ carries .claude/CLAUDE.md, so every '
-              'assertion below would pass vacuously')
+        print('  ' + vacuous('skills', 'scripts'))
         return 1
 
     checked = 0
