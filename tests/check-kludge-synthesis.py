@@ -89,7 +89,15 @@ what it checks, and what each one is written against:
   the roster defect arriving by the back door. a discovered profile that ships
   no review-kludge/SKILL.md is reported against that profile, naming the
   missing file rather than handing back whatever node said about it, and the
-  rest carry on."""
+  rest carry on.
+
+  that scan runs BEFORE the node gate, and the ordering is the assertion. it is
+  pure filesystem work and needs no node, and the first draft put it after the
+  gate - so on a box without node a profile whose SKILL.md was deleted printed
+  `note: node is absent` and exited 0, never naming the missing file. caught in
+  review. the gate now only skips the driving, a problem found before it still
+  exits 1, and the note counts the profiles that were going to be driven rather
+  than every profile discovered. the pi profile is the box this matters on."""
 
 DRIVER = r"""
 const SCRIPT = process.argv[2]
@@ -357,35 +365,36 @@ def main():
         print(f'0 problem(s): {vacuous("skills")}')
         return 1
 
-    if not node_available():
-        print(f'note: node is absent, so the {len(found)} profile(s) were not driven')
-        return 0
-
     problems = []
-    driven = 0
+    present = []
     for profile in found:
         skill_path = os.path.join(REPO, 'profiles', profile, SKILL)
         if not os.path.isfile(skill_path):
             fail(problems, f'{profile}: no review-kludge/SKILL.md at {skill_path}, '
                            f'but the profile ships its own .claude/skills')
             continue
-        cases, error = drive(skill_path)
-        if error:
-            fail(problems, f'{profile}: {error}')
-            continue
-        driven += 1
-        assert_case(problems, profile, cases)
+        present.append((profile, skill_path))
 
-    if not driven and not problems:
-        print('0 problem(s): no discovered profile was driven, so every assertion '
-              'would pass vacuously')
-        return 1
+    have_node = node_available()
+    driven = 0
+    if have_node:
+        for profile, skill_path in present:
+            cases, error = drive(skill_path)
+            if error:
+                fail(problems, f'{profile}: {error}')
+                continue
+            driven += 1
+            assert_case(problems, profile, cases)
 
     if problems:
         print(f'{len(problems)} problem(s):')
         for problem in problems:
             print(f'  {problem}')
         return 1
+
+    if not have_node:
+        print(f'note: node is absent, so the {len(present)} profile(s) were not driven')
+        return 0
 
     print(f'ok: review-kludge Stage 2 driven under node across {driven} discovered '
           f'profile(s): {", ".join(found)}')

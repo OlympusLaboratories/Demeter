@@ -70,8 +70,16 @@ what it checks, and what each one is written against:
   skip - the roster defect arriving by the back door. a discovered profile that
   ships no workflow.js is reported against that profile and the rest carry on
 
-  skipped when node is absent, which is reported rather than passed over in
-  silence."""
+  that scan runs BEFORE the node gate, and the ordering is the assertion. it is
+  pure filesystem work and needs no node, and the first draft put it after the
+  gate - so on a box without node a profile whose workflow.js was deleted
+  printed `note: node is absent` and exited 0, never naming the missing file.
+  caught in review. the gate now only skips the driving, a problem found before
+  it still exits 1, and the note counts the profiles that were going to be
+  driven rather than every profile discovered
+
+  the driving is skipped when node is absent, which is reported rather than
+  passed over in silence."""
 
 PINS = (
     (
@@ -200,35 +208,36 @@ def main():
         print(f'0 problem(s): {vacuous("skills")}')
         return 1
 
-    if not node_available():
-        print(f'note: node is absent, so the {len(found)} profile(s) were not driven')
-        return 0
-
     problems = []
-    driven = 0
+    present = []
     for profile in found:
         script = os.path.join(REPO, 'profiles', profile, SCRIPT)
         if not os.path.isfile(script):
             fail(problems, f'{profile}: no review-code/workflow.js at {script}, but '
                            f'the profile ships its own .claude/skills')
             continue
-        payload, error = drive(script)
-        if error:
-            fail(problems, f'{profile}: {error}')
-            continue
-        driven += 1
-        assert_prompts(problems, profile, payload)
+        present.append((profile, script))
 
-    if not driven and not problems:
-        print('0 problem(s): no discovered profile was driven, so every assertion '
-              'would pass vacuously')
-        return 1
+    have_node = node_available()
+    driven = 0
+    if have_node:
+        for profile, script in present:
+            payload, error = drive(script)
+            if error:
+                fail(problems, f'{profile}: {error}')
+                continue
+            driven += 1
+            assert_prompts(problems, profile, payload)
 
     if problems:
         print(f'{len(problems)} problem(s):')
         for problem in problems:
             print(f'  {problem}')
         return 1
+
+    if not have_node:
+        print(f'note: node is absent, so the {len(present)} profile(s) were not driven')
+        return 0
 
     print(f'ok: both review-code swarm prompts forbid in-place mutation across '
           f'{driven} discovered profile(s): {", ".join(found)}')

@@ -164,22 +164,30 @@ the profile list is derived, not written down
   count goes in the ok line and zero profiles is an error -- that being the
   state in which every assertion below would pass vacuously.
 
-  the capability is skills and NOT this file's own .claude/CLAUDE.md, which is
-  what it keyed on before. two reasons, and the second is the one that cost
-  something. keying discovery on the asserted artefact turns a missing one into
-  a silent skip - read_lines() reports an absent CLAUDE.md as a named failure,
+  it is NOT keyed on this file's own .claude/CLAUDE.md, which is what it did
+  before. keying discovery on the asserted artefact turns a missing one into a
+  silent skip - read_lines() reports an absent CLAUDE.md as a named failure,
   and the old key meant that failure could never fire; profile_discovery.py's
-  own rules say it deliberately does not do this, for exactly that reason. and
-  the local copy of the guards was missing the .claude guard between the
+  own rules say it deliberately does not do this, for exactly that reason. the
+  old local copy of the guards was also missing the .claude guard between the
   profile directory and the file, so a profile laid out as a real directory
   holding one .claude symlink counted as owning a real copy and was asserted
   about twice under two names. os.path.isfile resolves through a symlink.
 
-  skills is a capability this file genuinely drives: it asserts about
-  .claude/CLAUDE.md AND about two .claude/skills/<skill>/SKILL.md files, so the
-  filter names something it reads rather than a stand-in. the three real
-  profiles ship both, so the covered set is unchanged and CLAUDE.md goes back
-  to being an asserted artefact whose absence is reported.
+  TWO rosters, because this file drives two artefacts and the filter must name
+  everything it drives. check_global reads .claude/CLAUDE.md and rosters on
+  discover("instructions"); check_autopilot and check_review_code read
+  .claude/skills/<skill>/SKILL.md and roster on discover("skills"). a single
+  skills roster shipped first and the review caught what it cost: a profile
+  owning a real CLAUDE.md while reaching skills/ through a symlink - the pi
+  profile's layout plus its own instruction file - was dropped entirely, so
+  every CLAUDE.md assertion for it passed behind a green ok line. that is the
+  mirror of the hole the conversion closed, and one roster could not cover
+  both directions.
+
+  zero profiles for BOTH is the error, not zero for either. a repo where no
+  profile ships skills still wants its CLAUDE.md sections checked, and the ok
+  line reports each roster's size so a roster quietly emptying is visible.
 
 what it deliberately does not check
 
@@ -345,17 +353,22 @@ def main():
         print(RULES, end='')
         return 0
 
-    profiles = discover('skills')
-    if not profiles:
+    instructions = discover('instructions')
+    skills = discover('skills')
+    if not instructions and not skills:
         print('1 problem(s):')
-        print(f'  {vacuous("skills")}')
+        print(f'  {vacuous("instructions")}')
         return 1
 
     problems = []
     checked = 0
 
-    for profile in profiles:
-        for check in (check_global, check_autopilot, check_review_code):
+    for profile in instructions:
+        if check_global(problems, profile):
+            checked += 1
+
+    for profile in skills:
+        for check in (check_autopilot, check_review_code):
             if check(problems, profile):
                 checked += 1
 
@@ -365,8 +378,10 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {checked} section(s) across {len(profiles)} discovered '
-          f'profile(s): {", ".join(profiles)}')
+    covered = sorted(set(instructions) | set(skills))
+    print(f'ok: {checked} section(s) across {len(covered)} discovered '
+          f'profile(s): {", ".join(covered)} '
+          f'({len(instructions)} with CLAUDE.md, {len(skills)} with skills)')
     return 0
 
 
