@@ -74,12 +74,13 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 1
 fi
 
-QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged reviewDecision body reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
+QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
 
 JQ='.data.repository.pullRequest as $pr
 | (["PR", ($pr.state // ""), ($pr.merged | tostring), ($pr.reviewDecision // "NONE"),
     ([$pr.reviewThreads.nodes[] | select(.isResolved == false)] | length | tostring),
     ($pr.commits.nodes[0].commit.oid[0:7] // "unknown"),
+    ($pr.mergeable // ""), ($pr.mergeStateStatus // ""),
     (($pr.body // "") | @base64)] | join("\u001f")),
   (($pr.commits.nodes[0].commit.statusCheckRollup.contexts.nodes // [])[]
    | if .__typename == "CheckRun"
@@ -164,8 +165,9 @@ poll() {
   fi
 
   local pending=0 failed=() checks=0
-  local state merged decision unresolved head body64
-  IFS=$'\037' read -r _ state merged decision unresolved head body64 <<<"$(head -1 <<<"$raw")"
+  local state merged decision unresolved head mergeable merge_state body64
+  IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state body64 \
+    <<<"$(head -1 <<<"$raw")"
 
   if [[ -z "$state" || -z "$merged" ]]; then
     say "POLL ERROR the response carried no pull-request state, so $OWNER/$REPO#$PR may not exist"
@@ -184,6 +186,12 @@ poll() {
   HEAD_KEY="$head#$ROUND"
 
   say_once "STATUS state=$state merged=$merged review=$decision head=$head"
+  case "$mergeable" in
+    CONFLICTING)
+      say_once "MERGE conflicting with the base, so no checks will arrive on this head until the base is merged in or the branch is rebased" ;;
+    *)
+      [[ "$merge_state" == "BEHIND" ]] && say_once "MERGE behind the base, so the forge will refuse the merge until the base is merged in" ;;
+  esac
   [[ "$decision" != "NONE" ]] && say_once "REVIEW decision=$decision"
   [[ "${unresolved:-0}" != "0" ]] && say_once "THREADS unresolved=$unresolved"
 
