@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import glob
 import http.server
 import json
 import os
@@ -16,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, vacuous
 
 PROFILES = discover("scripts")
+SKILL_PROFILES = discover("skills")
 
 RULES = """
 run-checklist.py, checked over every profile copy:
@@ -97,6 +99,8 @@ run-checklist.py, checked over every profile copy:
   items <url> serving the page directly       round-trips
   items <url> serving the store's wrapper     follows the iframe to the raw page
   items <url> that 404s                       exits non-zero
+  items <an items file>                       exits non-zero, carrying the message
+                                              autopilot Step 4b quotes
   every item pending                          the page says nothing is armed
   the page icon                               matches publish-artifact.sh ICON_TASKS
   one item in flight                          the page says what it is waiting on
@@ -155,11 +159,53 @@ items, so following the iframe is what makes re-reading the artifact work at all
 raw host is discovered from that wrapper rather than hardcoded, because it differs per
 machine.
 
-The profile list is derived, not written down: profile_discovery.discover("scripts")
+autopilot's Step 4b, over every profile shipping its own .claude/skills:
+
+  the Step 4b link paragraph                  is present and is terminated
+  it names run.plan_page and run.url          the fields, read out of the items file
+  no SKILL.md in the profile                  prescribes `items` against an items file
+  the pattern behind that prohibition         matches a planted items-file form and
+                                              spares a page one, so a pattern matching
+                                              nothing cannot pass it vacuously
+
+Step 4b recovers the plan's url and the checklist's url for the change request's
+description, and the items file is the right source: it is the one piece of run state
+surviving both the hand-off and a pause. For a long time the step named the wrong command
+for it - `run-checklist.py items <items>.json`, where `items` takes a rendered page or a
+published url and answers an items file with "carries no checklist block" on a non-zero
+exit, which reads like a malformed items file rather than the wrong argument. So a run
+following the step literally lost a call and then improvised the recovery, which is the
+thing the step exists to make deterministic.
+
+Both halves are pinned here because they have to agree: the prose quotes the refusal
+message, so the driven assertion above is what stops the quote going stale, and the
+prohibition is what stops the command coming back. The prohibition is scoped to an
+items-file operand rather than to `items` itself, because `items` on a page is the
+documented /unpause recovery route and must keep working. It covers every SKILL.md in the
+profile rather than Step 4b alone, so a reintroduction anywhere is caught.
+
+A prohibition is a negative assertion, so it passes whether the prose is clean or the
+pattern behind it is broken, and the two are indistinguishable from the exit code. The
+pattern is therefore asserted against planted samples in both directions before any file
+is read - a loosening that matched nothing was reproduced and passed every prohibition
+with exit 0 before those samples existed.
+
+The prose assertions are sliced to the Step 4b paragraph and bounded at both ends on
+content this file independently requires - an unterminated slice is an error rather than a
+fallback to the end of the file, which is how an assertion scoped to a slice stops being
+as strong as the slice.
+
+check-transform.py compares each file against its counterpart across profiles, so the same
+wrong sentence in all three copies is not drift and nothing else looks at it.
+
+The profile lists are derived, not written down: profile_discovery.discover("scripts")
 returns every real directory under profiles/ shipping its own .claude/scripts, which is
-where the script under test lives. A hardcoded roster keeps passing when a fourth profile
-arrives and silently stops covering it. Zero discovered profiles is an error, and the
-discovered count and names go in the passing line.
+where the script under test lives, and discover("skills") returns every one shipping its
+own .claude/skills, which is where the prose lives. They are two lists rather than one
+call for both capabilities, so a profile shipping only one of them keeps the coverage it
+qualifies for. A hardcoded roster keeps passing when a fourth profile arrives and silently
+stops covering it. Zero discovered profiles in either family is an error, and both
+discovered counts and their names go in the passing line.
 """
 
 
@@ -693,6 +739,13 @@ def check_profile(suite, profile, work):
     suite.ok("%s a page with no checklist block is rejected" % tag,
              run(script, "items", broken).returncode != 0)
 
+    refused = run(script, "items", seed)
+    suite.ok("%s items refuses an items file" % tag, refused.returncode != 0,
+             "exited 0 on %s" % seed)
+    suite.ok("%s the refusal names an absent checklist block" % tag,
+             NO_BLOCK in (refused.stdout + refused.stderr),
+             "got %s" % (refused.stdout + refused.stderr))
+
     check_over_http(suite, tag, script, body, full.stdout)
     check_plan_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_ledger_first(suite, tag, script, work, full.stdout, stacked.stdout)
@@ -1188,6 +1241,74 @@ def check_publish(suite, tag, script, work, seed):
              and sent[0][sent[0].index("--update") + 1] == "abc123", "got %s" % sent)
 
 
+NO_BLOCK = "carries no checklist block"
+
+STEP_4B_OPEN = "**Both URLs come out of the items file, never out of this context.**"
+STEP_4B_CLOSE = "**An empty `plan_page` writes no line and earns no remark**"
+ITEMS_FILE_FORM = re.compile(r"run-checklist\.py\s+items\s+\S*(?:\.json|<items>)")
+
+ITEMS_FILE_REFUSED = (
+    "`run-checklist.py items <items>.json` prints them.",
+    "run the recovery with run-checklist.py items items.json",
+    "run-checklist.py items <scratchpad>/oly297-items.json",
+    "run-checklist.py items  <items>",
+)
+
+ITEMS_PAGE_ALLOWED = (
+    "On a self-hosted store the read is cheaper still: `run-checklist.py items` on the "
+    "fetched page.",
+    "run-checklist.py items <url>",
+    "run-checklist.py items /tmp/run-checklist-123.html",
+    "**Never `run-checklist.py items` for this**",
+)
+
+
+def check_items_pattern(suite):
+    for sample in ITEMS_FILE_REFUSED:
+        suite.ok("the items-file pattern matches %r" % sample,
+                 ITEMS_FILE_FORM.search(sample) is not None,
+                 "a pattern matching nothing makes every prohibition below vacuous")
+    for sample in ITEMS_PAGE_ALLOWED:
+        suite.ok("the items-file pattern spares %r" % sample,
+                 ITEMS_FILE_FORM.search(sample) is None,
+                 "items on a page is the documented /unpause route and must stay legal")
+
+
+def check_step_4b(suite, profile):
+    tag = "%s:" % profile
+    skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
+    autopilot = os.path.join(skills, "autopilot", "SKILL.md")
+
+    if not os.path.isfile(autopilot):
+        suite.ok("%s ships autopilot/SKILL.md" % tag, False,
+                 "the profile ships .claude/skills but no %s" % autopilot)
+    else:
+        text = open(autopilot, encoding="utf-8").read()
+        start = text.find(STEP_4B_OPEN)
+        suite.ok("%s autopilot carries the Step 4b link paragraph" % tag, start >= 0,
+                 "found no %r" % STEP_4B_OPEN)
+        if start >= 0:
+            end = text.find(STEP_4B_CLOSE, start)
+            suite.ok("%s the Step 4b paragraph is terminated" % tag, end > start,
+                     "found no %r after the opener" % STEP_4B_CLOSE)
+            if end > start:
+                step = text[start:end]
+                for field in ("run.plan_page", "run.url"):
+                    suite.ok("%s Step 4b names %s" % (tag, field), field in step,
+                             "the paragraph reads: %s" % step)
+
+    skill_files = sorted(glob.glob(os.path.join(skills, "*", "SKILL.md")))
+    suite.ok("%s has skills to read" % tag, bool(skill_files),
+             "no SKILL.md under %s" % skills)
+    for path in skill_files:
+        name = os.path.basename(os.path.dirname(path))
+        offender = ITEMS_FILE_FORM.search(open(path, encoding="utf-8").read())
+        suite.ok("%s %s prescribes no items-file form" % (tag, name),
+                 offender is None,
+                 "found %r - items takes a rendered page"
+                 % (offender.group(0) if offender else ""))
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "rules":
         print(RULES.strip())
@@ -1195,6 +1316,9 @@ def main():
 
     if not PROFILES:
         print("run-checklist: %s" % vacuous("scripts"))
+        return 1
+    if not SKILL_PROFILES:
+        print("run-checklist: %s" % vacuous("skills"))
         return 1
 
     global SANDBOX_HOME
@@ -1210,11 +1334,17 @@ def main():
             SANDBOX_HOME = None
             shutil.rmtree(work, ignore_errors=True)
 
+    check_items_pattern(suite)
+    for profile in SKILL_PROFILES:
+        check_step_4b(suite, profile)
+
     if suite.failures:
         print("run-checklist: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1
-    print("run-checklist: %d checks passed over %d discovered profile(s): %s"
-          % (suite.checked, len(PROFILES), ", ".join(PROFILES)))
+    print("run-checklist: %d checks passed over %d scripts profile(s): %s "
+          "and %d skills profile(s): %s"
+          % (suite.checked, len(PROFILES), ", ".join(PROFILES),
+             len(SKILL_PROFILES), ", ".join(SKILL_PROFILES)))
     return 0
 
 
