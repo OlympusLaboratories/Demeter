@@ -451,6 +451,33 @@ Measured from inside a worktree, which is the only place any of it is visible. T
 
 **`fix-freeform` gets the bullet it never had.** Only `fix-linear` carried the scratch-`HOME` technique, while both carry the guard catalogue, so the two skills disagreed about whether the technique exists at all — and an installer change arriving with no ticket behind it is at least as likely as one arriving with. Nothing mechanical pinned that: `check-transform.py` compares each file against its counterpart **across profiles** and never two skills against each other, so three identical copies of a bullet missing from the sibling skill passes every existing check. `tests/check-worktree-home-rule.py` is what pins it — both fix skills, every profile, the `HOME=` refusal named in the catalogue and the exit named as the escape. Like `check-stdin-body-rule.py` it pins **what the prose instructs and not what the guard accepts**, because the guard lives in the harness; the refusals behind it were measured by running them from inside a worktree, which is the only place they can be seen.
 
+### A variable in a redirect operand is refused, and the catalogue had stopped being read as an enumeration
+
+The guard catalogue tells a run to keep prose out of a command by redirecting from a file. That is not an aside — it is the fix `fix-feedback` Rule 10 and `ping`'s *Never put the body in the argument list* both carry as a rule of their own, because the guard reads a command's whole text and refuses a heredoc whose body merely names `git`. Having been told to redirect, a run posting six review comments did the obvious thing and hoisted the scratch directory into a variable. All six were refused together, mid-run, on the one step the catalogue exists to make runnable. Spelling the path out fixed all six.
+
+The argument for writing it down is the one `HOME=` already won two sections above. The catalogue lists the `for` loop, the compound inspection, the multi-line `git` body, the heredoc naming `git` and `HOME=` in three forms; a list that thorough reads as exhaustive, so an omission from it is a claim rather than a silence. The general rule is in there too — *any multi-command shape it cannot unroll gets refused* — and has now twice proved insufficient on its own, which is the whole reason the specific shapes are enumerated at all.
+
+**The ticket's account of the mechanism did not survive being run, and that is the half worth carrying.** It reported the *assignment* as the trigger and said so in its fix: *it is the assignment that trips it, not the redirect*. Measured from inside a worktree against `github-api.sh help`, which is tokenless and reads stdin like the comment subcommands:
+
+| command | result |
+|---|---|
+| `github-api.sh help < /abs/dir/f1.md` | ran |
+| `S=/abs/dir && github-api.sh help < $S/f1.md` | **refused** |
+| `S=/abs/dir/f1.md && github-api.sh help < $S` | **refused** |
+| `S=/abs/dir && github-api.sh help $S` | ran |
+| `X=hello && github-api.sh help \| head -2` | ran |
+| `S=/abs/dir && cat $S/f1.md` | ran |
+
+Neither half is the trigger alone. The assignment ran. The redirect ran. A variable handed to the same script as a **positional** argument ran. What is refused is the **redirect operand being a variable** rather than a literal path — with or without a path suffix after it — in a command the guard polices at all; the same shape aimed at `cat` is not looked at. So the entry is written from the measurement rather than from the report, which also settles what a reader should *do*: substitute that one operand. Not abandon the redirect, and above all not retreat to the heredoc, which is refused whenever the prose names `git` — on a repository whose subject is `git`, most comments.
+
+**The positional measurement is in the entry rather than left out as surplus.** An entry saying only *a variable is refused* buys an over-correction: a reader who has just lost a round trip gives up variables wholesale, which is both wrong and a worse habit than the one it replaces. Recording the shape that runs is what makes the rule narrow enough to follow.
+
+**No `git` appears anywhere in the refused command.** `github-api.sh` carries the word in its own filename, so a reader who greps their own command for it finds nothing and concludes the refusal is not about them. That is precisely the trap this file already records for the `HOME=` message, which is why the refusal's wording is pinned here as well rather than paraphrased.
+
+**`tests/check-worktree-home-rule.py` pins the four claims inside the entry's own paragraph, and that boundary is load-bearing.** *too complex to verify* already appears in the catalogue's symlink paragraph, so a catalogue-wide pin of the message would have passed with no entry present at all — the vacuous assertion this checker has now shipped twice, caught both times only by running it. A paragraph is the same both-ends rule one level down from the section, and the section's own slice was fixed for the same reason. All four assertions were proved by mutation rather than by reading: deleting the entry, duplicating it, and removing each of the literal-operand rule, the message, the clearing of the redirect and the positional measurement each fail with the assertion named for them.
+
+**`fix-feedback` and `ping` are deliberately unchanged.** Their examples already redirect from a literal `<scratchpad>/…` path, which is the form that works, and `check-stdin-body-rule.py` pins that shape. Repeating the warning in four more places would dilute the one place the refused shapes are enumerated, which is the property that makes the catalogue worth consulting.
+
 ### A stage that re-emits its whole input has a ceiling, and crossing it looked like a clean codebase
 
 `review-kludge`'s Stage 2 asked **one** agent to re-emit the entire consolidated proposal list in full. On a whole-monorepo review of Gaia — 10 areas, 110 raw proposals — that crossed the 64k output-token maximum, `synthesize-patterns` returned nothing, and the run carried on. **Three behaviours compounded into a false negative.** `consolidated` fell back to `rawProposals`, so the panel judged the raw, un-deduplicated list. `patterns` defaulted to `[]`, so Step 4's lead section — the emergent architecture, the headline deliverable — vanished with no error. And nothing in the return value could express the difference between *synthesis failed* and *synthesis found no patterns*. The user-visible result was a thin report that read exactly like "your code is fine", which is the one failure mode the skill already warned about for `underVoted` and did not guard for its own synthesis stage. 1.75M subagent tokens and 319 tool calls of Analyze work were already complete and correct when it happened.

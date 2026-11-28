@@ -25,6 +25,12 @@ ENV_FORM = re.compile(r'`env\s+HOME=<scratch>')
 EXPORT_FORM = re.compile(r'`export\s+HOME=<scratch>')
 ONE_MESSAGE = re.compile(r'injecting\s+git\s+configuration', re.I)
 
+VAR_REDIRECT = re.compile(r'<\s*\$[A-Za-z_]')
+LITERAL_OPERAND = re.compile(r'operand[^.]{0,120}?literal|literal[^.]{0,120}?operand', re.I)
+NEITHER_ALONE = re.compile(r'neither\s+is\s+the\s+redirect|not\s+the\s+redirect', re.I)
+POSITIONAL_RUNS = re.compile(r'positional', re.I)
+TOO_COMPLEX = re.compile(r'too\s+complex\s+to\s+verify')
+
 EXIT_TOOL = re.compile(r'`ExitWorktree`')
 KEEP_ACTION = re.compile(r'action:\s*"keep"')
 RETURN_TOOL = re.compile(r'`EnterWorktree`')
@@ -78,6 +84,29 @@ what the guard catalogue owes, in both fix skills in every profile
   it names the escape. a catalogue entry that records a refusal and no way out
   leaves the reader exactly where the missing entry left them, which is the
   whole defect one step along.
+
+  it carries an entry for a variable in a redirect operand, and that entry is
+  bounded as its own paragraph. the catalogue tells a run to keep prose out of
+  the command by redirecting from a file, and the obvious way to issue six such
+  commands is to hoist the directory into a variable -- which is refused. the
+  entry owes four things, each against a way the reader goes wrong. the LITERAL
+  operand rule, because that one substitution is the entire fix. the refusal
+  message, because it names git while no git appears in the command at all --
+  github-api.sh carries the word in its own filename -- so a reader who greps
+  their command concludes the refusal is not about them, the same trap HOME=
+  recorded for its own message. an explicit clearing of the REDIRECT, because
+  the ticket that reported this blamed the assignment and a reader who blames
+  the redirect retreats to the heredoc, which is refused whenever the prose
+  names git. and the POSITIONAL argument running, because without it the reader
+  over-corrects and gives up variables wholesale.
+
+  the four are pinned inside the entry's own paragraph rather than anywhere in
+  the catalogue, and that is not fussiness: "too complex to verify" already
+  appears in the symlink paragraph, so a catalogue-wide pin of the message
+  would have passed with no entry present at all. that is the vacuous
+  assertion this file has already shipped twice, caught both times only by
+  running it, and the paragraph boundary is the same both-ends rule one level
+  down from the section.
 
   it quotes the one refusal message. the ticket that reported this predicted
   the compound form would answer with the "too complex to verify" wording other
@@ -217,6 +246,31 @@ def main():
                     problems.append(f'{label}: the catalogue names the refusal and no '
                                     f'way out, which leaves the reader where the '
                                     f'missing entry left them')
+
+            entries = [block for block in catalogue.split('\n\n')
+                       if VAR_REDIRECT.search(block)]
+            if len(entries) != 1:
+                problems.append(f'{label}: {len(entries)} catalogue entry(ies) show a '
+                                f'variable in a redirect operand; expected 1. a reader '
+                                f'batching six redirects hoists the directory into a '
+                                f'variable, and a list this thorough reads as exhaustive')
+            else:
+                entry = entries[0]
+                if not LITERAL_OPERAND.search(entry):
+                    problems.append(f'{label}: the entry does not say the redirect operand '
+                                    f'must be a literal path, which is the whole fix')
+                if not TOO_COMPLEX.search(entry):
+                    problems.append(f'{label}: the entry does not quote the refusal '
+                                    f'message, so a reader greps for the wrong wording '
+                                    f'and concludes the refusal is not about them')
+                if not NEITHER_ALONE.search(entry):
+                    problems.append(f'{label}: the entry does not clear the redirect, so a '
+                                    f'reader blames the form just prescribed and retreats '
+                                    f'to the heredoc, refused for a different reason')
+                if not POSITIONAL_RUNS.search(entry):
+                    problems.append(f'{label}: the entry does not record that a variable '
+                                    f'as a positional argument runs, so the reader '
+                                    f'over-corrects and abandons variables wholesale')
 
             if not MKTEMP.search(installer):
                 problems.append(f'{label}: the installer bullet no longer carries the '
