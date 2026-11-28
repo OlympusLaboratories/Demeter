@@ -36,6 +36,19 @@ what the base-check section owes, in every profile
   not an assertion about the command - the lesson check-worktree-home-rule.py
   already records.
 
+  it carries NO $(git ...) substitution in that recipe. the guard refuses the
+  shape, and this step is reached from inside a worktree on every --branch new
+  run - this machine's default - so the recipe shipped prescribing a command
+  that could not run at the only place the step runs. measured from inside one:
+  the rev-list form built on $(git merge-base ...) is refused, while the same
+  rev-list taking the SHA as a literal runs, and so do both scoping diffs. the
+  substitution is the trigger and the newline is not - two plain git lines in
+  one call RUN - so this is pinned narrowly rather than as one-command-per-
+  fence, which would forbid a shape that works. the four assertions above all
+  survive splitting one fence into three, because RECIPE.findall joins every
+  bash fence in the section, which is exactly why this one is owed: without it
+  the substitution comes back with every other check still green.
+
   it states that ZERO means nothing landed, and names the recorded waiver
   rather than a silent pass. a run that passes this gate silently records
   nothing, and "skipped" with no reason is what canonical() already refuses.
@@ -207,6 +220,14 @@ def check_base_section(problems, label, lines, start):
     if 'merge-tree' not in body:
         problems.append(f'{label}: the base-check recipe does not run merge-tree, '
                         f'which is the one mechanical check available here')
+    if re.search(r'\$\(\s*git\b', body):
+        problems.append(f'{label}: the base-check recipe carries a $(git ...) '
+                        f'command substitution. the worktree isolation guard '
+                        f'refuses that shape, and this step is reached from '
+                        f'inside a worktree on every --branch new run, so the '
+                        f'recipe would prescribe a command that cannot run at '
+                        f'the only place the step runs. read the merge base in '
+                        f'its own call and write the SHA in as a literal')
 
     want(problems, label, 'base-check', section,
          r'Zero means nothing landed',

@@ -698,14 +698,23 @@ Then go to **Step 9**. On `--merge false` that is where the run ends, so the dia
 
 Several of these runs per repository is the normal mode of work, and the isolation between them is physical only: a worktree each, one branch each, and nothing that lets a run learn another exists. Each one cut from a freshly fetched default branch at Step 2 and has not looked since. So before anything lands or is handed over, ask what arrived underneath it.
 
-Two commands, and they cost nothing on a repository with one run in flight:
+Three commands, one per call, and they cost nothing on a repository with one run in flight:
 
 ```bash
 git fetch "$DEFAULT_REMOTE" <DEFAULT_BRANCH> --quiet
-git rev-list --count $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
+```
+
+```bash
+git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>"
+```
+
+```bash
+git rev-list --count <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
 ```
 
 **Zero means nothing landed since this branch was cut.** Tick `basecheck=skipped:<reason>` and go on.
+
+**Read the merge base in its own call and write the SHA into the next command as a literal.** This step is reached from inside a worktree on every `--branch new` run, which is this machine's default, and the one-line form — `git rev-list --count $(git merge-base …)..` — is refused there: *names git in a form too complex to verify that it stays inside the worktree*. Measured from inside one, against the live guard, which is also what settles the shape of the fix: two plain `git` lines in a single call **run**, so the substitution is what offends and the newline is not. Do not read this as a reason to split every block that names `git`. Shell state does not survive between calls either — only the working directory does — so the SHA cannot be carried in a variable and has to be pasted in. `changes-description` Step 1a and `changes-branch` both already prescribe exactly this, which makes it the house form rather than a local workaround. The step that prescribes a command the guard refuses prescribes nothing, and at the merge boundary a run left to invent its own is improvising about whether the tree it is about to land on was ever tested.
 
 **Nothing derives this for you, and the reason is worth holding on to.** The count is observable, but what it *means* depends on when it was taken: a branch cut from a freshly fetched base reads zero at the start of every run, so a waiver recorded from an early reading is permanent — a skipped item is never revived — and false by the time the merge comes round. An unfetched ref reads zero whatever has landed, and merging the base in moves the merge-base and returns the count to zero with the work still owed. All of that was reproduced, which is why `basecheck` sits with `plan` and `review` among the items only the run can discharge, and why the reading that discharges it is the one taken under the claim rather than this one.
 
@@ -730,11 +739,14 @@ Exit `1` is a textual conflict to resolve before going further. **Exit `0` is we
 
 The two rows git calls clean are the ones that ship broken code: two runs editing distant parts of one file, and two runs editing different files where one breaks the other's contract — a changed signature in one branch and a new caller in another. Both merge clean and both go green.
 
-Second, scope the question to what actually landed:
+Second, scope the question to what actually landed. Two calls, both taking the merge base you read above as a literal — the same SHA, for the same reason:
 
 ```bash
-git diff --name-only $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
-git diff --name-only $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..HEAD
+git diff --name-only <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
+```
+
+```bash
+git diff --name-only <merge base>..HEAD
 ```
 
 A file in both lists is the same-file-distant-lines row. For the cross-file row, collect the symbols the sibling commits changed and grep this branch's touched files for references to them — that is the signal git has no way to produce.
