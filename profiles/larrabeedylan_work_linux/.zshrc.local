@@ -28,7 +28,7 @@ alias h='hist -5'
 alias clean='git clean -i'
 
 alias update='CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD) && git prune && git fetch origin --prune && git pull origin "$CURRENT_BRANCH" --rebase && git status'
-alias freshen='DEFAULT_BRANCH=$(_wt_default_branch) && update && git rebase "origin/$DEFAULT_BRANCH" && wtclean --no-fetch -y && git status'
+alias freshen='DEFAULT_BRANCH=$(_wt_default_branch) && update && git rebase "origin/$DEFAULT_BRANCH"; wtclean --no-fetch -y; git status'
 alias f='freshen'
 
 # Go the language (alias 'go' is git checkout)

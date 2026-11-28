@@ -4,8 +4,10 @@ Work through review feedback on the current changes — present each item for se
 
 This skill runs in one of two **modes**, chosen automatically from the argument:
 
-- **Mode A — Merge request:** `$ARGUMENTS` is a GitLab merge request URL. Fetch the review discussion threads from that MR.
+- **Mode A — Merge request:** `$ARGUMENTS` is a GitLab merge request URL. Fetch the review discussion threads from that MR, **and sweep the conversation for review-agent findings exactly as Mode B does** (Step 3). Both go into one queue.
 - **Mode B — Feedback already in the conversation:** no argument is given. Pull the feedback from **every unaddressed source already in this conversation** — the `review-code` swarm's confirmed findings, any code review produced in the chat, *and* any MR threads fetched by an earlier Mode A run that the user has not yet worked through. Nothing new is fetched from GitLab; the changes are already local. Findings that are not already on the MR are posted to it as comments (**Step 3b**) before any of them are fixed, so the swarm's work outlives the conversation.
+
+**The argument decides what is *fetched*, never what is *seen*.** Both modes build the queue from every unaddressed source they can reach, so an empty thread list can never read as "nothing to do" while the conversation holds confirmed findings. That used to be false: Mode A's queue was a filter over the fetched discussions alone, so handing this skill the URL after a `review-code` swarm discarded every confirmed finding and the run reported a clean review. It happened twice, and the second time is the one worth remembering. On the first, the merge request had no unresolved threads, so Step 4 said "nothing to work through" and stopped — four findings survived only because the run re-read the mode table and switched by hand. On the second, the merge request carried **one** unresolved thread from the forge's own reviewer, so the queue was not empty and nothing stopped: it produced a queue of exactly one item and read as a normal, healthy round, with 17 of 18 confirmed findings dropped and nothing anywhere saying so. An empty queue at least stops. A queue of one does not.
 
 **Parameter:** `$ARGUMENTS` — optionally, the full URL of a GitLab merge request (e.g., `https://gitlab.com/group/project/-/merge_requests/123`), plus optional flags. Omit the URL to use Mode B.
 
@@ -46,7 +48,7 @@ Under this flag the user has **pre-authorized this invocation's batch of writes*
 - **Nothing to work through** — no MR URL and no feedback in the conversation (mode selection above).
 - **The argument is not a valid GitLab MR URL** (Step 1).
 - **An in-place checkout fails because of uncommitted changes** (Step 2c, escape hatch). Never force-checkout, never stash, never discard. This is the only gate here that can destroy work the user has not committed, and it is the whole reason this flag is not simply "yes to everything".
-- **No unresolved threads at all** (Step 4).
+- **Every source empty** — no unresolved threads *and* nothing from the conversation sweep (Step 4). An empty thread list alone is not this gate.
 
 ### Escalating
 
@@ -147,7 +149,11 @@ In Mode B there is no branch to check out — the changes are already local — 
 
 **Record the commit state before you edit anything.** Run `git log --oneline -3` and `git status --porcelain` and note which of the reviewed changes are committed. **Check whether the branch is pushed in the same breath** — `git rev-list --left-right --count origin/<branch>...HEAD` — and do it BEFORE you recommend anything, not after the user accepts. A finding about a name, a message, or a typo invites "amend the commit too", and that recommendation is only safe on unpublished work; offering it and then withdrawing it costs the user a decision they already made. When the branch is pushed, the fix is a follow-up commit, and a wrong commit subject that GitLab has not yet turned into an MR title is a field the user edits at MR-creation time rather than anything to force-push over. The user may have committed between turns — the reviewed work then lives in `HEAD` and a later `git status` shows those files clean, which reads exactly like an edit that silently failed to apply. Establish the baseline up front so you don't misdiagnose it, and diff against the branch's merge-base rather than the working tree when you need to see the whole change.
 
-## Step 3: Filter and Enumerate Threads (Mode A)
+## Step 3: Build the Queue — Threads and Conversation Findings (Mode A)
+
+Two sources, one queue. Filter the fetched threads, sweep the conversation, and merge the two before numbering anything.
+
+### The fetched threads
 
 From the raw discussions response, filter to only **unresolved** discussion threads that contain review feedback.
 
@@ -160,12 +166,26 @@ Exclude:
 - Comments from **operational** bots (e.g., `atlantis` — Terraform plan/apply output, merge conflict reports, pipeline status). Do NOT exclude AI code-review bots (e.g., `gemini-mr-reviewer`) — their feedback is real review feedback that should be presented.
 
 For each remaining thread, extract:
-- **Thread number** (sequential, starting at 1)
 - **Author** of the initial comment
 - **File path and line(s)** if it's an inline/diff comment (from the position data)
 - **Initial comment body** (full text)
 - **Replies** (all subsequent notes in the thread, with author and body)
 - **Resolved status**
+- **Thread ID** — the discussion id Step 7b replies to and Step 7c resolves
+
+### The conversation sweep
+
+**Then sweep the conversation exactly as Step 1B does, and merge what it finds into the same queue.** Mode A is not a narrower mode than Mode B; it is Mode B plus a fetch. Run Step 1B's **source 1** — the `review-code` swarm's confirmed findings, or any code review produced in the chat, the most recent one if there are several — build each finding into an item with the fields Step 1B lists, and fold them in with the threads that survived the filter above.
+
+Step 1B's **source 2** has nothing to add here. Threads an earlier Mode A run fetched are threads on this merge request, and this step has just fetched them itself.
+
+A swept finding has **no thread ID** until Step 3b posts it, exactly as in Mode B, and that absence is what tells Step 3b which items to post and Step 7b which treatment each one gets. Nothing about that mechanism is mode-specific; it was simply unreachable from here, because this step used to build its queue from the fetched discussions alone.
+
+**Never present one source while silently dropping the other.** Step 1B states that rule for Mode B, and it was always the rule for both — it was scoped to the wrong mode. A user who hands this skill a URL is saying "work through the feedback on this change", not "work through the half of it that happens to be on the forge". They should not have to know which pile a finding landed in to get it fixed.
+
+Step 1B's presentation rules travel with the findings too: **one numbered list whatever the sources**, each item tagged inline with where it came from, ordered by what a reviewer would fix together rather than by source, and any overlap between a fetched thread and a swept finding named in one line under the list. Overlap is the ordinary case here rather than the exception — the forge's own reviewer and a swarm lens routinely reach the same defect — and Step 3b.2 is what stops it becoming a double-post.
+
+**Then number the merged queue — threads and findings together — sequentially from 1.**
 
 ## Step 3b: Persist Unique Swarm Findings to the MR
 
@@ -192,6 +212,8 @@ Fetch the MR's existing threads unless this run already has them:
 ~/.claude/scripts/gitlab-api.sh mr-discussions "<project_id_urlencoded>" <mr_iid>
 ```
 Do this even when the conversation seems to hold the bot's comments — "what is in the chat" is not the same as "what is on the MR", and a duplicate posted next to `@griddy-bot`'s identical point makes the MR worse, not more durable.
+
+**In Mode A this run already has them**, from Step 2, so compare against those rather than re-fetching. The comparison is better informed here than in Mode B, where the threads may have been carried from an earlier turn: these were fetched in this run. **This is also where a double-post would come from.** Step 3's merged queue deliberately holds both a fetched thread and a swept finding, and the two routinely describe the same defect, so the check below is load-bearing on this path rather than a formality — re-read *judge by substance, not wording* before posting on a Mode A run.
 
 Compare each review-agent finding against:
 - threads already on the MR, whoever wrote them — a review bot (`@griddy-bot`, `gemini-mr-reviewer`) or a human;
@@ -257,7 +279,7 @@ Each posted finding comes back with a `discussion_id`. Attach it to its queue it
 
 Print a numbered summary of all unresolved items. In **Mode A** use the MR heading below; in **Mode B** use a heading like `## Review Feedback on Local Changes` and list everything gathered in Step 1B (omit the 💬 line for review-agent findings, which have no thread history).
 
-**One numbered list, whatever the sources.** When a Mode B queue mixes review-agent findings with carried-over MR threads, do not split it into two lists — the user picks by number and should not have to think about provenance to do it. Tag each item's source inline instead (`— @griddy-bot, !965` vs `— review-code: tests`), order by what a reviewer would fix together rather than by source, and note any overlap in one line under the list. Splitting the list re-creates exactly the problem this mode exists to avoid.
+**One numbered list, whatever the sources, in both modes.** A queue that mixes review-agent findings with MR threads is the ordinary shape of **either** mode — Mode A merges them in Step 3 and Mode B in Step 1B — so do not split it into two lists. The user picks by number and should not have to think about provenance to do it. Tag each item's source inline instead (`— @griddy-bot, !965` vs `— review-code: tests`), order by what a reviewer would fix together rather than by source, and note any overlap in one line under the list. Splitting the list re-creates exactly the problem the merged queue exists to avoid.
 
 **Tag the items Step 3b posted with their thread link.** A finding that is now a live MR thread reads `— review-code: correctness, !965 thread` rather than as a chat-only finding. That is the user's confirmation it was persisted, and it tells them a reply to it will land on the MR rather than in the transcript.
 
@@ -284,7 +306,7 @@ Enter a number to address that comment, or "all" to work through them sequential
 
 **Under `--autonomous`, treat the selection as an implicit `all`.** Print the same numbered list — it is what makes the rest of the run readable afterwards — then start at item 1 and work through every item in order without waiting for anything. Do not re-order by how easy the items look; the order you built in Step 1B/Step 3 already groups the ones a reviewer would fix together.
 
-If there are **no unresolved threads** (Mode A), or neither a review output nor a carried-over MR thread anywhere in the conversation (Mode B), tell the user there's nothing to work through and stop. In Mode B, say which sources you checked — "no review output and no unaddressed MR threads in this conversation" — so an empty queue reads as a search that came up empty rather than a source you forgot to look at. **`--autonomous` does not relax this**: an empty queue ends the run, and there is nothing to ping about.
+**Stop only when every source came up empty, and name the sources you checked.** In Mode A that is the fetched threads *and* Step 3's conversation sweep; in Mode B it is the review output *and* any carried-over MR threads. Say which, either way — "no unresolved threads on !965 and no review output in this conversation" — so an empty queue reads as a search that came up empty rather than a source you forgot to look at. **An empty thread list is never on its own a reason to stop**, in either mode: that was the whole of the defect this queue was made a superset to fix. **`--autonomous` does not relax this**: a queue empty from every source ends the run, and there is nothing to ping about.
 
 ## Step 5: Load Full Context for the Selected Thread
 
