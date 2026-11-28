@@ -8,11 +8,11 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = (
-    "larrabeedylan_work_darwin",
-    "larrabeedylan_work_linux",
-    "larrabeedylan_home_darwin",
-)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+PROFILES = discover("skills")
 SCRIPT = "profiles/%s/.claude/skills/changes-diagram/scripts/build_changes_graph.py"
 
 RULES = """
@@ -47,6 +47,17 @@ the script run end to end over a throwaway git repo:
   --py-root                           still wins over the derivation
   --package                           still wins over the derived prefix
   a diff with no Python               mode=files, and no crash
+
+the profile list is derived, not written down
+
+  profile_discovery.discover("skills") answers it: a real directory under
+  profiles/ shipping its own .claude/skills, which is where the script under
+  test lives. a hardcoded roster keeps passing when a fourth profile arrives
+  and silently stops comparing it, which is the byte-identical assertion
+  quietly narrowing rather than failing.
+
+  zero discovered profiles is an error, and the discovered count and names go
+  in the passing line
 """
 
 
@@ -254,6 +265,10 @@ def main():
         print(RULES.strip())
         return 0
 
+    if not PROFILES:
+        print("check-py-root: %s" % vacuous("skills"))
+        return 1
+
     suite = Suite()
 
     reference = read(PROFILES[0])
@@ -280,7 +295,8 @@ def main():
     if suite.failures:
         print("check-py-root: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1
-    print("check-py-root: %d checks passed" % suite.checked)
+    print("check-py-root: %d checks passed over %d discovered profile(s): %s"
+          % (suite.checked, len(PROFILES), ", ".join(PROFILES)))
     return 0
 
 

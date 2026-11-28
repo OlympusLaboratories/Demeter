@@ -4,11 +4,9 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = [
-    'larrabeedylan_home_darwin',
-    'larrabeedylan_work_darwin',
-    'larrabeedylan_work_linux',
-]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
 
 SKILLS = ['fix-linear', 'fix-freeform']
 
@@ -140,6 +138,19 @@ why a separate checker at all
   fix-linear carried the technique while both carried the catalogue, so the two
   skills disagreed about whether it exists; that agreement is the one property
   nothing else pins.
+
+the profile list is derived, not written down
+
+  profile_discovery.discover('skills') answers it: a real directory under
+  profiles/ shipping its own .claude/skills, which is the capability this file
+  asserts about. a hardcoded list of three needs a human to remember it when a
+  fourth profile arrives, and until they do this checker keeps passing while
+  quietly not covering it - the roster failure this repo has already replaced
+  with discovery twice.
+
+  zero discovered profiles is an error, that being the one state in which every
+  assertion above passes vacuously, and the discovered count and names go in
+  the ok line so a narrowed set is visible rather than inferred
 """
 
 
@@ -182,10 +193,16 @@ def main():
         print(RULES, end='')
         return 0
 
+    profiles = discover('skills')
+    if not profiles:
+        print('1 problem(s):')
+        print('  %s' % vacuous('skills'))
+        return 1
+
     problems = []
     checked = 0
 
-    for profile in PROFILES:
+    for profile in profiles:
         for skill in SKILLS:
             label = f'{profile}/{skill}'
             lines = read_skill(problems, label, profile, skill)
@@ -253,8 +270,8 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {checked} skill copy(ies) across {len(PROFILES)} profiles, '
-          f'{len(SKILLS)} skill(s)')
+    print(f'ok: {checked} skill copy(ies) across {len(profiles)} discovered '
+          f'profile(s): {", ".join(profiles)}, {len(SKILLS)} skill(s)')
     return 0
 
 

@@ -9,11 +9,11 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = (
-    "larrabeedylan_work_darwin",
-    "larrabeedylan_work_linux",
-    "larrabeedylan_home_darwin",
-)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+PROFILES = discover("skills")
 TEMPLATE = "profiles/%s/.claude/skills/changes-diagram/assets/template.html"
 
 RULES = """
@@ -47,6 +47,18 @@ the view-math block, driven under node:
   clampZoom                           bounds how far out, and keeps the aspect
   clampZoom on an ordinary view       returns it untouched
   a zero-sized viewport               never yields a non-finite view
+
+the profile list is derived, not written down
+
+  profile_discovery.discover("skills") answers it: a real directory under
+  profiles/ shipping its own .claude/skills, where the template lives. the
+  byte-identical assertion is the reason this matters most here - a hardcoded
+  roster keeps passing when a fourth profile arrives and silently stops
+  comparing its copy, so the drift this file exists to catch walks straight
+  past it.
+
+  zero discovered profiles is an error, and the discovered count and names go
+  in the passing line
 """
 
 DRIVER = r"""
@@ -242,6 +254,10 @@ def main():
         print(RULES.strip())
         return 0
 
+    if not PROFILES:
+        print("check-diagram-template: %s" % vacuous("skills"))
+        return 1
+
     suite = Suite()
     reference = read(PROFILES[0])
     for profile in PROFILES[1:]:
@@ -300,7 +316,8 @@ def main():
     if suite.failures:
         print("check-diagram-template: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1
-    print("check-diagram-template: %d checks passed" % suite.checked)
+    print("check-diagram-template: %d checks passed over %d discovered "
+          "profile(s): %s" % (suite.checked, len(PROFILES), ", ".join(PROFILES)))
     return 0
 
 
