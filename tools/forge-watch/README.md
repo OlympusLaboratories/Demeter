@@ -33,6 +33,8 @@ every 60 seconds is stopped by the harness for producing too many events.
 | Line | When |
 | --- | --- |
 | `STATUS state=… merged=… review=… head=…` | first poll, and whenever any of those change |
+| `MERGE conflicting …` | the branch conflicts with its base, so no checks can arrive |
+| `MERGE behind …` | the base has moved and the forge requires an up-to-date branch |
 | `REVIEW decision=…` | a review verdict exists — `APPROVED`, `CHANGES_REQUESTED` |
 | `THREADS unresolved=N` | at least one unresolved review thread |
 | `CHECK <name> <conclusion>` | a check reaches a terminal conclusion |
@@ -47,11 +49,14 @@ It exits `0` on a terminal state and `1` when it gave up or `gh` is absent. A su
 `Monitor` filter:
 
 ```
-grep -E --line-buffered "TERMINAL|CHECKS |POLL ERROR|REVIEW |THREADS unresolved=[1-9]"
+grep -E --line-buffered "TERMINAL|CHECKS |MERGE |POLL ERROR|REVIEW |THREADS unresolved=[1-9]"
 ```
 
 `CHECKS ` is in that filter and not optional: it is how the run hears that CI settled, now
-that settling is not an exit.
+that settling is not an exit. `MERGE ` is there for the same reason and was added in the
+same change as the line itself — a new prefix the filter does not carry is a line the run
+is never woken by, which is a silent regression inside a fix for a silent failure.
+`tests/check-forge-watch.sh` reads the filter out of this file and requires all three.
 
 ## Checks settling is not a terminal state
 
@@ -90,6 +95,80 @@ lives until the merge calls `run-checklist.py reconcile` every poll, and a poll 
 nothing must not count as a write — otherwise the checklist's three-turn-end staleness gate
 can never accumulate for the rest of the run. `mark_outstanding()` owns that, and preserves
 the stop count and the spent hold together when nothing changed.
+
+## A conflict is reported, because otherwise it is an absence
+
+On GitHub a conflicted pull request gets **no checks at all**. A `pull_request` workflow runs
+against the merge commit at `refs/pull/<n>/merge`, and that commit cannot be created while
+the branch conflicts — so the conflict presents as an absence of output rather than as a
+failure, and the watch emitted
+
+```
+CHECKS none reported yet
+```
+
+for as long as it lasted. That is the same line a healthy pull request emits in the first
+few seconds after a push, so a permanent condition was reported in the words used for a
+transient one. OLY-280 is what that cost: a full 30-minute window emitting that line,
+expiring, being re-armed, and emitting it again. It was found by reading `pr-status` by
+hand, which is the step this tool exists to remove.
+
+So the query asks for `mergeable` and `mergeStateStatus`, and a conflict gets a line of its
+own naming **the consequence** rather than the state. `MERGEABLE=CONFLICTING` tells a run
+nothing it can act on; that no checks will ever arrive until the conflict is resolved is the
+part that changes what the run does next. A `BEHIND` branch gets its own line for the same
+reason — the forge will refuse the merge, which is a different consequence from a conflict
+and is invisible in every other line this tool emits.
+
+**It is reported and never terminal.** A conflict is resolvable and the watch has to still
+be running afterwards to see the checks that follow. A new terminal state here would
+reintroduce the OLY-260 defect from the other direction, which is why
+`tests/check-forge-watch.sh` asserts both halves: the line is emitted, and the watch reaches
+its poll budget with it.
+
+**It costs no extra request.** Both are fields on the pull request the one `gh api graphql`
+call per poll already fetches — the same argument that put `--checklist` on that call.
+
+### Why the forge's field and not `git merge-tree`
+
+`git merge-tree --write-tree` would classify the same conflict locally, for free, and would
+name the conflicting file, which the forge's field does not. It is still the wrong signal
+*here*, for two reasons.
+
+**This tool has no repository to run it in.** It takes `<owner> <repo> <pr-number>` and no
+path, and the section below requires a working directory the run cannot delete — explicitly
+not the worktree, since autopilot Step 10d reclaims that. A local git command would add a
+repository dependency to the one tool deliberately built without one.
+
+**The local check already runs where it is actionable.** autopilot Step 9 takes exactly that
+`merge-tree` reading under the merge claim, which is why the second sighting of this bug was
+caught at the merge gate rather than by the watch window. A second copy here buys nothing
+the first does not already cover, at the cost above.
+
+### Why this one enumerates the bad value
+
+The section below says terminal states are decided by the benign set and never the failing
+one. This line does the opposite — it tests for `CONFLICTING` — and that is correct rather
+than an exception to be tidied away later.
+
+The rule exists because `CheckConclusionState` is an **open** set GitHub extends: it already
+carried `STARTUP_FAILURE` when the first version of this tool shipped, so enumerating the
+values it knew left a value it did not reading as "still running" forever. `MergeableState`
+is closed and has three values — `MERGEABLE`, `CONFLICTING`, `UNKNOWN` — confirmed by
+introspecting the schema rather than from memory.
+
+And one of those three is **transient by design**. GitHub computes mergeability
+asynchronously, so `UNKNOWN` is the ordinary first answer after every push, and a merged
+pull request reads `UNKNOWN` too (measured). Treating the non-benign values as a conflict
+would therefore emit a false conflict line on almost every run — a report that fires on
+correct behaviour, which is the one thing worse here than a report that is missing.
+`UNKNOWN` and an empty field both say nothing, which leaves the watcher exactly as it was
+rather than making it wrong.
+
+`mergeStateStatus` is advisory for the same reason: it is only ever read to distinguish
+`BEHIND`, and the conflict line does not depend on it. Note that it needs **no**
+`merge-info-preview` accept header any more — it resolves on the plain query, measured, so
+the caution against depending on a preview field no longer applies to it.
 
 ## Why it uses only `gh`
 

@@ -19,7 +19,12 @@ forge-watch's terminal-state classification
   checks settling is reported, never terminal, while the request is still open
   the same conclusion on a new head is reported again
   so is a re-run that settles the same way on an unchanged head
-  the README's Monitor filter carries TERMINAL and CHECKS, and every
+  a conflicting branch is reported, naming that no checks will arrive
+  a conflict is NOT terminal: the watch runs on to its poll budget
+  a conflict is said once per head and again on a new one
+  a branch behind its base is reported, and says so rather than "conflicting"
+  MERGEABLE, UNKNOWN and an absent field all report nothing
+  the README's Monitor filter carries TERMINAL, CHECKS and MERGE, and every
       alternative in it is a prefix watch.sh still emits
   a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
 
@@ -47,6 +52,23 @@ assertion here: `say_once` keys on the head, so the same conclusion on a new hea
 is reported again. Keyed on the text alone, a check that failed, was fixed and
 failed again would have been silent -- a live watch reporting nothing, which is
 the one failure this tool exists to prevent.
+
+Why a conflict is reported and not terminal. OLY-280: the query asked nothing
+about mergeability, and on GitHub a conflicted pull request gets no checks at all
+-- the `pull_request` workflow runs against `refs/pull/<n>/merge`, which cannot be
+created while the branch conflicts. So the conflict presented as `CHECKS none
+reported yet`, which is the line a healthy request emits for its first few
+seconds, and a permanent condition was reported in the words used for a transient
+one. Both halves are asserted here, because a conflict that ended the watch would
+reintroduce OLY-260 from the other direction: a conflict is resolvable, and the
+watch has to survive it to see the checks that follow.
+
+Why UNKNOWN is silent. `MergeableState` is a closed three-value set and GitHub
+computes it asynchronously, so `UNKNOWN` is the ordinary first answer after a push
+and on a merged request. A watcher that read every non-benign value as a conflict
+would report one on almost every run, which is worse here than reporting none --
+so the test pins silence for `MERGEABLE`, for `UNKNOWN`, and for a response that
+carries no field at all.
 
 The stub replaces `gh` on PATH and prints the unit-separated lines the real
 `gh api graphql --jq` would produce, so the classification is tested without a
@@ -135,10 +157,15 @@ refute() {
   fi
 }
 
-PR_OPEN=$'PR\037OPEN\037false\037NONE\0370\037abc1234'
-PR_PUSHED=$'PR\037OPEN\037false\037NONE\0370\037def5678'
-PR_MERGED=$'PR\037MERGED\037true\037APPROVED\0370\037abc1234'
-PR_CLOSED=$'PR\037CLOSED\037false\037NONE\0370\037abc1234'
+PR_OPEN=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037MERGEABLE\037CLEAN'
+PR_PUSHED=$'PR\037OPEN\037false\037NONE\0370\037def5678\037MERGEABLE\037CLEAN'
+PR_MERGED=$'PR\037MERGED\037true\037APPROVED\0370\037abc1234\037UNKNOWN\037UNKNOWN'
+PR_CLOSED=$'PR\037CLOSED\037false\037NONE\0370\037abc1234\037UNKNOWN\037UNKNOWN'
+PR_CONFLICT=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037CONFLICTING\037DIRTY'
+PR_CONFLICT_PUSHED=$'PR\037OPEN\037false\037NONE\0370\037def5678\037CONFLICTING\037DIRTY'
+PR_BEHIND=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037MERGEABLE\037BEHIND'
+PR_UNKNOWN=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037UNKNOWN\037UNKNOWN'
+PR_NO_MERGE_FIELDS=$'PR\037OPEN\037false\037NONE\0370\037abc1234'
 
 echo "forge-watch terminal-state classification"
 echo
@@ -205,6 +232,45 @@ check "a merged pull request is terminal" "$out" "TERMINAL merged"
 out="$(run "$PR_OPEN")"
 check "no checks yet is reported, not assumed green" "$out" "CHECKS none reported yet"
 refute "no checks yet is not green" "$out" "complete and green"
+
+out="$(run "$PR_CONFLICT" 2)"
+check "a conflicting branch is reported" "$out" "MERGE conflicting with the base"
+check "and the line names the consequence" "$out" "no checks will arrive on this head"
+refute "a conflict is not terminal" "$out" "TERMINAL conflict"
+check "a conflict keeps the watch open" "$out" "poll budget reached after 2 poll(s)"
+check "the conflict sits beside the empty check list it explains" "$out" "CHECKS none reported yet"
+
+out="$(run "$PR_CONFLICT" 3)"
+[[ "$(grep -c 'MERGE conflicting' <<<"$out")" == "1" ]] \
+  && { printf '  ok   — a conflict is said once per head, not once per poll\n'; PASS=$((PASS + 1)); } \
+  || { printf '  fail — a conflict is said once per head, not once per poll\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
+out="$(run_twice "$PR_CONFLICT" "$PR_CONFLICT_PUSHED")"
+[[ "$(grep -c 'MERGE conflicting' <<<"$out")" == "2" ]] \
+  && { printf '  ok   — a conflict on a new head is reported again\n'; PASS=$((PASS + 1)); } \
+  || { printf '  fail — a conflict on a new head is reported again\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
+out="$(run "$PR_BEHIND" 2)"
+check "a branch behind its base is reported" "$out" "MERGE behind the base"
+check "and names its own consequence" "$out" "refuse the merge"
+refute "behind is not reported as a conflict" "$out" "MERGE conflicting"
+check "behind keeps the watch open too" "$out" "poll budget reached after 2 poll(s)"
+
+out="$(run "$PR_OPEN")"
+refute "a mergeable branch reports nothing" "$out" "MERGE "
+
+out="$(run "$PR_UNKNOWN")"
+refute "an UNKNOWN mergeability reports nothing" "$out" "MERGE "
+
+out="$(run "$PR_NO_MERGE_FIELDS")"
+refute "an absent mergeability field reports nothing" "$out" "MERGE "
+check "and the rest of the poll still works" "$out" "STATUS state=OPEN"
+
+out="$(run "$PR_MERGED")"
+refute "a merged request reports no mergeability" "$out" "MERGE "
+check "and is still terminal" "$out" "TERMINAL merged"
 
 out="$(STUB_FAIL=1 MAX_POLLS=9 SLEEP=0 PATH="$STUB_DIR:$PATH" "$WATCH" acme repo 7 2>&1)"
 check "a failed poll emits with stderr" "$out" "POLL ERROR gh exit=1 gh: stubbed failure"
@@ -277,7 +343,7 @@ else
   printf '  ok   — the README documents a Monitor filter\n'
   PASS=$((PASS + 1))
   EMITS="$(grep -oE 'say(_once)? "[A-Z]+' "$WATCH" | sed 's/.*"//' | sort -u)"
-  for want in TERMINAL CHECKS; do
+  for want in TERMINAL CHECKS MERGE; do
     if grep -qE "(^|\|)${want}" <<<"$FILTER"; then
       printf '  ok   — the filter carries %s\n' "$want"
       PASS=$((PASS + 1))
