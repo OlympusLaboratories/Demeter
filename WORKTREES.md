@@ -102,10 +102,22 @@ asked for, but the line says so and names `git reflog` — the commits survive t
 
 `f` (`freshen`) runs `wtclean --no-fetch -y` as its second-to-last step, so the ordinary
 "catch my branch up" command reclaims finished worktrees on its own and `git status` stays
-the last thing it prints. `--no-fetch` is deliberate: `update` has just fetched with
-`--prune`, which is what makes "gone" accurate, so a second fetch would only cost a round
-trip. It skips the worktree you are standing in, so running `f` inside a worktree never
-pulls the ground out from under your own shell.
+the last thing it prints. **Neither of those two is gated on the pull.** They are separated
+from the `update` chain by `;` rather than `&&`, because `git pull --rebase` refuses on any
+unstaged tracked change and used to take both down with it — and on this repo a dirty
+tracked file is the normal state, since `vscode/settings.json` is symlinked in and the
+editor writes UI changes back to it. So a refused pull now prints its error above a sweep
+that ran anyway, and only the default-branch catch-up is left for
+`git merge --ff-only origin/<default>`, which a dirty unrelated file does not block.
+
+`--no-fetch` is deliberate: `update` has just fetched with `--prune`, which is what makes
+"gone" accurate, so a second fetch would only cost a round trip. That fetch is the first
+thing in the chain and completes before the pull can refuse, so the refs the sweep reads
+are current even on the run where the pull failed — which is what makes decoupling safe
+rather than merely convenient. If the fetch itself fails, the sweep reads stale refs and
+`_wt_upstream_state` reports *not gone*, so it skips the worktree: it under-cleans, which
+is the harmless direction. It also skips the worktree you are standing in, so running `f`
+inside a worktree never pulls the ground out from under your own shell.
 
 ## Cleanup is yours
 
