@@ -66,8 +66,12 @@ run-checklist.py, checked over every profile copy:
                                               dependents and not an ordering rule
   template --merge / --merge absent           the basecheck item sits ahead of the
                                               merge, and ahead of the ready hand-over
-  tick merge/ready while basecheck is         exits non-zero, names basecheck, and
-    still pending                             leaves the items file untouched
+  tick apply/merge/ready while basecheck      exits non-zero, names basecheck, and
+    is still pending                          leaves the items file untouched
+  tick merge while basecheck is in-flight     exits non-zero too - a check that has
+                                              not answered has not cleared the gate
+  template --iac --merge                      the basecheck item sits ahead of the
+                                              apply, because the apply is the landing
   tick basecheck=done merge=in-flight         exits 0 in ONE command, and so does
                                               basecheck=skipped:<reason> when nothing
                                               landed on the base
@@ -312,8 +316,12 @@ def check_profile(suite, profile, work):
 
     applied = run(script, "template", "--iac", "--merge")
     suite.exits("%s template --iac --merge" % tag, 0, applied)
+    applied_ids = ids(applied.stdout)
     suite.ok("%s a merging run still carries the apply item" % tag,
-             "apply" in ids(applied.stdout), "got %s" % ids(applied.stdout))
+             "apply" in applied_ids, "got %s" % applied_ids)
+    suite.ok("%s the base check comes before the apply" % tag,
+             applied_ids.index("basecheck") < applied_ids.index("apply"),
+             "got %s" % applied_ids)
 
     bare = run(script, "template")
     suite.exits("%s template with no flags" % tag, 0, bare)
@@ -822,9 +830,31 @@ def check_basecheck_first(suite, tag, script, work, seed_text, stack_text):
 
     suite.exits("%s an item the base check does not gate still ticks" % tag, 0,
                 run(script, "tick", path, "pipeline=in-flight:CI"))
+
+    run(script, "tick", path, "basecheck=in-flight:reading both diffs")
+    held = run(script, "tick", path, "merge=done")
+    suite.ok("%s an in-flight base check does not clear the gate" % tag,
+             held.returncode != 0 and "basecheck" in held.stderr, held.stderr)
+    suite.ok("%s and the merge is still untouched" % tag,
+             load()["merge"]["state"] == "pending", load()["merge"]["state"])
+
     suite.exits("%s basecheck=done and the merge go in one command" % tag, 0,
                 run(script, "tick", path, "basecheck=done",
                     "merge=in-flight:the queue"))
+
+    infra = write(os.path.join(work, "base-iac.json"),
+                  run(script, "template", "--iac", "--merge",
+                      "--branch", "b").stdout)
+    run(script, "tick", infra, "plan=done")
+    for state in ("in-flight:Atlantis", "done"):
+        refused = run(script, "tick", infra, "apply=" + state)
+        suite.ok("%s the apply is gated by the base check too (%s)"
+                 % (tag, state.split(":")[0]),
+                 refused.returncode != 0 and "basecheck" in refused.stderr,
+                 refused.stderr)
+    suite.exits("%s clearing the base check releases the apply" % tag, 0,
+                run(script, "tick", infra, "basecheck=skipped:nothing landed",
+                    "apply=done"))
 
     empty = write(os.path.join(work, "base-empty.json"), seed_text)
     run(script, "tick", empty, "plan=done", "ledger=done")

@@ -141,21 +141,29 @@ the run checklist gate, checked over every profile copy:
     arm with every item done               drops the marker instead
     arm                                   leaves armed_at, thread and last_kind alone
 
-  the basecheck signal, which is local git like commit and implement, and so
-  promote-only for the same reason: a count it cannot read, or a count that is
-  not zero, is not evidence that anything was accounted for
+  basecheck is NOT derived, and this suite is the regression test for the one
+  time it was. the first draft derived it from a local commit count, which
+  reads ZERO on every freshly cut branch - so the watcher's first poll
+  recorded a permanent waiver (a skipped item is never revived) and the merge
+  gate was inert on every normal run. three more routes reached the same false
+  zero: an unfetched remote-tracking ref, a measurement that actually asked
+  whether the base is an ancestor, and the claim sequence's own step that
+  merges the base in and moves the merge-base back.
 
-    nothing landed on the base            discharges basecheck as skipped, with a
-                                          reason, because there is nothing to account
-                                          for and a silent pass records nothing
-    a sibling commit on the base          leaves basecheck pending - the run owes the
-                                          look, and only the run can do it
-    a sibling commit, basecheck done      never demotes it
-    a zero count, basecheck done          never demotes it either, which is the
-                                          only_when guard: demoting a real check into
-                                          a waiver is the opposite of promote-only
-    a deliberately skipped basecheck      keeps its own reason, never the derived one
-    an unreadable repository              derives nothing and still exits 0
+  so every assertion here is that reconcile LEAVES IT ALONE, and the fixture
+  is a clone with a real origin rather than a bare repo, because the
+  origin/<base> leg is the only one a real worktree ever takes
+
+    the fixture                           resolves origin/main, else the guard below
+                                          is tested against a ref that is not there
+    the watcher's first poll              leaves basecheck pending and reports no
+                                          change - this is the exact moment the old
+                                          derivation fired
+    a sibling landed and fetched          still leaves it pending, so no waiver can
+                                          precede the landing it would have waived
+    basecheck ticked done                 reconcile does not touch it
+    basecheck skipped deliberately        reconcile does not touch it, reason intact
+    a merged forge state                  does not revive it either
 """
 
 
@@ -1345,21 +1353,22 @@ def commit_on(root, branch, text):
     git(root, "checkout", "--quiet", "main")
 
 
+def clone_with_remote(origin, path):
+    git(os.path.dirname(path) or ".", "clone", "--quiet", origin, path)
+    git(path, "config", "user.email", "t@example.invalid")
+    git(path, "config", "user.name", "Test")
+    git(path, "checkout", "--quiet", "-b", "feature")
+    return path
+
+
 def check_basecheck_signal(suite, profile, work):
     tag = profile
     home = os.path.join(work, "home")
     os.makedirs(home, exist_ok=True)
     env = {"HOME": home, "CLAUDE_CODE_SESSION_ID": SESSION}
-    repo = build_repo(os.path.join(work, "repo"))
+    origin = build_repo(os.path.join(work, "origin"))
+    repo = clone_with_remote(origin, os.path.join(work, "clone"))
     items = os.path.join(work, "base.json")
-
-    def seed():
-        made = run_checklist(profile, work, [
-            "template", "--title", "T", "--repo", "R", "--branch", "feature",
-            "--branch-mode", "new", "--merge",
-        ], env)
-        with open(items, "w") as handle:
-            handle.write(made.stdout)
 
     def sync():
         return run_checklist(profile, work, [
@@ -1371,51 +1380,62 @@ def check_basecheck_signal(suite, profile, work):
         entry = [e for e in document["items"] if e["id"] == "basecheck"][0]
         return entry["state"], entry.get("note", "")
 
-    seed()
-    sync()
-    state, note = basecheck()
-    suite.ok("%s: nothing landed on the base discharges basecheck" % tag,
-             state == "skipped", basecheck())
-    suite.ok("%s: and the waiver carries a reason" % tag, bool(note), basecheck())
+    made = run_checklist(profile, work, [
+        "template", "--title", "T", "--repo", "R", "--branch", "feature",
+        "--branch-mode", "new", "--merge",
+    ], env)
+    with open(items, "w") as handle:
+        handle.write(made.stdout)
 
-    commit_on(repo, "feature", "work")
-    git(repo, "checkout", "--quiet", "main")
-    with open(os.path.join(repo, "sibling.txt"), "w") as handle:
-        handle.write("sibling\n")
+    suite.ok("%s: the clone has a real remote-tracking ref" % tag,
+             git(repo, "rev-parse", "--verify", "--quiet",
+                 "origin/main").returncode == 0,
+             "origin/main must resolve, or the derivation guard is untested")
+
+    first = sync()
+    suite.ok("%s: the first sync succeeds" % tag, first.returncode == 0,
+             first.stderr)
+    suite.ok("%s: the watcher's FIRST poll leaves basecheck pending" % tag,
+             basecheck() == ("pending", ""), basecheck())
+    suite.ok("%s: and does not report it as changed" % tag,
+             "basecheck" not in first.stdout, first.stdout)
+
+    with open(os.path.join(repo, "work.txt"), "w") as handle:
+        handle.write("work\n")
     git(repo, "add", "-A")
-    git(repo, "commit", "--quiet", "-m", "sibling")
+    git(repo, "commit", "--quiet", "-m", "work")
+    git(origin, "checkout", "--quiet", "main")
+    with open(os.path.join(origin, "sibling.txt"), "w") as handle:
+        handle.write("sibling\n")
+    git(origin, "add", "-A")
+    git(origin, "commit", "--quiet", "-m", "sibling")
+    git(repo, "fetch", "--quiet", "origin", "main")
 
-    seed()
-    sync()
-    suite.ok("%s: a sibling commit on the base leaves basecheck pending" % tag,
-             basecheck()[0] == "pending", basecheck())
+    second = sync()
+    suite.ok("%s: a landed sibling still leaves basecheck pending" % tag,
+             basecheck() == ("pending", ""), basecheck())
+    suite.ok("%s: so a first-poll waiver can never precede the landing" % tag,
+             "basecheck" not in second.stdout, second.stdout)
 
-    seed()
-    run_checklist(profile, work, ["tick", items, "plan=done", "ledger=done",
+    run_checklist(profile, work, ["tick", items, "plan=done",
                                   "basecheck=done"], env)
     sync()
-    suite.ok("%s: a sibling commit never demotes a done basecheck" % tag,
+    suite.ok("%s: reconcile does not touch a basecheck ticked done" % tag,
              basecheck()[0] == "done", basecheck())
 
-    git(repo, "reset", "--quiet", "--hard", "HEAD~1")
-    sync()
-    suite.ok("%s: nor does a zero count, which would make it a waiver" % tag,
-             basecheck()[0] == "done", basecheck())
-
-    seed()
-    run_checklist(profile, work, ["tick", items, "plan=done",
+    run_checklist(profile, work, ["tick", items,
                                   "basecheck=skipped:deliberate"], env)
     sync()
-    suite.ok("%s: a deliberately skipped basecheck keeps its own reason" % tag,
+    suite.ok("%s: nor one deliberately skipped, reason intact" % tag,
              basecheck() == ("skipped", "deliberate"), basecheck())
 
-    seed()
-    missing = run_checklist(profile, work, [
-        "reconcile", items, "--repo", os.path.join(work, "absent"),
-        "--default-branch", "main"], env)
-    suite.ok("%s: an unreadable repository derives no basecheck and still syncs" % tag,
-             missing.returncode == 0 and basecheck()[0] == "pending",
-             (missing.returncode, basecheck()))
+    merged = run_checklist(profile, work, [
+        "reconcile", items, "--repo", repo, "--default-branch", "main",
+        "--state", "merged", "--merged", "true"], env)
+    suite.ok("%s: a merged sync still succeeds" % tag, merged.returncode == 0,
+             merged.stderr)
+    suite.ok("%s: and never revives basecheck from the forge either" % tag,
+             basecheck() == ("skipped", "deliberate"), basecheck())
 
 
 def check_local_signals(suite, profile, work):

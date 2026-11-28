@@ -870,7 +870,9 @@ def _claimed_at(token, owner, repo, number, label):
 def cmd_pr_label_add(token, args):
     if len(args) < 4:
         sys.exit('Usage: github_api.py pr-label-add <owner> <repo> <pr_number> <label>\n'
-                 '       Creates the label when the repository does not carry it yet.')
+                 '       Creates the label when the repository does not carry it yet.\n'
+                 '       Reports no timestamp: the caller just applied it. Read another\n'
+                 '       holder timestamp with prs-with-label.')
     owner, repo, number, label = args[0], args[1], args[2], args[3]
     try:
         _ensure_label(token, owner, repo, label)
@@ -879,12 +881,7 @@ def cmd_pr_label_add(token, args):
     except urllib.error.HTTPError as err:
         emit({'error': http_error_message(err)})
         sys.exit(1)
-    emit({
-        'number': int(number),
-        'label': label,
-        'applied': True,
-        'claimed_at': _claimed_at(token, owner, repo, number, label),
-    })
+    emit({'number': int(number), 'label': label, 'applied': True})
 
 
 def cmd_pr_label_remove(token, args):

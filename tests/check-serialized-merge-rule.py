@@ -211,6 +211,13 @@ def check_base_section(problems, label, lines, start):
          'name the recorded waiver, so a pass is never silent')
     want(problems, label, 'base-check', section, r'basecheck=done',
          'name the tick that discharges it')
+    want(problems, label, 'base-check', section, r'[Nn]othing derives this for you',
+         'say outright that the item is not derived. the first draft derived it from '
+         'a local commit count, which reads zero on every freshly cut branch, so the '
+         'watcher first poll recorded a permanent waiver and the gate was inert')
+    want(problems, label, 'base-check', section, r'under the claim',
+         'say that a merging run reads again under the claim, since this early read '
+         'runs before the claim is held and can be overtaken')
     for row, what in ((r'^\|\s*Same file, 33 lines apart\s*\|', 'same-file-distant-lines'),
                       (r'^\|\s*Different files\b[^|]*\|', 'cross-file')):
         found = [line for line in section.split('\n') if re.match(row, line, re.I)]
@@ -261,6 +268,23 @@ def check_claim_section(problems, label, lines, start):
          'name the timestamp a stale claim is judged by')
     want(problems, label, 'claim', section, r'overrid',
          'say that a stale claim is overridden rather than waited on')
+    want(problems, label, 'claim', section, r'three hours',
+         'name a TTL that exceeds the longest legitimate hold. the sequence holds '
+         'the claim across a whole pipeline, so a one-hour threshold overrode live '
+         'holders and let two runs merge at once')
+    want(problems, label, 'claim', section, r'[Nn]ever override on the age alone',
+         'refuse to override on age alone, since the age is not evidence the holder '
+         'is dead')
+    want(problems, label, 'claim', section, r'green pipeline is not consent',
+         'require the verdict to be re-read after the push this sequence makes, in '
+         'its own words rather than by citing the subsection above - that citation '
+         'survives deleting the obligation, which is how this was measured')
+    want(problems, label, 'claim', section, r'[Rr]e-read the claim',
+         'require the claim to be re-read before the merge call, since the wait in '
+         'front of it is long enough for another run to have overridden it')
+    want(problems, label, 'claim', section, r'cannot see the tie',
+         'state that the base check cannot see a simultaneous claim. it catches a '
+         'sibling that already landed, and in a tie neither run has pushed')
     direct = [line for line in section.split('\n')
               if 'claim was taken' in line and 'directly' in line]
     if not direct:
@@ -304,6 +328,46 @@ def check_order(problems, label, lines, base_at, claim_at):
             f'held run would take a merge claim it never releases')
 
 
+def check_seam(problems, profile):
+    label = f'{profile}/scripts/skill-env.sh'
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts',
+                        'skill-env.sh')
+    lines = read_lines(problems, label, path)
+    if lines is None:
+        return 0
+    declared = [line for line in lines
+                if re.match(r'\s*"merge_claim_label"\s*:', line)]
+    if len(declared) != 1:
+        problems.append(f'{label}: {len(declared)} merge_claim_label defaults; '
+                        f'expected exactly 1. this key is the seam the whole '
+                        f'feature turns on, and check-transform.py exempts this '
+                        f'file, so nothing else compares it across profiles')
+        return 0
+    value = re.search(r':\s*"([^"]*)"', declared[0])
+    if value is None:
+        problems.append(f'{label}: merge_claim_label is not a string literal, so '
+                        f'the absent case cannot be expressed: {declared[0].strip()}')
+        return 0
+    forge = [line for line in lines if re.match(r'\s*"forge"\s*:', line)]
+    if len(forge) != 1:
+        problems.append(f'{label}: {len(forge)} forge defaults; expected exactly 1')
+        return 0
+    github = '"github"' in forge[0]
+    claimed = bool(value.group(1).strip())
+    if github and not claimed:
+        problems.append(
+            f'{label}: forge is github and merge_claim_label is empty, so nothing '
+            f'serializes the merge there. GitHub has no merge queue on this plan '
+            f'and auto-merge is off, so an empty value means parallel runs land on '
+            f'bases their pipelines never evaluated')
+    if not github and claimed:
+        problems.append(
+            f'{label}: forge is not github and merge_claim_label is set, so the run '
+            f'takes a claim on a forge whose merge trains already serialize the '
+            f'merge - two mechanisms for one property')
+    return 1
+
+
 def discover_profiles():
     root = os.path.join(REPO, 'profiles')
     found = []
@@ -345,6 +409,7 @@ def main():
         checked += check_base_section(problems, label, lines, base_at)
         checked += check_claim_section(problems, label, lines, claim_at)
         check_order(problems, label, lines, base_at, claim_at)
+        checked += check_seam(problems, profile)
 
     if problems:
         print(f'{len(problems)} problem(s):')

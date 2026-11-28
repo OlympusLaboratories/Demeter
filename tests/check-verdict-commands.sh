@@ -21,16 +21,23 @@ REQUIRED=(
   dismiss-review
   request-review
   rerun-workflow
+  pr-label-add
+  pr-label-remove
+  prs-with-label
 )
 
 if [[ "${1:-}" == "rules" ]]; then
   cat <<'RULES'
-the subcommands autopilot needs to clear a blocking review verdict:
+the subcommands autopilot needs to clear a blocking review verdict, and to
+serialize its merge against the other runs sharing the repository:
 
   pr-review-list   <owner> <repo> <pr_number>
   dismiss-review   <owner> <repo> <pr_number> <review_id> [message]
   request-review   <owner> <repo> <pr_number> <reviewer>
   rerun-workflow   <owner> <repo> <run_id>
+  pr-label-add     <owner> <repo> <pr_number> <label>
+  pr-label-remove  <owner> <repo> <pr_number> <label>
+  prs-with-label   <owner> <repo> <label>
 
 checked for each one:
 
@@ -44,6 +51,14 @@ human to press a button, which is the one outcome an unattended run must never
 produce. pr-review-list is separate from pr-reviews because a reviewer can block
 with an empty-bodied review and pr-reviews drops those by design -- leaving the
 block visible only as review_decision on the status call.
+
+The three label subcommands are the merge claim's whole implementation, and the
+argument guard matters most on pr-label-remove: Step 9 releases the claim on the
+way out of a failure as well as on success, so a release that exits non-zero on
+its second call would turn a defensive release into a failed run. That the
+second call reports released rather than failing is a property of the forge
+response (a 404 on an absent label) and is verified against the live API, not
+here -- what this pins is the guard in front of it.
 RULES
   exit 0
 fi

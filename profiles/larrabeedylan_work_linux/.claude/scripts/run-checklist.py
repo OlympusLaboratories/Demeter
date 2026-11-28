@@ -21,7 +21,7 @@ GATE_STARTED = ("in-flight", "done")
 LEDGER_ITEM = "ledger"
 LEDGER_DEPENDENT = ("merge", "ready")
 BASECHECK_ITEM = "basecheck"
-BASECHECK_DEPENDENT = ("merge", "ready")
+BASECHECK_DEPENDENT = ("apply", "merge", "ready")
 ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "note",
                "link", "stage")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
@@ -109,6 +109,9 @@ def request_items(options, branch, suffix, belongs_to):
         items.append(member("review", "Review the diff with the swarm",
                             "review-code", branch))
     items.append(member("threads", "Clear every review thread", "fix-feedback", request))
+    items.append(member("basecheck",
+                        "Account for every change that landed on the base since this "
+                        "branch was cut", "autopilot", branch))
     if options.iac and options.merge:
         items.append(member("apply", "Apply the infrastructure plan before the merge",
                             "autopilot", request))
@@ -117,9 +120,6 @@ def request_items(options, branch, suffix, belongs_to):
                             "changes-diagram", request))
     items.append(member("ledger", "Publish the decision record in the description",
                         "autopilot", request))
-    items.append(member("basecheck",
-                        "Account for every change that landed on the base since this "
-                        "branch was cut", "autopilot", branch))
     if options.merge:
         items.append(member("merge", "Merge %s" % request, "autopilot", request))
     elif options.iac:
@@ -1090,7 +1090,7 @@ def apply_ticks(document, ticks):
 
 
 OBSERVABLE = ("arm", "open", "implement", "commit", "describe",
-              "pipeline", "threads", "ledger", "basecheck", "merge")
+              "pipeline", "threads", "ledger", "merge")
 
 LEDGER_MARK = "Relevant Decisions"
 
@@ -1126,21 +1126,6 @@ def branch_commits(repo, branch, base):
     return None
 
 
-def base_landed(repo, branch, base):
-    if not (repo and branch):
-        return None
-    for ref in ("origin/%s" % base, base):
-        if git_out(repo, "rev-parse", "--verify", "--quiet", ref) is None:
-            continue
-        fork = git_out(repo, "merge-base", branch, ref)
-        if not fork:
-            continue
-        count = git_out(repo, "rev-list", "--count", "%s..%s" % (fork, ref))
-        if count is not None and count.isdigit():
-            return int(count)
-    return None
-
-
 def session_armed():
     ident = session_id()
     if not ident:
@@ -1168,11 +1153,6 @@ def observed_local(repo, branch, base, body, armed):
     commits = branch_commits(repo, branch, base)
     discharged("commit", bool(commits))
     discharged("implement", bool(commits))
-
-    if base_landed(repo, branch, base) == 0:
-        ticks["basecheck"] = ("skipped",
-                              "nothing landed on %s since this branch was cut" % base,
-                              "pending")
 
     if body is not None:
         prose = "\n".join(line for line in body.splitlines()
@@ -1465,7 +1445,7 @@ what it guarantees, and what each one is written against:
   a page listing the record after the merge describes an order the run no
   longer follows - the same reason the diagram item sits where it does
 
-  tick refuses to put merge or ready in flight or done while the paired
+  tick refuses to put apply, merge or ready in flight or done while the paired
   basecheck item is still pending, because a branch that went green against a
   base it no longer lands on was never tested against the tree it will land
   on. git does not close this: merge-tree reports a conflict for same-line and
@@ -1477,16 +1457,29 @@ what it guarantees, and what each one is written against:
   commit that landed since the branch was cut has been accounted for, or
   basecheck=skipped:<reason> when nothing landed. it is paired by SUFFIX for
   the ledger's reason - a stack's merge@2 answers to basecheck@2 and never to
-  another member's, each member landing on its own base - and it sits ahead of
-  merge and ready in the seeded order for the ledger's reason too
+  another member's, each member landing on its own base
 
-  reconcile derives basecheck only when the count is ZERO, and only over a
-  pending item. zero is the one state local git can settle on its own: nothing
-  landed, so there is nothing to account for. a non-zero count is not evidence
-  of anything having been accounted for, so it writes nothing and the item
-  stays owed. the only_when guard is what stops a zero count overwriting a
-  basecheck somebody already ticked done - that would demote a real check into
-  a waiver, which is the opposite of promote-only
+  apply is in that set because on an infrastructure run the apply IS the
+  landing: it mutates real resources at a step before the merge, so a gate
+  that caught only the merge would fire after the infrastructure had already
+  moved. basecheck therefore sits ahead of apply in the seeded order, not just
+  ahead of merge - a page listing a gate after the thing it gates describes an
+  order the run cannot follow
+
+  basecheck is NOT derived, and that is the one thing about it worth writing
+  down, because the obvious reading is that it should be. the trigger looks
+  like pure local git, which is one of reconcile's four sources - but what git
+  reports is a COUNT, and the count's meaning depends entirely on when it was
+  read and whether the ref was fresh. reconcile controls neither. a branch cut
+  from a freshly fetched base reads zero at the start of every run, so a
+  derived waiver recorded on the watcher's first poll is both permanent (a
+  skipped item is never revived) and false by the time the merge comes round;
+  an unfetched origin ref reads zero whatever has landed; and merging the base
+  in - which the merge sequence itself prescribes - moves the merge-base and
+  returns the count to zero with the item still owed. all four were
+  reproduced. so this joins plan, review, apply, verify and close as an item
+  only the run can discharge, for the reason those have: a signal that is not
+  solid is worse derived than left manual
 
   tick clears waiting_on when an item leaves in-flight, so a finished item
   cannot keep advertising a blocker that is gone
@@ -1657,16 +1650,17 @@ what it guarantees, and what each one is written against:
 
     from the forge      open, pipeline, threads, merge
     from local git      commit, implement - a commit on the branch that is not
-                        on the default branch; basecheck - nothing landed on
-                        the base since the branch was cut
+                        on the default branch
     from the body       describe (prose beyond the checklist link), ledger (the
                         decision fold)
     from session state  arm (armed_at is present)
 
-  reconcile never touches plan, review, apply, verify or close - no signal for
-  those is solid, and deriving one badly is worse than leaving it manual. apply
-  is also seeded only on a merging run, so on --merge false there is no item to
-  derive
+  reconcile never touches plan, review, basecheck, apply, verify or close - no
+  signal for those is solid, and deriving one badly is worse than leaving it
+  manual. apply is also seeded only on a merging run, so on --merge false there
+  is no item to derive. basecheck looks like the exception and is not: the
+  count git reports is observable, the moment it was taken is not, and a zero
+  read at the start of a run becomes a permanent false waiver by the merge
 
   every local signal only ever promotes: it ticks an item done when it can see
   the obligation discharged, and says nothing when it cannot. absence is not
