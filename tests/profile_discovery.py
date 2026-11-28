@@ -10,9 +10,13 @@ CAPABILITIES = ('skills', 'hooks', 'scripts')
 
 RULES = """profile_discovery.py - the one owner of "which profiles are real".
 
-  discover(capability) returns the sorted names of every real directory under
-  profiles/ that ships its own .claude/<capability>, where capability is one of
-  skills, hooks or scripts.
+  discover(*capabilities) returns the sorted names of every real directory
+  under profiles/ that ships its own .claude/<capability> for EVERY capability
+  given, each one of skills, hooks or scripts.
+
+  names() returns every profile directory under profiles/, whatever it ships.
+  That is the set no checker may write down, and it is what
+  check-profile-literals.py greps for.
 
 what it is written against:
 
@@ -34,14 +38,23 @@ what it is written against:
   checker driving the notification hook must not be skipped by a profile's
   missing skill directory, and vice versa.
 
+  SEVERAL capabilities are accepted because a checker may drive more than one
+  artefact. check-checklist-gate.py asserts about the Stop hook AND the writer
+  script that shares the marker file with it, so discovering on hooks alone
+  admitted a profile owning hooks without scripts and then died on a path that
+  does not exist. the filter must name everything the checker drives.
+
   it deliberately does NOT key on the asserted file itself. every caller fails
   when a listed artefact is missing, and keying discovery on that same file
   would turn the failure into a silent skip - the roster defect arriving by the
   back door.
 
-  a symlinked profile directory is skipped, and so is a symlinked capability
-  directory. os.path.isdir resolves through both, which is how an earlier
-  checker reported four profiles where the repo has three real copies.
+  EVERY segment is link-checked: the profile directory, the .claude directory
+  inside it, and .claude/<capability>. os.path.isdir resolves through all
+  three, which is how an earlier checker reported four profiles where the repo
+  has three real copies - and the middle segment was uncovered until a review
+  found it, so a profile laid out as a real directory holding one
+  .claude symlink counted as owning real copies of everything.
 
 why it is declared in run-all.sh HELPERS
 
@@ -51,30 +64,54 @@ why it is declared in run-all.sh HELPERS
   a bare invocation of this file prints what it discovers and exits 1, naming
   itself a helper: forgetting the declaration is loud rather than silent.
   `rules` and `list` are the read-only forms and exit 0.
+
+  check-profile-discovery.py is what pins the behaviour above. eleven checkers
+  trust this file to answer which profiles are real, and nothing asserted what
+  it returned until that checker existed - so deleting a link guard left all
+  eleven green while the set they covered silently changed.
 """
 
 
-def discover(capability):
-    if capability not in CAPABILITIES:
-        raise ValueError(
-            'unknown capability %r; expected one of %s'
-            % (capability, ', '.join(CAPABILITIES)))
+def names():
+    root = os.path.join(REPO, 'profiles')
+    return sorted(name for name in os.listdir(root)
+                  if not name.startswith('.')
+                  and name != '__pycache__'
+                  and os.path.isdir(os.path.join(root, name)))
+
+
+def owns(base, capability):
+    owned = os.path.join(base, capability)
+    return not os.path.islink(owned) and os.path.isdir(owned)
+
+
+def discover(*capabilities):
+    if not capabilities:
+        raise ValueError('discover() needs at least one capability; expected '
+                         'some of %s' % ', '.join(CAPABILITIES))
+    for capability in capabilities:
+        if capability not in CAPABILITIES:
+            raise ValueError(
+                'unknown capability %r; expected one of %s'
+                % (capability, ', '.join(CAPABILITIES)))
     root = os.path.join(REPO, 'profiles')
     found = []
     for name in sorted(os.listdir(root)):
         path = os.path.join(root, name)
         if os.path.islink(path) or not os.path.isdir(path):
             continue
-        owned = os.path.join(path, '.claude', capability)
-        if os.path.islink(owned) or not os.path.isdir(owned):
+        base = os.path.join(path, '.claude')
+        if os.path.islink(base) or not os.path.isdir(base):
             continue
-        found.append(name)
+        if all(owns(base, capability) for capability in capabilities):
+            found.append(name)
     return found
 
 
-def vacuous(capability):
-    return ('no profile under profiles/ ships its own .claude/%s, so every '
-            'assertion would pass vacuously' % capability)
+def vacuous(*capabilities):
+    return ('no profile under profiles/ ships its own %s, so every assertion '
+            'would pass vacuously'
+            % ' and '.join('.claude/%s' % one for one in capabilities))
 
 
 def report():
@@ -82,6 +119,9 @@ def report():
         found = discover(capability)
         print('  %-8s %d: %s' % (capability, len(found),
                                  ', '.join(found) if found else '(none)'))
+    every = names()
+    print('  %-8s %d: %s' % ('names', len(every),
+                             ', '.join(every) if every else '(none)'))
 
 
 def main(argv):

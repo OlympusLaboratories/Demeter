@@ -244,6 +244,14 @@ def read(profile):
         return handle.read()
 
 
+def readable(suite, profile):
+    path = os.path.join(REPO, TEMPLATE % profile)
+    present = os.path.isfile(path)
+    suite.ok("%s ships changes-diagram/assets/template.html" % profile,
+             present, path)
+    return present
+
+
 def view_math(page):
     found = re.findall(r'<script id="view-math">(.*?)</script>', page, re.S)
     return found
@@ -259,9 +267,16 @@ def main():
         return 1
 
     suite = Suite()
-    reference = read(PROFILES[0])
-    for profile in PROFILES[1:]:
-        suite.ok("%s is byte-identical to %s" % (profile, PROFILES[0]),
+    present = [profile for profile in PROFILES if readable(suite, profile)]
+    if not present:
+        print("check-diagram-template: no discovered profile ships "
+              "changes-diagram/assets/template.html, so every assertion below "
+              "would pass vacuously")
+        return 1
+
+    reference = read(present[0])
+    for profile in present[1:]:
+        suite.ok("%s is byte-identical to %s" % (profile, present[0]),
                  read(profile) == reference, "sizes %d and %d" % (len(read(profile)), len(reference)))
 
     page = reference.decode()

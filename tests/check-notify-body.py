@@ -248,6 +248,10 @@ CASES = (
 
 
 def run(profile):
+    path = os.path.join(REPO, "profiles", profile, ".claude", "hooks", "notify.py")
+    if not os.path.isfile(path):
+        return ["  ships no .claude/hooks/notify.py\n      %s" % path]
+
     failures = []
     for label, case in CASES:
         module = load(profile)

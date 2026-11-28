@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, vacuous
 
-PROFILES = discover("hooks")
+PROFILES = discover("hooks", "scripts")
 
 SESSION = "77777777-8888-9999-aaaa-bbbbbbbbbbbb"
 PAGE = "https://artifacts.example.dev/run123"
@@ -143,11 +143,16 @@ the run checklist gate, checked over every profile copy:
 
 the profile list is derived, not written down
 
-  profile_discovery.discover("hooks") answers it: every real directory under
-  profiles/ shipping its own .claude/hooks, which is the capability this file
-  drives. a hardcoded roster keeps passing when a fourth profile arrives and
-  silently stops covering it. zero discovered profiles is an error, and the
-  discovered count and names go in the passing line
+  profile_discovery.discover("hooks", "scripts") answers it: every real
+  directory under profiles/ shipping its own .claude/hooks AND its own
+  .claude/scripts. BOTH are named because this file drives both - the Stop
+  hook, and the writer script that shares the marker file with it - so
+  discovering on hooks alone admitted a profile owning hooks without scripts
+  and then died on a path that does not exist.
+
+  a hardcoded roster keeps passing when a fourth profile arrives and silently
+  stops covering it. zero discovered profiles is an error, and the discovered
+  count and names go in the passing line
 """
 
 
@@ -1546,7 +1551,7 @@ def main():
         return 0
 
     if not PROFILES:
-        print("checklist gate: %s" % vacuous("hooks"))
+        print("checklist gate: %s" % vacuous("hooks", "scripts"))
         return 1
 
     suite = Suite()
