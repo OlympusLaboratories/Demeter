@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin the worktree regions in every profile rc: identical, and freshen's sweep ungated."""
+"""Pin the worktree regions in every profile rc: identical, sweep ungated, catch-up gated."""
 
 import os
 import re
@@ -91,7 +91,13 @@ STAGES = (
     ('git status', 'the closing status'),
 )
 
-RULES = """check-worktree-rcs.py - one worktree block, and freshen's sweep ungated.
+CATCH_UP = 'merge --ff-only'
+GATE_TOKENS = (
+    ('rev-parse', 'where HEAD actually stands'),
+    ('DEFAULT_BRANCH', 'the branch it has to equal'),
+)
+
+RULES = """check-worktree-rcs.py - one worktree block, sweep ungated, catch-up gated.
 
 what it checks:
 
@@ -108,6 +114,16 @@ what it checks:
     the status is not gated                 `;` and never `&&` before git
                                             status, so the dirty file is
                                             reported even when the pull refused
+    the catch-up has a failure branch       a `||`, and after `git rebase`, so
+                                            it is the failure branch of the
+                                            whole pull chain
+    that branch does the catch-up           it names `merge --ff-only`, the one
+                                            command that advances the default
+                                            branch over a dirty tree
+    and the catch-up is gated               that branch also names `rev-parse`
+                                            and `DEFAULT_BRANCH`, so it fires
+                                            only where a fast-forward is the
+                                            operation asked for
     the alias is byte-identical everywhere  nothing else in the repo compares
                                             the copies
     four named regions are byte-identical   each located by its own anchors,
@@ -161,6 +177,20 @@ what it is written against:
   and the decoupled shape reports `1 worktree(s) removed` with the user's dirty
   file untouched.
 
+  decoupling fixed the sweep and left the pull, so the default branch still did
+  not move on a dirty checkout - and on this box the pull is the deploy, since
+  ~/.claude/skills/<name> are symlinks into the clone and a merged skill change
+  is live only once the working tree holds it. the `||` branch is the fix, and
+  the gate is why it is three assertions rather than one: freshen is documented
+  as runnable from inside a worktree, where update rebases the current feature
+  branch and a fast-forward to the default branch is not a fast-forward at all.
+  ungated, the fallback prints `Not possible to fast-forward` on every dirty
+  worktree run - a gate that fires on correct behaviour is a gate people
+  switch off. gating on the branch rather than on standing in the main checkout
+  also declines the two cases a toplevel comparison gets wrong: the main
+  checkout sitting on a feature branch, and a conflicted rebase, which detaches
+  HEAD and would otherwise be handed a merge mid-rebase.
+
 why a checker is owed
 
   four files define this alias, not the two the ticket's scope named: two
@@ -182,6 +212,18 @@ why the separators are asserted and not the whole alias
   how a defence ends up forbidding the feature instead of the attack. what the
   ticket is about is the separator before the sweep, so that is what is pinned
   by name, with byte-identity across copies carrying the rest.
+
+  the catch-up assertions follow that rule and stop where it stops. the gate is
+  asserted as `rev-parse` and `DEFAULT_BRANCH` appearing in the `||` branch,
+  never as a spelling of the test, so `[ ... ]` may become `test`, or
+  `--abbrev-ref HEAD` may become `--symbolic-full-name`, without this file
+  objecting. what that cannot catch is a gate written backwards, which no text
+  assertion can tell from a correct one. a driven harness would, and it is
+  deliberately not built: it means standing up a throwaway git repository on
+  every suite run, and an inverted gate is loud on the first invocation where
+  an identical deletion across all four copies is silent forever. byte-identity
+  is what covers an edit landing in three of four; these three cover all four
+  losing the fallback together.
 
 why four named regions and not one wide span
 
@@ -402,6 +444,34 @@ def main():
                     f'{where}:{line}: want `;` before `{stage}`, found '
                     f'{separator!r}')
 
+        if '||' not in body:
+            problems.append(
+                f'{where}:{line}: the alias has no `||` branch, so a refused '
+                f'pull leaves the default branch behind - the sweep runs and '
+                f'the branch never moves, which is what the catch-up fallback '
+                f'is for')
+        else:
+            fallback = body.split('||', 1)[1]
+            if 'git rebase' in body and body.index('||') < body.index('git rebase'):
+                problems.append(
+                    f'{where}:{line}: the `||` comes before `git rebase`, so '
+                    f'the fallback is not the failure branch of the whole pull '
+                    f'chain and a refused rebase reaches nothing')
+            if CATCH_UP not in fallback:
+                problems.append(
+                    f'{where}:{line}: the `||` branch does not name '
+                    f'{CATCH_UP!r}. a rebase and a `pull --rebase` both refuse '
+                    f'on an unstaged tracked change, so only a fast-forward '
+                    f'merge advances the default branch over a dirty tree')
+            for token, label in GATE_TOKENS:
+                if token not in fallback:
+                    problems.append(
+                        f'{where}:{line}: the `||` branch does not name '
+                        f'{token!r} ({label}), so the catch-up is ungated. run '
+                        f'from a worktree on a feature branch it would attempt '
+                        f'a fast-forward that is not one, and print `Not '
+                        f'possible to fast-forward` on every dirty run')
+
     report_divergence(
         problems, '`alias freshen=` line(s)',
         {where: text for where, _line, text in found})
@@ -421,7 +491,8 @@ def main():
         for region in REGIONS if regions[region[0]])
     print(f'ok: {len(found)} identical copy(ies) of `alias freshen=` across '
           f'{searched} profile(s), each reaching wtclean and git status '
-          f'whatever the pull did, over {len(REGIONS)} identical region(s) - '
+          f'whatever the pull did and each falling back to a gated '
+          f'`{CATCH_UP}`, over {len(REGIONS)} identical region(s) - '
           f'{sizes}')
     return 0
 
