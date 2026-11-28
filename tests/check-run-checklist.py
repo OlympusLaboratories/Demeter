@@ -11,11 +11,11 @@ import tempfile
 import threading
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = (
-    "larrabeedylan_work_darwin",
-    "larrabeedylan_work_linux",
-    "larrabeedylan_home_darwin",
-)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+PROFILES = discover("scripts")
 
 RULES = """
 run-checklist.py, checked over every profile copy:
@@ -136,6 +136,12 @@ A read that stops at the wrapper finds no checklist block and reports a page wit
 items, so following the iframe is what makes re-reading the artifact work at all - and the
 raw host is discovered from that wrapper rather than hardcoded, because it differs per
 machine.
+
+The profile list is derived, not written down: profile_discovery.discover("scripts")
+returns every real directory under profiles/ shipping its own .claude/scripts, which is
+where the script under test lives. A hardcoded roster keeps passing when a fourth profile
+arrives and silently stops covering it. Zero discovered profiles is an error, and the
+discovered count and names go in the passing line.
 """
 
 
@@ -1080,6 +1086,10 @@ def main():
         print(RULES.strip())
         return 0
 
+    if not PROFILES:
+        print("run-checklist: %s" % vacuous("scripts"))
+        return 1
+
     global SANDBOX_HOME
     suite = Suite()
     for profile in PROFILES:
@@ -1096,7 +1106,8 @@ def main():
     if suite.failures:
         print("run-checklist: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1
-    print("run-checklist: %d checks passed" % suite.checked)
+    print("run-checklist: %d checks passed over %d discovered profile(s): %s"
+          % (suite.checked, len(PROFILES), ", ".join(PROFILES)))
     return 0
 
 

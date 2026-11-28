@@ -8,12 +8,13 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = (
-    "larrabeedylan_work_darwin",
-    "larrabeedylan_work_linux",
-    "larrabeedylan_home_darwin",
-)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+PROFILES = discover("skills")
 SCRIPT = "profiles/%s/.claude/skills/changes-diagram/scripts/build_changes_graph.py"
+SCRIPT_PROFILE = None
 
 RULES = """
 changes-diagram's py_root derivation, which decides whether a Python branch is
@@ -47,6 +48,17 @@ the script run end to end over a throwaway git repo:
   --py-root                           still wins over the derivation
   --package                           still wins over the derived prefix
   a diff with no Python               mode=files, and no crash
+
+the profile list is derived, not written down
+
+  profile_discovery.discover("skills") answers it: a real directory under
+  profiles/ shipping its own .claude/skills, which is where the script under
+  test lives. a hardcoded roster keeps passing when a fourth profile arrives
+  and silently stops comparing it, which is the byte-identical assertion
+  quietly narrowing rather than failing.
+
+  zero discovered profiles is an error, and the discovered count and names go
+  in the passing line
 """
 
 
@@ -75,6 +87,14 @@ def load(profile):
 def read(profile):
     with open(os.path.join(REPO, SCRIPT % profile), "rb") as handle:
         return handle.read()
+
+
+def readable(suite, profile):
+    path = os.path.join(REPO, SCRIPT % profile)
+    present = os.path.isfile(path)
+    suite.ok("%s ships changes-diagram/scripts/build_changes_graph.py"
+             % profile, present, path)
+    return present
 
 
 def write(path, text):
@@ -174,7 +194,7 @@ def unit_checks(suite, module, root):
 
 
 def build(root, out, *extra):
-    script = os.path.join(REPO, SCRIPT % PROFILES[0])
+    script = os.path.join(REPO, SCRIPT % SCRIPT_PROFILE)
     proc = subprocess.run(
         [sys.executable, script, root, "HEAD~1", out, *extra],
         capture_output=True,
@@ -254,17 +274,31 @@ def main():
         print(RULES.strip())
         return 0
 
+    if not PROFILES:
+        print("check-py-root: %s" % vacuous("skills"))
+        return 1
+
+    global SCRIPT_PROFILE
     suite = Suite()
 
-    reference = read(PROFILES[0])
-    for profile in PROFILES[1:]:
+    present = [profile for profile in PROFILES if readable(suite, profile)]
+    if not present:
+        print("check-py-root: no discovered profile ships "
+              "changes-diagram/scripts/build_changes_graph.py, so every "
+              "assertion below would pass vacuously")
+        return 1
+
+    SCRIPT_PROFILE = present[0]
+
+    reference = read(present[0])
+    for profile in present[1:]:
         suite.ok(
-            "%s is byte-identical to %s" % (profile, PROFILES[0]),
+            "%s is byte-identical to %s" % (profile, present[0]),
             read(profile) == reference,
             "sizes %d and %d" % (len(read(profile)), len(reference)),
         )
 
-    module = load(PROFILES[0])
+    module = load(present[0])
     for name in ("detect_py_root", "layout_py_root", "package_root", "changed_py_root"):
         suite.ok("%s exists" % name, hasattr(module, name))
     if suite.failures:
@@ -280,7 +314,8 @@ def main():
     if suite.failures:
         print("check-py-root: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1
-    print("check-py-root: %d checks passed" % suite.checked)
+    print("check-py-root: %d checks passed over %d discovered profile(s): %s"
+          % (suite.checked, len(PROFILES), ", ".join(PROFILES)))
     return 0
 
 
