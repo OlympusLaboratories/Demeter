@@ -140,6 +140,22 @@ the run checklist gate, checked over every profile copy:
     run-checklist.py arm                  rewrites the marker from the items file
     arm with every item done               drops the marker instead
     arm                                   leaves armed_at, thread and last_kind alone
+
+  the basecheck signal, which is local git like commit and implement, and so
+  promote-only for the same reason: a count it cannot read, or a count that is
+  not zero, is not evidence that anything was accounted for
+
+    nothing landed on the base            discharges basecheck as skipped, with a
+                                          reason, because there is nothing to account
+                                          for and a silent pass records nothing
+    a sibling commit on the base          leaves basecheck pending - the run owes the
+                                          look, and only the run can do it
+    a sibling commit, basecheck done      never demotes it
+    a zero count, basecheck done          never demotes it either, which is the
+                                          only_when guard: demoting a real check into
+                                          a waiver is the opposite of promote-only
+    a deliberately skipped basecheck      keeps its own reason, never the derived one
+    an unreadable repository              derives nothing and still exits 0
 """
 
 
@@ -1329,6 +1345,79 @@ def commit_on(root, branch, text):
     git(root, "checkout", "--quiet", "main")
 
 
+def check_basecheck_signal(suite, profile, work):
+    tag = profile
+    home = os.path.join(work, "home")
+    os.makedirs(home, exist_ok=True)
+    env = {"HOME": home, "CLAUDE_CODE_SESSION_ID": SESSION}
+    repo = build_repo(os.path.join(work, "repo"))
+    items = os.path.join(work, "base.json")
+
+    def seed():
+        made = run_checklist(profile, work, [
+            "template", "--title", "T", "--repo", "R", "--branch", "feature",
+            "--branch-mode", "new", "--merge",
+        ], env)
+        with open(items, "w") as handle:
+            handle.write(made.stdout)
+
+    def sync():
+        return run_checklist(profile, work, [
+            "reconcile", items, "--repo", repo, "--default-branch", "main"], env)
+
+    def basecheck():
+        with open(items) as handle:
+            document = json.load(handle)
+        entry = [e for e in document["items"] if e["id"] == "basecheck"][0]
+        return entry["state"], entry.get("note", "")
+
+    seed()
+    sync()
+    state, note = basecheck()
+    suite.ok("%s: nothing landed on the base discharges basecheck" % tag,
+             state == "skipped", basecheck())
+    suite.ok("%s: and the waiver carries a reason" % tag, bool(note), basecheck())
+
+    commit_on(repo, "feature", "work")
+    git(repo, "checkout", "--quiet", "main")
+    with open(os.path.join(repo, "sibling.txt"), "w") as handle:
+        handle.write("sibling\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "--quiet", "-m", "sibling")
+
+    seed()
+    sync()
+    suite.ok("%s: a sibling commit on the base leaves basecheck pending" % tag,
+             basecheck()[0] == "pending", basecheck())
+
+    seed()
+    run_checklist(profile, work, ["tick", items, "plan=done", "ledger=done",
+                                  "basecheck=done"], env)
+    sync()
+    suite.ok("%s: a sibling commit never demotes a done basecheck" % tag,
+             basecheck()[0] == "done", basecheck())
+
+    git(repo, "reset", "--quiet", "--hard", "HEAD~1")
+    sync()
+    suite.ok("%s: nor does a zero count, which would make it a waiver" % tag,
+             basecheck()[0] == "done", basecheck())
+
+    seed()
+    run_checklist(profile, work, ["tick", items, "plan=done",
+                                  "basecheck=skipped:deliberate"], env)
+    sync()
+    suite.ok("%s: a deliberately skipped basecheck keeps its own reason" % tag,
+             basecheck() == ("skipped", "deliberate"), basecheck())
+
+    seed()
+    missing = run_checklist(profile, work, [
+        "reconcile", items, "--repo", os.path.join(work, "absent"),
+        "--default-branch", "main"], env)
+    suite.ok("%s: an unreadable repository derives no basecheck and still syncs" % tag,
+             missing.returncode == 0 and basecheck()[0] == "pending",
+             (missing.returncode, basecheck()))
+
+
 def check_local_signals(suite, profile, work):
     tag = profile
     home = os.path.join(work, "home")
@@ -1556,6 +1645,9 @@ def main():
             local = os.path.join(directory, profile, "local")
             os.makedirs(local, exist_ok=True)
             check_local_signals(suite, profile, local)
+            base = os.path.join(directory, profile, "basecheck")
+            os.makedirs(base, exist_ok=True)
+            check_basecheck_signal(suite, profile, base)
     finally:
         shutil.rmtree(directory, ignore_errors=True)
 

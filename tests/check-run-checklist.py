@@ -64,6 +64,20 @@ run-checklist.py, checked over every profile copy:
                                               never releases merge@1
   tick pipeline while the ledger is pending   exits 0 - the refusal is the record's
                                               dependents and not an ordering rule
+  template --merge / --merge absent           the basecheck item sits ahead of the
+                                              merge, and ahead of the ready hand-over
+  tick merge/ready while basecheck is         exits non-zero, names basecheck, and
+    still pending                             leaves the items file untouched
+  tick basecheck=done merge=in-flight         exits 0 in ONE command, and so does
+                                              basecheck=skipped:<reason> when nothing
+                                              landed on the base
+  tick merge@2 while basecheck@2 is pending   exits non-zero - a stack's base check is
+                                              paired by suffix, so clearing basecheck@2
+                                              never releases merge@1
+  tick pipeline while basecheck is pending    exits 0 - the same reason the record's
+                                              refusal is not an ordering rule
+  template --branch-mode default              seeds no basecheck, because a run that
+                                              lands nothing has no base to re-check
   tick --run <field>=<value>                  sets a run field
   tick --run with an unknown field            exits non-zero
   tick --publish                              publishes as an update
@@ -256,7 +270,8 @@ def check_profile(suite, profile, work):
     full_ids = ids(full.stdout)
     suite.ok("%s template arms first" % tag, full_ids[0] == "arm",
              "first item is %s" % full_ids[0])
-    for wanted in ("review", "diagram", "merge", "apply", "ledger", "link", "close"):
+    for wanted in ("review", "diagram", "merge", "apply", "ledger", "basecheck",
+                   "link", "close"):
         suite.ok("%s template carries the %s item" % (tag, wanted),
                  wanted in full_ids, "got %s" % full_ids)
     suite.ok("%s the diagram comes before the merge" % tag,
@@ -268,6 +283,9 @@ def check_profile(suite, profile, work):
     suite.ok("%s the decision record comes before the merge" % tag,
              full_ids.index("ledger") < full_ids.index("merge"),
              "got %s" % full_ids)
+    suite.ok("%s the base check comes before the merge" % tag,
+             full_ids.index("basecheck") < full_ids.index("merge"),
+             "got %s" % full_ids)
 
     held = run(script, "template", "--diagram")
     suite.exits("%s template --diagram without --merge" % tag, 0, held)
@@ -277,6 +295,9 @@ def check_profile(suite, profile, work):
              "got %s" % held_ids)
     suite.ok("%s the decision record comes before the ready hand-over" % tag,
              held_ids.index("ledger") < held_ids.index("ready"),
+             "got %s" % held_ids)
+    suite.ok("%s the base check comes before the ready hand-over" % tag,
+             held_ids.index("basecheck") < held_ids.index("ready"),
              "got %s" % held_ids)
 
     unapplied = run(script, "template", "--iac")
@@ -312,7 +333,8 @@ def check_profile(suite, profile, work):
     default = run(script, "template", "--branch-mode", "default", "--merge")
     suite.exits("%s template --branch-mode default" % tag, 0, default)
     default_ids = ids(default.stdout)
-    for absent in ("open", "link", "pipeline", "threads", "merge", "ready", "ledger"):
+    for absent in ("open", "link", "pipeline", "threads", "merge", "ready", "ledger",
+                   "basecheck"):
         suite.ok("%s a default-branch template omits the %s item" % (tag, absent),
                  absent not in default_ids, "got %s" % default_ids)
     suite.ok("%s a default-branch template pushes" % tag, "push" in default_ids,
@@ -535,7 +557,8 @@ def check_profile(suite, profile, work):
              stack_doc["stages"])
     suite.ok("%s a stacked run still arms first and closes last" % tag,
              stack_ids[0] == "arm" and stack_ids[-1] == "close", stack_ids)
-    for bare in ("implement", "commit", "open", "merge", "ledger", "verify"):
+    for bare in ("implement", "commit", "open", "merge", "ledger", "basecheck",
+                 "verify"):
         suite.ok("%s %s is per member, never bare, in a stack" % (tag, bare),
                  bare not in stack_ids
                  and ("%s@1" % bare) in stack_ids and ("%s@2" % bare) in stack_ids,
@@ -659,6 +682,7 @@ def check_profile(suite, profile, work):
     check_over_http(suite, tag, script, body, full.stdout)
     check_plan_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_ledger_first(suite, tag, script, work, full.stdout, stacked.stdout)
+    check_basecheck_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_tick(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
@@ -781,6 +805,58 @@ def check_plan_first(suite, tag, script, work, seed_text, stack_text):
                     "implement@2=in-flight:editing"))
 
 
+def check_basecheck_first(suite, tag, script, work, seed_text, stack_text):
+    path = write(os.path.join(work, "base-gate.json"), seed_text)
+    load = lambda: {e["id"]: e for e in json.loads(open(path).read())["items"]}
+    run(script, "tick", path, "plan=done", "ledger=done")
+
+    for tick in ("merge=in-flight:the pipeline", "merge=done"):
+        state = tick.split("=", 1)[1].split(":", 1)[0]
+        refused = run(script, "tick", path, tick)
+        suite.ok("%s tick refuses merge=%s while the base check is pending"
+                 % (tag, state), refused.returncode != 0, refused.stdout)
+        suite.ok("%s refusing merge=%s names the basecheck item" % (tag, state),
+                 "basecheck" in refused.stderr, refused.stderr)
+        suite.ok("%s refusing merge=%s writes nothing" % (tag, state),
+                 load()["merge"]["state"] == "pending", load()["merge"]["state"])
+
+    suite.exits("%s an item the base check does not gate still ticks" % tag, 0,
+                run(script, "tick", path, "pipeline=in-flight:CI"))
+    suite.exits("%s basecheck=done and the merge go in one command" % tag, 0,
+                run(script, "tick", path, "basecheck=done",
+                    "merge=in-flight:the queue"))
+
+    empty = write(os.path.join(work, "base-empty.json"), seed_text)
+    run(script, "tick", empty, "plan=done", "ledger=done")
+    suite.ok("%s basecheck=skipped with no reason is refused" % tag,
+             run(script, "tick", empty, "basecheck=skipped").returncode != 0)
+    suite.exits("%s nothing landed recorded as skipped clears the gate" % tag, 0,
+                run(script, "tick", empty, "basecheck=skipped:nothing landed",
+                    "merge=done"))
+
+    held = run(script, "template", "--branch", "b")
+    ready = write(os.path.join(work, "base-ready.json"), held.stdout)
+    run(script, "tick", ready, "plan=done", "ledger=done")
+    refused = run(script, "tick", ready, "ready=done")
+    suite.ok("%s the hand-over is gated by the base check too" % tag,
+             refused.returncode != 0 and "basecheck" in refused.stderr,
+             refused.stderr)
+
+    stacked = write(os.path.join(work, "base-stack.json"), stack_text)
+    run(script, "tick", stacked, "plan=done", "ledger@2=done", "ledger@1=done")
+    member = run(script, "tick", stacked, "merge@2=done")
+    suite.ok("%s a stack member's merge is gated by its own base check" % tag,
+             member.returncode != 0 and "basecheck@2" in member.stderr,
+             member.stderr)
+    suite.exits("%s one member's base check clears only that member" % tag, 0,
+                run(script, "tick", stacked, "basecheck@2=skipped:nothing landed",
+                    "merge@2=done"))
+    sibling = run(script, "tick", stacked, "merge@1=done")
+    suite.ok("%s and never the sibling's" % tag,
+             sibling.returncode != 0 and "basecheck@1" in sibling.stderr,
+             sibling.stderr)
+
+
 def check_ledger_first(suite, tag, script, work, seed_text, stack_text):
     path = write(os.path.join(work, "ledger-gate.json"), seed_text)
     load = lambda: {e["id"]: e for e in json.loads(open(path).read())["items"]}
@@ -800,7 +876,8 @@ def check_ledger_first(suite, tag, script, work, seed_text, stack_text):
                 run(script, "tick", path, "pipeline=in-flight:CI"))
 
     suite.exits("%s ledger=done and the merge go in one command" % tag, 0,
-                run(script, "tick", path, "ledger=done", "merge=in-flight:the queue"))
+                run(script, "tick", path, "ledger=done", "basecheck=done",
+                    "merge=in-flight:the queue"))
 
     empty = write(os.path.join(work, "ledger-empty.json"), seed_text)
     run(script, "tick", empty, "plan=done")
@@ -808,7 +885,7 @@ def check_ledger_first(suite, tag, script, work, seed_text, stack_text):
              run(script, "tick", empty, "ledger=skipped").returncode != 0)
     suite.exits("%s an empty ledger recorded as skipped clears the gate" % tag, 0,
                 run(script, "tick", empty, "ledger=skipped:no unreviewed calls",
-                    "merge=done"))
+                    "basecheck=skipped:nothing landed", "merge=done"))
 
     held = run(script, "template", "--branch", "b")
     ready = write(os.path.join(work, "ledger-ready.json"), held.stdout)
@@ -824,7 +901,7 @@ def check_ledger_first(suite, tag, script, work, seed_text, stack_text):
              member.returncode != 0 and "ledger@2" in member.stderr, member.stderr)
     suite.exits("%s one member's record clears only that member" % tag, 0,
                 run(script, "tick", stacked, "ledger@2=skipped:nothing recorded",
-                    "merge@2=done"))
+                    "basecheck@2=skipped:nothing landed", "merge@2=done"))
     sibling = run(script, "tick", stacked, "merge@1=done")
     suite.ok("%s and never the sibling's" % tag,
              sibling.returncode != 0 and "ledger@1" in sibling.stderr,

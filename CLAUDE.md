@@ -59,6 +59,14 @@ Demeter/
                               # license an offer rather than a launch and 5b carries the old grant
                               # sentence nowhere; profiles are discovered, not listed; `rules`
                               # prints it
+    check-serialized-merge-rule.py # autopilot Step 9's two halves, per profile: the base-check
+                              # section gives its trigger in a fenced recipe, tabulates the two
+                              # outcomes merge-tree reports CLEAN, bounds the reader to one agent
+                              # and routes a finding through the review path, and sits ahead of
+                              # the --merge false exit so a held run reads it; the claim section
+                              # reads merge_claim_label, treats empty as the forge serializing
+                              # merges itself, names no subcommand, and calls the claim advisory;
+                              # profiles are discovered, not listed; `rules` prints it
     check-workflow-scripts.py # the prose/script seam for the Workflow skills: the extracted
                               # workflow.js exists, opens with its meta literal and parses under
                               # node, no ````js fence drifts back into SKILL.md, the invocation path

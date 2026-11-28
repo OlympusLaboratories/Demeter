@@ -24,6 +24,7 @@ DEFAULTS = {
     "diagram_folder": "PRtifacts/Diagrams",
     "tasks_folder": "PRtifacts/Tasks",
     "default_remote": "origin",
+    "merge_claim_label": "merging",
     "require_human_approval": False,
     "fix_autopilot": True,
     "fix_branch": "new",

@@ -16,6 +16,9 @@
   "iac_plan_marker": "",
   "iac_apply_marker": "",
 
+  "_merge_claim_label": "Label a run applies to the change request it is merging, so parallel runs in one repository land one at a time. Empty means this forge serializes merges itself and the run takes no claim.",
+  "merge_claim_label": "merging",
+
   "_artifact_store": "auto | mnemosyne | claude | local. auto probes mnemosyne, then the Claude Artifact tool, then writes the file locally.",
   "artifact_store": "auto",
   "require_human_approval": false,

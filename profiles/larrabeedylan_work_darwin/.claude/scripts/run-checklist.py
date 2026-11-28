@@ -20,6 +20,8 @@ GATE_CLEARED = ("done", "skipped")
 GATE_STARTED = ("in-flight", "done")
 LEDGER_ITEM = "ledger"
 LEDGER_DEPENDENT = ("merge", "ready")
+BASECHECK_ITEM = "basecheck"
+BASECHECK_DEPENDENT = ("merge", "ready")
 ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "note",
                "link", "stage")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
@@ -115,6 +117,9 @@ def request_items(options, branch, suffix, belongs_to):
                             "changes-diagram", request))
     items.append(member("ledger", "Publish the decision record in the description",
                         "autopilot", request))
+    items.append(member("basecheck",
+                        "Account for every change that landed on the base since this "
+                        "branch was cut", "autopilot", branch))
     if options.merge:
         items.append(member("merge", "Merge %s" % request, "autopilot", request))
     elif options.iac:
@@ -1029,6 +1034,31 @@ def ledger_first(items):
             ledger["id"], ledger["id"]))
 
 
+BASECHECK_REFUSED = (
+    "a branch that went green against a base it no longer lands on was never"
+    " tested against the tree it will land on: %s is pending, so %s cannot be"
+    " in flight or done. Tick %s=done once every commit that landed since this"
+    " branch was cut has been accounted for, or %s=skipped:<reason> when"
+    " nothing landed - a reason is required and lands on the page. Either can"
+    " go in this same command."
+)
+
+
+def basecheck_first(items):
+    by_id = {entry["id"]: entry for entry in items}
+    for entry in items:
+        if base_id(entry["id"]) not in BASECHECK_DEPENDENT:
+            continue
+        if entry["state"] not in GATE_STARTED:
+            continue
+        guard = by_id.get(BASECHECK_ITEM + id_suffix(entry["id"]))
+        if guard is None or guard["state"] in GATE_CLEARED:
+            continue
+        raise ValueError(BASECHECK_REFUSED % (
+            guard["id"], "%s=%s" % (entry["id"], entry["state"]),
+            guard["id"], guard["id"]))
+
+
 def apply_ticks(document, ticks):
     by_id = {entry["id"]: entry for entry in document["items"]}
     for tick in ticks:
@@ -1055,11 +1085,12 @@ def apply_ticks(document, ticks):
                 entry["note"] = text
     plan_first(document["items"])
     ledger_first(document["items"])
+    basecheck_first(document["items"])
     return document
 
 
 OBSERVABLE = ("arm", "open", "implement", "commit", "describe",
-              "pipeline", "threads", "ledger", "merge")
+              "pipeline", "threads", "ledger", "basecheck", "merge")
 
 LEDGER_MARK = "Relevant Decisions"
 
@@ -1095,6 +1126,21 @@ def branch_commits(repo, branch, base):
     return None
 
 
+def base_landed(repo, branch, base):
+    if not (repo and branch):
+        return None
+    for ref in ("origin/%s" % base, base):
+        if git_out(repo, "rev-parse", "--verify", "--quiet", ref) is None:
+            continue
+        fork = git_out(repo, "merge-base", branch, ref)
+        if not fork:
+            continue
+        count = git_out(repo, "rev-list", "--count", "%s..%s" % (fork, ref))
+        if count is not None and count.isdigit():
+            return int(count)
+    return None
+
+
 def session_armed():
     ident = session_id()
     if not ident:
@@ -1122,6 +1168,11 @@ def observed_local(repo, branch, base, body, armed):
     commits = branch_commits(repo, branch, base)
     discharged("commit", bool(commits))
     discharged("implement", bool(commits))
+
+    if base_landed(repo, branch, base) == 0:
+        ticks["basecheck"] = ("skipped",
+                              "nothing landed on %s since this branch was cut" % base,
+                              "pending")
 
     if body is not None:
         prose = "\n".join(line for line in body.splitlines()
@@ -1414,6 +1465,29 @@ what it guarantees, and what each one is written against:
   a page listing the record after the merge describes an order the run no
   longer follows - the same reason the diagram item sits where it does
 
+  tick refuses to put merge or ready in flight or done while the paired
+  basecheck item is still pending, because a branch that went green against a
+  base it no longer lands on was never tested against the tree it will land
+  on. git does not close this: merge-tree reports a conflict for same-line and
+  adjacent-line overlap and reports CLEAN for two branches editing one file 33
+  lines apart, and for two branches editing different files where one breaks
+  the other's contract - measured on git 2.54.0. so the signal git cannot
+  produce is owed a deliberate look, and this is the refusal that makes it
+  owed rather than suggested. the way through is basecheck=done once every
+  commit that landed since the branch was cut has been accounted for, or
+  basecheck=skipped:<reason> when nothing landed. it is paired by SUFFIX for
+  the ledger's reason - a stack's merge@2 answers to basecheck@2 and never to
+  another member's, each member landing on its own base - and it sits ahead of
+  merge and ready in the seeded order for the ledger's reason too
+
+  reconcile derives basecheck only when the count is ZERO, and only over a
+  pending item. zero is the one state local git can settle on its own: nothing
+  landed, so there is nothing to account for. a non-zero count is not evidence
+  of anything having been accounted for, so it writes nothing and the item
+  stays owed. the only_when guard is what stops a zero count overwriting a
+  basecheck somebody already ticked done - that would demote a real check into
+  a waiver, which is the opposite of promote-only
+
   tick clears waiting_on when an item leaves in-flight, so a finished item
   cannot keep advertising a blocker that is gone
 
@@ -1583,7 +1657,8 @@ what it guarantees, and what each one is written against:
 
     from the forge      open, pipeline, threads, merge
     from local git      commit, implement - a commit on the branch that is not
-                        on the default branch
+                        on the default branch; basecheck - nothing landed on
+                        the base since the branch was cut
     from the body       describe (prose beyond the checklist link), ledger (the
                         decision fold)
     from session state  arm (armed_at is present)

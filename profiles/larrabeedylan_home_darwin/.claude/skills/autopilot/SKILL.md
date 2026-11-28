@@ -537,7 +537,7 @@ Poll the forge no more often than every 60 seconds; these are remote APIs with r
 
 **There is a ready-made watcher, so prefer it to hand-rolling one.** `~/.claude/tools/forge-watch/watch.sh <owner> <repo> <number>` emits one line per change, repeats nothing per commit, gives up after three consecutive failed polls, and takes `MAX_POLLS=1 SLEEP=0` for exactly the smoke test above. **It ends only on the request's own end states** — merged, closed, the poll budget, or a watch that cannot see. Checks going green is a line and never an exit, because green on an open pull request is the ordinary mid-run condition of one waiting on a verdict or another push, and a watch that exits there leaves the rest of the run unobserved. It makes one `gh api graphql` call per poll and uses nothing else, which is what lets it run on a box with no external `jq` and a `gh` too old for the `--json` flag this step used to reach for. Write your own only when what needs watching is not a change request.
 
-**Pass it `--checklist <items>.json`, always.** With that flag every poll syncs the page's forge-observable items — `open`, `pipeline`, `threads`, `merge` — from what the poll already saw, so the checklist tracks the change request whether or not anything remembers to tick it. It costs no extra API call: the watcher is already holding the state, review decision, unresolved-thread count and per-check conclusions. It syncs four more from **local git and the request body** — `arm`, `commit`, `implement` from the branch's own commits and the session marker, `describe` from prose beyond the checklist link, and `ledger` from the decision fold being present in the body, which is what discharges that item once Step 4b or a refresh has put the fold there. The items it does **not** touch are the ones nothing can observe — `plan`, `review` (the swarm), `link`, `apply`, `diagram`, `verify`, `close` — and those stay yours to tick. **A derived `ledger=done` means the fold exists, never that it is current**; keeping it current is the refresh rule in **The decision record**, and nothing mechanical can see a ledger entry that was never written out. A `skipped` item is never revived. This is the mechanism that keeps the page true across a long run; the Stop gate is only the backstop for the items it cannot see.
+**Pass it `--checklist <items>.json`, always.** With that flag every poll syncs the page's forge-observable items — `open`, `pipeline`, `threads`, `merge` — from what the poll already saw, so the checklist tracks the change request whether or not anything remembers to tick it. It costs no extra API call: the watcher is already holding the state, review decision, unresolved-thread count and per-check conclusions. It syncs five more from **local git and the request body** — `arm`, `commit`, `implement` from the branch's own commits and the session marker, `describe` from prose beyond the checklist link, `ledger` from the decision fold being present in the body, which is what discharges that item once Step 4b or a refresh has put the fold there, and `basecheck` **only when nothing has landed on the base**, which is the one state local git can settle alone. The items it does **not** touch are the ones nothing can observe — `plan`, `review` (the swarm), `link`, `apply`, `diagram`, `verify`, `close` — and those stay yours to tick. **A non-zero sibling count therefore leaves `basecheck` pending on purpose**: the count is observable and the reading of it is not, so the look stays owed to you and the merge tick stays refused until you have done it. **A derived `ledger=done` means the fold exists, never that it is current**; keeping it current is the refresh rule in **The decision record**, and nothing mechanical can see a ledger entry that was never written out. A `skipped` item is never revived. This is the mechanism that keeps the page true across a long run; the Stop gate is only the backstop for the items it cannot see.
 
 ```bash
 ~/.claude/tools/forge-watch/watch.sh --checklist <items>.json <owner> <repo> <number>
@@ -658,6 +658,8 @@ On a held run go to **Step 8b** with the plan unapplied, and then to Step 9, whi
 
 In a stack, each member clears its own gate. A predecessor's review says nothing about this change.
 
+**Where `merge_claim_label` is set, take the merge claim before the apply rather than before the merge.** The apply is the landing of an infrastructure change, so a second run applying between this apply and this merge is the defect Step 9's claim exists against, one layer down. Step 9's *Serialize the merge* subsection owns the sequence and the release; this step owes it only the earlier start.
+
 ### Running the apply
 
 **Only on `--merge true`.** A held run never reaches this sub-step — it has already gone to Step 8b.
@@ -692,7 +694,54 @@ Then go to **Step 9**. On `--merge false` that is where the run ends, so the dia
 
 ## Step 9: Merge
 
-**Check `--merge` before anything else in this step.** When it is `false`, this step is where the run ends: the pull request stays open and unarmed, and you go straight to Step 11 to report. Do not merge, do not enable auto-merge, and do not ask whether they have changed their mind — the flag was set before the run started precisely so that nobody has to be available now. Say in one line that the pull request is green, reviewed and ready, held unmerged per `--merge false`, and give the link.
+### Account for what landed on the base — on a held run too
+
+Several of these runs per repository is the normal mode of work, and the isolation between them is physical only: a worktree each, one branch each, and nothing that lets a run learn another exists. Each one cut from a freshly fetched default branch at Step 2 and has not looked since. So before anything lands or is handed over, ask what arrived underneath it.
+
+Two commands, and they cost nothing on a repository with one run in flight:
+
+```bash
+git fetch "$DEFAULT_REMOTE" <DEFAULT_BRANCH> --quiet
+git rev-list --count $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
+```
+
+**Zero means nothing landed since this branch was cut.** Tick `basecheck=skipped:<reason>` and go on. You usually will not have to: the trigger is pure local git, so `reconcile` derives exactly this case on the watcher's next poll — and only this case, because a non-zero count is not evidence that anything was *accounted for*.
+
+**Non-zero is the number of sibling commits to account for**, and the work is three things in order.
+
+First the mechanical check, which touches no worktree and so runs from wherever the session stands:
+
+```bash
+git merge-tree --write-tree "$DEFAULT_REMOTE/<DEFAULT_BRANCH>" HEAD >/dev/null
+```
+
+Exit `1` is a textual conflict to resolve before going further. **Exit `0` is weaker than it looks, and this is the whole reason the step exists.** Measured on git 2.54.0, two branches off one base:
+
+| Overlap between the two branches | exit | reported |
+| -- | -- | -- |
+| Same lines of the same file | 1 | yes |
+| Adjacent lines | 1 | yes |
+| Same file, 33 lines apart | **0** | **no** |
+| Different files entirely | **0** | **no** |
+
+The two rows git calls clean are the ones that ship broken code: two runs editing distant parts of one file, and two runs editing different files where one breaks the other's contract — a changed signature in one branch and a new caller in another. Both merge clean and both go green.
+
+Second, scope the question to what actually landed:
+
+```bash
+git diff --name-only $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
+git diff --name-only $(git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>")..HEAD
+```
+
+A file in both lists is the same-file-distant-lines row. For the cross-file row, collect the symbols the sibling commits changed and grep this branch's touched files for references to them — that is the signal git has no way to produce.
+
+Third, hand **one** agent both diffs and one question: *does either change invalidate an assumption the other relies on?* It answers with a `file:line` or says plainly that it found nothing. **One agent, not a panel** — Rule 18 governs this, and a swarm per merge is exactly the over-correction that rule exists to name.
+
+**Routing: a real finding is review feedback.** It goes to **Step 6 branch 1** through `fix-feedback`, never straight to a fix, because a change made here is a change nobody reviewed. Nothing found is one line in the report, `basecheck=done`, and the run proceeds.
+
+**This is a checklist item rather than a paragraph, and `tick` enforces it.** The arming instruction appeared in this file twice and a real run skipped it anyway; that is the whole reason the run checklist exists. So `run-checklist.py tick` refuses to put `merge` or `ready` in flight or done while the paired `basecheck` is still pending, matched on the suffix so a stack's `merge@2` answers to `basecheck@2` and never to a sibling's. Both ways through fit in the same command as the tick they unblock.
+
+**Check `--merge` before anything else below this point.** When it is `false`, this step is where the run ends: the pull request stays open and unarmed, and you go straight to Step 11 to report. Do not merge, do not enable auto-merge, and do not ask whether they have changed their mind — the flag was set before the run started precisely so that nobody has to be available now. Say in one line that the pull request is green, reviewed and ready, held unmerged per `--merge false`, and give the link. **The base check above still ran**, and its result belongs in that line: handing over a change request whose base moved underneath it, without saying so, hands over the defect along with it.
 
 **On an infrastructure change that line says the plan is unapplied**, because Step 8 held the apply along with the merge. Name applying as the user's action, and never call the change ready to merge: where the bot publishes a required apply status it is still red, deliberately, and that is the one fact the hand-over exists to carry.
 
@@ -735,11 +784,36 @@ Three hard limits on that ladder:
 
 Record the clearing in the decision ledger either way: which rung worked, and the evidence the finding was wrong.
 
+### Serialize the merge — one run lands at a time
+
+Step 9 merges per run, independently. With two runs in flight both change requests go green against the base they were cut from, both merge, and **the second lands on a tree its pipeline never evaluated.** The base check above finds that afterwards; this is what stops it happening.
+
+The property worth buying is the merge queue's: every change is built and tested against the exact tree it will land on, one at a time. Read `merge_claim_label` from `skill-env.sh` to find out whether this machine has to provide it:
+
+- **Empty** — this forge serializes merges itself, so take no claim and go straight to the merge below. That is the ordinary answer where merge trains are in force, not a missing capability, and it follows the empty-value rule in Step 0: an empty value means absent here, never go and guess.
+- **Set** — the run provides the property itself, with the sequence below.
+
+Take the claim with the helper's label subcommands. **Run `$(~/.claude/scripts/skill-env.sh get api_script) help` and read them off it** rather than assuming a name: the two helpers are not symmetric, and a label subcommand exists on only one of them.
+
+1. **Take the repository's merge claim.** List the open change requests carrying the label. If another one holds it, wait on *that* change request rather than proceeding, and record the wait on the checklist so the page says what this run is blocked behind. Apply the label to this change request when nothing holds it.
+2. **Account for what landed**, per the subsection above. Taking the claim first is what makes that read worth doing — nothing else can land underneath it while you look.
+3. **Fetch the default branch, merge it into this branch, and push.** This is the step that makes the tested tree the landing tree.
+4. **Wait for that push's own pipeline to go green**, with a `Monitor` as at Step 5. This is the whole property, and it costs one extra pipeline per merge.
+5. **Merge directly and immediately, while the claim is still held.** Nothing else can land inside that window, because nothing else holds the claim.
+6. **Delete the source branch (9a), then release the claim** by removing the label. Releasing twice is safe — the helper reports an absent label as released rather than as a failure — so release on the way out of a failure too, or the next run in this repository waits on a claim nobody holds.
+
+Four things about the claim, each of which has a way of being got wrong:
+
+- **A local lock file would not do.** It serializes runs on one machine, and these runs happen on the home Mac, the work box and the Pi. A forge label is free, crosses machines, and is one API call.
+- **It is advisory, and the check-then-set race is accepted.** Two runs can both read "no label" in the same second. The window is milliseconds against a sequence of minutes, and the consequence is precisely what the base check catches — so this reduces the exposure rather than removing it, which is why that check is not optional.
+- **A stale claim must expire rather than wedge the repository.** A killed session leaves the label behind, and every later merge would wait on it forever. The listing carries `claimed_at`, the moment the label was last applied, so a claim **older than an hour** is reported and overridden rather than waited on. Say in the report that you overrode one and which change request held it.
+- **On an infrastructure change the claim wraps Step 8 as well.** Take it before the apply and hold it through the whole apply-then-merge sequence, because the apply is the landing and a second run applying in between is the same defect one layer down. Step 8's ordering is unchanged: the apply still goes first.
 
 Check `require_human_approval` first. When it is true, a review bot's approval **is not sufficient** — wait for at least one human approver. The user driving this run counts as a human; other bots do not. This is the one gate autonomy never waives, and it is the reason this skill is safe to leave running.
 
 - **Infrastructure repos** (the Step 8 gate applied): merge **directly**. Never enable auto-merge here — auto-merge fires the instant the pipeline is green and can beat the apply, merging a plan that was never applied.
-- **Everywhere else**: enable auto-merge (squash). This is what "as soon as possible but only as soon as appropriate" means in practice — the forge merges the moment its own conditions are met, with no polling and no race.
+- **Where the claim was taken**: merge **directly** too, in step 5 above. Auto-merge is wrong here for the same reason by a different route — it fires on the forge's own schedule, which cannot be sequenced from outside, so the claim could be released while the merge had not happened yet.
+- **Everywhere else**: enable auto-merge (squash). This is what "as soon as possible but only as soon as appropriate" means in practice — the forge merges the moment its own conditions are met, with no polling and no race. Note what it needs before relying on it: the helper's own usage text requires auto-merge enabled on the repository **and** at least one required check or review on the base branch, so where either is absent this is not a path and the direct merge is.
 
 Then keep watching until the state is actually `merged`. Auto-merge can be cancelled by a failing pipeline or a new push, so arming it is not the same as it having happened.
 
@@ -786,6 +860,7 @@ A reader scanning the branch list must be able to tell these three belong togeth
 **Arm them in order, and as early as possible.** Record the intended order and each PR's dependencies in `~/.claude/autopilot/<run>/stack.json` so the sequence survives a session restart, and seed the run checklist with `--stack` so the user can see the same order — a stage per member carrying its branch, its pull request and which member it follows, with `reconcile --stage <id>` and the watcher's `--stage` writing each member's own items. Before that flag existed the order lived only in `stack.json`, which nothing published and nobody read, so the page described one member and said nothing about the rest. **That path is outside the repository on purpose:** the machine-wide ignore file covers only `**/.claude/settings.local.json`, so an in-repo `.claude/autopilot/` file shows up as untracked in `git status` and a run that stages broadly can commit it. It also sits beside the pause state, so a resumed run finds both kinds of run state in one place. Then:
 
 - Only the head of the stack is eligible to merge. Take it through Steps 6–9 normally.
+- **A member takes the merge claim in its own turn, and never before its predecessor has merged.** One claim per member, taken and released around that member's own merge, so the stack holds it for as long as it is landing something and no longer. Each member also answers to its own `basecheck`, because each lands on a different base — the one its predecessor just made.
 - For each successor, arm a watcher on its predecessor's merge state. When that fires: rebase the successor onto the updated target, let its pipeline re-run, and only then take it through the merge gate.
 - **Never arm auto-merge on a PR whose predecessor has not merged.** Auto-merge fires on the forge's conditions, which do not know about your ordering, so arming early merges things in the wrong order.
 
