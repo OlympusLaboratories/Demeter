@@ -23,6 +23,14 @@ ENV_FORM = re.compile(r'`env\s+HOME=<scratch>')
 EXPORT_FORM = re.compile(r'`export\s+HOME=<scratch>')
 ONE_MESSAGE = re.compile(r'injecting\s+git\s+configuration', re.I)
 
+SUBST_START = re.compile(
+    r'`\$\(git\s*…\)`\s+command\s+substitution\s+is\s+refused\s+on\s+its\s+own', re.I)
+NEWLINE_DECIDES = re.compile(r'newline\s+decides\s+nothing', re.I)
+PLAIN_TWO_LINE = re.compile(r'plain\s+two-line\s+`?git`?\s+body\s+runs', re.I)
+SUFFICIENT_TRIGGER = re.compile(
+    r'\*?a\s+sufficient\*?\s+trigger\s+rather\s+than\s+\*?the\*?\s+one', re.I)
+OLD_NEWLINE_CLAIM = re.compile(r'on\s+one\s+line\s+are\s+accepted', re.I)
+
 ENTRY_START = re.compile(
     r"redirect's\s+path\s+operand\s+must\s+be\s+written\s+out\s+literally", re.I)
 ENTRY_STOP = re.compile(r'Setting\s+`?HOME`?\s+is\s+refused', re.I)
@@ -76,9 +84,9 @@ what the guard catalogue owes, in both fix skills in every profile
   from a worktree the step offered one option the harness refuses and one it
   forbids itself, with no third. Step 2 cuts that worktree on every
   --branch new run, which is this machine's default. the catalogue already
-  listed the for loop, the compound inspection, the multi-line git body and the
-  heredoc naming git, and a list that thorough reads as exhaustive: an omission
-  from it is a claim, not a silence.
+  listed the for loop, the compound inspection, the $(git ...) substitution and
+  the heredoc naming git, and a list that thorough reads as exhaustive: an
+  omission from it is a claim, not a silence.
 
   it says the assignment is refused in EVERY form, and names all three -- the
   bare HOME=<scratch> prefix, the env HOME=<scratch> prefix, and an
@@ -146,6 +154,39 @@ what the guard catalogue owes, in both fix skills in every profile
   configuration" message. a reader who greps for the wrong string concludes the
   refusal is not about them, so the message is pinned rather than the
   prediction.
+
+  it names the $(git ...) substitution as the refused shape, and NOT the
+  newline. the entry used to open "a multi-line script body naming git is
+  refused where the same statements joined by ; on one line are accepted", and
+  measurement from inside a worktree says that is wrong on BOTH halves: two
+  plain git lines in one call run and printed the SHA, while the ;-joined
+  substitutions are refused exactly as the three-line form is. an over-statement
+  costs what an omission costs -- a reader checks a two-line git command against
+  the sentence, concludes the shape is refused, and rewrites a command that
+  would have run -- and the over-statement is worse here because the paragraph
+  hedged correctly two sentences later and the bold opening is what a skimming
+  reader takes away.
+
+  four claims are pinned to that entry's own SPAN, bounded at the entry headline
+  and at the literal-redirect-operand headline, which this checker already
+  requires exactly once. the newline-decides-nothing claim, because that is the
+  whole correction. the plain two-line body RUNNING, because the entry's value
+  is in being checkable and a reader holding one should be able to tell from the
+  text that theirs is fine -- the same argument that put the positional
+  argument's acceptance in the entry below. the refusal message, for the reason
+  every sibling pins it. and the A SUFFICIENT rather than THE trigger hedge,
+  which is the assertion that earns its place: the correction's own mirror image
+  is "the substitution is the trigger", and that is false in this repo's own
+  records -- a ~30-line heredoc naming no git is refused, and so is every
+  zsh -ic payload naming neither cd nor git, where skills/AGENTS.md says
+  outright that the diagnosis that it was the command substitution was wrong.
+  the honest statement leaves room for static complexity rather than naming any
+  one syntax, so a reword that drops the hedge fails.
+
+  the old wording is refused CATALOGUE-WIDE rather than only inside the span.
+  it is an over-statement wherever it is written, and a guard narrowed to the
+  one place it is expected exempts the places it is not -- the hole the
+  swarm-opt-in checker shipped and had found by review.
 
 what the installer step owes, in both fix skills in every profile
 
@@ -251,6 +292,28 @@ def split_sections(problems, label, lines):
     return catalogue, installer
 
 
+def subst_span(problems, label, catalogue):
+    lines = catalogue.split('\n')
+    starts = [i for i, line in enumerate(lines) if SUBST_START.search(line)]
+    if len(starts) != 1:
+        problems.append(f'{label}: {len(starts)} catalogue entry(ies) say a $(git …) '
+                        f'substitution is refused on its own; expected 1. the shape the '
+                        f'guard refuses is the substitution, and an entry naming the '
+                        f'newline instead sends a reader to rewrite a two-line git '
+                        f'command that would have run')
+        return None
+    stop = next((i for i in range(starts[0] + 1, len(lines))
+                 if ENTRY_START.search(lines[i])), None)
+    if stop is None:
+        problems.append(f'{label}: the substitution entry is not followed by the '
+                        f'literal-redirect-operand entry, so its span has no far end. '
+                        f'an assertion scoped to a slice is only as strong as the '
+                        f'slice, and an unterminated slice runs to the end of the '
+                        f'catalogue')
+        return None
+    return '\n'.join(lines[starts[0]:stop])
+
+
 def entry_span(problems, label, catalogue):
     lines = catalogue.split('\n')
     starts = [i for i, line in enumerate(lines) if ENTRY_START.search(line)]
@@ -324,6 +387,37 @@ def main():
                     problems.append(f'{label}: the catalogue names the refusal and no '
                                     f'way out, which leaves the reader where the '
                                     f'missing entry left them')
+
+            if OLD_NEWLINE_CLAIM.search(catalogue):
+                problems.append(f'{label}: the catalogue still says statements joined by '
+                                f'";" on one line are accepted. measured from inside a '
+                                f'worktree, the ";"-joined substitutions are refused too, '
+                                f'so that half of the sentence is as wrong as the newline '
+                                f'half it was contrasted with')
+
+            subst = subst_span(problems, label, catalogue)
+            if subst is not None:
+                if not NEWLINE_DECIDES.search(subst):
+                    problems.append(f'{label}: the substitution entry does not say the '
+                                    f'newline decides nothing, which is the whole '
+                                    f'correction: one substitution is enough on one line '
+                                    f'or several')
+                if not PLAIN_TWO_LINE.search(subst):
+                    problems.append(f'{label}: the substitution entry does not record that '
+                                    f'a plain two-line git body RUNS, so a reader holding '
+                                    f'one cannot tell from the text that theirs is fine '
+                                    f'and rewrites it for nothing')
+                if not SUFFICIENT_TRIGGER.search(subst):
+                    problems.append(f'{label}: the substitution entry does not say a '
+                                    f'substitution is A SUFFICIENT trigger rather than '
+                                    f'THE trigger, so the reword lands as the mirror-image '
+                                    f'over-statement: the mechanism is static complexity, '
+                                    f'and a heredoc naming no git is refused with no '
+                                    f'substitution in it at all')
+                if not TOO_COMPLEX.search(subst):
+                    problems.append(f'{label}: the substitution entry does not quote the '
+                                    f'refusal message, so a reader greps for the wrong '
+                                    f'wording and concludes the refusal is not about them')
 
             entry = entry_span(problems, label, catalogue)
             if entry is not None:
