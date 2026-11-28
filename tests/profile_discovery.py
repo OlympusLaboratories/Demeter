@@ -6,13 +6,24 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-CAPABILITIES = ('skills', 'hooks', 'scripts')
+CAPABILITIES = ('skills', 'hooks', 'scripts', 'instructions')
+
+FILES = {'instructions': 'CLAUDE.md'}
 
 RULES = """profile_discovery.py - the one owner of "which profiles are real".
 
   discover(*capabilities) returns the sorted names of every real directory
   under profiles/ that ships its own .claude/<capability> for EVERY capability
-  given, each one of skills, hooks or scripts.
+  given, each one of skills, hooks, scripts or instructions.
+
+  instructions is a FILE capability - .claude/CLAUDE.md - and the rest are
+  directories. FILES holds that mapping and owns() dispatches on it, so a
+  caller never spells the filename. it exists because
+  check-swarm-opt-in-rule.py asserts about CLAUDE.md as well as about two
+  SKILL.md files, and rostering it on skills alone dropped a profile that owns
+  a real CLAUDE.md while reaching skills/ through a symlink - the rule below
+  that the filter must name everything the checker drives, broken by the very
+  conversion that introduced it. caught in review.
 
   names() returns every profile directory under profiles/, whatever it ships.
   That is the set no checker may write down, and it is what
@@ -71,10 +82,14 @@ why it is declared in run-all.sh HELPERS
   itself a helper: forgetting the declaration is loud rather than silent.
   `rules` and `list` are the read-only forms and exit 0.
 
-  check-profile-discovery.py is what pins the behaviour above. twelve checkers
-  trust this file to answer which profiles are real, and nothing asserted what
-  it returned until that checker existed - so deleting a link guard left all
-  twelve green while the set they covered silently changed.
+  check-profile-discovery.py is what pins the behaviour above. every checker
+  that asserts about a profile trusts this file to answer which ones are real,
+  and nothing asserted what it returned until that checker existed - so
+  deleting a link guard left all of them green while the set they covered
+  silently changed. the number of callers is deliberately not written down
+  here: it is a hand-maintained count inside the file whose whole subject is
+  that a hand-maintained roster goes stale, and it went stale the first time a
+  checker was converted.
 """
 
 
@@ -87,8 +102,12 @@ def names():
 
 
 def owns(base, capability):
-    owned = os.path.join(base, capability)
-    return not os.path.islink(owned) and os.path.isdir(owned)
+    owned = os.path.join(base, FILES.get(capability, capability))
+    if os.path.islink(owned):
+        return False
+    if capability in FILES:
+        return os.path.isfile(owned)
+    return os.path.isdir(owned)
 
 
 def discover(*capabilities):
@@ -117,7 +136,8 @@ def discover(*capabilities):
 def vacuous(*capabilities):
     return ('no profile under profiles/ ships its own %s, so every assertion '
             'would pass vacuously'
-            % ' and '.join('.claude/%s' % one for one in capabilities))
+            % ' and '.join('.claude/%s' % FILES.get(one, one)
+                           for one in capabilities))
 
 
 def report():

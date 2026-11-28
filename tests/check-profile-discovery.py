@@ -22,6 +22,10 @@ profile_discovery.discover and .names, driven against planted trees:
   a symlinked profile directory             not discovered
   a symlinked .claude                       not discovered
   a symlinked capability directory          not discovered
+  a file capability (instructions)          discovered when the file is real
+  a symlinked .claude/CLAUDE.md             not discovered
+  a DIRECTORY named CLAUDE.md               not discovered
+  vacuous() for a file capability           names the file, not the capability
   a file where a profile directory goes     not discovered
   nothing under profiles/                   empty, not an error here
   an unknown capability                     raises
@@ -85,7 +89,12 @@ def plant(root, profile, capabilities, claude_link=None, profile_link=None):
         return
     os.makedirs(base, exist_ok=True)
     for capability in capabilities:
-        os.makedirs(os.path.join(base, capability), exist_ok=True)
+        name = profile_discovery.FILES.get(capability)
+        if name is None:
+            os.makedirs(os.path.join(base, capability), exist_ok=True)
+            continue
+        with open(os.path.join(base, name), "w") as handle:
+            handle.write("planted\n")
 
 
 def tree():
@@ -119,6 +128,48 @@ def check_capability(suite):
         suite.ok("discovery is sorted",
                  profile_discovery.discover("hooks") ==
                  sorted(profile_discovery.discover("hooks")))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_file_capability(suite):
+    root = tree()
+    try:
+        using(root)
+        plant(root, "owns_instructions", ["instructions"])
+        plant(root, "owns_skills", ["skills"])
+        plant(root, "owns_each", ["instructions", "skills"])
+        name = profile_discovery.FILES["instructions"]
+
+        found = profile_discovery.discover("instructions")
+        suite.ok("a profile owning .claude/%s is discovered" % name,
+                 "owns_instructions" in found, repr(found))
+        suite.ok("a profile owning only skills is not discovered as "
+                 "instructions", "owns_skills" not in found, repr(found))
+        suite.ok("instructions and skills together is discovered",
+                 profile_discovery.discover("instructions", "skills") ==
+                 ["owns_each"],
+                 repr(profile_discovery.discover("instructions", "skills")))
+
+        linked = os.path.join(root, "profiles", "linked_file", ".claude")
+        os.makedirs(linked, exist_ok=True)
+        os.symlink(os.path.join(root, "profiles", "owns_instructions",
+                                ".claude", name),
+                   os.path.join(linked, name))
+        found = profile_discovery.discover("instructions")
+        suite.ok("a symlinked .claude/%s is not discovered" % name,
+                 "linked_file" not in found, repr(found))
+
+        asdir = os.path.join(root, "profiles", "dir_not_file", ".claude", name)
+        os.makedirs(asdir, exist_ok=True)
+        found = profile_discovery.discover("instructions")
+        suite.ok("a directory named %s is not discovered" % name,
+                 "dir_not_file" not in found, repr(found))
+
+        suite.ok("vacuous() names the file, not the capability",
+                 ".claude/%s" % name in profile_discovery.vacuous(
+                     "instructions"),
+                 profile_discovery.vacuous("instructions"))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -251,6 +302,7 @@ def main():
     suite = Suite()
     try:
         check_capability(suite)
+        check_file_capability(suite)
         check_symlinks(suite)
         check_not_directories(suite)
         check_empty(suite)
