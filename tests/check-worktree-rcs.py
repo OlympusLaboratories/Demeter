@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin the worktree block in every profile rc: identical, and freshen's sweep ungated."""
+"""Pin the worktree regions in every profile rc: identical, and freshen's sweep ungated."""
 
 import os
 import re
@@ -13,8 +13,76 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import names
 
 DEFINITION = re.compile(r"^alias freshen=(?P<quote>['\"])(?P<body>.*)(?P=quote)\s*$")
-SPAN_OPEN = '_wt_in_repo() {'
-SPAN_CLOSE = "alias wtc='wtclean'"
+
+OVERRIDABLE = re.compile(r'^: "\$\{WT_[A-Z_]+:=[^}]*\}"\s*$')
+DECLARATION = re.compile(r'^\s*local\s+(?P<names>.*)$', re.M)
+SHADOWED = re.compile(r'(^|\s)path(=|\s|$)')
+
+NON_PORTABLE = (
+    ('${(', 'a zsh parameter-expansion flag'),
+    ('setopt', 'a zsh builtin'),
+    ('zmodload', 'a zsh builtin'),
+    ('zstyle', 'a zsh builtin'),
+    ('autoload', 'a zsh builtin'),
+    ('shopt', 'a bash builtin'),
+    ('local -n', 'a bash nameref zsh rejects'),
+)
+
+
+def fetches_before_pulling(text):
+    fetch = text.find('git fetch')
+    pull = text.find('git pull')
+    if fetch < 0:
+        return ['names no `git fetch`, so the refs wtclean reads are whatever '
+                'the last run left behind']
+    if 0 <= pull < fetch:
+        return ['pulls before it fetches. the fetch has to complete first, '
+                'because a refused `git pull --rebase` still has to leave the '
+                'refs current - that ordering is what makes freshen\'s ungated '
+                'sweep correct rather than merely reached']
+    return []
+
+
+def stays_overridable(text):
+    problems = []
+    for line in text.split('\n'):
+        stripped = line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        if OVERRIDABLE.match(line):
+            continue
+        problems.append(
+            f'carries {stripped!r}, which is not a `: "${{NAME:=value}}"` '
+            f'default. a bare assignment overwrites a value the environment '
+            f'already set, so wt and wtclean stop being overridable')
+    return problems
+
+
+def portable_across_bash_and_zsh(text):
+    problems = []
+    for needle, what in NON_PORTABLE:
+        if needle in text:
+            problems.append(
+                f'uses {needle!r}, {what}. one of these copies is a .bashrc '
+                f'and the rest are zsh, so the block has to run under both')
+    for names in DECLARATION.findall(text):
+        if SHADOWED.search(names):
+            problems.append(
+                f'declares a local named `path` ({names!r}), which shadows '
+                f'$PATH under zsh. that is why the existing local is `wp`')
+    return problems
+
+
+REGIONS = (
+    ('the helper span', '_wt_in_repo() {', "alias wtc='wtclean'",
+     (portable_across_bash_and_zsh,)),
+    ('the `alias update=` line', 'alias update=', None,
+     (fetches_before_pulling,)),
+    ('the WT_ROOT/WT_STALE_DAYS defaults', ': "${WT_ROOT:=',
+     ': "${WT_STALE_DAYS:=', (stays_overridable,)),
+    ('the `go()` function', 'go() {', '}',
+     (portable_across_bash_and_zsh,)),
+)
 
 STAGES = (
     ('update', 'the pull'),
@@ -42,14 +110,40 @@ what it checks:
                                             reported even when the pull refused
     the alias is byte-identical everywhere  nothing else in the repo compares
                                             the copies
-    the helper span is byte-identical        from `_wt_in_repo() {` through
-                                            `alias wtc='wtclean'`, the block
-                                            holding wt, wtl, wtclean and go
+    four named regions are byte-identical   each located by its own anchors,
+                                            and each reported under its own
+                                            name so a divergence says where
+    each region keeps its own property      the rule below. identity catches a
+                                            change to one copy; only a named
+                                            rule catches the same regression
+                                            applied to all of them
 
-  it reports how many profiles were searched and how many copies it found.
-  fewer than two copies is an error - the state in which every assertion above
-  would pass vacuously. so is a span that opens and never closes, because an
-  assertion scoped to a slice is only as strong as the slice.
+  the regions, in the order they are reported, and the rule each one carries:
+
+    the helper span                 `_wt_in_repo() {` through
+                                    `alias wtc='wtclean'`, the block holding
+                                    wt, wtl and wtclean.
+                                    rule: portable across bash and zsh
+    the `alias update=` line        one line. the pull chain freshen calls,
+                                    and the stage whose refusal was the defect
+                                    this checker was first written against.
+                                    rule: it fetches before it pulls
+    the WT defaults                 `: "${WT_ROOT:=` through
+                                    `: "${WT_STALE_DAYS:=` - where wt creates
+                                    worktrees, and when wtclean calls one
+                                    stale.
+                                    rule: both stay `: "${NAME:=value}"`
+                                    defaults the environment can override
+    the `go()` function             `go() {` through a column-0 `}` - the
+                                    checkout that treats worktrees as
+                                    branches.
+                                    rule: portable across bash and zsh
+
+  it reports how many profiles were searched, how many copies it found, and
+  each region's size. fewer than two copies is an error - the state in which
+  every assertion above would pass vacuously. so is a region that cannot be
+  located, or one that opens and never closes, because an assertion scoped to a
+  slice is only as strong as the slice.
 
 what it is written against:
 
@@ -89,6 +183,75 @@ why the separators are asserted and not the whole alias
   ticket is about is the separator before the sweep, so that is what is pinned
   by name, with byte-identity across copies carrying the rest.
 
+why four named regions and not one wide span
+
+  the block was pinned in two pieces, so three regions sat outside it,
+  identical in every copy and compared by nothing: the pull chain the alias
+  calls, the two WT defaults, and go(). an edit landing in three of four copies
+  passed every check in the repo, and so did one applied identically to all
+  four - the case check-transform.py structurally cannot see.
+
+  extending the one span to cover them all would be cheaper and is wrong twice.
+  it reports `3 different helper spans` and says nothing about which region
+  drifted. and it fails on a correct repo the moment a profile legitimately
+  inserts a machine-specific line between them - the regions are contiguous
+  today, while the text around them is per-machine by design: two of the rcs
+  carry 136 differing lines, every one of them outside these four regions. so
+  the regions are named, and a fifth is one more entry in REGIONS rather than
+  one more hand-written extraction.
+
+why identity alone was not enough
+
+  byte-identity across copies structurally cannot see a change applied
+  identically to all of them - the copies are still identical to each other.
+  measured: drift planted in one copy of each region is caught, and the same
+  edit applied to all four exits 0. the helper span had that hole from the day
+  it was pinned.
+
+  what catches a uniform regression is a named rule, which is what the freshen
+  separators already were - that is why reverting all four to `&&` was
+  distinguished while an identical cosmetic edit passed. so each region carries
+  one property that must stay true, drawn from a reason already written down in
+  this repo rather than invented here:
+
+    update fetches before it pulls   its `git fetch --prune` completes before
+                                     the pull refuses, so the refs wtclean
+                                     reads are current on exactly the run that
+                                     failed. that ordering is what makes the
+                                     ungated sweep correct rather than merely
+                                     reached
+    the WT defaults stay defaults    `: "${NAME:=value}"` yields to a value the
+                                     environment already set; a bare
+                                     assignment overwrites it
+    the block runs under both shells one of the four copies is a .bashrc and
+                                     the rest are zsh. shell/AGENTS.md recorded
+                                     that rule for the span and nothing
+                                     enforced it anywhere, go() included
+
+  a value is not a property. changing WT_ROOT or WT_STALE_DAYS identically in
+  every copy passes, because that is a configuration edit rather than drift -
+  the checker has to guard these regions without forbidding edits to them.
+
+  NON_PORTABLE was measured under both shells rather than recalled, every entry
+  run as a snippet: `${(`, setopt, autoload, zmodload and zstyle are rejected by
+  bash, and shopt and `local -n` are rejected by zsh. `declare` was dropped from
+  a first draft of that list because both shells accept it - a portability rule
+  that forbids a portable construct is not a stricter safety rule, it is a
+  wrong one, and it would forbid a legitimate edit while claiming to prevent a
+  breakage that cannot happen.
+
+why an anchor is a raw prefix
+
+  it has to locate a region by name while leaving the region's content free to
+  change. an exact-match anchor cannot: the WT defaults are written
+  `: "${WT_ROOT:=.claude/worktrees}"`, so matching the whole line would pin the
+  value and forbid the edits this checker must allow. matching the raw line
+  rather than the stripped one is what keeps go()'s closer meaning a column-0
+  `}`, so its nested braces and inline `{ ... }` cannot close the region early.
+
+  a one-line region declares no closer at all, which is why `alias update=`
+  needs no special case at the call site.
+
 why the profile list is derived
 
   profile_discovery.names() owns it, so a profile added under profiles/ is
@@ -100,31 +263,38 @@ why the profile list is derived
 """
 
 
-def span_of(lines, where, problems):
+def region_of(lines, where, region, problems):
+    label, opener, closer, _rules = region
     opened = closed = None
     for number, text in enumerate(lines):
-        if opened is None and text.strip() == SPAN_OPEN:
-            opened = number
-        elif opened is not None and text.strip() == SPAN_CLOSE:
+        if opened is None:
+            if text.startswith(opener):
+                opened = number
+                if closer is None:
+                    closed = number
+                    break
+        elif text.startswith(closer):
             closed = number
             break
     if opened is None:
         problems.append(
-            f'{where}: defines `alias freshen=` but has no {SPAN_OPEN!r}; the '
-            f'alias calls wtclean, so the helper block has to be here')
+            f'{where}: defines `alias freshen=` but has no line starting '
+            f'{opener!r}, so {label} cannot be located. every copy carries '
+            f'this region, and an absent one is a failure rather than a '
+            f'silent skip')
         return None
     if closed is None:
         problems.append(
-            f'{where}:{opened + 1}: the helper span opens and never closes - '
-            f'no {SPAN_CLOSE!r} after it. an unterminated span would silently '
-            f'run to end of file and assert over the wrong text')
+            f'{where}:{opened + 1}: {label} opens and never closes - no line '
+            f'starting {closer!r} after it. an unterminated region would '
+            f'silently run to end of file and assert over the wrong text')
         return None
     return '\n'.join(lines[opened:closed + 1])
 
 
 def discover(problems):
     found = []
-    spans = {}
+    regions = {region[0]: {} for region in REGIONS}
     searched = 0
     for profile in names():
         directory = os.path.join(PROFILES, profile)
@@ -146,11 +316,17 @@ def discover(problems):
             for number, text in enumerate(lines, 1):
                 if text.startswith('alias freshen='):
                     found.append((where, number, text))
-                    span = span_of(lines, where, problems)
-                    if span is not None:
-                        spans[where] = span
+                    for region in REGIONS:
+                        extracted = region_of(lines, where, region, problems)
+                        if extracted is None:
+                            continue
+                        regions[region[0]][where] = extracted
+                        for rule in region[3]:
+                            for complaint in rule(extracted):
+                                problems.append(
+                                    f'{where}: {region[0]} {complaint}')
                     break
-    return found, spans, searched
+    return found, regions, searched
 
 
 def separator_before(body, stage):
@@ -160,7 +336,7 @@ def separator_before(body, stage):
     return body[:index].rstrip()[-2:]
 
 
-def report_divergence(problems, label, items, detail):
+def report_divergence(problems, label, items):
     distinct = set(items.values())
     if len(distinct) < 2:
         return
@@ -170,7 +346,8 @@ def report_divergence(problems, label, items, detail):
         f'compares them:')
     for value in sorted(distinct):
         holders = sorted(where for where, text in items.items() if text == value)
-        problems.append(f'    in {", ".join(holders)}: {detail(value)}')
+        shown = value if '\n' not in value else f'{len(value.splitlines())} lines'
+        problems.append(f'    in {", ".join(holders)}: {shown}')
 
 
 def main():
@@ -182,7 +359,7 @@ def main():
         return 2
 
     problems = []
-    found, spans, searched = discover(problems)
+    found, regions, searched = discover(problems)
 
     if len(found) < 2:
         print(f'{len(found)} copy(ies) of `alias freshen=` found across '
@@ -227,11 +404,10 @@ def main():
 
     report_divergence(
         problems, '`alias freshen=` line(s)',
-        {where: text for where, _line, text in found},
-        lambda value: value)
-    report_divergence(
-        problems, 'helper span(s)', spans,
-        lambda value: f'{len(value.splitlines())} lines')
+        {where: text for where, _line, text in found})
+    for region in REGIONS:
+        report_divergence(
+            problems, f'copy(ies) of {region[0]}', regions[region[0]])
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -239,11 +415,14 @@ def main():
             print(f'  {problem}')
         return 1
 
-    span_lines = len(next(iter(spans.values())).splitlines()) if spans else 0
+    sizes = ', '.join(
+        f'{region[0]} at '
+        f'{len(next(iter(regions[region[0]].values())).splitlines())} line(s)'
+        for region in REGIONS if regions[region[0]])
     print(f'ok: {len(found)} identical copy(ies) of `alias freshen=` across '
           f'{searched} profile(s), each reaching wtclean and git status '
-          f'whatever the pull did, over an identical {span_lines}-line helper '
-          f'span')
+          f'whatever the pull did, over {len(REGIONS)} identical region(s) - '
+          f'{sizes}')
     return 0
 
 
