@@ -107,8 +107,13 @@ from the `update` chain by `;` rather than `&&`, because `git pull --rebase` ref
 unstaged tracked change and used to take both down with it — and on this repo a dirty
 tracked file is the normal state, since `vscode/settings.json` is symlinked in and the
 editor writes UI changes back to it. So a refused pull now prints its error above a sweep
-that ran anyway, and only the default-branch catch-up is left for
-`git merge --ff-only origin/<default>`, which a dirty unrelated file does not block.
+that ran anyway — and above the default-branch catch-up, which the alias performs
+itself with `git merge --ff-only`, a dirty unrelated file being no obstacle to a
+fast-forward. **That catch-up is gated on standing on the default branch**, so
+running `f` inside a worktree still rebases the current feature branch and prints
+no `Not possible to fast-forward`. It refuses in two cases and both are yours to
+settle: a local default branch carrying commits of its own, and an incoming commit
+that would overwrite the dirty file.
 
 `--no-fetch` is deliberate: `update` has just fetched with `--prune`, which is what makes
 "gone" accurate, so a second fetch would only cost a round trip. That fetch is the first
