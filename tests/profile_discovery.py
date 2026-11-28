@@ -71,10 +71,10 @@ why it is declared in run-all.sh HELPERS
   itself a helper: forgetting the declaration is loud rather than silent.
   `rules` and `list` are the read-only forms and exit 0.
 
-  check-profile-discovery.py is what pins the behaviour above. eleven checkers
+  check-profile-discovery.py is what pins the behaviour above. twelve checkers
   trust this file to answer which profiles are real, and nothing asserted what
   it returned until that checker existed - so deleting a link guard left all
-  eleven green while the set they covered silently changed.
+  twelve green while the set they covered silently changed.
 """
 
 

@@ -284,6 +284,20 @@ def check_claim_section(problems, label, lines, start):
          'require the verdict to be re-read after the push this sequence makes, in '
          'its own words rather than by citing the subsection above - that citation '
          'survives deleting the obligation, which is how this was measured')
+    want(problems, label, 'claim', section, r'[Dd]o not name a destination here',
+         'refuse to name where a blocking verdict goes, and defer to the blocking-'
+         'verdict section instead. naming Step 6 branch 1 unconditionally is the '
+         'sentence that section was reworded to remove: a review that assessed '
+         'nothing carries no finding, so fix-feedback has nothing to work with and '
+         'the ladder is what applies. a merge commit provokes exactly that case')
+    for bad in (r'goes to \*\*Step 6 branch 1\*\* exactly as',
+                r'goes to Step 6 branch 1 exactly as'):
+        if re.search(bad, section):
+            problems.append(
+                f'{label}: the claim section routes a blocking verdict to Step 6 '
+                f'branch 1 unconditionally. that is the form the blocking-verdict '
+                f'section above was reworded to remove, and this reintroduces it '
+                f'below the fix')
     want(problems, label, 'claim', section, r'[Rr]e-read the claim',
          'require the claim to be re-read before the merge call, since the wait in '
          'front of it is long enough for another run to have overridden it')
