@@ -58,7 +58,8 @@ Demeter/
                             # before it pulls, the WT values stay env-overridable defaults, the
                             # span and `go()` stay bash/zsh portable — plus the `freshen` alias
                             # byte-identical with its sweep and status separated from its pull
-                            # by `;` rather than `&&`; `rules` prints it
+                            # by `;` rather than `&&`, and its catch-up a gated
+                            # `merge --ff-only` on the `||` branch; `rules` prints it
     check-forge-watch.sh    # the watcher's terminal-state classification: what ends the watch,
                             # what is only reported, that a new head re-reports it, and that a
                             # conflict is reported without ending it; `rules` prints it
