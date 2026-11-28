@@ -103,6 +103,37 @@ what the claim section owes, in every profile
   it releases the claim on the way out of a failure too, or the next run in
   that repository waits on a claim nobody holds.
 
+  it names the ZERO case in the numbered sequence, and says the verdict read
+  survives it. the sequence was written for the non-zero case it exists to
+  handle, and the zero case fell through it: step 2 reads nothing landed, so
+  the merge in step 3 is already up to date and there is no commit to push and
+  no pipeline to wait for - while step 4 waited on that push's pipeline and
+  closed by saying the late verdict read is "not satisfied by having run before
+  this step pushed", which with no push is unsatisfiable by construction. zero
+  is the COMMON case: a repository with one run in flight reads it every time,
+  which the base-check section says itself two paragraphs earlier. the literal
+  reading does not hang, which is why it survived - forge-watch reports the
+  original push's already-green checks, so the step is satisfied with exactly
+  the stale reading it exists to forbid. the two halves are asserted
+  separately, because the verdict read is the half that would be lost in the
+  edit and it is the one with teeth: a reviewer can report between the base
+  check and the merge whether or not anything was pushed, so on the no-push
+  path it is discharged by a plain status call rather than by a pipeline wait.
+
+  it distinguishes a refused ARMING from a refused merge, says the fallback is
+  the direct merge rather than a retry, and says that falling back relaxes no
+  gate. three separate assertions for one defect, because the section's only
+  failure clause was about the merge call and arming happens one call earlier:
+  measured on this repository, pr-auto-merge answers "Auto merge is not allowed
+  for this repository" and the repository reports allow_auto_merge false, so
+  the third merge bullet is not a path there at all. a retry waits forever,
+  the answer being a repository setting rather than a transient state. and the
+  fallback must not read as licence: auto-merge is partly safe because the
+  forge re-checks its own conditions at the moment it fires, a direct merge has
+  no such re-check, and the late verdict read is what substitutes for it.
+  require_human_approval cannot carry that last assertion, being pre-existing
+  prose inside this same slice.
+
 every assertion names the sentence, never a word that appears twice
 
   this cost three rounds of mutation testing to get right, and the failures
@@ -119,6 +150,13 @@ every assertion names the sentence, never a word that appears twice
     "failure"             also matches the refused-merge paragraph below
     "race"                also matches the auto-merge bullet's "no race", which
                           is about a different race entirely
+    "push"                appears four times in the slice on its own, so the
+                          zero case is pinned as "nothing to push"
+    "arming"              also matches the closing watch paragraph, which is
+                          about an arming that SUCCEEDED, so the distinction is
+                          pinned as the whole sentence
+    "require_human_       is pre-existing prose in this slice, so it cannot
+     approval"            assert that the direct-merge fallback relaxes no gate
 
   the slice is wider than it looks, which is why: the claim section runs to
   "### 9a", so it swallows the require_human_approval paragraph and all three
@@ -319,6 +357,37 @@ def check_claim_section(problems, label, lines, start):
                 f'branch 1 unconditionally. that is the form the blocking-verdict '
                 f'section above was reworded to remove, and this reintroduces it '
                 f'below the fix')
+    want(problems, label, 'claim', section, r'nothing to push',
+         'name the zero case in the merge sequence and say there is nothing to push. '
+         'zero is the ordinary reading on a repository with one run in flight, and '
+         'the sequence as first written sent that run to a pipeline wait on a push '
+         'it never made - which forge-watch answers from the ORIGINAL push\'s '
+         'already-green checks, so it does not hang, it reports stale state and '
+         'looks correct')
+    want(problems, label, 'claim', section, r'owed on every path',
+         'state that the verdict re-read survives the skipped push. the push and the '
+         'verdict read were welded into one numbered step, so dropping the push on a '
+         'zero count reads as dropping the read with it - and that is the half with '
+         'teeth, a reviewer being able to report between the base check and the merge '
+         'whether or not anything was pushed')
+    want(problems, label, 'claim', section,
+         r'refused arming is not a refused merge',
+         'distinguish a refused auto-merge arming from a refused merge. they are '
+         'separate calls one step apart with different recoveries, and the only '
+         'failure clause in the section is about the merge call - which is what left '
+         'the arming case uncovered. "arming" alone also matches the closing watch '
+         'paragraph, which is about an arming that succeeded')
+    want(problems, label, 'claim', section, r'never a retry',
+         'say the fallback is the direct merge and NOT a retry. the auto-merge call '
+         'refuses identically every time because the answer is a repository setting '
+         'rather than a transient state, so a run that retries waits forever on a '
+         'state that cannot change')
+    want(problems, label, 'claim', section, r'does not relax any gate',
+         'state that falling back to the direct merge relaxes no gate. auto-merge is '
+         'partly safe because the forge re-checks its own conditions when it fires '
+         'and a direct merge has no such re-check, so the third branch must not read '
+         'as licence to merge eagerly. require_human_approval cannot carry this '
+         'assertion - it is pre-existing prose inside this slice')
     want(problems, label, 'claim', section, r'[Rr]e-read the claim',
          'require the claim to be re-read before the merge call, since the wait in '
          'front of it is long enough for another run to have overridden it')
