@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Resolve the real profiles under profiles/ by the capability a checker needs."""
+
+import os
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+CAPABILITIES = ('skills', 'hooks', 'scripts')
+
+RULES = """profile_discovery.py - the one owner of "which profiles are real".
+
+  discover(*capabilities) returns the sorted names of every real directory
+  under profiles/ that ships its own .claude/<capability> for EVERY capability
+  given, each one of skills, hooks or scripts.
+
+  names() returns every profile directory under profiles/, whatever it ships.
+  That is the set no checker may write down, and it is what
+  check-profile-literals.py greps for.
+
+  `profile_discovery.py discover <capability>...` prints the same answer one
+  name per line, which is how a SHELL checker reaches it. check-publish-artifact.sh
+  carried its own inline copy of the guards and drifted the first time a guard
+  was added here and not there - caught in review. A second copy held together
+  by prose is a copy that drifts, so there is one copy and shell calls it.
+
+what it is written against:
+
+  eleven checkers under tests/ used to write the profile list down by hand. a
+  fourth profile added under profiles/ was silently outside all of them: every
+  path they assert about still existed, so they kept passing and simply stopped
+  covering the new profile. that is the roster failure this repo has already
+  fixed twice by replacing a hand-maintained list with discovery.
+
+  it derives from CAPABILITY rather than from names, so the pi profile excludes
+  itself without a denylist: it reaches skills, hooks and scripts through
+  symlinks into the home profile, so it owns no copy for a checker to assert
+  about. a denylist fails on a CORRECT repo the next time a profile legitimately
+  ships one directory fewer, and a check that fires on correct runs is one
+  people learn to read past.
+
+  the capability is an argument rather than a single list everybody calls,
+  because the discriminator belongs to what the checker asserts about. a
+  checker driving the notification hook must not be skipped by a profile's
+  missing skill directory, and vice versa.
+
+  SEVERAL capabilities are accepted because a checker may drive more than one
+  artefact. check-checklist-gate.py asserts about the Stop hook AND the writer
+  script that shares the marker file with it, so discovering on hooks alone
+  admitted a profile owning hooks without scripts and then died on a path that
+  does not exist. the filter must name everything the checker drives.
+
+  it deliberately does NOT key on the asserted file itself. every caller fails
+  when a listed artefact is missing, and keying discovery on that same file
+  would turn the failure into a silent skip - the roster defect arriving by the
+  back door.
+
+  EVERY segment is link-checked: the profile directory, the .claude directory
+  inside it, and .claude/<capability>. os.path.isdir resolves through all
+  three, which is how an earlier checker reported four profiles where the repo
+  has three real copies - and the middle segment was uncovered until a review
+  found it, so a profile laid out as a real directory holding one
+  .claude symlink counted as owning real copies of everything.
+
+why it is declared in run-all.sh HELPERS
+
+  run-all.sh runs every tests/*.py as a checker. a module defining only
+  functions would run, exit 0 and be counted as a checker asserting nothing -
+  the one hole that file documents about itself and says nothing can infer. so
+  a bare invocation of this file prints what it discovers and exits 1, naming
+  itself a helper: forgetting the declaration is loud rather than silent.
+  `rules` and `list` are the read-only forms and exit 0.
+
+  check-profile-discovery.py is what pins the behaviour above. eleven checkers
+  trust this file to answer which profiles are real, and nothing asserted what
+  it returned until that checker existed - so deleting a link guard left all
+  eleven green while the set they covered silently changed.
+"""
+
+
+def names():
+    root = os.path.join(REPO, 'profiles')
+    return sorted(name for name in os.listdir(root)
+                  if not name.startswith('.')
+                  and name != '__pycache__'
+                  and os.path.isdir(os.path.join(root, name)))
+
+
+def owns(base, capability):
+    owned = os.path.join(base, capability)
+    return not os.path.islink(owned) and os.path.isdir(owned)
+
+
+def discover(*capabilities):
+    if not capabilities:
+        raise ValueError('discover() needs at least one capability; expected '
+                         'some of %s' % ', '.join(CAPABILITIES))
+    for capability in capabilities:
+        if capability not in CAPABILITIES:
+            raise ValueError(
+                'unknown capability %r; expected one of %s'
+                % (capability, ', '.join(CAPABILITIES)))
+    root = os.path.join(REPO, 'profiles')
+    found = []
+    for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
+        if os.path.islink(path) or not os.path.isdir(path):
+            continue
+        base = os.path.join(path, '.claude')
+        if os.path.islink(base) or not os.path.isdir(base):
+            continue
+        if all(owns(base, capability) for capability in capabilities):
+            found.append(name)
+    return found
+
+
+def vacuous(*capabilities):
+    return ('no profile under profiles/ ships its own %s, so every assertion '
+            'would pass vacuously'
+            % ' and '.join('.claude/%s' % one for one in capabilities))
+
+
+def report():
+    for capability in CAPABILITIES:
+        found = discover(capability)
+        print('  %-8s %d: %s' % (capability, len(found),
+                                 ', '.join(found) if found else '(none)'))
+    every = names()
+    print('  %-8s %d: %s' % ('names', len(every),
+                             ', '.join(every) if every else '(none)'))
+
+
+def main(argv):
+    if len(argv) > 1 and argv[1] == 'rules':
+        print(RULES, end='')
+        return 0
+    if len(argv) > 1 and argv[1] == 'list':
+        report()
+        return 0
+    if len(argv) > 2 and argv[1] == 'discover':
+        try:
+            found = discover(*argv[2:])
+        except ValueError as error:
+            print('profile_discovery.py: %s' % error, file=sys.stderr)
+            return 2
+        for name in found:
+            print(name)
+        return 0
+    print('profile_discovery.py is a helper, not a checker. it discovers:')
+    report()
+    print()
+    print('declare it in run-all.sh HELPERS, or call it as '
+          '`profile_discovery.py list`.')
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

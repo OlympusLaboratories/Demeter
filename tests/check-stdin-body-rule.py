@@ -4,11 +4,9 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = [
-    'larrabeedylan_home_darwin',
-    'larrabeedylan_work_darwin',
-    'larrabeedylan_work_linux',
-]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
 
 POSTING_PATHS = {
     'fix-feedback': [
@@ -106,6 +104,21 @@ what it deliberately does not check:
   review-code and changes-diagram, whose python heredocs were reported as
   refused and measured running. they feed no helper script and name no git, so
   they are outside the rule rather than exceptions to it
+
+the profile list is derived, not written down
+
+  profile_discovery.discover('skills') answers it: a real directory under
+  profiles/ shipping its own .claude/skills. a hardcoded list needs a human to
+  remember it when a fourth profile arrives, and until they do the checker
+  keeps passing while silently not covering it. the skills capability is the
+  right discriminator here because this file asserts about SKILL.md copies.
+
+  it is NOT keyed on each SKILL.md's own presence, which would read as the
+  obvious choice and is the one thing that must not happen: read_skill already
+  FAILS on a missing SKILL.md, and keying discovery on that file would turn
+  that failure into a silent skip. zero discovered profiles is an error, and
+  the discovered count and names go in the ok line, so a conversion that
+  narrowed the set cannot read like one that did not
 """
 
 
@@ -128,11 +141,17 @@ def main():
         print(RULES, end='')
         return 0
 
+    profiles = discover('skills')
+    if not profiles:
+        print('1 problem(s):')
+        print('  %s' % vacuous('skills'))
+        return 1
+
     problems = []
     checked = 0
     paths_checked = 0
 
-    for profile in PROFILES:
+    for profile in profiles:
         for skill, posting_paths in POSTING_PATHS.items():
             label = f'{profile}/{skill}'
             md = read_skill(problems, profile, skill,
@@ -193,8 +212,8 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {checked} skill copy(ies) across {len(PROFILES)} profiles, '
-          f'{paths_checked} posting path(s)')
+    print(f'ok: {checked} skill copy(ies) across {len(profiles)} discovered '
+          f'profile(s): {", ".join(profiles)}, {paths_checked} posting path(s)')
     return 0
 
 
