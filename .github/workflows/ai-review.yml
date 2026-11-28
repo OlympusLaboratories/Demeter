@@ -2,7 +2,7 @@ name: AI Reviewer
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, review_requested]
+    types: [opened, synchronize, reopened, review_requested, ready_for_review]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,8 +17,9 @@ env:
 jobs:
   ai-review:
     if: >-
-      github.event.action != 'review_requested' ||
-      github.event.requested_reviewer.login == 'Hephaestux'
+      !github.event.pull_request.draft &&
+      (github.event.action != 'review_requested' ||
+      github.event.requested_reviewer.login == 'Hephaestux')
     runs-on: ubuntu-latest
     permissions:
       contents: read

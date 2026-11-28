@@ -94,6 +94,21 @@ def api_post(token, path, payload, method='POST'):
     return json.loads(raw) if raw.strip() else {}
 
 
+def api_delete(token, path):
+    req = urllib.request.Request(
+        'https://api.github.com' + path,
+        method='DELETE',
+        headers={
+            'Authorization': f'Bearer {token}',
+            'Accept': 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+        },
+    )
+    with urllib.request.urlopen(req) as resp:
+        raw = resp.read()
+    return json.loads(raw) if raw.strip() else {}
+
+
 def http_error_message(err):
     raw = err.read().decode(errors='replace')
     try:
@@ -831,6 +846,86 @@ def cmd_request_review(token, args):
     emit({'requested': reviewer})
 
 
+def _ensure_label(token, owner, repo, label):
+    try:
+        api_post(token, f'/repos/{owner}/{repo}/labels',
+                 {'name': label, 'color': 'ededed',
+                  'description': 'held by the run currently merging'})
+    except urllib.error.HTTPError as err:
+        if err.code != 422:
+            raise
+
+
+def _claimed_at(token, owner, repo, number, label):
+    stamp = ''
+    for event in api_get_all(token, f'/repos/{owner}/{repo}/issues/{number}/events'):
+        if event.get('event') != 'labeled':
+            continue
+        if (event.get('label') or {}).get('name') != label:
+            continue
+        stamp = event.get('created_at', '') or stamp
+    return stamp
+
+
+def cmd_pr_label_add(token, args):
+    if len(args) < 4:
+        sys.exit('Usage: github_api.py pr-label-add <owner> <repo> <pr_number> <label>\n'
+                 '       Creates the label when the repository does not carry it yet.\n'
+                 '       Reports no timestamp: the caller just applied it. Read another\n'
+                 '       holder timestamp with prs-with-label.')
+    owner, repo, number, label = args[0], args[1], args[2], args[3]
+    try:
+        _ensure_label(token, owner, repo, label)
+        api_post(token, f'/repos/{owner}/{repo}/issues/{number}/labels',
+                 {'labels': [label]})
+    except urllib.error.HTTPError as err:
+        emit({'error': http_error_message(err)})
+        sys.exit(1)
+    emit({'number': int(number), 'label': label, 'applied': True})
+
+
+def cmd_pr_label_remove(token, args):
+    if len(args) < 4:
+        sys.exit('Usage: github_api.py pr-label-remove <owner> <repo> <pr_number> <label>\n'
+                 '       A label that is already absent is reported as released, not as\n'
+                 '       a failure, so releasing a claim twice is safe.')
+    owner, repo, number, label = args[0], args[1], args[2], args[3]
+    quoted = urllib.parse.quote(label, safe='')
+    try:
+        api_delete(token, f'/repos/{owner}/{repo}/issues/{number}/labels/{quoted}')
+    except urllib.error.HTTPError as err:
+        if err.code != 404:
+            emit({'error': http_error_message(err)})
+            sys.exit(1)
+        emit({'number': int(number), 'label': label, 'released': True,
+              'was_present': False})
+        return
+    emit({'number': int(number), 'label': label, 'released': True,
+          'was_present': True})
+
+
+def cmd_prs_with_label(token, args):
+    if len(args) < 3:
+        sys.exit('Usage: github_api.py prs-with-label <owner> <repo> <label>\n'
+                 '       Open pull requests carrying the label, newest claim last.\n'
+                 '       claimed_at is when the label was last applied, so a caller can\n'
+                 '       age out a claim a killed session left behind.')
+    owner, repo, label = args[0], args[1], args[2]
+    found = api_get_all(token, f'/repos/{owner}/{repo}/issues',
+                        {'state': 'open', 'labels': label})
+    for entry in found:
+        if 'pull_request' not in entry:
+            continue
+        number = entry.get('number')
+        emit({
+            'number': number,
+            'title': entry.get('title', ''),
+            'web_url': entry.get('html_url', ''),
+            'label': label,
+            'claimed_at': _claimed_at(token, owner, repo, number, label),
+        })
+
+
 def cmd_rerun_workflow(token, args):
     if len(args) < 3:
         sys.exit('Usage: github_api.py rerun-workflow <owner> <repo> <run_id>\n'
@@ -968,6 +1063,9 @@ COMMANDS = {
     'pr-review-list':  cmd_pr_review_list,
     'dismiss-review':  cmd_dismiss_review,
     'request-review':  cmd_request_review,
+    'pr-label-add':    cmd_pr_label_add,
+    'pr-label-remove': cmd_pr_label_remove,
+    'prs-with-label':  cmd_prs_with_label,
     'job-log':         cmd_job_log,
 }
 

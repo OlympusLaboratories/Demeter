@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+SKILL = 'skills/autopilot/SKILL.md'
+
+BASE_START = re.compile(r'^### Account for what landed on the base\b')
+CLAIM_START = re.compile(r'^### Serialize the merge\b')
+HEADING = re.compile(r'^#')
+FENCE = re.compile(r'^\s*```')
+RECIPE = re.compile(r'```bash\n(.*?)```', re.S)
+
+RULES = """
+tests/check-serialized-merge-rule.py
+
+  several autopilot runs per repository is the normal mode of work, and the
+  isolation between them is physical only. each run cuts from a freshly fetched
+  default branch and never looks again, then merges independently - so with two
+  runs in flight both change requests go green against the base they were cut
+  from, both merge, and the second lands on a tree its pipeline never
+  evaluated. this checker pins the two halves of the fix in the prose that
+  performs them, in every profile.
+
+what the base-check section owes, in every profile
+
+  it names the two trigger commands in a fenced recipe, so the count is
+  computed rather than estimated: a fetch, and a rev-list --count from the
+  merge-base. assertions are made against the FENCE BODY and never the prose
+  around it, because an assertion pointed at the prose describing a command is
+  not an assertion about the command - the lesson check-worktree-home-rule.py
+  already records.
+
+  it states that ZERO means nothing landed, and names the recorded waiver
+  rather than a silent pass. a run that passes this gate silently records
+  nothing, and "skipped" with no reason is what canonical() already refuses.
+
+  it names merge-tree AND states that exit 0 does not settle the question. this
+  is the load-bearing half: merge-tree reports same-line and adjacent-line
+  overlap and reports CLEAN for two branches editing one file 33 lines apart,
+  and for two branches editing different files where one breaks the other's
+  contract. a section that named merge-tree and stopped there would read as a
+  complete check and would be the false negative this whole step exists
+  against. so the two clean rows must be present as rows.
+
+  it hands the semantic question to ONE agent, and says so. Rule 18 bounds
+  swarms, and a panel per merge is the over-correction that rule exists to
+  name - the ticket asked for one reader and the prose has to say one.
+
+  it routes a finding through the review path rather than straight to a fix,
+  because a change made at the merge boundary is a change nobody reviewed.
+
+  it is reachable on a held run. the --merge false exit sits inside Step 9, so
+  a base-check section placed after it would be unreachable on exactly the
+  profile whose default is --merge false - while the gate still refuses the
+  ready hand-over. the section must therefore come BEFORE the flag check, and
+  that ordering is asserted by line number rather than by prose.
+
+what the claim section owes, in every profile
+
+  it reads merge_claim_label from skill-env.sh and treats EMPTY as "this forge
+  serializes merges itself", never as a missing capability to work around. that
+  is the empty-value rule the skills already follow, and it is what lets one
+  prose path serve a forge with merge trains and a forge with none.
+
+  it names no subcommand. the two forge helpers are not symmetric and the label
+  subcommands exist on one of them, while this file is transform-enforced
+  across profiles and the transform rewrites forge vocabulary only - so a
+  subcommand named here would arrive unchanged on a helper that does not carry
+  it. the section must point at the helper's own help output instead.
+
+  it states that the claim is ADVISORY and that the check-then-set race is
+  accepted. two runs can both read "no label" in the same second, and a section
+  claiming otherwise would make the base check look optional when it is the
+  thing that catches the race.
+
+  it says a stale claim is overridden rather than waited on, and names the
+  timestamp it judges that by. a killed session must not wedge every future
+  merge in the repository, and a TTL with no clock to read is not a TTL.
+
+  it says the merge is direct where the claim is held. auto-merge fires on the
+  forge's own schedule, which cannot be sequenced from outside the forge, so
+  the claim could be released while the merge had not happened.
+
+  it releases the claim on the way out of a failure too, or the next run in
+  that repository waits on a claim nobody holds.
+
+every assertion names the sentence, never a word that appears twice
+
+  this cost three rounds of mutation testing to get right, and the failures
+  were all one failure: a word asserted in a slice that carries it twice is not
+  an assertion. measured, by deleting the thing and watching the checker pass -
+
+    "different files"     also appears in the prose beneath the table, so the
+                          cross-file ROW could be deleted. both rows are now
+                          matched as rows, and their exit-0 cells are read
+    "zero"                matches inside "non-zero" one paragraph later, since
+                          a hyphen is a word boundary
+    "merge **directly**"  is what the infrastructure bullet above says for its
+                          own unrelated reason, so the claim's bullet could go
+    "failure"             also matches the refused-merge paragraph below
+    "race"                also matches the auto-merge bullet's "no race", which
+                          is about a different race entirely
+
+  the slice is wider than it looks, which is why: the claim section runs to
+  "### 9a", so it swallows the require_human_approval paragraph and all three
+  merge bullets. that is intended - the bullets are part of what this pins -
+  but it means every pattern competes with pre-existing prose.
+
+what it deliberately does not check
+
+  whether a run obeyed any of it. nothing reachable from a test observes a
+  merge, a label or an agent being spawned, which is the same reason the
+  re-auth gate shipped without a Stop interlock. the mechanical half lives in
+  run-checklist.py and is pinned by check-run-checklist.py and
+  check-checklist-gate.py; this checker pins the instructions.
+
+  the helper's subcommands. check-api-help-shape.py owns those, including the
+  rule that a subcommand nobody classified fails rather than shipping blank.
+
+why a separate checker at all
+
+  check-transform.py compares each file against its COUNTERPART ACROSS
+  PROFILES and never two sections against each other, so a claim section
+  reworded into prose that drops the advisory sentence identically in all three
+  profiles is not drift and passes every existing check.
+
+  the profile list is derived, not written down:
+  profile_discovery.discover("skills", "scripts") answers it. BOTH are named
+  because this checker asserts about autopilot/SKILL.md AND about
+  scripts/skill-env.sh, so discovering on skills alone would admit a profile
+  owning skills without scripts and then die on a path that is not there. zero
+  discovered profiles is an error, that being the state in which every
+  assertion above would pass vacuously.
+"""
+
+
+def fenced_mask(lines):
+    mask = []
+    inside = False
+    for line in lines:
+        if FENCE.match(line):
+            mask.append(True)
+            inside = not inside
+            continue
+        mask.append(inside)
+    return mask
+
+
+def read_lines(problems, label, path):
+    if not os.path.isfile(path):
+        problems.append(f'{label}: no file at {path}')
+        return None
+    with open(path, encoding='utf-8') as handle:
+        return handle.read().split('\n')
+
+
+def find_one(problems, label, what, lines, start_re):
+    starts = [i for i, line in enumerate(lines) if start_re.match(line)]
+    if len(starts) != 1:
+        problems.append(f'{label}: {len(starts)} {what}; expected exactly 1')
+        return None
+    return starts[0]
+
+
+def slice_from(problems, label, what, lines, start, end_res):
+    mask = fenced_mask(lines)
+    for i in range(start + 1, len(lines)):
+        if mask[i]:
+            continue
+        if any(end.match(lines[i]) for end in end_res):
+            return '\n'.join(lines[start:i])
+    problems.append(f'{label}: the {what} slice reaches end of file with no '
+                    f'terminator, so its assertions could be satisfied by '
+                    f'unrelated prose further down')
+    return None
+
+
+def want(problems, label, what, text, pattern, why):
+    if not re.search(pattern, text, re.I):
+        problems.append(f'{label}: the {what} section does not {why}')
+
+
+def check_base_section(problems, label, lines, start):
+    section = slice_from(problems, label, 'base-check', lines, start, (HEADING,))
+    if section is None:
+        return 0
+
+    recipes = RECIPE.findall(section)
+    if not recipes:
+        problems.append(f'{label}: the base-check section carries no fenced bash '
+                        f'recipe, so its commands are described rather than given')
+        return 1
+    body = '\n'.join(recipes)
+    if 'rev-list --count' not in body or 'merge-base' not in body:
+        problems.append(f'{label}: the base-check recipe does not compute the '
+                        f'count with rev-list --count over a merge-base, so the '
+                        f'trigger is estimated rather than measured')
+    if 'fetch' not in body:
+        problems.append(f'{label}: the base-check recipe does not fetch first, so '
+                        f'the count is taken against a ref as stale as the tree')
+    if 'merge-tree' not in body:
+        problems.append(f'{label}: the base-check recipe does not run merge-tree, '
+                        f'which is the one mechanical check available here')
+
+    want(problems, label, 'base-check', section,
+         r'Zero means nothing landed',
+         'say in its own sentence what a count of zero means, rather than leaving '
+         'the word to be matched inside "non-zero"')
+    want(problems, label, 'base-check', section, r'basecheck=skipped:',
+         'name the recorded waiver, so a pass is never silent')
+    want(problems, label, 'base-check', section, r'basecheck=done',
+         'name the tick that discharges it')
+    want(problems, label, 'base-check', section, r'[Nn]othing derives this for you',
+         'say outright that the item is not derived. the first draft derived it from '
+         'a local commit count, which reads zero on every freshly cut branch, so the '
+         'watcher first poll recorded a permanent waiver and the gate was inert')
+    want(problems, label, 'base-check', section, r'under the claim',
+         'say that a merging run reads again under the claim, since this early read '
+         'runs before the claim is held and can be overtaken')
+    for row, what in ((r'^\|\s*Same file, 33 lines apart\s*\|', 'same-file-distant-lines'),
+                      (r'^\|\s*Different files\b[^|]*\|', 'cross-file')):
+        found = [line for line in section.split('\n') if re.match(row, line, re.I)]
+        if not found:
+            problems.append(f'{label}: the base-check section carries no {what} '
+                            f'table row, so the two outcomes merge-tree reports '
+                            f'CLEAN are described rather than tabulated')
+            continue
+        if '**0**' not in found[0] or '**no**' not in found[0]:
+            problems.append(f'{label}: the {what} row does not record exit 0 and '
+                            f'not-reported, which is the whole reason the row is '
+                            f'there: {found[0].strip()}')
+    want(problems, label, 'base-check', section,
+         r'\*\*One agent, not a panel\*\*|one agent, not a panel',
+         'bound the reader to one agent, which Rule 18 requires')
+    want(problems, label, 'base-check', section, r'Rule 18',
+         'cite Rule 18 for that bound')
+    want(problems, label, 'base-check', section, r'fix-feedback',
+         'route a finding through the review path rather than straight to a fix')
+    want(problems, label, 'base-check', section, r'Step 6',
+         'name the step a finding routes to')
+    return 1
+
+
+def check_claim_section(problems, label, lines, start):
+    section = slice_from(problems, label, 'claim', lines, start, (HEADING,))
+    if section is None:
+        return 0
+
+    want(problems, label, 'claim', section, r'merge_claim_label',
+         'read the claim label out of the per-machine seam')
+    want(problems, label, 'claim', section, r'\bempty\b',
+         'say what an empty value means')
+    want(problems, label, 'claim', section,
+         r'serializes merges itself|serialises merges itself',
+         'treat an empty value as the forge doing this already, rather than as '
+         'a capability to work around')
+    want(problems, label, 'claim', section, r'skill-env\.sh get api_script',
+         'point at the helper resolved through the seam')
+    want(problems, label, 'claim', section, r'\bhelp\b',
+         'send the reader to the helper own derived subcommand list')
+    want(problems, label, 'claim', section, r'advisory',
+         'state that the claim is advisory')
+    want(problems, label, 'claim', section, r'check-then-set race',
+         'name the check-then-set race it accepts by name, rather than relying on '
+         'the auto-merge bullet below it saying "no race" about something else')
+    want(problems, label, 'claim', section, r'claimed_at',
+         'name the timestamp a stale claim is judged by')
+    want(problems, label, 'claim', section, r'overrid',
+         'say that a stale claim is overridden rather than waited on')
+    want(problems, label, 'claim', section, r'three hours',
+         'name a TTL that exceeds the longest legitimate hold. the sequence holds '
+         'the claim across a whole pipeline, so a one-hour threshold overrode live '
+         'holders and let two runs merge at once')
+    want(problems, label, 'claim', section, r'[Nn]ever override on the age alone',
+         'refuse to override on age alone, since the age is not evidence the holder '
+         'is dead')
+    want(problems, label, 'claim', section, r'green pipeline is not consent',
+         'require the verdict to be re-read after the push this sequence makes, in '
+         'its own words rather than by citing the subsection above - that citation '
+         'survives deleting the obligation, which is how this was measured')
+    want(problems, label, 'claim', section, r'[Dd]o not name a destination here',
+         'refuse to name where a blocking verdict goes, and defer to the blocking-'
+         'verdict section instead. naming Step 6 branch 1 unconditionally is the '
+         'sentence that section was reworded to remove: a review that assessed '
+         'nothing carries no finding, so fix-feedback has nothing to work with and '
+         'the ladder is what applies. a merge commit provokes exactly that case')
+    for bad in (r'goes to \*\*Step 6 branch 1\*\* exactly as',
+                r'goes to Step 6 branch 1 exactly as'):
+        if re.search(bad, section):
+            problems.append(
+                f'{label}: the claim section routes a blocking verdict to Step 6 '
+                f'branch 1 unconditionally. that is the form the blocking-verdict '
+                f'section above was reworded to remove, and this reintroduces it '
+                f'below the fix')
+    want(problems, label, 'claim', section, r'[Rr]e-read the claim',
+         'require the claim to be re-read before the merge call, since the wait in '
+         'front of it is long enough for another run to have overridden it')
+    want(problems, label, 'claim', section, r'cannot see the tie',
+         'state that the base check cannot see a simultaneous claim. it catches a '
+         'sibling that already landed, and in a tie neither run has pushed')
+    direct = [line for line in section.split('\n')
+              if 'claim was taken' in line and 'directly' in line]
+    if not direct:
+        problems.append(
+            f'{label}: no bullet in the claim section says the merge is direct '
+            f'WHERE THE CLAIM WAS TAKEN. the infrastructure bullet above says '
+            f'"merge directly" for its own reason, so a bare search for that '
+            f'phrase passes with this bullet deleted')
+    want(problems, label, 'claim', section, r'[Rr]eleas',
+         'say the claim is released')
+    want(problems, label, 'claim', section,
+         r'release on the way out of a failure',
+         'release the claim on the way out of a failure too, in those words - '
+         '"failure" alone also matches the refused-merge paragraph below')
+
+    for name in ('pr-label-add', 'pr-label-remove', 'prs-with-label'):
+        if name in section:
+            problems.append(
+                f'{label}: the claim section names the subcommand {name}. this '
+                f'file is transform-enforced across profiles and the transform '
+                f'rewrites forge vocabulary only, so the name arrives unchanged '
+                f'on a helper that does not carry it; derive it from help instead')
+    return 1
+
+
+def check_order(problems, label, lines, base_at, claim_at):
+    flag = [i for i, line in enumerate(lines)
+            if line.startswith('**Check `--merge` before anything else')]
+    if len(flag) != 1:
+        problems.append(f'{label}: {len(flag)} --merge flag checks in Step 9; '
+                        f'expected exactly 1')
+        return
+    if base_at > flag[0]:
+        problems.append(
+            f'{label}: the base-check section sits after the --merge false exit, '
+            f'so a held run never reads it - while tick still refuses the ready '
+            f'hand-over until basecheck is discharged')
+    if claim_at < flag[0]:
+        problems.append(
+            f'{label}: the claim section sits before the --merge false exit, so a '
+            f'held run would take a merge claim it never releases')
+
+
+def check_seam(problems, profile):
+    label = f'{profile}/scripts/skill-env.sh'
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts',
+                        'skill-env.sh')
+    lines = read_lines(problems, label, path)
+    if lines is None:
+        return 0
+    declared = [line for line in lines
+                if re.match(r'\s*"merge_claim_label"\s*:', line)]
+    if len(declared) != 1:
+        problems.append(f'{label}: {len(declared)} merge_claim_label defaults; '
+                        f'expected exactly 1. this key is the seam the whole '
+                        f'feature turns on, and check-transform.py exempts this '
+                        f'file, so nothing else compares it across profiles')
+        return 0
+    value = re.search(r':\s*"([^"]*)"', declared[0])
+    if value is None:
+        problems.append(f'{label}: merge_claim_label is not a string literal, so '
+                        f'the absent case cannot be expressed: {declared[0].strip()}')
+        return 0
+    forge = [line for line in lines if re.match(r'\s*"forge"\s*:', line)]
+    if len(forge) != 1:
+        problems.append(f'{label}: {len(forge)} forge defaults; expected exactly 1')
+        return 0
+    github = '"github"' in forge[0]
+    claimed = bool(value.group(1).strip())
+    if github and not claimed:
+        problems.append(
+            f'{label}: forge is github and merge_claim_label is empty, so nothing '
+            f'serializes the merge there. GitHub has no merge queue on this plan '
+            f'and auto-merge is off, so an empty value means parallel runs land on '
+            f'bases their pipelines never evaluated')
+    if not github and claimed:
+        problems.append(
+            f'{label}: forge is not github and merge_claim_label is set, so the run '
+            f'takes a claim on a forge whose merge trains already serialize the '
+            f'merge - two mechanisms for one property')
+    return 1
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == 'rules':
+        print(RULES.strip())
+        return 0
+
+    problems = []
+    profiles = discover('skills', 'scripts')
+    if not profiles:
+        print('1 problem(s):')
+        print('  ' + vacuous('skills', 'scripts'))
+        return 1
+
+    checked = 0
+    for profile in profiles:
+        label = f'{profile}/{SKILL}'
+        path = os.path.join(REPO, 'profiles', profile, '.claude', SKILL)
+        lines = read_lines(problems, label, path)
+        if lines is None:
+            continue
+        base_at = find_one(problems, label, '"Account for what landed on the base" '
+                           'heading(s)', lines, BASE_START)
+        claim_at = find_one(problems, label, '"Serialize the merge" heading(s)',
+                            lines, CLAIM_START)
+        if base_at is None or claim_at is None:
+            continue
+        checked += check_base_section(problems, label, lines, base_at)
+        checked += check_claim_section(problems, label, lines, claim_at)
+        check_order(problems, label, lines, base_at, claim_at)
+        checked += check_seam(problems, profile)
+
+    if problems:
+        print(f'{len(problems)} problem(s):')
+        for problem in problems:
+            print(f'  {problem}')
+        return 1
+
+    print(f'ok: {checked} section(s) across {len(profiles)} discovered '
+          f'profile(s): {", ".join(profiles)}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin what profile_discovery answers, since eleven checkers trust it."""
+"""Pin what profile_discovery answers, since twelve checkers trust it."""
 
 import os
 import shutil
@@ -35,9 +35,9 @@ profile_discovery.discover and .names, driven against planted trees:
 
 what it is written against:
 
-  this file is the one owner of the profile roster for eleven checkers, and
+  this file is the one owner of the profile roster for twelve checkers, and
   for a while nothing asserted what it returned. deleting either link guard,
-  or inverting the isdir test, left all eleven green while the set they
+  or inverting the isdir test, left all twelve green while the set they
   covered silently changed - the same silent-miss failure the roster work
   exists to remove, moved one layer down and made common to every caller.
 
