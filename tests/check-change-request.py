@@ -7,11 +7,11 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = (
-    "larrabeedylan_work_darwin",
-    "larrabeedylan_work_linux",
-    "larrabeedylan_home_darwin",
-)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+PROFILES = discover("hooks")
 
 REAL = "https://github.com/owner/repo/pull/7"
 BASE = "https://github.com/owner/repo/pull/6"
@@ -249,10 +249,22 @@ def main():
         print("inside the very answer that declared it closed. an absent state is")
         print("unknown, not closed, so the fallback tiers keep working.")
         print()
+        print("the profile list is DERIVED, not written down: every real directory")
+        print("under profiles/ shipping its own .claude/hooks, which is the capability")
+        print("this file drives. a hardcoded roster keeps passing when a fourth")
+        print("profile arrives and silently stops covering it. zero discovered")
+        print("profiles is an error, and the count and names go in the passing line.")
+        print()
         print("cases:")
         for label, _, _, want in CASES:
             print("  %-56s -> %s" % (label, want or "no link"))
         return 0
+
+    if not PROFILES:
+        print("change request link")
+        print()
+        print("  fail — %s" % vacuous("hooks"))
+        return 1
 
     total = 0
     broken = {}
@@ -276,7 +288,8 @@ def main():
     if broken:
         print("failed")
         return 1
-    print("passed (%d checks)" % total)
+    print("passed (%d checks over %d discovered profile(s): %s)"
+          % (total, len(PROFILES), ", ".join(PROFILES)))
     return 0
 
 

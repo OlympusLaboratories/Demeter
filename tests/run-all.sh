@@ -6,6 +6,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 HELPERS=(
   check_link_roots.py
+  profile_discovery.py
 )
 
 usage() {
@@ -32,13 +33,17 @@ RULES
   cat <<'RULES'
 
   check_link_roots.py is reached from check-link-roots.sh, which passes it
-  install.sh as an argument. A file added to tests/ and not declared above is
-  run as a checker. Forgetting to declare one is usually loud: a new file is not
-  executable, so the precheck names it and says to declare it, and an
+  install.sh as an argument. profile_discovery.py is imported by the checkers
+  that need the real profile list. A file added to tests/ and not declared above
+  is run as a checker. Forgetting to declare one is usually loud: a new file is
+  not executable, so the precheck names it and says to declare it, and an
   argv-driven helper like check_link_roots.py exits non-zero when run with no
   arguments. What neither catches is an executable library defining only
   functions, which runs, exits 0 and is counted as a checker asserting nothing.
-  So declare a helper when you add one; nothing here can infer it.
+  profile_discovery.py answers that for itself by exiting 1 on a bare
+  invocation, naming itself a helper; an importable library added later has no
+  such backstop, so declare a helper when you add one. Nothing here can infer
+  it.
 
 What it guarantees
   every discovered checker is executable, else the run fails before any of them

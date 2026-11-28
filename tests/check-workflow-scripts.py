@@ -7,11 +7,10 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = [
-    'larrabeedylan_home_darwin',
-    'larrabeedylan_work_darwin',
-    'larrabeedylan_work_linux',
-]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
 SKILLS = ['review-code', 'changes-description']
 INLINE_ONLY = ['review-kludge', 'docs-humanize']
 
@@ -105,9 +104,22 @@ what it checks, and what each one is written against:
   a naive syntax check reports a failure that is not one. skipped when node is
   absent rather than reported as a pass
 
-  the three profile copies are NOT compared here: profiles/check-transform.py
-  already compares every tracked file under a profile, so the scripts are
-  drift-checked by it and a second copy of that logic would go stale
+  the profile copies are NOT compared against each other here:
+  profiles/check-transform.py already compares every tracked file under a
+  profile, so the scripts are drift-checked by it and a second copy of that
+  logic would go stale
+
+the profile list is derived, not written down
+
+  profile_discovery.discover('skills') answers it: a real directory under
+  profiles/ shipping its own .claude/skills, the capability this file asserts
+  about. a hardcoded roster keeps passing when a fourth profile arrives and
+  simply stops covering it, which is the silent miss discovery removes.
+
+  it is NOT keyed on each skill's own SKILL.md, because a missing one is
+  already a FAILURE here for both SKILLS and INLINE_ONLY; keying discovery on
+  it would turn that into a silent skip. zero discovered profiles is an error,
+  and the discovered count and names go in the ok line
 """
 
 
@@ -164,11 +176,17 @@ def main():
         print(RULES)
         return 0
 
+    profiles = discover('skills')
+    if not profiles:
+        print('1 problem(s):')
+        print('  %s' % vacuous('skills'))
+        return 1
+
     problems = []
     have_node = node_available()
     checked = 0
 
-    for profile in PROFILES:
+    for profile in profiles:
         for skill in SKILLS:
             where = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill)
             md_path = os.path.join(where, 'SKILL.md')
@@ -260,7 +278,9 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f"ok: {checked} migrated + {len(INLINE_ONLY) * len(PROFILES)} inline-only skill(s) across {len(PROFILES)} profiles")
+    print(f"ok: {checked} migrated + {len(INLINE_ONLY) * len(profiles)} "
+          f"inline-only skill(s) across {len(profiles)} discovered "
+          f"profile(s): {', '.join(profiles)}")
     return 0
 
 

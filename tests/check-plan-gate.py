@@ -8,11 +8,11 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = (
-    "larrabeedylan_work_darwin",
-    "larrabeedylan_work_linux",
-    "larrabeedylan_home_darwin",
-)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
+PROFILES = discover("hooks")
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 PLAN = "https://artifacts.example.dev/abc123"
@@ -547,10 +547,23 @@ def main():
         print("  a failed send, a rate-limited turn or quiet hours all leave it set so")
         print("  the next turn retries.")
         print()
+        print("  The profile list is DERIVED, not written down: every real")
+        print("  directory under profiles/ shipping its own .claude/hooks, which is")
+        print("  the capability this file drives. A hardcoded roster keeps passing")
+        print("  when a fourth profile arrives and silently stops covering it. Zero")
+        print("  discovered profiles is an error, and the count and names go in the")
+        print("  passing line.")
+        print()
         print("cases:")
         for label, _ in CASES:
             print("  %s" % label)
         return 0
+
+    if not PROFILES:
+        print("plan gate notification")
+        print()
+        print("  fail — %s" % vacuous("hooks"))
+        return 1
 
     broken = {}
     with tempfile.TemporaryDirectory() as directory:
@@ -572,7 +585,8 @@ def main():
     if broken:
         print("failed")
         return 1
-    print("passed (%d checks)" % (len(CASES) * len(PROFILES)))
+    print("passed (%d checks over %d discovered profile(s): %s)"
+          % (len(CASES) * len(PROFILES), len(PROFILES), ", ".join(PROFILES)))
     return 0
 
 

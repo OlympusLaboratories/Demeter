@@ -2,11 +2,14 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROFILES=(
-  larrabeedylan_work_darwin
-  larrabeedylan_work_linux
-  larrabeedylan_home_darwin
-)
+discover_profiles() {
+  python3 "$REPO/tests/profile_discovery.py" discover scripts
+}
+
+PROFILES=()
+while IFS= read -r line; do
+  PROFILES+=("$line")
+done < <(discover_profiles)
 
 if [[ "${1:-}" == "rules" ]]; then
   cat <<'RULES'
@@ -76,6 +79,19 @@ That is also why this file runs against a scratch HOME with a tripwire where mar
 looks for the real hook. A call site that forgets to stub NOTIFY_HOOK marks the gate on the
 developer's own session, and the next turn end then claims a plan is waiting for approval —
 so the omission has to fail the suite rather than be made harmless.
+
+The profile list is derived, not written down: every real directory under profiles/ that
+ships its own .claude/scripts, which is where the script under test lives. A hardcoded
+roster keeps passing when a fourth profile arrives and silently stops covering it. Zero
+discovered profiles is an error, and the discovered count and names go in the ok line.
+
+This checker is shell and cannot import the Python helper, so it SHELLS OUT to it —
+`profile_discovery.py discover scripts` — rather than carrying its own copy of the guards.
+It did carry one, and it drifted the first time a link guard was added to the helper and
+not here: the two then disagreed about which profiles were real, which is the whole defect
+discovery was meant to remove, reintroduced one layer down. Two copies held together by a
+comment is one copy and a comment, so there is one copy. A python3 that cannot run leaves
+the list empty, which the zero-profiles check below turns into a loud failure.
 RULES
   exit 0
 fi
@@ -113,6 +129,11 @@ ENVSCRIPT
 
 failures=0
 checked=0
+
+if [ "${#PROFILES[@]}" -eq 0 ]; then
+  printf '  fail — no profile under profiles/ ships its own .claude/scripts, so every check would pass vacuously\n' >&2
+  exit 1
+fi
 
 check() {
   local label="$1" want="$2" got="$3"
@@ -656,5 +677,7 @@ if ((failures)); then
   echo "failed ($failures of $checked checks)"
   exit 1
 fi
-printf '  ok   — %d checks over %d profile copies\n\n' "$checked" "${#PROFILES[@]}"
+joined="$(printf '%s, ' "${PROFILES[@]}")"
+printf '  ok   — %d checks over %d discovered profile(s): %s\n\n' \
+  "$checked" "${#PROFILES[@]}" "${joined%, }"
 echo "passed"
