@@ -36,6 +36,7 @@ every 60 seconds is stopped by the harness for producing too many events.
 | `MERGE conflicting …` | the branch conflicts with its base, so no checks can arrive |
 | `MERGE behind …` | the base has moved and the forge requires an up-to-date branch |
 | `REVIEW decision=…` | a review verdict exists — `APPROVED`, `CHANGES_REQUESTED` |
+| `REVIEW decision=CHANGES_REQUESTED submitted before this head existed …` | the blocking verdict predates the current head, so nothing has judged it |
 | `THREADS unresolved=N` | at least one unresolved review thread |
 | `CHECK <name> <conclusion>` | a check reaches a terminal conclusion |
 | `WAITING n of m check(s) still running` | checks exist and some are pending |
@@ -235,6 +236,146 @@ rather than making it wrong.
 `BEHIND`, and the conflict line does not depend on it. Note that it needs **no**
 `merge-info-preview` accept header any more — it resolves on the plain query, measured, so
 the caution against depending on a preview field no longer applies to it.
+
+## A carried-forward verdict is aged, because it is reported in a fresh one's words
+
+GitHub keeps `reviewDecision` at `CHANGES_REQUESTED` until a reviewer submits another
+review, so a push that re-triggers the reviewer leaves the verdict standing and the watch
+re-emitted it on the new head in exactly the words a reviewer blocking *this* head gets.
+
+`autopilot` Step 6 routes those two states to **opposite** branches — branch 1 works a
+finding through `fix-feedback` and pushes, branch 5 keeps waiting — and the line could not
+separate them. OLY-318 is what that cost: on Demeter#86 the run read the re-emitted line as
+branch 1 and went looking for a finding, and there was none to find. The blocking review's
+body was empty and its one inline thread was already resolved, so settling it took a
+separate `pr-review-list` call by hand — which is the step this tool exists to remove.
+
+So the query asks for the newest opinionated reviews and the head commit's own date, and a
+verdict that predates the head gets a line naming **the consequence**: no verdict has been
+submitted against this head. That mirrors the `MERGE conflicting` line — two SHAs differing
+tells a run nothing it can act on.
+
+**The line states that fact and prescribes no wait, which is a correction rather than a
+hedge.** A first draft ended *wait for the re-review rather than hunting for a finding to
+work*, and that instruction is wrong whenever the head moved for a reason other than fixing
+the finding — merging the base in to clear a `MERGE behind` line, which the consuming step's
+own branch list prescribes, or a docs commit, or the pre-merge base merge. The finding is then
+live and unaddressed and the run has been told to wait for it. Worse, the line is emitted
+**above** the `THREADS unresolved=` line that the consuming step gives strict priority to, so
+one poll delivered two contradictory instructions. The classification was never the problem;
+reading *the verdict is not about this head* as *there is nothing to work* was. So the line
+points at the finding instead, which is the right move either way: the verdict cannot tell you
+whether the finding stands, and the finding itself can.
+
+**It rides the `REVIEW ` prefix**, which the suggested filter already carries, so there is no
+filter change and no silent regression of the `CHECKS `/`MERGE ` kind.
+
+**The query extracts the two stamps and the shell does the comparison**, which is a testing
+decision rather than a stylistic one. `tests/check-forge-watch.sh` replaces `gh` with a stub
+that prints the unit-separated line, so nothing in the `--jq` program is ever executed by the
+suite — a first draft classified `stale`/`fresh` inside jq and the test asserted the word it
+had itself written down. Inverting the comparison passed. With the decision in
+`verdict_predates_head()` the fixtures carry two measured timestamps and the test drives the
+real arithmetic, and inverting it fails.
+
+Both stamps are reduced to their digits and compared as integers rather than as text, so no
+locale's collation is involved. Two stamps of **differing precision** are refused instead,
+because a head stamped to milliseconds against a review stamped to seconds compares the
+review's shorter number as the smaller one — a false *stale*, which is the one direction this
+line must not be wrong in. Equal stamps are not stale either: a review submitted in the head
+commit's own second cannot be told apart from one of it.
+
+**It is reported and never terminal.** A stale verdict resolves itself the moment the
+reviewer re-runs, so the watch has to survive it — a new terminal state here would
+reintroduce the OLY-260 defect from the other direction.
+
+**The stale line and the plain one are different text**, so a transition between them on one
+head is emitted rather than swallowed by `say_once`. It goes **both** ways, and a first draft
+of this section claimed otherwise — that `submittedAt` only grows while a head's
+`committedDate` does not, so a fresh verdict stays fresh. The stamp is `max` over the
+*current* blocking set, and that set can **shrink**: two reviewers on a head committed 10:00,
+B blocking at 09:50 and A at 10:05, read fresh on A's stamp; A then approves, leaving the
+blocking set, and `max` drops to B's 09:50, so the same head now reads stale. The behaviour is
+right — B's verdict does predate the head — and only the stated reason was wrong, which on
+this repository is the worse of the two things to get wrong.
+
+### Why timestamps and not the review's own commit
+
+The obvious fix is `latestReviews{commit{oid}}` compared against the head, and it does not
+work. OLY-343 established that a review's commit id **follows the pull request head** while
+that review is the newest, freezing only once a later review supersedes it.
+
+Demeter#86 shows both halves. Its blocking review reads `commit_id 9bbea36` today, which
+looks like exactly the evidence wanted — but only *because* a later approval froze it. When
+the watch re-emitted the line that review was the newest, so its commit id was tracking the
+head and the comparison would have answered **fresh**. The same pull request's approval,
+submitted `01:04:27`, now names `023f80d`, a commit created `01:09:31` — five minutes after
+the review existed.
+
+`review_id` and `submitted_at` are the fields that do not move. A commit must exist before it
+can be reviewed, so `submittedAt < committedDate` **proves** the review predates the head's
+existence and cannot be a judgement of it. On the OLY-318 incident the blocking review was
+submitted `00:59:55` against a head committed `01:03:03`: stale, correctly, where the commit
+comparison would have said otherwise.
+
+### `committedDate` is commit time, not push time, and that error is one-directional
+
+There is no push time to anchor on: `Commit.pushedDate` still resolves and returns **null**
+(measured), so the commit's own date is what there is.
+
+That under-reports. A merge of the base made locally at 10:00 and pushed at 10:20 carries
+`committedDate 10:00`, so a review submitted at 10:10 against the previous head reads as
+*fresh* and gets the plain line — which is the behaviour this tool had all along, so the
+failure is to the status quo rather than to something wrong.
+
+**Over-reporting needs a committer clock set ahead, and that is bounded rather than merely
+noted.** The stamp is whatever the pusher's clock or `GIT_COMMITTER_DATE` said and GitHub does
+not rewrite it, so a clock ten minutes fast makes a head pushed at 12:00 carry 12:10, and a
+genuine blocking review submitted at 12:05 reads as predating it — the one direction this line
+must not be wrong in, arriving without anybody having to be malicious. So a head whose own
+stamp is in the **future** is never grounds for the claim: `verdict_predates_head` compares it
+against the current UTC second first and declines. That fails the safe way twice over, since a
+local clock running *behind* only sends the comparison back to the plain line.
+
+### Why `latestOpinionatedReviews`
+
+`reviewDecision` is computed from the latest **opinionated** review per reviewer — `APPROVED`
+or `CHANGES_REQUESTED` — so that is the connection the aged value has to be drawn from. Read
+from `latestReviews` instead, a reviewer's later `COMMENTED` review would supply the
+timestamp while the blocking verdict it does not clear supplies the decision, and a stale
+verdict would read as fresh.
+
+**That masking is not demonstrable on this repository**, and the choice rests on the
+definition rather than on an observed failure: the only reviewer here is the bot, and
+Demeter#110 shows GitHub excluding the author's own fourteen `COMMENTED` reviews from both
+connections. Both resolve on the plain query with no accept header, measured — the caution
+that applied to `mergeStateStatus` does not apply to either.
+
+**An empty answer is not a fresh one.** No `CHANGES_REQUESTED` node, or no `committedDate`,
+means the question could not be asked, and the plain line is left exactly as it was. That is
+the same empty-value rule `UNKNOWN` mergeability follows one section up.
+
+**How the query and the jq program are covered, since the mechanism leans on two new
+selections.** The stub replaces `gh`, so a fixture can say nothing about where the line it
+prints came from — and a first draft of this section claimed that was simply a limit to be
+documented, which it was not. Three things cover it. The comparison lives in the shell, so the
+fixtures drive the real arithmetic. The `QUERY` line and the `JQ` program are read from the
+script's own source and pinned — both selections present, both stamps emitted ahead of the body
+in the order `read` consumes — which is what catches a selection or a jq entry being **deleted**,
+the mutation that otherwise restores the pre-fix behaviour in silence while the suite stays
+green. And where `jq` is installed the `JQ` program is extracted and **driven** against a
+planted response, pinning the whole eleven-field layout and that `max` takes the newest blocking
+review rather than an older one or an approval's stamp.
+
+That last check is skipped where `jq` is absent, which is the one place the checker reports
+reduced coverage instead of failing: `jq` is not on every box that runs this suite, and the
+whole reason this tool shells out to `gh api graphql --jq` is that it cannot depend on the
+binary. Failing there would fire on a correct machine. What stays uncovered on such a box is the
+field order and `max`, neither reachable without executing the program.
+
+What nothing mechanical covers is whether `latestOpinionatedReviews` is the right connection to
+read at all. That is a question about GitHub rather than about this code, and the smoke test at
+the top of this file, run against a live request, is what settled it.
 
 ## Why it uses only `gh`
 
