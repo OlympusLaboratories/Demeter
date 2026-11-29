@@ -1522,11 +1522,17 @@ def check_conflict_blocker(suite, profile, work, env):
                   review="NONE", unresolved=0, checks_failed=0)
     silent = dict(opened, checks_pending=0, checks_total=0)
     conflict = dict(silent, mergeable="CONFLICTING", merge_state="DIRTY")
+    conflict_clean_state = dict(silent, mergeable="CONFLICTING", merge_state="BLOCKED")
+    dirty_only = dict(silent, mergeable="MERGEABLE", merge_state="DIRTY")
     unknown = dict(silent, mergeable="UNKNOWN", merge_state="UNKNOWN")
     behind = dict(opened, checks_pending=0, checks_total=3, review="APPROVED",
                   mergeable="MERGEABLE", merge_state="BEHIND")
+    behind_silent = dict(silent, mergeable="MERGEABLE", merge_state="BEHIND")
     resolved = dict(opened, checks_pending=0, checks_total=3, review="APPROVED",
                     mergeable="MERGEABLE", merge_state="CLEAN")
+    unknown_clear = dict(opened, checks_pending=0, checks_total=3, review="APPROVED",
+                         mergeable="UNKNOWN", merge_state="UNKNOWN")
+    absent_clear = dict(opened, checks_pending=0, checks_total=3, review="APPROVED")
 
     first = reconciled(profile, work, items, env, **conflict)
     suite.ok("%s: a conflict reconciles cleanly" % tag,
@@ -1551,6 +1557,13 @@ def check_conflict_blocker(suite, profile, work, env):
     reconciled(profile, work, items, env, **conflict)
     suite.ok("%s: and the conflict is written again on the next pass" % tag,
              CONFLICT_TEXT in states(items)["pipeline"][1], states(items)["pipeline"])
+
+    reconciled(profile, work, items, env, **conflict_clean_state)
+    suite.ok("%s: the conflict is read off mergeable, not off the merge state" % tag,
+             CONFLICT_TEXT in states(items)["pipeline"][1], states(items)["pipeline"])
+    reconciled(profile, work, items, env, **dirty_only)
+    suite.ok("%s: and a DIRTY merge state alone is no conflict" % tag,
+             states(items)["pipeline"][1] == NO_CHECKS_TEXT, states(items)["pipeline"])
 
     gated = seeded(profile, work, env, "conflict-merge.json")
     for tick in ("plan=done", "basecheck=skipped:nothing landed",
@@ -1579,17 +1592,58 @@ def check_conflict_blocker(suite, profile, work, env):
              BEHIND_TEXT in states(gated)["merge"][1], states(gated)["merge"])
     suite.ok("%s: and is never reported as a conflict" % tag,
              CONFLICT_TEXT not in states(gated)["merge"][1], states(gated)["merge"])
+
+    reconciled(profile, work, gated, env, **behind_silent)
     suite.ok("%s: behind says nothing about the pipeline" % tag,
-             BEHIND_TEXT not in states(gated)["pipeline"][1],
+             states(gated)["pipeline"][1] == NO_CHECKS_TEXT,
              states(gated)["pipeline"])
 
     reconciled(profile, work, gated, env, **dict(conflict, checks_pending=1,
                                                  checks_total=3))
-    suite.ok("%s: with checks already on this head the pipeline keeps its count" % tag,
-             states(gated)["pipeline"][1] == "1 of 3 check(s) still running",
-             states(gated)["pipeline"])
+    suite.ok("%s: a conflict outranks a running check count on pipeline" % tag,
+             CONFLICT_TEXT in states(gated)["pipeline"][1], states(gated)["pipeline"])
     suite.ok("%s: while the merge still names the conflict" % tag,
              CONFLICT_TEXT in states(gated)["merge"][1], states(gated)["merge"])
+
+    settled = seeded(profile, work, env, "conflict-settled.json")
+    reconciled(profile, work, settled, env, **resolved)
+    suite.ok("%s: a settled green head ticks the pipeline done" % tag,
+             states(settled)["pipeline"][0] == "done", states(settled)["pipeline"])
+    reconciled(profile, work, settled, env, **dict(conflict, checks_pending=0,
+                                                   checks_total=3))
+    suite.ok("%s: a conflict arriving after the checks settled is still reported" % tag,
+             CONFLICT_TEXT in states(settled)["pipeline"][1], states(settled)["pipeline"])
+    suite.ok("%s: and takes the pipeline item back off done" % tag,
+             states(settled)["pipeline"][0] == "in-flight", states(settled)["pipeline"])
+
+    stale = seeded(profile, work, env, "conflict-unknown.json")
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions", "merge=in-flight:a green pipeline"):
+        run_checklist(profile, work, ["tick", stale, tick], env)
+    reconciled(profile, work, stale, env, **dict(conflict, checks_pending=0,
+                                                 checks_total=3, review="APPROVED"))
+    suite.ok("%s: the merge names the conflict before the UNKNOWN pass" % tag,
+             CONFLICT_TEXT in states(stale)["merge"][1], states(stale)["merge"])
+    reconciled(profile, work, stale, env, **unknown_clear)
+    suite.ok("%s: a transient UNKNOWN never claims the gates are clear" % tag,
+             states(stale)["merge"][1] != "nothing; the gates are clear",
+             states(stale)["merge"])
+    suite.ok("%s: it names the unanswered mergeability instead" % tag,
+             "finish computing mergeability" in states(stale)["merge"][1],
+             states(stale)["merge"])
+
+    bare = seeded(profile, work, env, "conflict-absent.json")
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions", "merge=in-flight:a green pipeline"):
+        run_checklist(profile, work, ["tick", bare, tick], env)
+    reconciled(profile, work, bare, env, **dict(conflict, checks_pending=0,
+                                                checks_total=3, review="APPROVED"))
+    suite.ok("%s: the conflict takes the merge blocker first" % tag,
+             CONFLICT_TEXT in states(bare)["merge"][1], states(bare)["merge"])
+    reconciled(profile, work, bare, env, **absent_clear)
+    suite.ok("%s: an absent mergeability still reaches the no-op blocker" % tag,
+             states(bare)["merge"][1] == "nothing; the gates are clear",
+             states(bare)["merge"])
 
     dropped = seeded(profile, work, env, "conflict-skipped.json")
     run_checklist(profile, work, [

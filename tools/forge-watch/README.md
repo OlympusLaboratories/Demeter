@@ -176,6 +176,22 @@ reported no checks yet* — the identical line a healthy new push gets — and t
 well, ahead of *a green pipeline*, for the run already at its merge gate. `BEHIND` sits beneath
 it on `merge` only, its consequence being a refused merge rather than an absent pipeline.
 
+**The pipeline half sits ahead of the whole check-count ladder, not inside its zero-check arm.**
+Gated on *no checks reported* it reaches the page only for the first few seconds of a request,
+and the ordinary ordering is the other one: the checks go green, the base then advances, and the
+forge flips `mergeable` on an unchanged head whose check runs are already recorded against it. So
+the conflict would have a home early and none afterwards, which is the silent absence this whole
+signal exists to remove. A conflicted head's green checks are stale by construction here anyway —
+the pipeline runs against a merge commit that cannot be created while the branch conflicts — so
+reporting `pipeline` as in-flight is honest rather than merely louder.
+
+**`UNKNOWN` may not fall through to *nothing; the gates are clear*.** That is the one derived
+blocker asserting a negative, and mergeability is computed asynchronously, so an `UNKNOWN`
+arriving one poll after a conflict would overwrite the conflict blocker with it and report a
+branch that cannot merge as clear to merge. It takes a rung of its own instead, naming what is
+true: the forge has been asked and has not answered. An **absent** field is a different thing and
+says nothing at all, which is what keeps every caller that passes no mergeability working.
+
 **It is reported and never held.** Resolving a conflict is an ordinary push, so refusing the
 `merge` tick over one would fire on a run doing exactly the right thing.
 

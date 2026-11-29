@@ -26,10 +26,12 @@ ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "no
                "link", "stage", "blocker_from")
 RECONCILE_AUTHOR = "reconcile"
 BLOCKER_NONE = "nothing; the gates are clear"
-BLOCKER_CONFLICT = ("a conflict with the base to be resolved; no checks will arrive"
-                    " on this head until it is")
+BLOCKER_CONFLICT = ("a conflict with the base to be resolved; nothing further will"
+                    " be checked on this head until it is")
 BLOCKER_BEHIND = ("the base to be merged in; the forge refuses the merge while the"
                   " branch is behind it")
+BLOCKER_MERGEABILITY = ("the forge to finish computing mergeability; it cannot yet"
+                        " say whether this conflicts")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
 RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "change_request",
               "url", "hash")
@@ -1186,7 +1188,9 @@ def observed(forge):
     pending = int(forge.get("checks_pending") or 0)
     failed = int(forge.get("checks_failed") or 0)
     total = int(forge.get("checks_total") or 0)
-    conflicted = (forge.get("mergeable") or "").upper() == "CONFLICTING"
+    mergeability = (forge.get("mergeable") or "").upper()
+    conflicted = mergeability == "CONFLICTING"
+    recomputing = mergeability == "UNKNOWN"
     behind = (forge.get("merge_state") or "").upper() == "BEHIND"
 
     ticks = {}
@@ -1198,10 +1202,10 @@ def observed(forge):
         ticks["pipeline"] = ("done", "", None)
     elif state == "CLOSED":
         ticks["merge"] = ("skipped", "the change request was closed without merging", None)
+    elif conflicted:
+        ticks["pipeline"] = ("in-flight", BLOCKER_CONFLICT, None)
     elif total == 0:
-        ticks["pipeline"] = ("in-flight",
-                             BLOCKER_CONFLICT if conflicted
-                             else "the forge has reported no checks yet", None)
+        ticks["pipeline"] = ("in-flight", "the forge has reported no checks yet", None)
     elif pending:
         ticks["pipeline"] = ("in-flight",
                              "%d of %d check(s) still running" % (pending, total), None)
@@ -1227,6 +1231,8 @@ def observed(forge):
             blocker = "a green pipeline"
         elif decision == "CHANGES_REQUESTED" or unresolved:
             blocker = "a clean review"
+        elif recomputing:
+            blocker = BLOCKER_MERGEABILITY
         elif decision == "APPROVED":
             blocker = BLOCKER_NONE
         else:
@@ -1772,18 +1778,39 @@ what it guarantees, and what each one is written against:
 
   a conflict with the base is reported on pipeline as well as on merge, because
   those are its two separate consequences and only one of them is visible when
-  it happens. no checks can arrive on a conflicted head, so with zero checks
-  reported the conflict replaces "the forge has reported no checks yet" - the
-  same line a healthy new push gets. the merge blocker is the other
-  consequence and sits ahead of "a green pipeline", with BEHIND beneath it
-  since the forge refuses that merge too. merge is pending for the whole window
-  a conflict occurs in and the merge tick carries only_when=in-flight, so the
-  merge half lands at the merge gate and the pipeline half is what reaches the
-  page on an ordinary run. promoting merge instead is not available: standing()
-  reads any in-flight item as healthy, so a merge promoted at pipeline time
-  would mask a stalled run. only CONFLICTING and BEHIND are acted on - UNKNOWN
-  is the ordinary first answer after every push, so reading it as a conflict
-  would report one on almost every run
+  it happens. merge is pending for the whole window a conflict occurs in and
+  the merge tick carries only_when=in-flight, so the merge half lands at the
+  merge gate and the pipeline half is what reaches the page on an ordinary run.
+  promoting merge instead is not available: standing() reads any in-flight item
+  as healthy, so a merge promoted at pipeline time would mask a stalled run
+
+  the pipeline half sits AHEAD of the whole check-count ladder rather than
+  inside its zero-check arm, which is the one thing a first draft got wrong.
+  gated on total == 0 it reached the page only while the forge had reported
+  nothing, and the ordinary ordering is the other one: checks go green, the
+  base then advances, and the forge flips mergeable on an unchanged head whose
+  check runs are already recorded against it. so the conflict had a home for
+  the first few seconds of a request and none afterwards - the silent absence
+  this whole signal exists to remove. a conflicted head's green checks are also
+  stale by construction where the pipeline runs against a merge commit, since
+  that commit cannot be created while the branch conflicts, so reporting
+  pipeline as in-flight there is honest rather than merely louder
+
+  the merge blocker is the other consequence and sits ahead of "a green
+  pipeline", with BEHIND beneath it since the forge refuses that merge too
+
+  only CONFLICTING is read as a conflict. UNKNOWN is the ordinary first answer
+  after every push, so reading it as one would report a conflict on almost
+  every run - but it may not fall through to "nothing; the gates are clear"
+  either, which is the one derived blocker that asserts a negative. an UNKNOWN
+  arriving one poll after a conflict would otherwise overwrite the conflict
+  blocker with it and report a branch that cannot merge as clear to merge, the
+  write being permitted because the blocker it replaces is reconcile's own. so
+  UNKNOWN takes a rung of its own, above the no-op and below every real
+  condition, naming what is actually true: the forge has been asked and has
+  not answered yet. an ABSENT field is a different thing and says nothing at
+  all - no caller supplied it, so the ladder is left exactly as it was and
+  every caller that passes no mergeability still reaches the no-op
 
   the conflict blocker is written through the same path as every other derived
   one, so blocker_from marks it as reconcile's. that is what lets it clear: the

@@ -342,6 +342,30 @@ refute "an absent mergeability sends no flag" "$out" "--mergeable"
 refute "nor an empty merge state" "$out" "--merge-state"
 check "and the sync still happens without them" "$out" "--state OPEN"
 
+out="$(STUB_OUT="$PR_BEHIND"$'\nCHECK\037build\037COMPLETED\037SUCCESS' MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "the settled-and-green call site forwards them too" "$out" "--merge-state BEHIND"
+check "and carries its mergeability" "$out" "--mergeable MERGEABLE"
+check "which is the call site BEHIND actually arrives on" "$out" "--checks-total 1"
+
+out="$(STUB_OUT="$PR_CONFLICT"$'\nCHECK\037build\037IN_PROGRESS\037' MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "the pending call site forwards them" "$out" "--mergeable CONFLICTING"
+check "and reports a check still running beside it" "$out" "--checks-pending 1"
+
+out="$(STUB_OUT="$PR_MERGED"$'\nCHECK\037build\037COMPLETED\037SUCCESS' MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "the merged call site forwards them" "$out" "--mergeable UNKNOWN"
+
+out="$(STUB_OUT="$PR_CLOSED"$'\nCHECK\037build\037COMPLETED\037FAILURE' MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "the closed call site forwards them" "$out" "--mergeable UNKNOWN"
+check "and the failed call site is the one it took" "$out" "--checks-failed 1"
+
 out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 CHECKLIST="" RUN_CHECKLIST=/nonexistent \
   PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" acme repo 7 2>&1)"
 refute "no --checklist means no sync is attempted" "$out" "CHECKLIST"
