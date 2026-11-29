@@ -148,6 +148,26 @@ the slices, bounded at both ends
   one would have ended the slice early and quietly dropped every assertion
   past it -- including the forbidden-sentence check.
 
+  NEITHER END is looked for inside a fenced block, and the start half was a
+  shipped defect rather than a precaution. the mask was computed one line
+  BELOW the start search, so it guarded the terminator and not the anchor: a
+  fenced example quoting `## Spawn subagents freely`, `## Step 5b` or the
+  re-run bullet counted as a second anchor and failed a repository whose prose
+  was entirely correct, with the message "2 ... heading(s); expected exactly
+  1". measured by copying the real profiles/ tree, planting a ```markdown
+  quotation of each anchor above the real one and running main(): exit 0
+  before, exit 1 after, in all three profiles. CLAUDE.md and autopilot/SKILL.md
+  already carry fenced blocks, so one ordinary documentation edit reached it,
+  and a gate that fires on correct behaviour is a gate people switch off. the
+  mask is now computed once, before the start search, and both searches
+  consult it.
+
+  that half was fixed in check-scoped-variant-rule.py and left standing here,
+  in check-serialized-merge-rule.py and in check-feedback-superset-rule.py --
+  five near-identical copies of slice_at, one of them repaired. hoisting the
+  helpers into a shared module is what stops the next repair landing in one
+  copy, and is deliberately not this checker's to do.
+
 the profile list is derived, not written down
 
   the reviewer asked for this and was right: a hardcoded list of three
@@ -235,12 +255,13 @@ def read_lines(problems, label, path):
 
 
 def slice_at(problems, label, what, lines, start_re, end_res):
-    starts = [i for i, line in enumerate(lines) if start_re.match(line)]
+    mask = fenced_mask(lines)
+    starts = [i for i, line in enumerate(lines)
+              if not mask[i] and start_re.match(line)]
     if len(starts) != 1:
         problems.append(f'{label}: {len(starts)} {what}; expected exactly 1')
         return None
     start = starts[0]
-    mask = fenced_mask(lines)
     for i in range(start + 1, len(lines)):
         if mask[i]:
             continue
