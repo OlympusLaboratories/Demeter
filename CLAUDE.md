@@ -122,6 +122,13 @@ Demeter/
                               # the half asserted, both stages are asserted separately, a stage
                               # that spawned no agent is a failure rather than a vacuous pass, and
                               # profiles are discovered, not listed; `rules` prints it
+    check-slack-mention.py    # notify-send.sh's Slack mention, driven rather than read: every
+                              # discovered copy is imported with its config and HTTP post stubbed
+                              # and the real send called, so the assertion is over the payload —
+                              # the mention appended to `text` and to the rendered block rather
+                              # than prepended, still present in the blocks (text alone never
+                              # notifies), the mention_levels gate intact, and one with_mention
+                              # helper owning the position; `rules` prints it
     check-feedback-superset-rule.py # the superset rule across fix-feedback's four single-source
                               # sites and autopilot's branch 1: Mode A sweeps the conversation and
                               # merges into one queue, Step 4 stops only when every source is
@@ -339,7 +346,7 @@ anything in its subtree.
 - **Outside a repository the directory names the session**: a named directory wins; `host_label` answers only `$HOME` itself. → `profiles/<p>/.claude/hooks/AGENTS.md`
 - **Away mode is a file, not an environment variable**: hooks do not inherit your shell's environment. It drops `min_turn_seconds` and nothing else. → `profiles/<p>/.claude/hooks/AGENTS.md`
 - **A `U…` id is not a DM channel**: resolve it through `conversations.open`, because posting to a user id returns `ok` and lands with Slackbot. → `profiles/<p>/.claude/hooks/AGENTS.md`
-- **Threading a Slack DM silences everything after the first message**: the mention that fixes it **must sit in the `blocks`, not only `text`**. Telegram is unaffected. → `profiles/<p>/.claude/hooks/AGENTS.md`
+- **Threading a Slack DM silences everything after the first message**: the mention that fixes it **must sit in the `blocks`, not only `text`** — and it is **appended, never prepended**, because `push_text` truncates the body to the 140-character preview budget *before* the mention is applied, so a prefix was spent on top of that budget and every lock screen opened with the reader's own name instead of with what happened. The two are independent: the *field* decides whether it registers, the *position* decides only what the preview spends its characters on, and Slack parses the mention anywhere in the rendered block. One `with_mention` helper owns the position for both fields, and `tests/check-slack-mention.py` drives it — the file is `TRANSFORM_EXEMPT`, so the home copy is compared against nothing and an identical regression across all three copies was drift to nobody. Telegram is unaffected. → `profiles/<p>/.claude/hooks/AGENTS.md`
 - **A Slack incoming webhook cannot thread**: threading needs a bot token, and the push preview shows only `text`, never `blocks`. → `profiles/<p>/.claude/hooks/AGENTS.md`
 - **`/ping` is the deliberate counterpart to the hook**: an explicit ping **bypasses every gate**, shares the session state read-modify-write, and names no transport. → `profiles/<p>/.claude/hooks/AGENTS.md`
 - **A hook that fails is invisible**: every invocation including the silent ones logs, every error path exits 0, and an unfilled config is a dormant no-op. → `profiles/<p>/.claude/hooks/AGENTS.md`
