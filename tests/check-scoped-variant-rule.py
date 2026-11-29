@@ -45,6 +45,9 @@ SKIPPING_A_COPY = re.compile(
     r'skipping\s+a\s+scoped\s+copy\s+is\s+not\s+skipping\s+a\s+swarm', re.I)
 DEFERS_TO_GLOBAL = re.compile(
     r'user-level\s+`CLAUDE\.md`\s+carries\s+the\s+mechanism', re.I)
+DECLINE_AND_RUN = re.compile(
+    r'Decline\s+the\s+variants\s+and\s+run\s+the\s+unscoped\s+skill\s+once',
+    re.I)
 
 ONE_SWARM_HEADING = re.compile(
     r'\*\*One\s+swarm,\s+whatever\s+the\s+harness\s+lists\.\*\*')
@@ -135,6 +138,31 @@ why the global section asserts the mechanism and not just the verdict
   the unscoped skill" -- because "one" and "panel" each appear elsewhere in
   that section and neither could carry the assertion alone.
 
+every section needs one assertion over an INSTRUCTION, not only reasoning
+
+  the first draft of check_autopilot shipped six assertions and every one of
+  them was over a sentence that explains. the review panel reproduced the
+  consequence by mutation: replacing "Decline the variants and run the
+  unscoped skill once." with "Run each variant whose directory the changes
+  touch." in all three profiles left this checker printing its ok line and
+  exiting 0, and deleting the sentence outright did too. Rule 18 would then
+  instruct the multiplied launch the rule exists against, in the file a run
+  reads at the moment it sizes a swarm.
+
+  what made it survive a 20-mutation harness is worth naming, because the
+  harness was not thin: it mutated the bold classification sentence, the
+  anti-skip clause, the harm, the carve-out, the reconciliation and the
+  pointer. it never mutated the imperative, because the imperative was not
+  asserted, and a mutation harness can only ever probe the assertions somebody
+  thought to write. reasoning is easy to enumerate and an instruction is easy
+  to forget, which is the asymmetry to watch for.
+
+  the tell was available without the panel and was missed: review-code's
+  counterpart imperative was already pinned by DECLINE_AND_SIZE. one of two
+  sibling sections pinning its verdict and the other not is an inconsistency
+  rather than a design, and this docstring gave a reason for every other
+  assertion and none for that gap.
+
 why both skills must point back at the global section
 
   the global file is loaded in every conversation and the skill is what is in
@@ -151,8 +179,19 @@ why a slice, and bounded at both ends
   an assertion scoped to a slice is only as strong as the slice. a terminator
   is never allowed to be MISSING here: a slice that reached end of file could
   be satisfied by unrelated prose further down, which is check-worktree-home-
-  rule.py's recorded defect. terminators are not looked for inside fenced
-  blocks either, since a shell comment in a fence ends a slice early.
+  rule.py's recorded defect.
+
+  NEITHER END is looked for inside a fenced block, and the second half of that
+  was a shipped defect rather than a precaution. the mask was applied to the
+  terminator search only -- a shell comment in a fence ends a slice early, so
+  that half was deliberate -- while the start search ran unmasked one line
+  above it. a fenced example quoting `18. `, `## Step 2:` or the global
+  heading therefore counted as a second anchor and failed a repo whose prose
+  was correct, with the message "2 ... opener(s); expected exactly 1".
+  autopilot/SKILL.md already carries fenced blocks, so an ordinary
+  documentation edit reached it, and a gate that fires on correct behaviour is
+  a gate people switch off. the mask is now computed once, before the start
+  search, and both searches consult it.
 
   Rule 18 is bounded by rule 19 rather than by a blank line, so reflowing the
   rule cannot widen it.
@@ -191,12 +230,13 @@ def read_lines(problems, label, path):
 
 
 def slice_at(problems, label, what, lines, start_re, end_res):
-    starts = [i for i, line in enumerate(lines) if start_re.match(line)]
+    mask = fenced_mask(lines)
+    starts = [i for i, line in enumerate(lines)
+              if not mask[i] and start_re.match(line)]
     if len(starts) != 1:
         problems.append(f'{label}: {len(starts)} {what}; expected exactly 1')
         return None
     start = starts[0]
-    mask = fenced_mask(lines)
     for i in range(start + 1, len(lines)):
         if mask[i]:
             continue
@@ -294,6 +334,14 @@ def check_autopilot(problems, profile):
          'count. "several swarms" is the shape this rule already bounds, and '
          'the whole reason it cannot see this case is that the count comes '
          'from the variant list rather than from the flags'),
+        (DECLINE_AND_RUN,
+         'carries no instruction to decline the variants and run the unscoped '
+         'skill once. every other assertion here is over a sentence that '
+         'explains, so without this one the operative sentence can be deleted '
+         'or inverted to "run each variant whose directory the changes touch" '
+         'in all three profiles and this checker still exits 0 - which is the '
+         'multiplied launch the rule exists against, instructed by the file a '
+         'run reads at the moment it sizes a swarm'),
         (FIRST_CLAUSE_GAP,
          "does not say this rule's own first clause does not reach the "
          'variant case. that clause is what pushed the reported run toward '
