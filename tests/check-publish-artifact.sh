@@ -32,7 +32,10 @@ publish-artifact.sh, checked over every profile copy:
   --purpose tasks                             uses tasks_folder, not plan_folder
   --purpose tasks, tasks_folder empty         no --folder, --public still sent
   --purpose nonsense                          exits 1
-  --purpose under zsh and under bash          identical remote argv
+  --purpose under zsh and under bash          identical remote argv. a shell that is not on
+                                              PATH is a failure naming the shell, never a
+                                              skip, and the shells it did run under go in
+                                              the ok line
   --purpose on the local path                 --folder reaches the local argv too
   --purpose anything                          --public reaches the argv as well
   --purpose plan, plan_folder empty           --public still reaches the argv
@@ -79,6 +82,24 @@ That is also why this file runs against a scratch HOME with a tripwire where mar
 looks for the real hook. A call site that forgets to stub NOTIFY_HOOK marks the gate on the
 developer's own session, and the next turn end then claims a plan is waiting for approval —
 so the omission has to fail the suite rather than be made harmless.
+
+The two shells are resolved once, before the profile loop, and a shell missing from PATH is a
+failure rather than a skip. That arm pins the remote argv identical under both shells, and it is
+not incidental: the `${FOLDER:+--folder "$FOLDER"}` form this seam replaced yields two arguments
+under bash and one under zsh, which shipped --folder as a single fused argument and made every
+publish fail on the shell these commands actually run in. The script resolves the folder itself
+now, with `set -- "$@" --folder "$FOLDER"`, and the zsh arm is what holds it to that, so a silent
+skip removes the half of this assertion that found the bug it was written for while still exiting
+0 under a RULES line claiming both shells. The shells it did run
+under go in the ok line, so the claim is checkable from the output rather than from the source --
+on a green run that necessarily names both, any absence being a failure before the ok line is
+reached, which is the point: it is the record, not a varying report. Resolving once rather than
+per profile is what keeps a missing shell one failure instead of one per discovered profile.
+
+Neither shell present then stops before the loop rather than expanding an empty array, which
+bash 3.2 -- still /bin/bash on macOS -- turns into an `unbound variable` abort under `set -u`.
+That is an exit for the wrong reason stacked on top of the two failures already named, and the
+reason this guard is not the redundant restatement of them that it looks like.
 
 The profile list is derived, not written down: every real directory under profiles/ that
 ships its own .claude/scripts, which is where the script under test lives. A hardcoded
@@ -132,6 +153,26 @@ checked=0
 
 if [ "${#PROFILES[@]}" -eq 0 ]; then
   printf '  fail — no profile under profiles/ ships its own .claude/scripts, so every check would pass vacuously\n' >&2
+  exit 1
+fi
+
+SHELLS=(zsh bash)
+SHELLS_PRESENT=()
+for shell in "${SHELLS[@]}"; do
+  if command -v "$shell" >/dev/null 2>&1; then
+    SHELLS_PRESENT+=("$shell")
+  else
+    printf '  fail — %s is not on PATH, so the --purpose argv assertion never ran under it.\n' "$shell"
+    printf '         that arm pins the remote argv identical under both shells, the defect\n'
+    printf '         being a --folder fused into one argument under zsh, so a shell this\n'
+    printf '         checker cannot reach is coverage it cannot claim - and a skip that\n'
+    printf '         still exits 0 reads as a pass\n'
+    failures=$((failures + 1))
+  fi
+done
+
+if [ "${#SHELLS_PRESENT[@]}" -eq 0 ]; then
+  printf '  fail — neither shell is on PATH, so the --purpose argv assertion cannot run at all\n' >&2
   exit 1
 fi
 
@@ -621,8 +662,7 @@ ICONPUB
 
   rm -f "$WORK/gate-calls.txt"
 
-  for shell in zsh bash; do
-    command -v "$shell" >/dev/null 2>&1 || continue
+  for shell in "${SHELLS_PRESENT[@]}"; do
     rm -f "$WORK/remote-args.txt"
     "$shell" -c "
       SCP_LOG='$WORK/scp.log' SCP_SOURCE='$WORK/scp-source.txt'
@@ -678,6 +718,8 @@ if ((failures)); then
   exit 1
 fi
 joined="$(printf '%s, ' "${PROFILES[@]}")"
-printf '  ok   — %d checks over %d discovered profile(s): %s\n\n' \
+shells_joined="$(printf '%s and ' "${SHELLS_PRESENT[@]}")"
+printf '  ok   — %d checks over %d discovered profile(s): %s\n' \
   "$checked" "${#PROFILES[@]}" "${joined%, }"
+printf '         --purpose remote argv asserted under %s\n\n' "${shells_joined% and }"
 echo "passed"
