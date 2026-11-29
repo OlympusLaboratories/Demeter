@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Pin what rc_discovery answers, since two checkers locate every copy through it."""
+
+import os
+import shutil
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import profile_discovery
+import rc_discovery
+
+RULES = """
+rc_discovery.rc_copies and .span, driven against planted trees:
+
+  a file defining the marker                a copy
+  a file not defining it                    not a copy
+  several copies in one profile             each one a copy
+  the copies are sorted within a profile    by entry name
+  a FILE named .claude                      skipped though it defines the marker
+  a .claude directory                       contributes no copy
+  a symlinked file                          skipped even defining the marker
+  a directory named like an rc              skipped
+  an undecodable file                       skipped, and the walk carries on
+  a profile owning no rc                    searched, contributes nothing
+  a name with no directory behind it        reported, and not searched
+  searched                                  counts profile directories, not
+                                            copies
+  the recorded line                         the FIRST marker line, its 1-based
+                                            number and its text
+  nothing under profiles/                   no copies, no problems, searched 0
+
+  span with both anchors present            the slice, inclusive of both
+  span with closer=None                     the opener's own line alone
+  span with an absent opener                None, and the message names the
+                                            opener
+  span with an absent closer                None, and the message names the
+                                            closer and the opening line number
+  a nested closer                           does not close the region: the
+                                            anchor is a RAW prefix, so an
+                                            indented `}` is not a column-0 `}`
+  an anchor is a prefix, not a whole line   a longer line starting with it
+                                            still matches
+  the closer is sought AFTER the opener     one appearing above it is ignored
+  the real repo                             every copy's path exists, defines
+                                            the marker at the recorded line,
+                                            and yields the helper span
+
+what it is written against:
+
+  two checkers locate every rc copy and every region through this file from the
+  day it lands, and nothing would assert what it returns. deleting a guard, or
+  inverting the isfile test, would leave both of them green while the set they
+  cover silently changed - the same silent-miss failure the roster work exists
+  to remove, moved one layer down and made common to both callers.
+
+  that is check-profile-discovery.py's reason, and it is not a hypothetical
+  there: that file exists because eleven checkers trusted profile_discovery.py
+  and nothing pinned it, and it shipped with the middle .claude segment
+  uncovered for exactly that reason. a second shared helper under tests/
+  inherits the hazard on its first commit rather than earning it later.
+
+how it drives the real thing
+
+  rc_discovery resolves profiles/ from profile_discovery.REPO at call time, so
+  each case plants a tree under a temporary directory and points that one
+  constant at it. that drives the shipped functions rather than a copy of their
+  logic, which is the whole point - a test that reimplements the guards cannot
+  catch a guard being deleted.
+
+  one knob rather than two is deliberate. both callers used to compute their own
+  PROFILES from their own REPO while taking the name list from
+  profile_discovery, which agreed only by coincidence; a planted tree is exactly
+  where it would not, so the helper reads the one constant names() reads.
+
+  the missing-directory case is what holds the helper to that. it patches
+  profile_discovery.names and nothing else, so the helper importing that name
+  into its own namespace would leave the patch unseen and the case would assert
+  nothing - which is why the helper calls profile_discovery.names() through the
+  module rather than binding it at import.
+
+  the last case is the exception and runs against the real repo: it asserts the
+  answer is self-consistent rather than asserting a count, because a count is
+  the thing that legitimately changes when a profile is added.
+
+what the mutations established, including about this file
+
+  ten mutations were driven against a pristine copy. seven were caught. the
+  three that were not are each worth writing down, because two of them are the
+  honest answer and one was a defect HERE.
+
+  THE .CLAUDE CASE WAS VACUOUS UNDER ITS OWN NAME. a first draft planted
+  .claude/.zshrc and asserted that .claude is skipped - and the walk is ONE
+  LEVEL DEEP, so a .claude DIRECTORY never reaches the marker test at all: the
+  file test skips it whatever the .claude guard does. deleting that guard left
+  the case green. it now plants a FILE named .claude, which is the only shape
+  the guard ever bites on, and the directory keeps a case of its own saying
+  only what it proves.
+
+  DROPPING THE isfile GUARD IS BEHAVIOUR-PRESERVING, so missing it is correct
+  rather than a hole. measured: open() on a directory raises IsADirectoryError,
+  which is an OSError, which the decode guard already absorbs - so the entry is
+  skipped either way, by the other guard. the guard stays because it states the
+  intent at the point of the decision rather than two lines down a traceback,
+  but no case here can distinguish it and none pretends to.
+
+  THE DECODE GUARD'S JOB IS NOT `SKIP THIS FILE`, IT IS `DO NOT ABORT THE
+  WALK`. replacing its `continue` with `lines = []` is behaviour-preserving too,
+  the marker loop then running zero times. so the mutation that means anything
+  is removing the try/except, which turns an undecodable dotfile under any
+  profile into a UnicodeDecodeError out of rc_copies - a traceback where every
+  sibling checker reports a named failure. that is the one driven.
+"""
+
+MARKER_LINE = "alias freshen='DEFAULT_BRANCH=x && update; wtclean; git status'"
+
+
+class Suite:
+    def __init__(self):
+        self.failures = 0
+        self.checked = 0
+
+    def ok(self, label, condition, detail=""):
+        self.checked += 1
+        if not condition:
+            self.failures += 1
+            print("  fail - %s" % label)
+            if detail:
+                print("      %s" % detail)
+
+
+def tree():
+    root = tempfile.mkdtemp()
+    os.makedirs(os.path.join(root, "profiles"), exist_ok=True)
+    return root
+
+
+def using(root):
+    profile_discovery.REPO = root
+
+
+def write(root, profile, entry, body):
+    directory = os.path.join(root, "profiles", profile)
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, entry)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(body)
+    return path
+
+
+def copies(root):
+    problems = []
+    found, searched = rc_discovery.rc_copies(problems)
+    return found, searched, problems
+
+
+def check_marker(suite):
+    root = tree()
+    try:
+        using(root)
+        write(root, "one", ".zshrc", "export A=1\n%s\nmore\n" % MARKER_LINE)
+        write(root, "one", ".bashrc", "nothing interesting\n")
+        write(root, "two", ".zshrc.local", "%s\n" % MARKER_LINE)
+        found, searched, problems = copies(root)
+        where = [copy.where for copy in found]
+        suite.ok("a file defining the marker is a copy",
+                 "one/.zshrc" in where, repr(where))
+        suite.ok("a file not defining it is not a copy",
+                 "one/.bashrc" not in where, repr(where))
+        suite.ok("a second profile's copy is found",
+                 "two/.zshrc.local" in where, repr(where))
+        suite.ok("searched counts profile directories",
+                 searched == 2, repr(searched))
+        suite.ok("no problems on a clean planted tree",
+                 problems == [], repr(problems))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_several_in_one_profile(suite):
+    root = tree()
+    try:
+        using(root)
+        for entry in (".zprofile", ".bashrc", ".zshrc"):
+            write(root, "one", entry, "%s\n" % MARKER_LINE)
+        found, searched, _problems = copies(root)
+        where = [copy.where for copy in found]
+        suite.ok("every copy in one profile is found",
+                 len(where) == 3, repr(where))
+        suite.ok("the copies are sorted by entry name",
+                 where == sorted(where), repr(where))
+        suite.ok("searched counts the profile once",
+                 searched == 1, repr(searched))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_guards(suite):
+    root = tree()
+    try:
+        using(root)
+        real = write(root, "one", ".zshrc", "%s\n" % MARKER_LINE)
+        write(root, "one", os.path.join(".claude", ".zshrc"),
+              "%s\n" % MARKER_LINE)
+        os.symlink(real, os.path.join(root, "profiles", "one", ".linkedrc"))
+        os.makedirs(os.path.join(root, "profiles", "one", ".dirrc"),
+                    exist_ok=True)
+        with open(os.path.join(root, "profiles", "one", ".binrc"), "wb") as fh:
+            fh.write(b"\xff\xfe\x00 alias freshen=\n")
+
+        write(root, "two", ".claude", "%s\n" % MARKER_LINE)
+        write(root, "two", ".zshrc", "%s\n" % MARKER_LINE)
+
+        found, searched, problems = copies(root)
+        where = [copy.where for copy in found]
+        suite.ok("a file named .claude is skipped though it defines the marker",
+                 "two/.claude" not in where, repr(where))
+        suite.ok("a .claude directory contributes no copy",
+                 not any(one.startswith("one/.claude") for one in where),
+                 repr(where))
+        suite.ok("a symlinked file is skipped even defining the marker",
+                 "one/.linkedrc" not in where, repr(where))
+        suite.ok("a directory named like an rc is skipped",
+                 "one/.dirrc" not in where, repr(where))
+        suite.ok("an undecodable file is skipped",
+                 "one/.binrc" not in where, repr(where))
+        suite.ok("the real copies beside them are still found",
+                 where == ["one/.zshrc", "two/.zshrc"], repr(where))
+        suite.ok("skipping reports no problem",
+                 problems == [], repr(problems))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_profiles_without_copies(suite):
+    root = tree()
+    try:
+        using(root)
+        write(root, "one", ".zshrc", "%s\n" % MARKER_LINE)
+        os.makedirs(os.path.join(root, "profiles", "bare"), exist_ok=True)
+        found, searched, problems = copies(root)
+        suite.ok("a profile owning no rc contributes nothing",
+                 [copy.where for copy in found] == ["one/.zshrc"],
+                 repr([copy.where for copy in found]))
+        suite.ok("a profile owning no rc is still searched",
+                 searched == 2, repr(searched))
+        suite.ok("a profile owning no rc is not a problem",
+                 problems == [], repr(problems))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_missing_directory(suite):
+    root = tree()
+    try:
+        using(root)
+        write(root, "one", ".zshrc", "%s\n" % MARKER_LINE)
+        os.makedirs(os.path.join(root, "profiles", "ghost"), exist_ok=True)
+        original = profile_discovery.names
+        profile_discovery.names = lambda: ["one", "ghost", "never"]
+        try:
+            found, searched, problems = copies(root)
+        finally:
+            profile_discovery.names = original
+        suite.ok("a name with no directory behind it is reported",
+                 any("never" in one for one in problems), repr(problems))
+        suite.ok("that name is not counted as searched",
+                 searched == 2, repr(searched))
+        suite.ok("the real copy is still found",
+                 [copy.where for copy in found] == ["one/.zshrc"],
+                 repr([copy.where for copy in found]))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_recorded_line(suite):
+    root = tree()
+    try:
+        using(root)
+        write(root, "one", ".zshrc",
+              "first\nsecond\n%s\ntail\n%s\n" % (MARKER_LINE, MARKER_LINE))
+        found, _searched, _problems = copies(root)
+        suite.ok("exactly one copy for a file with two marker lines",
+                 len(found) == 1, repr([copy.where for copy in found]))
+        copy = found[0]
+        suite.ok("the recorded number is 1-based and the FIRST marker line",
+                 copy.number == 3, repr(copy.number))
+        suite.ok("the recorded text is that line",
+                 copy.text == MARKER_LINE, repr(copy.text))
+        suite.ok("lines carries the whole file",
+                 copy.lines[0] == "first", repr(copy.lines[:2]))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_empty(suite):
+    root = tree()
+    try:
+        using(root)
+        found, searched, problems = copies(root)
+        suite.ok("nothing under profiles/ finds no copy", found == [],
+                 repr(found))
+        suite.ok("nothing under profiles/ searches nothing", searched == 0,
+                 repr(searched))
+        suite.ok("nothing under profiles/ is not a problem here",
+                 problems == [], repr(problems))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_span(suite):
+    lines = "a\nopen x\nbody\nclose y\ntail\nclose z".split("\n")
+    text, problem = rc_discovery.span(lines, "open", "close")
+    suite.ok("span returns the slice inclusive of both anchors",
+             text == "open x\nbody\nclose y", repr(text))
+    suite.ok("a located span reports no problem", problem is None,
+             repr(problem))
+
+    text, problem = rc_discovery.span(lines, "open", None)
+    suite.ok("closer=None is the opener's own line alone",
+             text == "open x", repr(text))
+    suite.ok("closer=None reports no problem", problem is None, repr(problem))
+
+    text, problem = rc_discovery.span(lines, "absent", "close")
+    suite.ok("an absent opener yields no text", text is None, repr(text))
+    suite.ok("an absent opener is named in the message",
+             problem is not None and "'absent'" in problem, repr(problem))
+
+    text, problem = rc_discovery.span(lines, "open", "missing")
+    suite.ok("an absent closer yields no text", text is None, repr(text))
+    suite.ok("an absent closer is named in the message",
+             problem is not None and "'missing'" in problem, repr(problem))
+    suite.ok("an absent closer names the opening line number",
+             problem is not None and "line 2" in problem, repr(problem))
+
+
+def check_span_raw_prefix(suite):
+    lines = "go() {\n  if x; then\n    }\n  fi\n}\nafter".split("\n")
+    text, problem = rc_discovery.span(lines, "go() {", "}")
+    suite.ok("an indented closer does not close the region",
+             text == "go() {\n  if x; then\n    }\n  fi\n}", repr(text))
+    suite.ok("the column-0 closer case reports no problem", problem is None,
+             repr(problem))
+
+    lines = ': "${WT_ROOT:=.claude/worktrees}"\nmid\n: "${WT_STALE_DAYS:=90}"'.split("\n")
+    text, _problem = rc_discovery.span(
+        lines, ': "${WT_ROOT:=', ': "${WT_STALE_DAYS:=')
+    suite.ok("an anchor is a prefix rather than a whole line",
+             text is not None and text.count("\n") == 2, repr(text))
+
+    lines = "close early\nopen x\nbody\nclose y".split("\n")
+    text, _problem = rc_discovery.span(lines, "open", "close")
+    suite.ok("a closer above the opener is ignored",
+             text == "open x\nbody\nclose y", repr(text))
+
+
+def check_real_repo(suite):
+    using(REPO)
+    problems = []
+    found, searched = rc_discovery.rc_copies(problems)
+    suite.ok("the real repo reports no discovery problem", problems == [],
+             repr(problems))
+    suite.ok("the real repo searched at least one profile", searched >= 1,
+             repr(searched))
+    suite.ok("the real repo has at least two rc copies", len(found) >= 2,
+             repr([copy.where for copy in found]))
+    for copy in found:
+        path = os.path.join(REPO, "profiles", copy.where)
+        suite.ok("%s exists" % copy.where, os.path.isfile(path))
+        suite.ok("%s defines the marker at the recorded line" % copy.where,
+                 copy.lines[copy.number - 1] == copy.text
+                 and copy.text.startswith(rc_discovery.MARKER),
+                 repr(copy.text[:40]))
+        text, problem = rc_discovery.span(copy.lines,
+                                          *rc_discovery.HELPER_SPAN)
+        suite.ok("%s yields the helper span" % copy.where,
+                 text is not None and problem is None, repr(problem))
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "rules":
+        print(RULES.strip())
+        return 0
+
+    original = profile_discovery.REPO
+    suite = Suite()
+    try:
+        check_marker(suite)
+        check_several_in_one_profile(suite)
+        check_guards(suite)
+        check_profiles_without_copies(suite)
+        check_missing_directory(suite)
+        check_recorded_line(suite)
+        check_empty(suite)
+        check_span(suite)
+        check_span_raw_prefix(suite)
+        check_real_repo(suite)
+    finally:
+        profile_discovery.REPO = original
+
+    if suite.failures:
+        print("check-rc-discovery: %d of %d checks failed"
+              % (suite.failures, suite.checked))
+        return 1
+    print("check-rc-discovery: %d checks passed" % suite.checked)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
