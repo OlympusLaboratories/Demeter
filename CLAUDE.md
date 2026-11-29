@@ -113,17 +113,25 @@ Demeter/
     check-plan-gate.py      # the plan gate's Stop-hook interlock, its TTL and its url validation; `rules` prints it
     check-quota-gate-rule.py # the pause gate derives its meter instead of naming one, across three skills per
                             # profile and over the moment each is read: autopilot Step 0c carries the tightest-window
-                            # reading, the window-group definition, the refusal to key on a list of ids, the
-                            # no-window-meter row with the say-so-in-one-line rule beside it, the absence refused as
-                            # a healthy value, the five_hour-null measurement, the asking prohibition and the
-                            # statement that a weekly pause arms no return; Rule 13 carries the derivation, the
-                            # no-window clause and — the reversion with the best disguise — its own asking
-                            # prohibition, since letting weekly gate is safe only while that stays; pause Step 4
-                            # arms a return for a session-group window alone and pings and stops otherwise; and
-                            # unpause Step 4 reads the recorded window by group, that being the second dependent.
-                            # four id-keyed sentence shapes are pinned absent, none keyed on the bare word, the
-                            # prose necessarily discussing the old behaviour. matching strips emphasis and
-                            # normalises whitespace, which makes the absent half stronger; profiles are
+                            # reading, the selection rule that makes "tightest" mean anything, the window-group
+                            # definition, the refusal to key on a list of ids, all three pause-table rows, the
+                            # say-so-in-one-line rule, the absence refused as a healthy value, the reading re-taken
+                            # at every boundary rather than latched, a worked example whose parenthesised ids are
+                            # PARSED and required to carry no window group, the five_hour-null measurement, the
+                            # asking prohibition with its one named carve-out, the statement that a weekly pause
+                            # arms no return, and the merge claim released when it does not; Rule 13 carries the
+                            # derivation, the no-window clause, the floor stated as the window rather than the id
+                            # and — the reversion with the best disguise — its own asking prohibition, since
+                            # letting weekly gate is safe only while that stays; pause Step 4 arms a return for a
+                            # session-group window alone, pings and stops otherwise and releases the claim before
+                            # writing its state; and unpause Step 4 reads the recorded window by group, that being
+                            # the second dependent. six id-keyed sentence shapes are pinned absent, none keyed on
+                            # the bare word, the prose necessarily discussing the old behaviour — including the
+                            # imperative sentence a first draft missed while claiming to catch it. the carve-out is
+                            # pinned to the prohibition's own sentence rather than to the phrase, which is a
+                            # subsection heading inside the same slice and made the assertion unfailable. matching
+                            # strips emphasis and normalises whitespace over UNFENCED lines only, so a fenced
+                            # quotation of the old wording cannot fail a correct repository; profiles are
                             # discovered, not listed; `rules` prints it
     check-checklist-gate.py # the run checklist's Stop-hook interlock — what holds a turn end, what
                             # never does, that the escape hatch refuses while items are open and

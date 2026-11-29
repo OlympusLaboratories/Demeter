@@ -21,6 +21,23 @@ UNPAUSE_STEP_5_START = re.compile(r'^## Step 5\b')
 
 WINDOW_GROUP_DEF = re.compile(r'whose\s+group\s+is\s+session\s+or\s+weekly', re.I)
 TIGHTEST_WINDOW = re.compile(r'tightest\s+window\s+meter', re.I)
+SELECTION_RULE = re.compile(
+    r'takes\s+the\s+highest\s+percent\s+among\s+those\s+present', re.I)
+FLOOR_ROW = re.compile(
+    r'^\|\s*the\s+tightest\s+window\s+meter\s+at\s+90%\s+used\s+or\s+more\s*\|', re.I)
+CARRY_ON_ROW = re.compile(
+    r'^\|\s*the\s+tightest\s+window\s+meter\s+below\s+90%?\s*\|', re.I)
+NO_WINDOW_TABLE_ROW = re.compile(
+    r'^\|\s*no\s+window\s+meter\s+present\s+at\s+all\s*\|', re.I)
+EXAMPLE_IDS = re.compile(r'no\s+window\s+meter\s+in\s+the\s+cache\s+\(([^)]*)\)', re.I)
+WINDOW_GROUP_IDS = ('session', 'weekly')
+REREAD_EVERY_BOUNDARY = re.compile(
+    r're-taken\s+at\s+every\s+step\s+boundary', re.I)
+GATE_CARVE_OUT = re.compile(
+    r'the\s+one\s+carve-out\s+is\s+at\s+a\s+gate\s+you\s+are\s+already\s+'
+    r'stopped\s+at', re.I)
+CLAIM_RELEASED = re.compile(
+    r'releases?\s+the\s+merge\s+claim', re.I)
 NEVER_A_LIST_OF_IDS = re.compile(r'key\s+on\s+group,\s+never\s+on\s+a\s+list\s+of\s+ids', re.I)
 NO_WINDOW_SAY_SO = re.compile(
     r'no\s+window\s+meter\s+at\s+all,\s+say\s+so\s+in\s+one\s+line', re.I)
@@ -29,12 +46,14 @@ ABSENCE_NOT_HEALTHY = re.compile(
     r'never\s+read\s+the\s+absence\s+as\s+a\s+healthy\s+value', re.I)
 FIVE_HOUR_NULL = re.compile(r'legacy\s+five_hour\s+field\s+null', re.I)
 STEP_0C_NO_ASKING = re.compile(
-    r'do\s+not\s+ask\s+the\s+user\s+whether\s+to\s+spend\s+any\s+meter', re.I)
+    r'never\s+raise\s+a\s+question\s+whose\s+subject\s+is\s+a\s+quota\s+reading',
+    re.I)
 WEEKLY_NO_RETURN = re.compile(
     r'weekly-group\s+pause\s+pings\s+and\s+stops;\s+it\s+never\s+arms\s+a\s+return', re.I)
 
 RULE_13_NO_ASKING = re.compile(
-    r'no\s+meter\s+is\s+ever\s+a\s+question\s+to\s+ask\s+the\s+user', re.I)
+    r'never\s+raise\s+a\s+question\s+whose\s+subject\s+is\s+a\s+quota\s+reading',
+    re.I)
 RULE_13_NO_WINDOW = re.compile(
     r'where\s+the\s+file\s+carries\s+no\s+window\s+meter', re.I)
 
@@ -48,7 +67,10 @@ UNPAUSE_BY_GROUP = re.compile(
     r'read\s+it\s+by\s+group\s+rather\s+than\s+by\s+the\s+id\s+session', re.I)
 
 ID_KEYED_GATE = re.compile(r'session\s+is\s+the\s+only\s+meter', re.I)
+ID_KEYED_IMPERATIVE = re.compile(
+    r'the\s+meter\s+the\s+pause\s+decision\s+keys\s+on', re.I)
 ID_KEYED_ROW = re.compile(r'session\s+at\s+90%\s+used\s+or\s+more', re.I)
+ID_KEYED_FLOOR = re.compile(r'90%\s+of\s+the\s+session\s+window', re.I)
 ID_KEYED_PAUSE_SCOPE = re.compile(r'only\s+for\s+the\s+session\s+window', re.I)
 ID_KEYED_UNPAUSE_BULLET = re.compile(
     r'session\s*[—-]\s*the\s+window\s+that\s+reset', re.I)
@@ -82,17 +104,52 @@ made the defect self-healing.
 what this checker pins, per discovered profile, over three skills
 
   autopilot Step 0c   the gate derives (tightest window meter, group is
-                      session or weekly), keying on group is required and a
-                      list of ids refused, the no-window-meter row and the
-                      say-so-in-one-line rule both present, the absence
-                      refused as a healthy value, the measurement kept, the
-                      asking prohibition kept, and a weekly pause stated not
-                      to arm a return
-  autopilot Rule 13   the same derivation, the asking prohibition widened to
-                      every meter, and the no-window-meter clause
+                      session or weekly), the SELECTION RULE that makes
+                      "tightest" mean anything, keying on group required and a
+                      list of ids refused, ALL THREE pause-table rows, the
+                      say-so-in-one-line rule, the absence refused as a healthy
+                      value, the reading re-taken at every boundary rather than
+                      latched, the worked example carrying NO window-group id,
+                      the measurement kept, the asking prohibition with its one
+                      named carve-out, a weekly pause stated not to arm a
+                      return, and the merge claim released when it does not
+  autopilot Rule 13   the same derivation, the asking prohibition, the floor
+                      stated as the window rather than the id, and the
+                      no-window-meter clause
   pause Step 4        an armed return only for a session-group window, any
-                      other window pinging and stopping, keyed on group
+                      other window pinging and stopping, keyed on group, and
+                      the claim released before the state file is written
   unpause Step 4      the recorded window read by group and not by the id
+
+three of those exist because the first draft of this change shipped them wrong
+and a review panel found each one by reading the file rather than the diff.
+
+the WORKED EXAMPLE assertion is the sharpest, and it is derived rather than
+spelled out: the example's parenthesised ids are parsed and each is checked
+against the window groups, so an illustration of the NO-window-meter row that
+names `weekly` -- a window meter by the step's own definition seven lines above
+-- is reported. the first draft's example was `(weekly, scoped:Fable, spend)`,
+which is this account's live cache id for id, so the one illustration of the
+ungated row was a cache that must take the PAUSE row, and a run matching its
+own ids against it would have stopped gating on precisely the account the
+change exists to protect. a pattern on the example's text would have had to be
+rewritten for every future plan; parsing the ids holds for any of them.
+
+the RE-TAKEN assertion covers the other half of that paragraph. the first draft
+said the run was ungated "for the rest of its life", which latches the gate off
+on states that are transient rather than structural -- an empty or badly stale
+cache while `retryUntil` forbids the one-shot fetch, or a snapshot whose only
+meter is `spend`, both representable and both repaired by the next refresh that
+a run which had stopped reading would never see.
+
+the CARVE-OUT assertion is pinned to the prohibition's own sentence and NOT to
+the phrase, which is this checker's own shipped defect: the first version
+matched `at a gate you are already stopped at`, and that phrase is the heading
+of a subsection INSIDE the Step 0c slice, so the assertion could not fail. a
+mutation deleting the carve-out from the prohibition passed with exit 0 under
+an assertion bearing its name. that is *an assertion scoped to a slice is only
+as strong as the slice*, which this repository has recorded twice before, and
+it was caught by driving the mutation rather than by reading the pattern.
 
 the agreement between the three is the property. Step 0c decides whether to
 pause, pause decides whether anything comes back, and unpause decides what
@@ -112,14 +169,24 @@ siblings among the prose checkers.
 the absent half is the half that matters, and the unit decides whether it is
 checkable
 
-the four regression patterns are pinned absent because the obvious partial
+the six regression patterns are pinned absent because the obvious partial
 fix -- amend the meter and leave one id-keyed sentence standing -- reads in
 review as a complete change. they cannot pass vacuously: every slice also
 carries a present-half assertion, so deleting a section fails before the
 absence is reached. the prose necessarily DISCUSSES the old behaviour ("Step
 0c read `session` by name", "this account's cache carries no session
-meter"), so none of the four can key on the bare word -- each names a
+meter"), so none of the six can key on the bare word -- each names a
 sentence shape the correct text cannot contain.
+
+Step 0c deleted TWO id-keyed sentences and the first draft pinned one of
+them. the missed one was the imperative a run actually follows -- "Read
+`session`. That is the meter the pause decision keys on, and the only one."
+-- and restoring it verbatim beside the new derived prose left the checker
+green with two rules disagreeing inside one slice. driven against the
+original pattern it returned no match, so the RULES text above claimed to
+catch a partial fix that in fact passed. Rule 13 states the FLOOR as well as
+the meter, so reverting `90% of the session window` alone is its own
+reversion and is pinned separately.
 
 Rule 13's asking prohibition is asserted inside Rule 13's own slice, that
 being the reversion with the best disguise: amending which meter the gate
@@ -199,10 +266,22 @@ def slice_at(problems, label, what, lines, start_re, end_res):
     return None
 
 
+def unfenced(section):
+    mask = fenced_mask(section)
+    return [line for line, masked in zip(section, mask) if not masked]
+
+
 def plain(section):
-    text = '\n'.join(section)
+    text = '\n'.join(unfenced(section))
     text = text.replace('`', '').replace('*', '')
     return re.sub(r'\s+', ' ', text)
+
+
+def plain_lines(section):
+    out = []
+    for line in unfenced(section):
+        out.append(re.sub(r'\s+', ' ', line.replace('`', '').replace('*', '')))
+    return out
 
 
 def require(problems, label, text, pattern, what, why):
@@ -235,10 +314,54 @@ def check_step_0c(problems, profile, lines):
             'the refusal to key on a list of ids',
             'a written-down id list is the defect itself, and it is the one a '
             'later edit reaches for first')
-    require(problems, label, text, NO_WINDOW_ROW,
-            'the table row for no window meter present',
-            'without a third row the table has only pause and carry on, which '
-            'is what made the absence take the carry-on row')
+    require(problems, label, text, SELECTION_RULE,
+            'the rule saying the gate takes the highest percent among the '
+            'window meters present',
+            'it is what makes "tightest" mean anything — without it a reader '
+            'can take the meter with the most headroom, and inverting it '
+            'reinstates a gate that never fires on a plan carrying two '
+            'window meters')
+
+    rows = plain_lines(section)
+    for pattern, what in ((FLOOR_ROW, 'the 90%-or-more pause row'),
+                          (CARRY_ON_ROW, 'the below-90% carry-on row'),
+                          (NO_WINDOW_TABLE_ROW, 'the no-window-meter row')):
+        if not any(pattern.match(row) for row in rows):
+            problems.append(
+                f'{label}: {what} is gone from the pause table — the table is '
+                f'where the gate\'s actions are stated, and requiring only the '
+                f'row this change added pins the smallest part of it')
+
+    for match in EXAMPLE_IDS.finditer(text):
+        named = [part.strip() for part in match.group(1).split(',')]
+        window = [name for name in named if name in WINDOW_GROUP_IDS]
+        if window:
+            problems.append(
+                f'{label}: the worked example of the no-window-meter reading '
+                f'names {", ".join(window)}, which is a window meter by this '
+                f'step\'s own definition — so the one illustration of the '
+                f'ungated row is a cache that must take the pause row, and a '
+                f'run matching its ids against it stops gating on exactly the '
+                f'account that needs the gate')
+
+    require(problems, label, text, REREAD_EVERY_BOUNDARY,
+            'the statement that the no-window reading is re-taken at every '
+            'step boundary',
+            'without it the row reads as a latch, and a transient empty or '
+            'stale cache disables the gate for the whole run where the '
+            'per-boundary read would have recovered')
+    require(problems, label, text, GATE_CARVE_OUT,
+            'the carve-out naming the already-stopped gate',
+            'the asking prohibition is absolute as written, and that step '
+            'survives below it prescribing exactly the question it forbids — '
+            'a reader holding both follows whichever they read last')
+    require(problems, label, text, CLAIM_RELEASED,
+            'the instruction to release the merge claim on a pause that arms '
+            'no return',
+            'letting the gate fire on a weekly window is what made this '
+            'reachable: such a pause arms no return, a paused change request '
+            'is open rather than abandoned, and the stale-claim override is '
+            'forbidden from clearing it')
     require(problems, label, text, NO_WINDOW_SAY_SO,
             'the rule that an absent window meter is said in one line',
             'the line is the whole value of that row — it is the only reading '
@@ -267,6 +390,13 @@ def check_step_0c(problems, profile, lines):
            'the id-keyed sentence naming `session` as the only meter',
            'that sentence is the defect, and restoring it alongside a derived '
            'reading leaves two rules disagreeing in one slice')
+    refuse(problems, label, text, ID_KEYED_IMPERATIVE,
+           'the id-keyed imperative naming `session` as the meter the pause '
+           'decision keys on',
+           'this step deleted two id-keyed sentences and this is the other '
+           'one — the instruction a run actually follows, so restoring it '
+           'beside the derived prose puts the gate back on the id while every '
+           'other assertion here still passes')
     refuse(problems, label, text, ID_KEYED_ROW,
            'the id-keyed 90% table row',
            'amending the prose and leaving the table keyed on the id is the '
@@ -299,6 +429,10 @@ def check_rule_13(problems, profile, lines):
            'the id-keyed sentence naming `session` as the only meter',
            'the acceptance criterion is that this rule is either still true or '
            'amended; leaving it is leaving a rule the gate no longer follows')
+    refuse(problems, label, text, ID_KEYED_FLOOR,
+           'the id-keyed floor naming 90% of the session window',
+           'the rule states the floor as well as the meter, so reverting the '
+           'floor alone puts the id back in the one sentence a reader skims')
 
 
 def check_pause(problems, profile):
