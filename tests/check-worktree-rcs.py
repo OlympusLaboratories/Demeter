@@ -5,12 +5,9 @@ import os
 import re
 import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = os.path.join(REPO, 'profiles')
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import names
+from rc_discovery import HELPER_SPAN, MARKER, rc_copies, span
 
 DEFINITION = re.compile(r"^alias freshen=(?P<quote>['\"])(?P<body>.*)(?P=quote)\s*$")
 
@@ -74,8 +71,7 @@ def portable_across_bash_and_zsh(text):
 
 
 REGIONS = (
-    ('the helper span', '_wt_in_repo() {', "alias wtc='wtclean'",
-     (portable_across_bash_and_zsh,)),
+    ('the helper span',) + HELPER_SPAN + ((portable_across_bash_and_zsh,),),
     ('the `alias update=` line', 'alias update=', None,
      (fetches_before_pulling,)),
     ('the WT_ROOT/WT_STALE_DAYS defaults', ': "${WT_ROOT:=',
@@ -294,80 +290,55 @@ why an anchor is a raw prefix
   a one-line region declares no closer at all, which is why `alias update=`
   needs no special case at the call site.
 
-why the profile list is derived
+why the copies and the regions are located elsewhere
 
-  profile_discovery.names() owns it, so a profile added under profiles/ is
-  searched without anyone remembering to edit this file -
-  check-profile-literals.py refuses a roster written down here. names() rather
-  than discover() is deliberate: these are dotfiles beside .claude rather than
-  inside it, so no capability directory discriminates them, and a profile that
-  ships no rc defining the alias simply contributes no copy.
+  rc_discovery.py owns both, and `rc_discovery.py rules` carries the reasons.
+  this file walks no directory and scans for no anchor: discover() is a loop
+  over rc_copies() and region_of() is a call to span(), so a profile added
+  under profiles/ is searched without anyone remembering to edit this file, and
+  an anchor that moves is reported by one wording rather than by each caller's
+  own.
+
+  check-wtclean-counts.py drives the same copies, and it located them on its
+  own - the two span anchors, the discovery loop with its guards, and the
+  anchor scan down to both of its failure messages were all written down twice.
+  that made the answer to WHERE IS THE SPAN a roster of two, and the two files
+  failed differently on the same input: an unlocatable region here was an
+  anchor failure, while there the copy stopped counting and the
+  fewer-than-two guard answered instead.
+
+why this file still owns REGIONS
+
+  WHICH regions exist, and what rule each carries, is what this checker
+  asserts, so the table stays here and a fifth is still one more entry in it.
+  only the one pair both checkers need - HELPER_SPAN - moved, and this file's
+  entry for that region references it rather than restating it. the other three
+  are not shared and declare their anchors inline.
 """
 
 
 def region_of(lines, where, region, problems):
     label, opener, closer, _rules = region
-    opened = closed = None
-    for number, text in enumerate(lines):
-        if opened is None:
-            if text.startswith(opener):
-                opened = number
-                if closer is None:
-                    closed = number
-                    break
-        elif text.startswith(closer):
-            closed = number
-            break
-    if opened is None:
-        problems.append(
-            f'{where}: defines `alias freshen=` but has no line starting '
-            f'{opener!r}, so {label} cannot be located. every copy carries '
-            f'this region, and an absent one is a failure rather than a '
-            f'silent skip')
-        return None
-    if closed is None:
-        problems.append(
-            f'{where}:{opened + 1}: {label} opens and never closes - no line '
-            f'starting {closer!r} after it. an unterminated region would '
-            f'silently run to end of file and assert over the wrong text')
-        return None
-    return '\n'.join(lines[opened:closed + 1])
+    extracted, problem = span(lines, opener, closer)
+    if problem is not None:
+        problems.append(f'{where}: {label} {problem}')
+    return extracted
 
 
 def discover(problems):
     found = []
     regions = {region[0]: {} for region in REGIONS}
-    searched = 0
-    for profile in names():
-        directory = os.path.join(PROFILES, profile)
-        if not os.path.isdir(directory):
-            problems.append(
-                f'{profile}: listed under profiles/ but no such directory')
-            continue
-        searched += 1
-        for entry in sorted(os.listdir(directory)):
-            path = os.path.join(directory, entry)
-            if entry == '.claude' or os.path.islink(path) or not os.path.isfile(path):
+    copies, searched = rc_copies(problems)
+    for copy in copies:
+        found.append((copy.where, copy.number, copy.text))
+        for region in REGIONS:
+            extracted = region_of(copy.lines, copy.where, region, problems)
+            if extracted is None:
                 continue
-            try:
-                with open(path, encoding='utf-8') as handle:
-                    lines = handle.read().split('\n')
-            except (UnicodeDecodeError, OSError):
-                continue
-            where = f'{profile}/{entry}'
-            for number, text in enumerate(lines, 1):
-                if text.startswith('alias freshen='):
-                    found.append((where, number, text))
-                    for region in REGIONS:
-                        extracted = region_of(lines, where, region, problems)
-                        if extracted is None:
-                            continue
-                        regions[region[0]][where] = extracted
-                        for rule in region[3]:
-                            for complaint in rule(extracted):
-                                problems.append(
-                                    f'{where}: {region[0]} {complaint}')
-                    break
+            regions[region[0]][copy.where] = extracted
+            for rule in region[3]:
+                for complaint in rule(extracted):
+                    problems.append(f'{copy.where}: {region[0]} {complaint}')
     return found, regions, searched
 
 
@@ -404,7 +375,7 @@ def main():
     found, regions, searched = discover(problems)
 
     if len(found) < 2:
-        print(f'{len(found)} copy(ies) of `alias freshen=` found across '
+        print(f'{len(found)} copy(ies) of `{MARKER}` found across '
               f'{searched} profile(s) - want at least 2. every assertion in '
               f'this checker would pass vacuously, so this is a failure rather '
               f'than a clean run')
@@ -473,7 +444,7 @@ def main():
                         f'possible to fast-forward` on every dirty run')
 
     report_divergence(
-        problems, '`alias freshen=` line(s)',
+        problems, f'`{MARKER}` line(s)',
         {where: text for where, _line, text in found})
     for region in REGIONS:
         report_divergence(
@@ -489,7 +460,7 @@ def main():
         f'{region[0]} at '
         f'{len(next(iter(regions[region[0]].values())).splitlines())} line(s)'
         for region in REGIONS if regions[region[0]])
-    print(f'ok: {len(found)} identical copy(ies) of `alias freshen=` across '
+    print(f'ok: {len(found)} identical copy(ies) of `{MARKER}` across '
           f'{searched} profile(s), each reaching wtclean and git status '
           f'whatever the pull did and each falling back to a gated '
           f'`{CATCH_UP}`, over {len(REGIONS)} identical region(s) - '
