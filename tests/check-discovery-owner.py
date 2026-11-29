@@ -14,6 +14,10 @@ ENUMERATORS = ('listdir', 'scandir', 'walk', 'glob', 'iglob', 'iterdir',
 
 BUILDERS = ('join', 'Path', 'PurePath', 'PosixPath')
 
+SCRATCH = ('mkdtemp', 'TemporaryDirectory')
+
+PLANTED = '\x00planted'
+
 SHELL_ROSTER = re.compile(r'profiles/[^/\s"\'`]*[*?]')
 
 OWNERS = {
@@ -44,11 +48,17 @@ what it checks:
   below with its reason. tests/check-verdict-commands.sh is declared too: it is
   shell, and it globs the roster deliberately.
 
+  a path whose base is an identifier the module itself sources from a scratch
+  root - tempfile.mkdtemp or tempfile.TemporaryDirectory - is that module's
+  own planted tree rather than this repository's profiles/, and a walk over it
+  is not reported. every other base, resolvable or not, is unchanged.
+
   it reports the number of files scanned and the enumeration sites found in
-  the declared owners, counted per mechanism - parsed and matched separately.
-  no file scanned, no owner declared, and a mechanism recognising no walk
-  though an owner is declared for it are each an error: the states in which it
-  would pass vacuously.
+  the declared owners, counted per mechanism - parsed and matched separately -
+  and the number of scratch-rooted sites declassified. no file scanned, no
+  owner declared, and a mechanism recognising no walk though an owner is
+  declared for it are each an error: the states in which it would pass
+  vacuously.
 
 what it is written against:
 
@@ -78,8 +88,60 @@ why the signal is NOT "joins 'profiles' onto a path"
   the property is narrower: DECIDES WHICH PROFILES ARE REAL, rather than JOINS
   A PATH UNDER profiles/. the enumeration is what makes it the first thing.
   measured on the same tree, the narrow signal fires on profile_discovery.py
-  alone, at its two os.listdir(root) sites, with no false positive anywhere
-  else in the suite.
+  alone, at its two os.listdir(root) sites.
+
+why a scratch root is not this repository's profiles/
+
+  the sentence above used to end "with no false positive anywhere else in the
+  suite", and that was true for a reason it did not give: no fixture ENUMERATED
+  a planted profiles/ yet, not that the classifier could tell the two roots
+  apart. it could not. segments() returns ['?'] for any base it cannot resolve
+  to a constant, so os.path.join(<anything>, 'profiles') was a roster path
+  whatever the base was - and a planted tree in a tempfile directory is
+  exactly that shape. check-rc-discovery.py builds it today; the natural next
+  assertion in that file, os.listdir of the planted profiles/, was reported as
+  deciding which profiles are real, on a fixture that performs no discovery
+  and asserts about a tree with no real profiles in it. reproduced before it
+  was fixed.
+
+  THE OBVIOUS FIX IS THE ONE MEASUREMENT RULES OUT. teaching segments() to
+  stop resolving an unknown base takes the owner with it: profile_discovery.py
+  builds its own roster path off REPO, which is an os.path.dirname call rather
+  than a string constant, so lines 97 and 122 classify as ['?', 'profiles'] -
+  BYTE-IDENTICAL to the fixture's. a classifier that declassifies unknown
+  bases therefore declassifies the detector, and the liveness guard below goes
+  with it. that is why the distinction is drawn from provenance instead.
+
+  measured across tests/, exactly three files join 'profiles' onto a
+  non-REPO base - check-profile-discovery.py, check-rc-discovery.py and
+  check-transform-derive.py - and in all three the base identifier is one that
+  same module binds from tempfile.mkdtemp or tempfile.TemporaryDirectory.
+  nothing in the suite binds REPO from a scratch root, and neither
+  profile_discovery.py nor rc_discovery.py imports tempfile at all. so the
+  answer is derivable from each module's own source and needs no roster.
+
+  THE DECLARED WHOLE-FILE EXEMPTION WAS THE OTHER CANDIDATE AND IS WORSE HERE.
+  none of those three files violates today, so declaring them would be an
+  exemption for a violation that does not exist - and it would stop a genuine
+  roster walk in them being reported, which is the case that is actually in
+  danger. the provenance rule leaves every REPO-rooted path in those same
+  files reported, which is the measurement that makes it strictly narrower
+  rather than merely tidier.
+
+  SCRATCH is a tuple of stdlib primitives rather than a list of files, which
+  is the distinction that keeps it from being the hand-maintained roster this
+  file exists against. only an Assign and a `with ... as` binding are read: a
+  `for` target bound from mkdtemp would iterate the characters of a path, so
+  recognising it would be code for a case that cannot arise.
+
+  the limit is stated rather than left to be found. a module that sources one
+  identifier from a scratch root AND uses that same identifier for the real
+  repository root is declassified wrongly. no file does, and REPO is the
+  identifier every real caller uses. a fixture that renames its factory's
+  result - work = tree() rather than root = tree() - gets a loud false
+  positive rather than a silent miss, which is the safe direction for a rule
+  that over-approximates towards NOT reporting where bound() over-approximates
+  towards reporting.
 
   rc_discovery.py therefore needs no exemption, which is worth stating because
   it was expected to need one. it enumerates a profile's INTERIOR having taken
@@ -174,6 +236,23 @@ what makes it impossible to pass vacuously:
   caught by the other; removing BOTH is caught by nothing, which is the
   measurement that establishes they are the things doing the catching rather
   than decoration.
+
+  THE DECLASSIFIER HAS A THIRD GUARD OF ITS OWN, BECAUSE THE DECLARED OWNERS
+  CANNOT DEMONSTRATE IT. nothing in the real tree is scratch-rooted AND
+  enumerated, so the count it reports is 0 and will stay 0 until a fixture
+  grows the assertion this change exists to permit - an honest number that
+  proves nothing. so main() drives sites_in over a planted SOURCE STRING,
+  parsed in memory, carrying one scratch-rooted walk and one over an
+  unresolvable non-scratch base, and asserts BOTH halves: the first is
+  declassified, and the second is still reported. a string needs no temporary
+  directory, so the fix introduces no new instance of the shape it is about,
+  and the AST walk cannot see its own fixture.
+
+  the second half is the sharp one. a rule wide enough to exempt the whole
+  file passes every assertion about the first half and fails only that one,
+  so dropping it would leave a check named for narrowness unable to observe
+  it. the planted source losing either walk is itself a problem, since that
+  is the state in which the demonstration demonstrates nothing.
 """
 
 
@@ -191,7 +270,23 @@ def constants(tree):
     return found
 
 
-def segments(node, known):
+def scratch_names(tree):
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) \
+                and called(node.value) in SCRATCH:
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    names.add(target.id)
+        if isinstance(node, ast.withitem) and \
+                isinstance(node.context_expr, ast.Call) and \
+                called(node.context_expr) in SCRATCH and \
+                isinstance(node.optional_vars, ast.Name):
+            names.add(node.optional_vars.id)
+    return names
+
+
+def segments(node, known, scratch):
     if isinstance(node, ast.Constant):
         if not isinstance(node.value, str):
             return None
@@ -199,6 +294,8 @@ def segments(node, known):
     if isinstance(node, ast.Name):
         if node.id in known:
             return [part for part in known[node.id].split('/') if part]
+        if node.id in scratch:
+            return [PLANTED]
         return ['?']
     if isinstance(node, ast.Attribute):
         return ['?']
@@ -212,8 +309,8 @@ def segments(node, known):
                 parts.append('?')
         return parts
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        left = segments(node.left, known)
-        right = segments(node.right, known)
+        left = segments(node.left, known, scratch)
+        right = segments(node.right, known, scratch)
         if left is None or right is None:
             return None
         return left + right
@@ -222,7 +319,7 @@ def segments(node, known):
             return None
         parts = []
         for argument in node.args:
-            one = segments(argument, known)
+            one = segments(argument, known, scratch)
             parts.extend(one if one is not None else ['?'])
         return parts
     return None
@@ -234,27 +331,31 @@ def called(node):
     return getattr(node.func, 'id', '')
 
 
-def roster(node, known):
-    parts = segments(node, known)
+def roster(node, known, scratch):
+    parts = segments(node, known, scratch)
     if not parts or 'profiles' not in parts:
         return False
-    rest = parts[parts.index('profiles') + 1:]
+    where = parts.index('profiles')
+    if PLANTED in parts[:where]:
+        return False
+    rest = parts[where + 1:]
     return not rest or '*' in rest[0]
 
 
-def bound(tree, known):
+def bound(tree, known, scratch):
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and \
                 isinstance(node.targets[0], ast.Name) and \
-                roster(node.value, known):
+                roster(node.value, known, scratch):
             names.add(node.targets[0].id)
-        if isinstance(node, ast.NamedExpr) and roster(node.value, known):
+        if isinstance(node, ast.NamedExpr) and \
+                roster(node.value, known, scratch):
             names.add(node.target.id)
     return names
 
 
-def walks(node, known, names):
+def walks(node, known, names, scratch):
     if not isinstance(node, ast.Call) or called(node) not in ENUMERATORS:
         return None
     targets = []
@@ -263,28 +364,40 @@ def walks(node, known, names):
     if node.args:
         targets.append(node.args[0])
     for target in targets:
-        if roster(target, known):
+        if roster(target, known, scratch):
             return called(node)
         if isinstance(target, ast.Name) and target.id in names:
             return called(node)
     return None
 
 
-def python_sites(path):
-    with open(path, encoding='utf-8') as handle:
-        source = handle.read()
+def enumerations(tree, known, scratch):
+    names = bound(tree, known, scratch)
+    sites = []
+    for node in ast.walk(tree):
+        enumerator = walks(node, known, names, scratch)
+        if enumerator:
+            sites.append((node.lineno, f'{enumerator}() over profiles/'))
+    return sorted(set(sites))
+
+
+def sites_in(source):
     try:
         tree = ast.parse(source)
     except SyntaxError as error:
-        return None, f'does not parse ({error.msg} at line {error.lineno})'
+        return None, 0, f'does not parse ({error.msg} at line {error.lineno})'
     known = constants(tree)
-    names = bound(tree, known)
-    sites = []
-    for node in ast.walk(tree):
-        enumerator = walks(node, known, names)
-        if enumerator:
-            sites.append((node.lineno, f'{enumerator}() over profiles/'))
-    return sorted(set(sites)), None
+    scratch = scratch_names(tree)
+    found = enumerations(tree, known, scratch)
+    if not scratch:
+        return found, 0, None
+    blind = enumerations(tree, known, set())
+    return found, len(blind) - len(found), None
+
+
+def python_sites(path):
+    with open(path, encoding='utf-8') as handle:
+        return sites_in(handle.read())
 
 
 def shell_sites(path):
@@ -294,7 +407,71 @@ def shell_sites(path):
     for number, text in enumerate(lines, 1):
         if SHELL_ROSTER.search(text):
             sites.append((number, f'globs the roster ({text.strip()!r})'))
-    return sites, None
+    return sites, 0, None
+
+
+SELFTEST = '''
+import os
+import tempfile
+
+
+def tree():
+    root = tempfile.mkdtemp()
+    os.makedirs(os.path.join(root, "profiles"), exist_ok=True)
+    return root
+
+
+def fixture(root):
+    return os.listdir(os.path.join(root, "profiles"))
+
+
+def copier(repo):
+    return os.listdir(os.path.join(repo, "profiles"))
+'''
+
+
+def selftest():
+    problems = []
+    lines = SELFTEST.split('\n')
+
+    def lineof(fragment):
+        for number, text in enumerate(lines, 1):
+            if fragment in text:
+                return number
+        return 0
+
+    planted = lineof('os.listdir(os.path.join(root,')
+    unresolved = lineof('os.listdir(os.path.join(repo,')
+    if not planted or not unresolved:
+        problems.append(
+            'the planted source no longer carries both walks it is meant to '
+            'tell apart, so the declassifier is demonstrated by nothing and '
+            'every scratch-rooted site it drops passed unexamined')
+        return problems
+
+    sites, dropped, failure = sites_in(SELFTEST)
+    if failure:
+        problems.append(f'the planted source {failure}, so neither half of '
+                        f'the declassifier was demonstrated')
+        return problems
+
+    if dropped != 1:
+        problems.append(
+            f'the planted source has one scratch-rooted walk at line '
+            f'{planted} and {dropped} were declassified. a tempfile root is '
+            f'not this repository\'s profiles/, so a walk over it must not '
+            f'be reported as deciding which profiles are real')
+
+    reported = [line for line, _ in sites]
+    if reported != [unresolved]:
+        problems.append(
+            f'the planted source walks an unresolvable non-scratch base at '
+            f'line {unresolved} and the lines reported were {reported}. the '
+            f'declassifier must drop a scratch root and nothing else - a file '
+            f'that plants a tree is not thereby exempt, which is the half an '
+            f'over-wide rule passes')
+
+    return problems
 
 
 def main():
@@ -318,8 +495,9 @@ def main():
               'pass vacuously')
         return 1
 
-    problems = []
+    problems = selftest()
     scanned = 0
+    dropped = 0
     owned = {'parser': 0, 'pattern': 0}
     declared_by = {'parser': set(), 'pattern': set()}
     for name in declared:
@@ -333,10 +511,11 @@ def main():
         shell = name.endswith('.sh')
         mechanism = 'pattern' if shell else 'parser'
         reader = shell_sites if shell else python_sites
-        sites, failure = reader(path)
+        sites, declassified, failure = reader(path)
         if failure:
             problems.append(f'{name}: {failure}')
             continue
+        dropped += declassified
         if name in declared:
             seen.add(name)
             owned[mechanism] += len(sites)
@@ -380,7 +559,9 @@ def main():
     print(f'ok: {scanned} file(s) under tests/ parsed or scanned, '
           f'{len(declared)} declared owner(s) walking profiles/ at '
           f'{owned["parser"]} parsed site(s) and {owned["pattern"]} matched '
-          f'site(s), none else decides which profiles are real')
+          f'site(s), none else decides which profiles are real, '
+          f'{dropped} scratch-rooted site(s) declassified with the '
+          f'declassifier demonstrated on a planted source')
     return 0
 
 
