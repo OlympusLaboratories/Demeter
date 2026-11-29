@@ -3,14 +3,13 @@
 
 import os
 import re
+import shutil
+import subprocess
 import sys
-
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = os.path.join(REPO, 'profiles')
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import names
+from rc_discovery import HELPER_SPAN, MARKER, rc_copies, span
 
 DEFINITION = re.compile(r"^alias freshen=(?P<quote>['\"])(?P<body>.*)(?P=quote)\s*$")
 
@@ -27,6 +26,8 @@ NON_PORTABLE = (
     ('shopt', 'a bash builtin'),
     ('local -n', 'a bash nameref zsh rejects'),
 )
+
+SHELLS = ('bash', 'zsh')
 
 
 def fetches_before_pulling(text):
@@ -58,6 +59,37 @@ def stays_overridable(text):
     return problems
 
 
+def resolve_shells(problems):
+    present = [shell for shell in SHELLS if shutil.which(shell)]
+    for shell in SHELLS:
+        if shell in present:
+            continue
+        problems.append(
+            f'{shell} is not on PATH, so no region below was parsed under it. '
+            f'one of these copies is a .bashrc and the rest are zsh, so a '
+            f'shell this checker cannot reach is coverage it cannot claim - '
+            f'and a skip that still exits 0 reads as a pass')
+    return present
+
+
+def parses_under_every_shell(text, shells):
+    problems = []
+    for shell in shells:
+        done = subprocess.run((shell, '-n'), input=f'{text}\n',
+                              capture_output=True, text=True)
+        complained = done.stderr.strip()
+        if not done.returncode and not complained:
+            continue
+        said = complained.splitlines()[0] if complained else (
+            f'exited {done.returncode} silently')
+        problems.append(
+            f'does not parse under {shell}: {said}. one of these copies is a '
+            f'.bashrc and the rest are zsh, so every region has to parse '
+            f'under both - and no denylist of constructs can answer this for '
+            f'a construct nobody has met yet')
+    return problems
+
+
 def portable_across_bash_and_zsh(text):
     problems = []
     for needle, what in NON_PORTABLE:
@@ -74,8 +106,7 @@ def portable_across_bash_and_zsh(text):
 
 
 REGIONS = (
-    ('the helper span', '_wt_in_repo() {', "alias wtc='wtclean'",
-     (portable_across_bash_and_zsh,)),
+    ('the helper span',) + HELPER_SPAN + ((portable_across_bash_and_zsh,),),
     ('the `alias update=` line', 'alias update=', None,
      (fetches_before_pulling,)),
     ('the WT_ROOT/WT_STALE_DAYS defaults', ': "${WT_ROOT:=',
@@ -133,6 +164,13 @@ what it checks:
                                             change to one copy; only a named
                                             rule catches the same regression
                                             applied to all of them
+    every region parses under both shells   `bash -n` and `zsh -n` over the
+                                            extracted text, for every region of
+                                            every copy, fed on stdin. a shell
+                                            that prints to stderr fails whatever
+                                            it exited, and a shell that is not
+                                            on PATH is a failure rather than a
+                                            skip
 
   the regions, in the order they are reported, and the rule each one carries:
 
@@ -155,11 +193,17 @@ what it checks:
                                     branches.
                                     rule: portable across bash and zsh
 
-  it reports how many profiles were searched, how many copies it found, and
-  each region's size. fewer than two copies is an error - the state in which
-  every assertion above would pass vacuously. so is a region that cannot be
-  located, or one that opens and never closes, because an assertion scoped to a
-  slice is only as strong as the slice.
+  the parse check is not in that table, because it is carried by every region
+  rather than declared per region. a list of which regions get it is one more
+  thing a fifth region can be left off, which is the defect three sections of
+  this file are already about.
+
+  it reports how many profiles were searched, how many copies it found, each
+  region's size, and the shells every extracted region was parsed under. fewer
+  than two copies is an error - the state in which every assertion above would
+  pass vacuously. so is a region that cannot be located, or one that opens and
+  never closes, because an assertion scoped to a slice is only as strong as the
+  slice.
 
 what it is written against:
 
@@ -282,6 +326,78 @@ why identity alone was not enough
   wrong one, and it would forbid a legitimate edit while claiming to prevent a
   breakage that cannot happen.
 
+why the denylist is kept beside a parse check that supersedes nothing
+
+  a denylist catches only what somebody thought to write down, and for a long
+  time it was the only thing enforcing this rule - so a construct nobody had
+  met yet passed and broke the .bashrc, or the three zsh copies, with nothing
+  reporting it. that is what the parse check answers: `bash -n` and `zsh -n`
+  name a construct the shell cannot parse without anybody having listed it.
+
+  the obvious next move is to delete NON_PORTABLE, and the measurement says
+  not to. every one of its seven entries was parsed as a snippet under both
+  shells, and all seven exit 0 under `bash -n` and `zsh -n` alike - the five
+  zsh-only ones because bash parses `setopt nullglob` perfectly well as a
+  command it does not have, the two bash-only ones for the mirror reason. run
+  rather than parsed, the same seven split exactly as the paragraph above says.
+
+  so the overlap between the two mechanisms is zero. the denylist is the
+  runtime half and the parse check is the syntax half, and neither can see the
+  other's set. deleting either one loses coverage outright rather than
+  deduplicating it.
+
+why the parse check reads stderr and not only the exit status
+
+  `zsh -n` reports a parse error inside a function body on stderr and then
+  exits 0. measured by planting `coproc mine { cat; }` into the real span and
+  parsing that exact text: stderr says `zsh: parse error near '}'` and the
+  status is 0, because the status reflects the last construct parsed rather
+  than whether anything failed - the same input at top level exits 1. a first
+  draft of this check keyed on the status alone and let both of the mutations
+  it exists for straight through.
+
+  so a shell that prints to stderr is a failure whatever it exited, and the
+  first line of what it printed goes in the message. the risk is the other
+  way - a shell that chatters on legitimate input would be a false positive -
+  and that is the direction to accept, because a false positive here is loud
+  on its first run and names the text it objected to, while a false negative
+  is the silence this whole checker is about. both shells print nothing on all
+  four regions of all four copies today.
+
+what the parse check cannot see, which is narrower than `a runtime difference`
+
+  inside a function body the two shells catch grammar errors and not
+  parameter-expansion errors. measured, planted into the real span: `coproc`
+  and a `;;&` case arm are bash-only grammar and zsh rejects both; `${v^^}`
+  and `${!v}` are bash-only expansions and zsh accepts them inside a function
+  while rejecting them at top level, because the expansion is not evaluated
+  until the function runs.
+
+  that matters more than it sounds, because the span is almost entirely
+  function bodies - `_wt_in_repo`, `wt`, `wtl`, `wtclean` and `go` - so the
+  class the check misses is the class most of this code is written in. the
+  denylist covers the entries it names and nothing wider, so a bash-only
+  expansion nobody has listed is still uncovered. that is a real remaining
+  hole, stated here rather than implied, and closing it needs the behavioural
+  option: driving the span under zsh the way check-wtclean-counts.py drives it
+  under bash.
+
+why a missing shell is a failure and not a skip
+
+  `zsh` is not guaranteed on a linux CI runner, and the tempting shape is
+  `command -v zsh || continue`, which exits 0 having asserted nothing. the run
+  then reports success for a shell it never reached - the asserting-a-negative
+  -from-an-absence defect this repo keeps rediscovering, and the reason
+  shell-checks.yml now makes sure zsh is installed before it calls the suite.
+  a shell that is present still runs when its sibling is missing, so the report
+  names what was covered rather than collapsing to nothing.
+
+why the regions are fed on stdin
+
+  both shells accept `-n` with the script on stdin, so no temporary file is
+  written and no path appears in the failure message. the message carries the
+  shell's own first stderr line instead, which is the part that says where.
+
 why an anchor is a raw prefix
 
   it has to locate a region by name while leaving the region's content free to
@@ -294,80 +410,57 @@ why an anchor is a raw prefix
   a one-line region declares no closer at all, which is why `alias update=`
   needs no special case at the call site.
 
-why the profile list is derived
+why the copies and the regions are located elsewhere
 
-  profile_discovery.names() owns it, so a profile added under profiles/ is
-  searched without anyone remembering to edit this file -
-  check-profile-literals.py refuses a roster written down here. names() rather
-  than discover() is deliberate: these are dotfiles beside .claude rather than
-  inside it, so no capability directory discriminates them, and a profile that
-  ships no rc defining the alias simply contributes no copy.
+  rc_discovery.py owns both, and `rc_discovery.py rules` carries the reasons.
+  this file walks no directory and scans for no anchor: discover() is a loop
+  over rc_copies() and region_of() is a call to span(), so a profile added
+  under profiles/ is searched without anyone remembering to edit this file, and
+  an anchor that moves is reported by one wording rather than by each caller's
+  own.
+
+  check-wtclean-counts.py drives the same copies, and it located them on its
+  own - the two span anchors, the discovery loop with its guards, and the
+  anchor scan down to both of its failure messages were all written down twice.
+  that made the answer to WHERE IS THE SPAN a roster of two, and the two files
+  failed differently on the same input: an unlocatable region here was an
+  anchor failure, while there the copy stopped counting and the
+  fewer-than-two guard answered instead.
+
+why this file still owns REGIONS
+
+  WHICH regions exist, and what rule each carries, is what this checker
+  asserts, so the table stays here and a fifth is still one more entry in it.
+  only the one pair both checkers need - HELPER_SPAN - moved, and this file's
+  entry for that region references it rather than restating it. the other three
+  are not shared and declare their anchors inline.
 """
 
 
 def region_of(lines, where, region, problems):
     label, opener, closer, _rules = region
-    opened = closed = None
-    for number, text in enumerate(lines):
-        if opened is None:
-            if text.startswith(opener):
-                opened = number
-                if closer is None:
-                    closed = number
-                    break
-        elif text.startswith(closer):
-            closed = number
-            break
-    if opened is None:
-        problems.append(
-            f'{where}: defines `alias freshen=` but has no line starting '
-            f'{opener!r}, so {label} cannot be located. every copy carries '
-            f'this region, and an absent one is a failure rather than a '
-            f'silent skip')
-        return None
-    if closed is None:
-        problems.append(
-            f'{where}:{opened + 1}: {label} opens and never closes - no line '
-            f'starting {closer!r} after it. an unterminated region would '
-            f'silently run to end of file and assert over the wrong text')
-        return None
-    return '\n'.join(lines[opened:closed + 1])
+    extracted, problem = span(lines, opener, closer)
+    if problem is not None:
+        problems.append(f'{where}: {label} {problem}')
+    return extracted
 
 
-def discover(problems):
+def discover(problems, shells):
     found = []
     regions = {region[0]: {} for region in REGIONS}
-    searched = 0
-    for profile in names():
-        directory = os.path.join(PROFILES, profile)
-        if not os.path.isdir(directory):
-            problems.append(
-                f'{profile}: listed under profiles/ but no such directory')
-            continue
-        searched += 1
-        for entry in sorted(os.listdir(directory)):
-            path = os.path.join(directory, entry)
-            if entry == '.claude' or os.path.islink(path) or not os.path.isfile(path):
+    copies, searched = rc_copies(problems)
+    for copy in copies:
+        found.append((copy.where, copy.number, copy.text))
+        for region in REGIONS:
+            extracted = region_of(copy.lines, copy.where, region, problems)
+            if extracted is None:
                 continue
-            try:
-                with open(path, encoding='utf-8') as handle:
-                    lines = handle.read().split('\n')
-            except (UnicodeDecodeError, OSError):
-                continue
-            where = f'{profile}/{entry}'
-            for number, text in enumerate(lines, 1):
-                if text.startswith('alias freshen='):
-                    found.append((where, number, text))
-                    for region in REGIONS:
-                        extracted = region_of(lines, where, region, problems)
-                        if extracted is None:
-                            continue
-                        regions[region[0]][where] = extracted
-                        for rule in region[3]:
-                            for complaint in rule(extracted):
-                                problems.append(
-                                    f'{where}: {region[0]} {complaint}')
-                    break
+            regions[region[0]][copy.where] = extracted
+            rules = (parses_under_every_shell(extracted, shells),)
+            rules += tuple(rule(extracted) for rule in region[3])
+            for complaints in rules:
+                for complaint in complaints:
+                    problems.append(f'{copy.where}: {region[0]} {complaint}')
     return found, regions, searched
 
 
@@ -401,10 +494,11 @@ def main():
         return 2
 
     problems = []
-    found, regions, searched = discover(problems)
+    shells = resolve_shells(problems)
+    found, regions, searched = discover(problems, shells)
 
     if len(found) < 2:
-        print(f'{len(found)} copy(ies) of `alias freshen=` found across '
+        print(f'{len(found)} copy(ies) of `{MARKER}` found across '
               f'{searched} profile(s) - want at least 2. every assertion in '
               f'this checker would pass vacuously, so this is a failure rather '
               f'than a clean run')
@@ -473,7 +567,7 @@ def main():
                         f'possible to fast-forward` on every dirty run')
 
     report_divergence(
-        problems, '`alias freshen=` line(s)',
+        problems, f'`{MARKER}` line(s)',
         {where: text for where, _line, text in found})
     for region in REGIONS:
         report_divergence(
@@ -489,11 +583,13 @@ def main():
         f'{region[0]} at '
         f'{len(next(iter(regions[region[0]].values())).splitlines())} line(s)'
         for region in REGIONS if regions[region[0]])
-    print(f'ok: {len(found)} identical copy(ies) of `alias freshen=` across '
+    located = sum(len(regions[region[0]]) for region in REGIONS)
+    print(f'ok: {len(found)} identical copy(ies) of `{MARKER}` across '
           f'{searched} profile(s), each reaching wtclean and git status '
           f'whatever the pull did and each falling back to a gated '
           f'`{CATCH_UP}`, over {len(REGIONS)} identical region(s) - '
-          f'{sizes}')
+          f'{sizes} - and {located} extracted region(s) each parsed under '
+          f'{" and ".join(shells)}')
     return 0
 
 
