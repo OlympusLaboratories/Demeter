@@ -394,8 +394,12 @@ def slice_from(problems, label, what, lines, start, end_res):
     return None
 
 
+def flat(text):
+    return ' '.join(text.split())
+
+
 def want(problems, label, what, text, pattern, why):
-    if not re.search(pattern, ' '.join(text.split()), re.I):
+    if not re.search(pattern, flat(text), re.I):
         problems.append(f'{label}: the {what} section does not {why}')
 
 
@@ -564,7 +568,7 @@ def check_claim_section(problems, label, lines, start):
          'the ladder is what applies. a merge commit provokes exactly that case')
     for bad in (r'goes to \*\*Step 6 branch 1\*\* exactly as',
                 r'goes to Step 6 branch 1 exactly as'):
-        if re.search(bad, section):
+        if re.search(bad, flat(section)):
             problems.append(
                 f'{label}: the claim section routes a blocking verdict to Step 6 '
                 f'branch 1 unconditionally. that is the form the blocking-verdict '
@@ -608,7 +612,8 @@ def check_claim_section(problems, label, lines, start):
          'state that the base check cannot see a simultaneous claim. it catches a '
          'sibling that already landed, and in a tie neither run has pushed')
 
-    if re.search(r'the milliseconds between the list call and the apply call', section):
+    if re.search(r'the milliseconds between the list call and the apply call',
+                 flat(section)):
         problems.append(
             f'{label}: the claim section still says the race window is the '
             f'milliseconds between the list call and the apply call. measured on '
