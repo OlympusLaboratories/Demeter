@@ -10,10 +10,13 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from rc_discovery import HELPER_SPAN, MARKER, rc_copies, span
+from rc_discovery import (HELPER_SPAN, MARKER, rc_copies, resolve_shells,
+                          span)
 
 STALE_DAYS = 90
 OLD_DAYS = 200
+
+DRIVE_CONSEQUENCE = 'no planted state below was swept under it'
 
 RUNNER = """set -u
 : "${WT_ROOT:=.claude/worktrees}"
@@ -35,9 +38,10 @@ what it checks:
   `alias freshen=`, discovered rather than listed - the same copies
   check-worktree-rcs.py pins byte-identical. rc_discovery.py owns that
   discovery and the anchors, so the helper span is asked for by name here
-  rather than bounded again. each one is extracted, sourced under bash, and
-  driven against planted git repositories. for each copy and each planted
-  state:
+  rather than bounded again. each one is extracted, sourced under every shell
+  rc_discovery.py names, and driven against planted git repositories - a fresh
+  set per shell, since the apply destroys them. for each copy, each shell and
+  each planted state:
 
     the dry run mutates nothing          the worktree directory and the local
                                          branch both still exist after a bare
@@ -57,6 +61,11 @@ what it checks:
                                          file is named for, and a branch still
                                          present beside a non-zero one is its
                                          mirror
+    neither run complains                stderr is empty on both. a sweep that
+                                         reaches a self-consistent summary
+                                         having complained is the half the two
+                                         counts cannot see, and it is the half
+                                         the second shell is here for
 
   the planted states, each a bare remote, a clone, and one worktree on a
   feature branch:
@@ -71,8 +80,8 @@ what it checks:
     keep        the `gone` state, swept with --keep-branches. no branch is
                 touched and the count stays zero on both paths
 
-  it reports how many copies it drove and how many states each one was driven
-  through.
+  it reports how many copies it drove, which shells it drove them under, and
+  how many states each copy-and-shell pair was driven through.
 
   FEWER THAN TWO RC COPIES is the error that means every assertion above would
   pass vacuously, and a span that cannot be located is a separate failure
@@ -145,7 +154,73 @@ why this is driven and not a text assertion
 
   measured before it was built: the span parses standalone under both `bash -n`
   and `zsh -n`, and the only names it reads from outside itself are WT_ROOT and
-  WT_STALE_DAYS, which the runner supplies.
+  WT_STALE_DAYS, which the runner supplies. measured again before the second
+  shell was added: it also RUNS clean under zsh - all four states, both runs,
+  counts identical to bash and stderr empty on every one.
+
+why it drives both shells rather than bash alone
+
+  check-worktree-rcs.py parses every region under `bash -n` and `zsh -n`, and
+  INSIDE A FUNCTION BODY the two shells catch grammar errors and not
+  parameter-expansion errors. that is the class most of this span is written
+  in, the pinned regions being function bodies almost end to end. measured by
+  planting into the real span, inside wtclean: `${v^^}` and `${!v}` are both
+  accepted by `zsh -n` in silence, pass the NON_PORTABLE denylist - whose only
+  expansion entry is `${(` - and survive byte-identity when applied to all
+  four copies. they then break the three zsh rcs at runtime with nothing
+  reporting it.
+
+  running closes it, because the expansion is finally evaluated. both
+  mutations exit 1 under zsh with `wtclean:2: bad substitution`.
+
+  THE STATE IS PLANTED PER SHELL, not shared between them. the apply destroys
+  it, so one state driven by both shells gives the second only the dry run -
+  half the coverage, and the equality between the two runs is the property
+  this file is named for. that doubling is the whole cost: 10.8s to 21-24s
+  measured, and the suite 86.5s to 108s - the planting scaling with the
+  shell rather than dominating it.
+
+why the stderr assertion came with the second shell
+
+  because the two counts cannot see every way the sweep breaks, and which
+  ways was settled by mutation rather than by argument. `${v^^}` planted into
+  each of eight sites in one copy's span, driven under zsh:
+
+    wtclean's own body       caught by the counts - the summary line is absent
+    _wt_list                 caught by the counts
+    _wt_default_branch       caught by the counts
+    _wt_absorbed             caught by the counts
+    _wt_upstream_state       caught by the counts
+    _wt_main_root            caught by STDERR ALONE
+    wt, wtl                  caught by neither
+
+  `_wt_main_root` is the one the counts cannot reach, and the reason is
+  specific rather than general: its failure leaves `root` empty, and `git -C
+  ""` is a no-op, so every later `git -C "$root"` runs in the cwd - which is
+  already the checkout. the two numbers, the agreement between the two paths
+  and the branch's fate all come out identical to a correct run, and the only
+  difference anywhere is one stderr line. ONE SITE IS ENOUGH: the question is
+  whether a broken sweep can reach a clean summary, and that answers it.
+
+  the planned version of this change asserted nothing new, on the reasoning
+  that a broken sweep prints no summary line. that is true of wtclean's own
+  body and the table above is what established it is not true in general -
+  which is also why the first draft of this paragraph named the wrong two
+  sites. it is recorded because a measurement stated from the wrong three
+  runs reads exactly like one stated from the right eight.
+
+  that is check-worktree-rcs.py's decision for its parse check, taken for the
+  same reason and with the same risk accepted: a shell that chatters on
+  legitimate input would be a false positive, loud on its first run and
+  naming the text it objected to, where a false negative is the silence this
+  checker exists against. stderr is empty today on every copy, every shell,
+  every state and both runs - 32 sweep pairs.
+
+  the reach of the driver is narrower than the span and is stated rather than
+  implied: it evaluates only what a wtclean sweep calls, so the `wt` and `wtl`
+  bodies are defined by the sourcing and never invoked, and `go()` is a region
+  of its own that nothing here calls. those stay with the parse check and the
+  denylist, so the three mechanisms remain disjoint rather than nested.
 
 what it does not catch
 
@@ -164,9 +239,21 @@ what it does not catch
   because the preview and the apply must be told apart. a run whose summary
   line is absent entirely is a failure rather than a skip.
 
-  it also drives bash only. the span is portable by a rule
-  check-worktree-rcs.py enforces separately, and one of the four copies is a
-  .bashrc, so bash is the shell every copy must work under.
+  a shell rc_discovery.py names and PATH does not carry. that is reported as a
+  problem rather than skipped, and the shell that is present still drives
+  every state - so a box with no zsh exits non-zero naming what it could not
+  reach, instead of reporting success for a shell nothing ran.
+
+why the ok line is read off what was swept
+
+  it used to join the RESOLVED list, which is a declaration rather than an
+  observation. found by mutation: cutting the driver loop to the first shell
+  left the line still claiming `under bash and zsh`, exit 0, with the second
+  shell's whole coverage gone - a report asserting from a constant it was
+  handed instead of from what it did, which is the defect this repo keeps
+  rediscovering one layer up. the shells are collected as they are swept, the
+  line names those, and a shell that resolved and then drove nothing is a
+  problem of its own.
 """
 
 
@@ -228,13 +315,13 @@ def plant(state):
     return tmp, checkout, worktree, branch
 
 
-def sweep(script, checkout, *args):
+def sweep(shell, script, checkout, *args):
     environment = dict(os.environ)
     environment['SPAN'] = script
     environment['WT_STALE_DAYS'] = str(STALE_DAYS)
     environment['GIT_CONFIG_GLOBAL'] = os.path.join(checkout, '.absent-gitconfig')
     environment['GIT_CONFIG_SYSTEM'] = os.path.join(checkout, '.absent-gitconfig')
-    done = subprocess.run(('bash', '-c', RUNNER, 'wtclean') + args,
+    done = subprocess.run((shell, '-c', RUNNER, 'wtclean') + args,
                           cwd=checkout, env=environment,
                           capture_output=True, text=True)
     return done.stdout, done.stderr, done.returncode
@@ -264,7 +351,22 @@ STATES = (
 )
 
 
-def drive(where, script, problems):
+def said_nothing(where, state, phase, err, problems):
+    """A sweep that complains has failed, whatever its two numbers came out as."""
+    complained = err.strip()
+    if not complained:
+        return
+    problems.append(
+        f'{where}: the {state!r} {phase} printed to stderr: '
+        f'{complained.splitlines()[0]}. a sweep reaching its summary line '
+        f'having complained is what the two counts cannot see: measured, a '
+        f'bash-only expansion in _wt_main_root fails under zsh and changes '
+        f'neither count, both paths still agreeing and the branch still going, '
+        f'because `git -C ""` is a no-op and the sweep is already standing in '
+        f'the checkout')
+
+
+def drive(where, script, shell, problems):
     driven = 0
     for state, extra, deletes in STATES:
         tmp = None
@@ -279,7 +381,8 @@ def drive(where, script, problems):
             continue
         try:
             arguments = ('--no-fetch',) + extra
-            out, err, code = sweep(script, checkout, *arguments)
+            out, err, code = sweep(shell, script, checkout, *arguments)
+            said_nothing(where, state, 'dry run', err, problems)
             preview = counts(out, 'dry')
             if preview is None:
                 problems.append(
@@ -298,7 +401,8 @@ def drive(where, script, problems):
                     f'a preview may not delete a branch to work out whether it '
                     f'would delete it')
 
-            out, err, code = sweep(script, checkout, *arguments, '-y')
+            out, err, code = sweep(shell, script, checkout, *arguments, '-y')
+            said_nothing(where, state, 'apply', err, problems)
             applied = counts(out, 'apply')
             if applied is None:
                 problems.append(
@@ -351,11 +455,12 @@ def main():
         print(f'usage: tests/{os.path.basename(__file__)} [rules]')
         return 2
 
-    if not shutil.which('git') or not shutil.which('bash'):
-        print('git and bash are both needed to drive wtclean')
+    if not shutil.which('git'):
+        print('git is needed to plant the repositories wtclean is driven in')
         return 1
 
     problems = []
+    shells = resolve_shells(problems, DRIVE_CONSEQUENCE)
     copies, searched = rc_copies(problems)
 
     if len(copies) < 2:
@@ -377,14 +482,27 @@ def main():
 
     scratch = tempfile.mkdtemp(prefix='wtclean-spans-')
     driven = []
+    swept = set()
     try:
         for index, (where, text) in enumerate(found):
             path = os.path.join(scratch, f'span-{index}.sh')
             with open(path, 'w', encoding='utf-8') as handle:
                 handle.write(text + '\n')
-            driven.append((where, drive(where, path, problems)))
+            for shell in shells:
+                label = f'{where} under {shell}'
+                driven.append((label, drive(label, path, shell, problems)))
+                swept.add(shell)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+    idle = [shell for shell in shells if shell not in swept]
+    if idle:
+        problems.append(
+            f'{", ".join(idle)} resolved on PATH and then drove no copy at '
+            f'all. the line below names the shells it covered, so it is read '
+            f'off what was swept rather than off what was resolved - and a '
+            f'loop that quietly stops reaching one of them must not be able '
+            f'to report success for it')
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -392,10 +510,12 @@ def main():
             print(f'  {problem}')
         return 1
 
+    covered = [shell for shell in shells if shell in swept]
     print(f'ok: {len(found)} copy(ies) of the wtclean span across {searched} '
-          f'profile(s), each driven through {len(STATES)} planted state(s) - '
-          f'the dry run mutated nothing and predicted the apply\'s two counts '
-          f'every time ('
+          f'profile(s), each driven under {" and ".join(covered)} through '
+          f'{len(STATES)} planted state(s) - the dry run mutated nothing, '
+          f'predicted the apply\'s two counts and neither run complained '
+          f'('
           + ', '.join(f'{where} at {count}' for where, count in driven) + ')')
     return 0
 
