@@ -15,6 +15,7 @@ CLAIM_START = re.compile(r'^### Serialize the merge\b')
 HEADING = re.compile(r'^#')
 FENCE = re.compile(r'^\s*```')
 RECIPE = re.compile(r'```bash\n(.*?)```', re.S)
+CAPTURE = re.compile(r'\$\(\s*git\b|`\s*git\b')
 
 RULES = """
 tests/check-serialized-merge-rule.py
@@ -36,18 +37,44 @@ what the base-check section owes, in every profile
   not an assertion about the command - the lesson check-worktree-home-rule.py
   already records.
 
-  it carries NO $(git ...) substitution in that recipe. the guard refuses the
-  shape, and this step is reached from inside a worktree on every --branch new
-  run - this machine's default - so the recipe shipped prescribing a command
-  that could not run at the only place the step runs. measured from inside one:
-  the rev-list form built on $(git merge-base ...) is refused, while the same
-  rev-list taking the SHA as a literal runs, and so do both scoping diffs. the
-  substitution is the trigger and the newline is not - two plain git lines in
-  one call RUN - so this is pinned narrowly rather than as one-command-per-
-  fence, which would forbid a shape that works. the four assertions above all
-  survive splitting one fence into three, because RECIPE.findall joins every
-  bash fence in the section, which is exactly why this one is owed: without it
-  the substitution comes back with every other check still green.
+  it captures NO git output in that recipe - neither $(git ...) nor the backtick
+  form. that is NOT the isolation guard's trigger, and an earlier draft of this
+  file said it was. this step is reached from inside a worktree on every
+  --branch new run - this machine's default - so the recipe shipped prescribing
+  a command that could not run at the only place the step runs. measured from
+  inside one: the rev-list form built on $(git merge-base ...) is refused, while
+  the same rev-list taking the SHA as a literal runs, and so do both scoping
+  diffs. the newline is not the trigger - two plain git lines in one call RUN -
+  and neither is the capture on its own: a lone DEFAULT_BRANCH=$(git ...) runs,
+  the backtick form runs, and a capture followed by a second statement runs,
+  while referencing the captured value tips the one pair that differs only by
+  that. so the guard judges the WHOLE command's static complexity, and a lone
+  capture is under the bar.
+
+  the shape is therefore pinned as a declared PROXY rather than as the
+  mechanism. what it is good for is the regression that actually threatens this
+  step: somebody folding the split calls back into one block, which in practice
+  reintroduces a capture because that is how a value crosses statements. pinning
+  the real property - one command per fence - is refused deliberately, because
+  it would forbid a shape that works, and OLY-294 declined it by name for the
+  sibling checker. pinning a proxy is fine; calling it the mechanism is what
+  shipped a false claim with a test defending it.
+
+  it names the WHOLE COMMAND'S STATIC COMPLEXITY as what the guard judges, and
+  it does not say the substitution is what offends. that sentence shipped here
+  and in the step itself as the mirror image of the newline correction it was
+  making, and it survived for weeks because check-transform.py compares each
+  copy against its COUNTERPART across profiles - so the same wrong sentence in
+  all three copies is not drift, and no assertion looked at it. the positive
+  claim is pinned beside the prohibition, because deleting the sentence
+  satisfies a prohibition on its own.
+
+  the backtick form is matched alongside $(...) because a backtick capture is
+  semantically identical and slipped this checker until OLY-306. the four
+  assertions above all survive splitting one fence into three, because
+  RECIPE.findall joins every bash fence in the section, which is exactly why
+  this one is owed: without it the capture comes back with every other check
+  still green.
 
   it states that ZERO means nothing landed, and names the recorded waiver
   rather than a silent pass. a run that passes this gate silently records
@@ -393,14 +420,32 @@ def check_base_section(problems, label, lines, start):
     if 'merge-tree' not in body:
         problems.append(f'{label}: the base-check recipe does not run merge-tree, '
                         f'which is the one mechanical check available here')
-    if re.search(r'\$\(\s*git\b', body):
-        problems.append(f'{label}: the base-check recipe carries a $(git ...) '
-                        f'command substitution. the worktree isolation guard '
-                        f'refuses that shape, and this step is reached from '
-                        f'inside a worktree on every --branch new run, so the '
-                        f'recipe would prescribe a command that cannot run at '
-                        f'the only place the step runs. read the merge base in '
-                        f'its own call and write the SHA in as a literal')
+    if CAPTURE.search(body):
+        problems.append(f'{label}: the base-check recipe captures git output - '
+                        f'$(git ...) or the backtick form. that is pinned as a '
+                        f'declared proxy and not as the isolation guard\'s '
+                        f'trigger: a lone capture runs, and what the guard '
+                        f'refuses is the whole command\'s static complexity. the '
+                        f'regression it stands in for is somebody folding the '
+                        f'split calls back into one block, which reintroduces a '
+                        f'capture because that is how a value crosses '
+                        f'statements - and that block is refused from inside a '
+                        f'worktree on every --branch new run, which is the only '
+                        f'place this step runs. read the merge base in its own '
+                        f'call and write the SHA in as a literal')
+
+    want(problems, label, 'base-check', section,
+         r"whole\s+command's\s+static\s+complexity",
+         "name the whole command's static complexity as what the guard judges. the step "
+         'used to say the substitution is what offends, and that is false - a lone '
+         'capture runs in both syntaxes - so the sentence sent a reader away with the '
+         'mirror image of the correction it was making about the newline')
+    if re.search(r'substitution\s+is\s+what\s+offends', section, re.I):
+        problems.append(f'{label}: the base-check section still says the substitution is '
+                        f'what offends. a lone capture RUNS, so the claim is false, and '
+                        f'an identical reword across all three profiles is not drift - '
+                        f'check-transform.py compares each copy against its counterpart, '
+                        f'so nothing but this assertion catches it coming back')
 
     want(problems, label, 'base-check', section,
          r'Zero means nothing landed',
