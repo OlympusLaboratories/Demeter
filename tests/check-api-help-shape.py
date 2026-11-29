@@ -50,6 +50,7 @@ EXPECTED = {
         'request-review': 'json',
         'pr-label-add': 'json',
         'pr-label-remove': 'json',
+        'pr-label-check': 'json',
         'prs-with-label': 'ndjson',
         'job-log': 'text',
     },

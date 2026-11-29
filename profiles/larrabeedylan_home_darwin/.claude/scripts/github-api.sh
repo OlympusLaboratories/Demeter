@@ -856,6 +856,13 @@ def _ensure_label(token, owner, repo, label):
             raise
 
 
+def _has_label(token, owner, repo, number, label):
+    for entry in api_get_all(token, f'/repos/{owner}/{repo}/issues/{number}/labels'):
+        if entry.get('name') == label:
+            return True
+    return False
+
+
 def _claimed_at(token, owner, repo, number, label):
     stamp = ''
     for event in api_get_all(token, f'/repos/{owner}/{repo}/issues/{number}/events'):
@@ -871,17 +878,49 @@ def cmd_pr_label_add(token, args):
     if len(args) < 4:
         sys.exit('Usage: github_api.py pr-label-add <owner> <repo> <pr_number> <label>\n'
                  '       Creates the label when the repository does not carry it yet.\n'
-                 '       Reports no timestamp: the caller just applied it. Read another\n'
-                 '       holder timestamp with prs-with-label.')
+                 '       Reads the label back off this one change request before reporting\n'
+                 '       applied, and returns the claimed_at that read establishes, so a\n'
+                 '       caller never learns its own claim timestamp from the filtered\n'
+                 '       listing prs-with-label reads. That listing lags a write by\n'
+                 '       seconds; this read does not.')
     owner, repo, number, label = args[0], args[1], args[2], args[3]
     try:
         _ensure_label(token, owner, repo, label)
         api_post(token, f'/repos/{owner}/{repo}/issues/{number}/labels',
                  {'labels': [label]})
+        present = _has_label(token, owner, repo, number, label)
+        stamp = _claimed_at(token, owner, repo, number, label) if present else ''
     except urllib.error.HTTPError as err:
         emit({'error': http_error_message(err)})
         sys.exit(1)
-    emit({'number': int(number), 'label': label, 'applied': True})
+    if not present:
+        emit({'number': int(number), 'label': label, 'applied': False,
+              'claimed_at': '',
+              'error': 'the write returned but the change request does not carry the '
+                       'label; the claim is not held'})
+        sys.exit(1)
+    emit({'number': int(number), 'label': label, 'applied': True,
+          'claimed_at': stamp})
+
+
+def cmd_pr_label_check(token, args):
+    if len(args) < 4:
+        sys.exit('Usage: github_api.py pr-label-check <owner> <repo> <pr_number> <label>\n'
+                 '       Does this one change request carry this label, read off the\n'
+                 '       change request itself rather than the filtered listing, which\n'
+                 '       lags a write by seconds in both directions.\n'
+                 '       Answers presence and never exclusivity: it says nothing about\n'
+                 '       any other holder, so a caller serializing on the label still\n'
+                 '       has to list them.')
+    owner, repo, number, label = args[0], args[1], args[2], args[3]
+    try:
+        present = _has_label(token, owner, repo, number, label)
+        stamp = _claimed_at(token, owner, repo, number, label) if present else ''
+    except urllib.error.HTTPError as err:
+        emit({'error': http_error_message(err)})
+        sys.exit(1)
+    emit({'number': int(number), 'label': label, 'present': present,
+          'claimed_at': stamp})
 
 
 def cmd_pr_label_remove(token, args):
@@ -909,7 +948,13 @@ def cmd_prs_with_label(token, args):
         sys.exit('Usage: github_api.py prs-with-label <owner> <repo> <label>\n'
                  '       Open pull requests carrying the label, newest claim last.\n'
                  '       claimed_at is when the label was last applied, so a caller can\n'
-                 '       age out a claim a killed session left behind.')
+                 '       age out a claim a killed session left behind.\n'
+                 '       Every hit is confirmed against the change request itself, so a\n'
+                 '       label this listing still reports after its release is dropped.\n'
+                 '       The converse cannot be fixed here: this is a filtered index and\n'
+                 '       it lags a write by seconds, so absence from this output is not\n'
+                 '       proof the label is free. Read one change request own holding\n'
+                 '       with pr-label-check, which does not go through the index.')
     owner, repo, label = args[0], args[1], args[2]
     found = api_get_all(token, f'/repos/{owner}/{repo}/issues',
                         {'state': 'open', 'labels': label})
@@ -917,6 +962,8 @@ def cmd_prs_with_label(token, args):
         if 'pull_request' not in entry:
             continue
         number = entry.get('number')
+        if not _has_label(token, owner, repo, number, label):
+            continue
         emit({
             'number': number,
             'title': entry.get('title', ''),
@@ -1065,6 +1112,7 @@ COMMANDS = {
     'request-review':  cmd_request_review,
     'pr-label-add':    cmd_pr_label_add,
     'pr-label-remove': cmd_pr_label_remove,
+    'pr-label-check':  cmd_pr_label_check,
     'prs-with-label':  cmd_prs_with_label,
     'job-log':         cmd_job_log,
 }
