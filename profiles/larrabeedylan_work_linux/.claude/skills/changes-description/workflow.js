@@ -506,6 +506,12 @@ const scope = A.repoRoot
   ? `\nThe checkout is rooted at ${A.repoRoot}. Your shell's working directory is NOT necessarily that root — issue any Read/Grep against absolute paths under it, and never describe code found outside it.\n`
   : ''
 
+const descTree = A.repoRoot || 'the checkout under review'
+const writeRule = `THE TREE YOU ARE READING IS READ-ONLY:
+- Create, edit or delete NOTHING under ${descTree}. You are describing a change somebody has already made, so nothing in this task needs a write at all.
+- Several other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your edit mid-draft and describes it as part of the change, and your restore races theirs. ${descTree} must be byte-identical when you finish, with a clean \`git status\`.
+- Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to run a command against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.`
+
 const CONTEXT = `Default branch: ${A.defaultBranch}${scope}
 CONVERSATION DIGEST (what the author was doing and why — the diff cannot tell you this):
 ${A.context}
@@ -537,6 +543,8 @@ ${p.charter}
 
 ${HOUSE}
 
+${writeRule}
+
 ${CONTEXT}
 
 Before writing a word, decide the THROUGH-LINE: one sentence naming what this MR is about, the spine every part of the description serves. Your persona shapes it — the senior's spine is the risk, the skimmer's is the headline, the novice's is the concept you have to hold to follow the diff, the hawk's is the one thing that could only be said about this change.
@@ -563,6 +571,8 @@ Below are ${PERSONAS.length} candidate MR descriptions — one from each persona
 For each objection give: \`target\` (which draft), \`quote\` (the exact offending phrase), \`problem\` (one sentence), \`fix\` (the minimal change that resolves it). In \`keep\`, quote the phrases that must survive into the final description and say why in a few words.
 
 ${HOUSE}
+
+${writeRule}
 
 ${draftBlock}
 
@@ -591,6 +601,8 @@ Two honest outcomes are worth naming rather than papering over. If the change on
 ${REFEREE}
 
 ${HOUSE}
+
+${writeRule}
 
 ${draftBlock}
 
@@ -635,6 +647,8 @@ ${vetoTable}
 ${REFEREE}
 
 ${HOUSE}
+
+${writeRule}
 
 CANDIDATE:
 ${current.description}
@@ -695,6 +709,8 @@ ${blockers.map((b) => `- [${b.from}] "${b.quote}" — ${b.problem} → ${b.fix}`
 ${REFEREE}
 
 ${HOUSE}
+
+${writeRule}
 
 CURRENT TEXT:
 ${current.description}
@@ -757,6 +773,8 @@ ${budgetText}
 
 ${HOUSE}
 
+${writeRule}
+
 TEXT TO COMPOSE:
 ${current.description}
 
@@ -792,6 +810,9 @@ SECOND JOB — NOT-DONE CLAIMS. A bullet asserting that something did NOT change
 
 THIRD JOB — did the composing editor lose anything? The text was restructured for readability after the debate agreed its content. That editor was told not to change facts, but shortening is exactly when a load-bearing fact goes missing. Compare the two versions below and list in \`dropped\` any fact present BEFORE and absent AFTER whose loss would change what a reviewer does — a breaking change, a required ordering, a flag, a migration, a limit, a number. Do NOT list prose that was merely tightened, reordered, or said more briefly; only facts that are now simply gone. Cutting bloat was the point, so an empty \`dropped\` list is the expected result.
 
+Rules:
+${writeRule}
+
 BEFORE COMPOSING:
 ${beforeCompose}
 
@@ -826,6 +847,8 @@ Limits:
 ${budgetText}
 
 ${HOUSE}
+
+${writeRule}
 
 CURRENT TEXT:
 ${current.description}
