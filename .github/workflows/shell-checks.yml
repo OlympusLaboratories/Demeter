@@ -29,15 +29,31 @@ jobs:
       # gate; warnings and errors are not.
       - name: shellcheck
         run: |
-          shellcheck -x --severity=warning --exclude=SC2155 \
-            install.sh \
-            uninstall.sh \
-            lib/*.sh \
-            vscode/*.sh \
-            shell/*.sh \
-            tests/*.sh \
-            profiles/*/.claude/scripts/publish-artifact.sh \
-            tools/forge-watch/watch.sh
+          shells=() skipped=()
+          while IFS= read -r -d '' f; do
+            [ -f "$f" ] || continue
+            case " $(head -1 -- "$f" 2>/dev/null | tr '/\t' '  ') " in
+              *' sh '* | *' bash '* | *' dash '* | *' ksh '*) shells+=("$f") ;;
+              *) case "$f" in *.sh) skipped+=("$f") ;; esac ;;
+            esac
+          done < <(git ls-files -z)
+
+          if [ "${#shells[@]}" -eq 0 ]; then
+            echo "::error::no shell scripts found; the derivation is broken, not the tree" >&2
+            exit 1
+          fi
+
+          if [ "${#skipped[@]}" -gt 0 ]; then
+            printf 'skipped %d file(s) named .sh whose shebang is not a shell:\n' "${#skipped[@]}"
+            printf '  %s\n' "${skipped[@]}"
+            printf '\n'
+          fi
+
+          printf 'shellcheck over %d script(s):\n' "${#shells[@]}"
+          printf '  %s\n' "${shells[@]}"
+          printf '\n'
+
+          shellcheck -x --severity=warning --exclude=SC2155 -- "${shells[@]}"
 
       - name: install zsh, which checkers in the suite below fail rather than skip without
         run: command -v zsh || (sudo apt-get update && sudo apt-get install -y zsh)
