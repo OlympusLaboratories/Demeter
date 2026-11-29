@@ -1504,8 +1504,8 @@ STEP_4B_OPEN = "**Both URLs come out of the items file, never out of this contex
 STEP_4B_CLOSE = "**An empty `plan_page` writes no line and earns no remark**"
 ITEMS_FILE_FORM = re.compile(r"run-checklist\.py\s+items\s+\S*(?:\.json|<items>)")
 
-MULTI_OPEN = ("**A change request may cover several tickets, and the title links "
-              "exactly one of them.**")
+MULTI_OPEN = ("**A change request may cover several tickets, and a title naming one "
+              "links only that one.**")
 MULTI_CLOSE = ("**The user may land the change themselves while the run is still "
                "working.**")
 
@@ -1519,25 +1519,39 @@ STEP_1C_CLOSE = "### 1d. Confirm the ticket is still work to do"
 
 FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.S)
 CLOSING_WORD = re.compile(r"\bFixes\b")
+CONTRIBUTING_WORD = re.compile(r"\bPart of\b")
+BARE_TITLE_FORM = re.compile(r"TICKET_A TICKET_B:")
 BARE_TICKET_LINE = re.compile(r"\*\*Tickets:\*\*")
 
 MULTI_CLAIMS = (
-    ("the title links one ticket",
+    ("a title naming one ticket links only that one",
      "every ticket beyond it is linked by nothing"),
     ("the bundling is prescribed rather than accidental",
      "two tickets editing one asserted slice should land as one change"),
-    ("a closing magic word and a comma-separated list is the documented form",
-     "a closing magic word followed by a comma-separated identifier list"),
-    ("the bare multi-identifier title is unverified and unused",
-     "is unverified and this step does not use it"),
-    ("the bare identifier list in the description linked nothing",
-     "It formed none"),
+    ("the linking behaviour was measured rather than read",
+     "was measured here on 29 November 2026"),
+    ("the probe branch carried no identifier, so the title was isolated",
+     "so the branch matcher could not answer for the title"),
+    ("the bare multi-identifier title links every identifier and is used",
+     "links every identifier in it, and this step uses it"),
+    ("the two title identifiers are one matcher pool, not first-wins",
+     "rather than a first-wins rule"),
+    ("the word-class control is what settles the attach-without-state worry",
+     "the word-class control is what settles it"),
+    ("a contributing ticket cannot be expressed in the title",
+     "no title shape expresses *contributing*"),
+    ("the bold label attaches nothing, measured",
+     "no attachment at all"),
+    ("a bare description identifier attaches and never moves state",
+     "never moves at all"),
     ("a magic word in a comment links nothing",
      "links nothing on either forge"),
     ("the covered identifiers go in the items file's ticket field",
      "ticket='TICKET_A, TICKET_B'"),
-    ("Step 11 is what verifies the documented form",
+    ("Step 11 is what verifies the prescribed form",
      "Step 11 reads every covered ticket"),
+    ("the merge-time transition is inference rather than measurement",
+     "the merge-time transition is inferred"),
 )
 
 STEP_11_CLAIMS = (
@@ -1606,12 +1620,18 @@ def check_multi_ticket(suite, profile):
             suite.ok("%s Step 4b shows the description line" % tag, bool(fences),
                      "the paragraph carries no fenced example")
             body = "\n".join(fences)
+            suite.ok("%s Step 4b's example shows the bare multi-identifier title" % tag,
+                     BARE_TITLE_FORM.search(body) is not None,
+                     "the measured title form is in no example: %r" % body)
             suite.ok("%s Step 4b's example uses a closing magic word" % tag,
                      CLOSING_WORD.search(body) is not None,
                      "no magic word in the examples: %r" % body)
+            suite.ok("%s Step 4b's example uses a contributing magic word" % tag,
+                     CONTRIBUTING_WORD.search(body) is not None,
+                     "the title cannot express contributing, so a fence must: %r" % body)
             suite.ok("%s Step 4b prescribes no bare identifier line" % tag,
                      BARE_TICKET_LINE.search(body) is None,
-                     "a bare label linked nothing when a run tried it: %r" % body)
+                     "a bare label attaches nothing, measured: %r" % body)
 
         close = slice_between(suite, tag, "Step 11 covered-ticket item",
                               text, STEP_11_OPEN, STEP_11_CLOSE)
