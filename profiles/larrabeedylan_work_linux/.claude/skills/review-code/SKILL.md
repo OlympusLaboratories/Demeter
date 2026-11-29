@@ -22,26 +22,63 @@ Flags override the heuristic and are the escape hatch when it guesses wrong:
 - `--base <ref>` — force Local mode against `<ref>`.
 - `--branch <ref>` — force Incoming mode on `<ref>`.
 
+Resolve the default branch first, one command per call, and **write the answer down**: every
+later command takes it as a literal in place of `<DEFAULT_BRANCH>`.
+
 ```bash
-DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-[ -z "$DEFAULT_BRANCH" ] && DEFAULT_BRANCH=$(git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@')
-[ -z "$DEFAULT_BRANCH" ] && DEFAULT_BRANCH=main
+git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@'
+```
 
-ARG="<the argument, with any flag stripped>"
-NAME="${ARG#origin/}"
+Nothing printed means no `origin/HEAD`, so fall back. The `2>/dev/null` is what makes that test
+true: without it a clone whose `origin/HEAD` was never set prints `fatal: ref
+refs/remotes/origin/HEAD is not a symbolic ref`, and the exit status says nothing either way
+because a pipeline takes `sed`'s.
 
-git fetch origin --prune          # cheap, and an incoming branch may not be known locally yet
+```bash
+git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@'
+```
 
+Still nothing and the default branch is `main`.
+
+Then fetch, on its own. It is cheap, and an incoming branch may not be known locally yet:
+
+```bash
+git fetch origin --prune
+```
+
+Then decide whether the argument names a branch. `NAME` below is the invocation's argument with
+any flag stripped and any leading `origin/` removed:
+
+```bash
+NAME="<the argument, with any flag and any leading origin/ stripped>"
 IS_BRANCH=no
-if [ "$NAME" != HEAD ]; then          # `HEAD` is a commit-ish and `origin/HEAD` is a pointer to
-                                      # the default branch; neither is a branch to review, and
-                                      # `refs/remotes/origin/HEAD` exists in most clones
+if [ "$NAME" != HEAD ]; then
   git show-ref --verify --quiet "refs/remotes/origin/$NAME" && IS_BRANCH=yes
   git show-ref --verify --quiet "refs/heads/$NAME" && IS_BRANCH=yes
 fi
+echo "IS_BRANCH=$IS_BRANCH"
 ```
 
-**Incoming** when `IS_BRANCH=yes` and `NAME` is not `$DEFAULT_BRANCH`; **Local** otherwise. A ref that `git rev-parse` resolves but that names no branch — `HEAD~3`, a tag, a SHA — is always a base and never an incoming review.
+`HEAD` is excluded because it is a commit-ish, and `origin/HEAD` because it is a pointer to the
+default branch — neither is a branch to review, and `refs/remotes/origin/HEAD` exists in most
+clones.
+
+**One command per call, and the default branch written into the next one as a literal.** This step
+runs on every invocation, before the mode is known, and this skill is reached from inside a
+worktree on every `--branch new` run — `autopilot` Step 5b, `fix-linear` Step 6f and
+`fix-freeform` Step 5e each invoke it there, and that is this machine's default. The isolation
+guard refuses the block this replaced with *names git in a form too complex to verify that it
+stays inside the worktree*, and what it judges is the **whole command's static complexity** rather
+than any one construct. Measured from inside a worktree, which is what settles the shape of the
+fix: the original fence is refused, and so is a single assignment with one more statement after
+it, while `DEFAULT_BRANCH=$(git symbolic-ref … | sed …)` **on its own runs** — so the substitution
+is not the trigger and neither is the pipe. Do not read this as a reason to split every block that
+names `git` — the `IS_BRANCH` block above runs as one call, variables, `if` and `&&` included.
+What it may not absorb is the `git fetch`, which tips the same block over on size alone. Shell
+state does not survive between calls either — only the working directory does — so once the block
+is split the default branch cannot ride in a variable and has to be written in.
+
+**Incoming** when `IS_BRANCH=yes` and `NAME` is not `<DEFAULT_BRANCH>`; **Local** otherwise. A ref that `git rev-parse` resolves but that names no branch — `HEAD~3`, a tag, a SHA — is always a base and never an incoming review.
 
 A local branch of the same name does **not** make it Local mode. You may already have their branch from a previous review, and the local copy may be stale; Incoming mode always reviews `origin/$NAME` as pushed, not whatever your checkout remembers.
 
@@ -51,26 +88,30 @@ If the argument resolves to nothing even after the fetch, stop and ask which bra
 
 ## Step 1: Gather the Proposed Changes
 
-In **Local mode**, determine what "the changes being proposed locally" means and collect the diff. Run these with the Bash tool:
+In **Local mode**, determine what "the changes being proposed locally" means and collect the diff. Run these with the Bash tool, one command per call.
+
+Step 0 already resolved the default branch, so do not re-derive it here. The base is this skill's
+own argument with any flag stripped, or `<DEFAULT_BRANCH>` when there was no argument.
 
 ```bash
-# Default branch (fall back to main/master if origin/HEAD isn't set)
-DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-[ -z "$DEFAULT_BRANCH" ] && DEFAULT_BRANCH=$(git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@')
-[ -z "$DEFAULT_BRANCH" ] && DEFAULT_BRANCH=main
+git merge-base HEAD origin/<base>
+```
 
-# Base to diff against: the argument if given, else the merge-base with the default branch
-BASE="${ARGUMENTS:-$DEFAULT_BRANCH}"
-MERGE_BASE=$(git merge-base HEAD "origin/$BASE" 2>/dev/null || git merge-base HEAD "$BASE" 2>/dev/null || echo "$BASE")
+A failure there means `<base>` is not a remote branch — retry it as `git merge-base HEAD <base>`,
+and use `<base>` itself if that fails too. **Write the merge-base commit down**: every command
+below takes that SHA literally, in place of `<merge base>`.
 
-# The full set of proposed changes = committed-on-branch + staged + unstaged, vs the base.
-git --no-pager diff --stat "$MERGE_BASE" -- . ; echo "--- names ---"; git --no-pager diff --name-status "$MERGE_BASE" -- .
+The full set of proposed changes is committed-on-branch plus staged plus unstaged, against that
+base:
+
+```bash
+git --no-pager diff --stat <merge base> -- . ; echo "--- names ---"; git --no-pager diff --name-status <merge base> -- .
 ```
 
 Then capture the **full unified diff** (with a few lines of context) for the workflow:
 
 ```bash
-git --no-pager diff "$MERGE_BASE" -- .
+git --no-pager diff <merge base> -- .
 ```
 
 Also capture the repo root of the checkout being reviewed — the workflow needs it to keep reviewers in bounds:
@@ -107,6 +148,19 @@ The worktree lands inside the repo at `.claude/worktrees/`, matching where `wt` 
 
 `--detach` is deliberate. This is a review, not a checkout to work in: nothing can be committed onto their branch by accident, there is no collision with a local branch of the same name, and re-running after they push more commits is a fetch plus a checkout rather than a merge.
 
+> **This mode cannot be driven from inside a worktree, and the two `$(git …)` substitutions above
+> are left in place deliberately.** Step 0 and Step 1 had theirs removed because the isolation
+> guard refuses that shape and those steps are reached from a worktree on every `--branch new`
+> run. Incoming mode is reached by no skill — `autopilot`, `fix-linear` and `fix-freeform` all
+> invoke this one with no argument, which is Local mode — so it is hand-invoked only. More to the
+> point, removing the substitutions here would buy nothing: the block below `cd`s into the review
+> worktree, and measured from inside a worktree both `cd <path>` before a `git` call and
+> `git -C <path>` are refused outright for a different reason, *redirects git to the shared
+> checkout*. It also reads `$BASE_SHA` and `$REVIEW_WT` from a shell that never set them, since
+> shell state does not survive between calls. Making this mode worktree-safe is a design question
+> about where the review worktree lives, not a substitution question, so it is left whole rather
+> than half-fixed.
+
 Then gather everything **from inside the worktree**, against the merge-base:
 
 ```bash
@@ -136,6 +190,14 @@ Size the swarm to the change so a one-line fix doesn't summon a fleet:
 | Large / "be exhaustive" / user asks for thorough | `3` | 5 |
 
 If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size.
+
+**One swarm, whatever the harness lists.** This repo ships a copy of this skill per profile, so
+a session working in it is offered directory-scoped variants — `profiles/<profile>:review-code`,
+with a worktree path in front of them when the session is inside a worktree — under a reminder
+to run each variant whose directory the changes touch. Obeying it launches this whole panel once
+per variant over one diff. Decline the variants, size one swarm here, and run it on the unscoped
+skill. The user-level `CLAUDE.md` carries the mechanism and `autopilot` Rule 18 carries the
+budget; neither makes the variants a scale decision.
 
 ## Step 3: Run the Review Swarm
 
