@@ -90,6 +90,14 @@ Demeter/
                             # keys alone; `rules` prints it
     check-notify-body.py    # when a notification body earns a change-request link, and that no url survives a summary mangled; `rules` prints it
     check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
+    check-label-claim-reads.py # the merge claim's label reads, driven rather than read: each discovered
+                               # adapter is imported with its transport stubbed, so `applied` must come
+                               # from the read-back and never from the write returning, `claimed_at` must
+                               # be emitted and carry the stamp the events read establishes, a read-back
+                               # that fails after the write landed must release the label again, every
+                               # failure path must carry an `applied` key, `_claimed_at` must answer empty
+                               # once an `unlabeled` event follows, and a filtered-listing hit the change
+                               # request does not confirm must be dropped; `rules` prints it
     check-api-help-shape.py # the output-shape column every forge adapter prints in `help`, against a
                             # hand-written oracle table: every implemented subcommand is classified,
                             # each has exactly one help row whose last field is the shape, the shape
