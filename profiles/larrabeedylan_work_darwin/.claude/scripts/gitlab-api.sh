@@ -325,8 +325,8 @@ print(json.dumps({
       "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID/notes/$NOTE_ID" | python3 -c "
 import sys, json
 note = json.load(sys.stdin)
-print(json.dumps({'id': note.get('id'), 'updated_at': note.get('updated_at'), 'body_len': len(note.get('body') or '')}))
-"
+print(json.dumps({'id': note.get('id'), 'updated_at': note.get('updated_at'), 'body_len': len(sys.argv[1])}))
+" "$BODY"
     ;;
 
   create-note)
@@ -532,19 +532,24 @@ print(json.dumps({
     PROJECT="${2:?Usage: gitlab-api.sh update-mr-description <project_path_urlencoded> <mr_iid> <description_file>}"
     MR_IID="${3:?}"
     DESC_FILE="${4:?}"
-    if [[ "$DESC_FILE" == "-" ]]; then DESC_FILE=/dev/stdin; fi
+    if [[ "$DESC_FILE" == "-" ]]; then
+      DESC_FILE=$(mktemp)
+      trap 'rm -f "$DESC_FILE"' EXIT
+      cat > "$DESC_FILE"
+    fi
     curl -sf -X PUT -H "PRIVATE-TOKEN: $TOKEN" \
       --data-urlencode "description@$DESC_FILE" \
       "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID" | python3 -c "
 import sys, json
 mr = json.load(sys.stdin)
+sent = open(sys.argv[1], encoding='utf-8', errors='replace').read()
 print(json.dumps({
     'iid': mr.get('iid'),
     'web_url': mr.get('web_url', ''),
     'title': mr.get('title', ''),
-    'description_len': len(mr.get('description') or ''),
+    'description_len': len(sent),
 }))
-"
+" "$DESC_FILE"
     ;;
   mr-for-branch)
     # Args: project_path (URL-encoded, or "-" to derive it from the origin remote), branch ("-" for the current branch)
