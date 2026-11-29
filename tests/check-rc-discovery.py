@@ -2,7 +2,9 @@
 """Pin what rc_discovery answers, since two checkers locate every copy through it."""
 
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -56,6 +58,15 @@ trees and a stubbed PATH:
   every problem it reports                  carries the caller's consequence
                                             clause and the shared sentence
                                             calling a skip a pass
+  `shells`                                  prints exactly SHELLS, one per
+                                            line, nothing else on stdout,
+                                            nothing on stderr, and exits 0
+  the roster carries at least two shells    the one state in which every
+                                            assertion over the list would be
+                                            vacuous
+  the shell consumer                        invokes `rc_discovery.py shells`
+                                            and assigns no shell roster of its
+                                            own
   the real repo                             every copy's path exists, defines
                                             the marker at the recorded line,
                                             and yields the helper span
@@ -85,6 +96,38 @@ what it is written against:
   and nothing pinned it, and it shipped with the middle .claude segment
   uncovered for exactly that reason. a second shared helper under tests/
   inherits the hazard on its first commit rather than earning it later.
+
+why the shell consumer is asserted here
+
+  check-publish-artifact.sh is the third caller and the only one that cannot
+  import this file, so it reads the roster by SHELLING OUT -
+  `rc_discovery.py shells` - the way it already reads the profile list. two
+  things follow, and neither is pinned anywhere else.
+
+  THE SUBCOMMAND'S OUTPUT IS A PARSED CONTRACT, not a report. that consumer
+  fills an array from it one line at a time, so a header line or a comma-joined
+  list would make every element a string no shell is named by - and the
+  failure that reaches the output is `bash is not on PATH`, which is a true
+  sentence about a false cause. it is driven as a subprocess rather than by
+  calling main(), because what the consumer sees is stdout.
+
+  AND THE CONSUMER MUST STILL TAKE THE ROUTE. the list is one fact with one
+  owner only while the one caller that cannot import it keeps asking; writing
+  the roster down there again restores the original defect in full, with
+  nothing comparing the two copies and the suite green either way. so the
+  invocation is asserted present and a non-empty shell-array assignment
+  asserted absent - check-run-checklist.py's shape, where a flag named by no
+  caller is a failure.
+
+  that assertion is deliberately scoped to the ONE NAMED CONSUMER rather than
+  written as `no file under tests/ writes down a shell roster`. the general
+  form needs a pattern over collection literals naming both shells, and that
+  fires on four sites in a CORRECT repo: this file's own absence-combination
+  fixture, check-worktree-rcs.py's rule-label tuple, and SHELL_LANGS in both
+  *-git-shape.py files, which is a list of fence languages and an unrelated
+  fact. four declared exemptions for a two-site roster is the
+  fires-on-correct-runs failure, and keying on the NAME instead is a proxy any
+  rename defeats.
 
 how it drives the real thing
 
@@ -137,6 +180,14 @@ what the mutations established, including about this file
   profile into a UnicodeDecodeError out of rc_copies - a traceback where every
   sibling checker reports a named failure. that is the one driven.
 """
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+CONSUMER = "check-publish-artifact.sh"
+
+CONSUMER_READS = re.compile(r'rc_discovery\.py"?\s+shells\b')
+
+CONSUMER_ROSTER = re.compile(r'SHELLS=\(\s*[^)\s]')
 
 MARKER_LINE = "alias freshen='DEFAULT_BRANCH=x && update; wtclean; git status'"
 
@@ -409,6 +460,39 @@ def check_shells(suite):
         rc_discovery.shutil.which = original
 
 
+def check_shells_subcommand(suite):
+    suite.ok("the roster carries at least two shells, or every assertion "
+             "over it is vacuous",
+             len(rc_discovery.SHELLS) >= 2, repr(rc_discovery.SHELLS))
+    run = subprocess.run(
+        [sys.executable, os.path.join(HERE, "rc_discovery.py"), "shells"],
+        capture_output=True, text=True)
+    suite.ok("`shells` exits 0", run.returncode == 0, repr(run.returncode))
+    suite.ok("`shells` prints exactly the roster, one per line",
+             run.stdout.splitlines() == list(rc_discovery.SHELLS),
+             repr(run.stdout))
+    suite.ok("`shells` prints nothing on stderr", run.stderr == "",
+             repr(run.stderr))
+
+
+def check_shell_consumer(suite):
+    path = os.path.join(HERE, CONSUMER)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().split("\n")
+    except OSError as error:
+        suite.ok("%s is readable" % CONSUMER, False, str(error))
+        return
+    suite.ok("%s reads the roster from this helper" % CONSUMER,
+             any(CONSUMER_READS.search(text) for text in lines),
+             "no `rc_discovery.py shells` invocation")
+    wrote = [number for number, text in enumerate(lines, 1)
+             if CONSUMER_ROSTER.search(text)]
+    suite.ok("%s writes down no shell roster of its own" % CONSUMER,
+             not wrote,
+             "line(s) %s assign a non-empty shell array" % (wrote,))
+
+
 def check_real_repo(suite):
     using(REPO)
     problems = []
@@ -450,6 +534,8 @@ def main():
         check_span(suite)
         check_span_raw_prefix(suite)
         check_shells(suite)
+        check_shells_subcommand(suite)
+        check_shell_consumer(suite)
         check_real_repo(suite)
     finally:
         profile_discovery.REPO = original

@@ -42,22 +42,29 @@ Demeter/
                           # closer) is the raw-prefix anchor scan, closer=None meaning a one-line
                           # region, with ONE wording per anchor failure so a moved anchor reads the
                           # same from every caller. HELPER_SPAN is the one anchor pair both
-                          # checkers need and SHELLS the shell list for both, with resolve_shells()
-                          # returning the present ones and reporting each absent one — a missing
-                          # shell is never a skip — splicing in the caller's own consequence
-                          # clause; check-publish-artifact.sh carries its own SHELLS inline,
-                          # being shell and unable to import this, so a shell added or dropped
-                          # moves in two places and nothing compares them;
+                          # checkers need and SHELLS the shell list for the suite, with
+                          # resolve_shells() returning the present ones and reporting each absent
+                          # one — a missing shell is never a skip — splicing in the caller's own
+                          # consequence clause; `shells` prints the list one per line for
+                          # check-publish-artifact.sh, which is shell and cannot import this, so
+                          # the roster has one owner and only the LIST is shared — every caller
+                          # still writes its own consequence;
                           # fewer than two copies is the caller's error to raise.
                           # a declared HELPER; a bare invocation exits 1 naming itself one.
-                          # `rules` prints it, `list` prints what it found
+                          # `rules` prints it, `list` prints what it found, `shells` the roster
     check-rc-discovery.py # drives rc_copies(), span() and resolve_shells() against planted trees
                           # and a stubbed PATH — every guard, the
                           # first-marker rule, the missing-directory report, span's four
                           # outcomes plus the column-0 closer, and all four present/absent shell
                           # combinations including the both-missing state where a caller drives
-                          # nothing and could still exit 0; `rules` also records the two
-                          # mutations that are behaviour-preserving and why; `rules` prints it
+                          # nothing and could still exit 0. also the roster's two seams that live
+                          # outside this module: `shells` prints exactly SHELLS one per line with
+                          # a clean stderr and exit 0, driven as a subprocess since stdout is what
+                          # the consumer parses, and check-publish-artifact.sh still invokes it
+                          # and assigns no roster of its own — scoped to that one named consumer,
+                          # a general pattern firing on four correct sites; `rules` also records
+                          # the two mutations that are behaviour-preserving and why, and why the
+                          # general form was refused; `rules` prints it
     check-profile-literals.py # no file under tests/ writes down the name of a profile that exists
                               # under profiles/, the names derived rather than hardcoded, except the
                               # two declared exempt with their reason — and an exemption whose file
@@ -75,8 +82,11 @@ Demeter/
     uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
     check-change-request.py # the ping's link resolution order, over every profile copy; `rules` prints it
     check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and arg forwarding, the argv
-                              # assertion run under every one of the two shells and a shell missing from PATH
-                              # named as a failure rather than skipped; `rules` prints it
+                              # assertion run under every shell `rc_discovery.py shells` reports — the roster
+                              # read from that helper rather than written down here, the way the profile list
+                              # already was — with a shell missing from PATH named as a failure rather than
+                              # skipped, and an empty roster its own failure naming its own cause;
+                              # `rules` prints it
     check-run-checklist.py  # the run checklist's schema, flag gating, nothing-armed rendering and page round-trip,
                             # plus autopilot Step 4b's two link fields: that `items` refuses an items file with the
                             # message the prose quotes, that no SKILL.md prescribes `items` against such a file, and
