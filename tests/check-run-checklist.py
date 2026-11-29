@@ -230,6 +230,60 @@ as strong as the slice.
 check-transform.py compares each file against its counterpart across profiles, so the same
 wrong sentence in all three copies is not drift and nothing else looks at it.
 
+The multi-ticket linking rule, over the same profiles:
+
+  autopilot Step 4b's multi-ticket paragraph  is present, terminated, and states all of
+                                              the title linking one ticket, the bundling
+                                              being prescribed, the documented magic-word
+                                              form, the bare multi-identifier title being
+                                              unverified and unused, the bare description
+                                              list having linked nothing, comments linking
+                                              nothing, the items-file carrier, and Step 11
+                                              as the verifier
+  its fenced example                          carries a closing magic word and carries no
+                                              bare `**Tickets:**` label
+  autopilot Step 11's first item              reads the covered list out of the items
+                                              file, reads each ticket's state and
+                                              attachments, re-reads before concluding a
+                                              link was missed, attaches by hand, names
+                                              which the run linked itself, and records
+                                              that an attachment carries no provenance
+  fix-linear Step 1c                          says the branch cannot carry a second
+                                              identifier, refuses to widen it, and hands
+                                              the rest to Step 4b and Step 11
+
+A change request covering several tickets links only the one in its title: the branch is
+`<FIRST_NAME>/<TICKET_ID>` and the title is `TICKET_ID: <subject>`, so both of the
+integration's matchers point at one ticket and the rest are linked by nothing - a
+well-formed request, a green pipeline, a clean merge, and a ticket in a column nobody
+watches. Measured against the integration's own documentation: a bare identifier links
+from the branch name and from the title, several identifiers link from a closing magic
+word followed by a comma-separated list in the title or description, and magic words in
+comments never link. What the documentation does not settle is whether a bare
+multi-identifier title links all of them, the first, or one arbitrarily - two sentences on
+the same page disagree - so the rule does not use that form, and the prose says it is
+unverified rather than guessing.
+
+The two negative statements are asserted as present rather than pinned absent by pattern,
+and that is deliberate: the reverted instruction is prose prescribing a bare identifier
+list, which no regex separates reliably from this paragraph's own account of that form
+having failed. A sentence saying the bare form linked nothing cannot coexist with a
+prescription of it, so requiring both sentences is the checkable half. The one clean
+negative is scoped to the fenced example, where a reverted `**Tickets:**` label is exactly
+what a run already tried and is distinguishable from prose about it.
+
+Step 11's half is the one that works whatever the title turns out to support, so it is
+asserted independently of Step 4b's: the documented magic-word form is documentation
+rather than a measurement taken here, and Step 11 re-verifying it on every multi-ticket
+run is what makes shipping on it safe. The provenance sentence is pinned because it was
+measured rather than assumed - an integration-made attachment and a hand-made one are
+identical in every field the API returns, so a run can only ask whether the url is
+present and only the run knows who put it there.
+
+Each slice is bounded at both ends, the terminator is asserted to exist in the file in its
+own right, and an unterminated slice is an error rather than a fallback to the end of the
+file - an assertion scoped to a slice is only as strong as the slice.
+
 The profile lists are derived, not written down: profile_discovery.discover("scripts")
 returns every real directory under profiles/ shipping its own .claude/scripts, which is
 where the script under test lives, and discover("skills") returns every one shipping its
@@ -1386,6 +1440,136 @@ STEP_4B_OPEN = "**Both URLs come out of the items file, never out of this contex
 STEP_4B_CLOSE = "**An empty `plan_page` writes no line and earns no remark**"
 ITEMS_FILE_FORM = re.compile(r"run-checklist\.py\s+items\s+\S*(?:\.json|<items>)")
 
+MULTI_OPEN = ("**A change request may cover several tickets, and the title links "
+              "exactly one of them.**")
+MULTI_CLOSE = ("**The user may land the change themselves while the run is still "
+               "working.**")
+
+STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the change "
+                "covers, not just the one in the title.**")
+STEP_11_CLOSE = "2. **Attach the diagram only if Step 8b did not.**"
+
+STEP_1C_OPEN = ("**Both of those carry exactly one identifier, so they link this ticket "
+                "and no other.**")
+STEP_1C_CLOSE = "### 1d. Confirm the ticket is still work to do"
+
+FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.S)
+CLOSING_WORD = re.compile(r"\bFixes\b")
+BARE_TICKET_LINE = re.compile(r"\*\*Tickets:\*\*")
+
+MULTI_CLAIMS = (
+    ("the title links one ticket",
+     "every ticket beyond it is linked by nothing"),
+    ("the bundling is prescribed rather than accidental",
+     "two tickets editing one asserted slice should land as one change"),
+    ("a closing magic word and a comma-separated list is the documented form",
+     "a closing magic word followed by a comma-separated identifier list"),
+    ("the bare multi-identifier title is unverified and unused",
+     "is unverified and this step does not use it"),
+    ("the bare identifier list in the description linked nothing",
+     "It formed none"),
+    ("a magic word in a comment links nothing",
+     "links nothing on either forge"),
+    ("the covered identifiers go in the items file's ticket field",
+     "ticket='TICKET_A, TICKET_B'"),
+    ("Step 11 is what verifies the documented form",
+     "Step 11 reads every covered ticket"),
+)
+
+STEP_11_CLAIMS = (
+    ("the covered list is read from the items file",
+     "comes from the items file's `ticket` field"),
+    ("one identifier stays the ordinary case",
+     "One identifier is the ordinary case"),
+    ("each covered ticket's state and attachments are read",
+     "read its state and its attachments"),
+    ("the asynchronous integration is re-read before concluding",
+     "read it again before concluding it was missed"),
+    ("a missed link is attached by hand",
+     "attach it by hand and move that ticket's state yourself"),
+    ("the report names which were linked by hand",
+     "which this run linked by hand"),
+    ("an attachment carries no provenance",
+     "an attachment carries no provenance"),
+)
+
+STEP_1C_CLAIMS = (
+    ("the branch cannot carry a second identifier",
+     "structurally cannot carry a second"),
+    ("widening the branch name is refused",
+     "widening it is not the answer"),
+    ("Step 4b owns what further tickets are owed",
+     "Step 4b owns what those further tickets are owed"),
+    ("Step 11 owns checking they got it",
+     "Step 11 owns checking they got it"),
+)
+
+
+def slice_between(suite, tag, label, text, opener, closer):
+    start = text.find(opener)
+    suite.ok("%s carries the %s" % (tag, label), start >= 0,
+             "found no %r" % opener)
+    if start < 0:
+        return ""
+    suite.ok("%s the %s's terminator is present" % (tag, label),
+             text.find(closer) >= 0, "found no %r anywhere" % closer)
+    end = text.find(closer, start)
+    suite.ok("%s the %s is terminated" % (tag, label), end > start,
+             "found no %r after the opener" % closer)
+    if end <= start:
+        return ""
+    return text[start:end]
+
+
+def check_multi_ticket(suite, profile):
+    tag = "%s:" % profile
+    skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
+
+    autopilot = os.path.join(skills, "autopilot", "SKILL.md")
+    if not os.path.isfile(autopilot):
+        suite.ok("%s ships autopilot/SKILL.md for the multi-ticket rule" % tag, False,
+                 "the profile ships .claude/skills but no %s" % autopilot)
+    else:
+        text = open(autopilot, encoding="utf-8").read()
+
+        step = slice_between(suite, tag, "Step 4b multi-ticket paragraph",
+                             text, MULTI_OPEN, MULTI_CLOSE)
+        if step:
+            for label, needle in MULTI_CLAIMS:
+                suite.ok("%s Step 4b says %s" % (tag, label), needle in step,
+                         "found no %r in the paragraph" % needle)
+            fences = FENCE.findall(step)
+            suite.ok("%s Step 4b shows the description line" % tag, bool(fences),
+                     "the paragraph carries no fenced example")
+            body = "\n".join(fences)
+            suite.ok("%s Step 4b's example uses a closing magic word" % tag,
+                     CLOSING_WORD.search(body) is not None,
+                     "no magic word in the examples: %r" % body)
+            suite.ok("%s Step 4b prescribes no bare identifier line" % tag,
+                     BARE_TICKET_LINE.search(body) is None,
+                     "a bare label linked nothing when a run tried it: %r" % body)
+
+        close = slice_between(suite, tag, "Step 11 covered-ticket item",
+                              text, STEP_11_OPEN, STEP_11_CLOSE)
+        if close:
+            for label, needle in STEP_11_CLAIMS:
+                suite.ok("%s Step 11 says %s" % (tag, label), needle in close,
+                         "found no %r in the item" % needle)
+
+    fix_linear = os.path.join(skills, "fix-linear", "SKILL.md")
+    if not os.path.isfile(fix_linear):
+        suite.ok("%s ships fix-linear/SKILL.md for the multi-ticket rule" % tag, False,
+                 "the profile ships .claude/skills but no %s" % fix_linear)
+        return
+    text = open(fix_linear, encoding="utf-8").read()
+    step = slice_between(suite, tag, "Step 1c one-identifier paragraph",
+                         text, STEP_1C_OPEN, STEP_1C_CLOSE)
+    if not step:
+        return
+    for label, needle in STEP_1C_CLAIMS:
+        suite.ok("%s Step 1c says %s" % (tag, label), needle in step,
+                 "found no %r in the paragraph" % needle)
+
 ITEMS_FILE_REFUSED = (
     "`run-checklist.py items <items>.json` prints them.",
     "run the recovery with run-checklist.py items items.json",
@@ -1476,6 +1660,7 @@ def main():
     check_items_pattern(suite)
     for profile in SKILL_PROFILES:
         check_step_4b(suite, profile)
+        check_multi_ticket(suite, profile)
 
     if suite.failures:
         print("run-checklist: %d of %d checks failed" % (suite.failures, suite.checked))

@@ -23,7 +23,9 @@ LEDGER_DEPENDENT = ("merge", "ready")
 BASECHECK_ITEM = "basecheck"
 BASECHECK_DEPENDENT = ("apply", "merge", "ready")
 ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "note",
-               "link", "stage")
+               "link", "stage", "blocker_from")
+RECONCILE_AUTHOR = "reconcile"
+BLOCKER_NONE = "nothing; the gates are clear"
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
 RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "change_request",
               "url", "hash")
@@ -58,7 +60,7 @@ STATE_LABEL = {
 
 
 def item(ident, obligation, skill="", target="", waiting_on="", state="pending", note="",
-         link="", stage=""):
+         link="", stage="", blocker_from=""):
     return {
         "id": ident,
         "obligation": obligation,
@@ -69,6 +71,7 @@ def item(ident, obligation, skill="", target="", waiting_on="", state="pending",
         "note": note,
         "link": link,
         "stage": stage,
+        "blocker_from": blocker_from,
     }
 
 
@@ -1081,9 +1084,12 @@ def apply_ticks(document, ticks):
             entry["note"] = ""
         entry["state"] = state
         if state == "in-flight":
-            entry["waiting_on"] = text or entry["waiting_on"]
+            if text:
+                entry["waiting_on"] = text
+                entry["blocker_from"] = ""
         else:
             entry["waiting_on"] = ""
+            entry["blocker_from"] = ""
             if text:
                 entry["note"] = text
     plan_first(document["items"])
@@ -1210,7 +1216,7 @@ def observed(forge):
         elif decision == "CHANGES_REQUESTED" or unresolved:
             blocker = "a clean review"
         elif decision == "APPROVED":
-            blocker = "nothing; the gates are clear"
+            blocker = BLOCKER_NONE
         else:
             blocker = "a review verdict"
         ticks["merge"] = ("in-flight", blocker, "in-flight")
@@ -1230,6 +1236,12 @@ def locate(document, stage, ident):
     return shared
 
 
+def would_clobber_named_blocker(waiting, entry):
+    if waiting != BLOCKER_NONE:
+        return False
+    return entry.get("blocker_from", "") != RECONCILE_AUTHOR
+
+
 def reconcile(document, forge, local=None, stage=""):
     seen = dict(observed(forge))
     seen.update(local or {})
@@ -1244,15 +1256,20 @@ def reconcile(document, forge, local=None, stage=""):
             continue
         waiting = text if state == "in-flight" else ""
         note = "" if state == "in-flight" else text
+        author = RECONCILE_AUTHOR if waiting else ""
         if entry["state"] == state:
             if entry.get("waiting_on", "") == waiting:
                 continue
+            if would_clobber_named_blocker(waiting, entry):
+                continue
             entry["waiting_on"] = waiting
+            entry["blocker_from"] = author
             entry["note"] = note
             changed.append("%s~%s" % (entry["id"], state))
             continue
         entry["state"] = state
         entry["waiting_on"] = waiting
+        entry["blocker_from"] = author
         entry["note"] = note
         changed.append("%s=%s" % (entry["id"], state))
     return changed
@@ -1718,6 +1735,17 @@ what it guarantees, and what each one is written against:
 
   an owned item's blocker is refreshed on every pass, not only when it reaches
   a terminal state, so a stale note cannot outlive what it described
+
+  reconcile marks the blocker it writes as its own in blocker_from, and will
+  not write "nothing; the gates are clear" over a blocker it does not own. that
+  string is the one derived blocker asserting a negative, and the claim a run
+  waits on behind the merging label is invisible to every field reconcile
+  reads - so writing it over a named blocker reports a blocked run as clear.
+  any blocker naming a real condition still refreshes a human's, which is what
+  keeps a PAUSED long after the pause from outliving it, and a blocker
+  reconcile owns is always replaced by its own later reading. an absent
+  blocker_from reads as NOT reconcile's, since an absent provenance is
+  unknown rather than a match
 
   reconcile refuses a url that disagrees with the recorded change request, and
   derives nothing from the forge when no change request is recorded - the facts

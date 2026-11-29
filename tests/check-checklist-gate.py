@@ -165,6 +165,34 @@ the run checklist gate, checked over every profile copy:
     basecheck skipped deliberately        reconcile does not touch it, reason intact
     a merged forge state                  does not revive it either
 
+  a blocker reconcile does not own is never overwritten with the one derived
+  string that asserts a negative. "nothing; the gates are clear" is true of
+  every field reconcile reads and false of a run queued behind another's
+  merging label, which is a forge LABEL reconcile never fetches - so the page
+  reported a claim-blocked run as clear, once per poll, for as long as it
+  lasted. the fix needs BOTH halves and each one alone fails an acceptance
+  criterion: guarding the string alone leaves a derived blocker stuck once
+  the gates clear, and marking authorship alone makes a hand-written PAUSED
+  permanent, which is the staleness the refresh exists for
+
+    a hand-written blocker                carries no blocker_from
+    gates clear over a hand-written one   leaves the text and the mark alone
+    a derived blocker naming a condition  still replaces a hand-written one, so
+                                          PAUSED cannot outlive the pause
+    reconcile's own blocker               is replaced by its own later reading,
+                                          the no-op included, and back again
+    a hand-written pipeline blocker       is still refreshed, because the guard is
+                                          the no-op text and not the item
+    an item leaving in-flight             clears the authorship with the blocker
+    an items file predating the field     still keeps its hand-written blocker, so a
+                                          run upgraded mid-flight degrades rather than
+                                          losing the blocker once
+
+  the absent case is carried by canonical(), which normalizes a missing field to
+  "" on every read, and NOT by the guard's own default - so changing that
+  default is an equivalent mutation and no assertion here can distinguish it.
+  what the assertion above pins is the property rather than the line
+
 the profile list is derived, not written down
 
   profile_discovery.discover("hooks", "scripts") answers it: every real
@@ -1338,6 +1366,100 @@ def check_reconcile(suite, profile, work):
     suite.ok("%s: reconcile rearms the gate marker" % tag,
              "checklist_pending" in get(os.path.join(home, ".claude", "notify-state", "sessions")),
              get(os.path.join(home, ".claude", "notify-state", "sessions")))
+
+    check_blocker_authorship(suite, profile, work, env)
+
+
+def authored(items, ident):
+    with open(items) as handle:
+        document = json.load(handle)
+    for entry in document["items"]:
+        if entry["id"] == ident:
+            return entry.get("blocker_from", "")
+    raise AssertionError("no %s item in %s" % (ident, items))
+
+
+def check_blocker_authorship(suite, profile, work, env):
+    tag = profile
+    items = os.path.join(work, "authorship.json")
+
+    made = run_checklist(profile, work, [
+        "template", "--title", "T", "--repo", "R", "--branch", "b",
+        "--branch-mode", "new", "--merge",
+    ], env)
+    with open(items, "w") as handle:
+        handle.write(made.stdout)
+
+    opened = dict(url="https://forge/pr/1", state="OPEN", merged="false")
+    clear = dict(opened, review="APPROVED", unresolved=0,
+                 checks_pending=0, checks_total=3, checks_failed=0)
+    red = dict(opened, review="NONE", unresolved=0,
+               checks_pending=0, checks_total=3, checks_failed=1)
+
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions",
+                 "merge=in-flight:PR 82 holds the merging claim"):
+        done = run_checklist(profile, work, ["tick", items, tick], env)
+        suite.ok("%s: %s is accepted" % (tag, tick), done.returncode == 0, done.stderr)
+
+    suite.ok("%s: a hand-written blocker is not reconcile's" % tag,
+             authored(items, "merge") == "", authored(items, "merge"))
+
+    reconciled(profile, work, items, env, **clear)
+    suite.ok("%s: a hand-written merge blocker survives clear forge gates" % tag,
+             states(items)["merge"][1] == "PR 82 holds the merging claim",
+             states(items)["merge"])
+    suite.ok("%s: and is still not marked as reconcile's" % tag,
+             authored(items, "merge") == "", authored(items, "merge"))
+
+    reconciled(profile, work, items, env, **red)
+    suite.ok("%s: a derived blocker naming a real condition still replaces it" % tag,
+             states(items)["merge"][1] == "a green pipeline", states(items)["merge"])
+    suite.ok("%s: and reconcile marks the blocker it wrote" % tag,
+             authored(items, "merge") == "reconcile", authored(items, "merge"))
+
+    reconciled(profile, work, items, env, **clear)
+    suite.ok("%s: a blocker reconcile owns is replaced by its own later reading" % tag,
+             states(items)["merge"][1] == "nothing; the gates are clear",
+             states(items)["merge"])
+
+    reconciled(profile, work, items, env, **red)
+    suite.ok("%s: and replaced again when the gates close" % tag,
+             states(items)["merge"][1] == "a green pipeline", states(items)["merge"])
+
+    run_checklist(profile, work, [
+        "tick", items, "pipeline=in-flight:a Monitor on the pipeline"], env)
+    suite.ok("%s: a hand-written pipeline blocker is not reconcile's either" % tag,
+             authored(items, "pipeline") == "", authored(items, "pipeline"))
+    reconciled(profile, work, items, env, **dict(clear, checks_pending=2))
+    suite.ok("%s: the guard is the no-op text, so pipeline still refreshes" % tag,
+             states(items)["pipeline"][1] == "2 of 3 check(s) still running",
+             states(items)["pipeline"])
+
+    run_checklist(profile, work, ["tick", items, "merge=done"], env)
+    suite.ok("%s: leaving in-flight clears the blocker's authorship" % tag,
+             authored(items, "merge") == "", authored(items, "merge"))
+
+    upgraded = os.path.join(work, "no-field.json")
+    with open(items) as handle:
+        document = json.load(handle)
+    for entry in document["items"]:
+        entry.pop("blocker_from", None)
+        if entry["id"] == "merge":
+            entry["state"] = "in-flight"
+            entry["waiting_on"] = "PR 82 holds the merging claim"
+            entry["note"] = ""
+    with open(upgraded, "w") as handle:
+        json.dump(document, handle)
+    suite.ok("%s: an items file predating the field carries none" % tag,
+             all("blocker_from" not in entry for entry in document["items"]),
+             [entry["id"] for entry in document["items"] if "blocker_from" in entry])
+    done = reconciled(profile, work, upgraded, env, **clear)
+    suite.ok("%s: a run upgraded mid-flight still reconciles" % tag,
+             done.returncode == 0, done.stderr)
+    suite.ok("%s: and an absent blocker_from reads as not reconcile's" % tag,
+             states(upgraded)["merge"][1] == "PR 82 holds the merging claim",
+             states(upgraded)["merge"])
 
 
 def git(repo, *args):
