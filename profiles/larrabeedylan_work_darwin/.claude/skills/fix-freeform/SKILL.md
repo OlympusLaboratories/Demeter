@@ -74,7 +74,7 @@ Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved
 
 The plan gate, the implementation, the commit message and the description are each an item here. **Never tick in a batch at the end**: the page exists so somebody can refresh it mid-run, and a page caught up only at the finish is a page that was wrong for the whole run — measured on the run that built this feature, which left it reading `commit: in flight` while a review swarm was already going.
 
-**A branch-mode escalation changes the run's shape** — whether it fires at Step 2b or at Step 2e after work has started — so re-seed the page when one does, as an update against the recorded hash, rather than leaving the checklist describing a `--branch default` run.
+**Two signals arrive after this publish and change what the page owes. Both re-seed it as an update against the recorded hash**, never as a second plain publish. A **branch-mode escalation** is the first — whether it fires at Step 2b or at Step 2e after work has started — and leaving it unrecorded leaves the checklist describing a `--branch default` run. The second is **`--iac`, which cannot be resolved here at all**: the Terraform detection is check 1 of Step 2b and this publish sits in front of it, so that check owns adding the flag and carries what to pass. A flag this step cannot know is a flag this step must not guess at.
 
 **A second branch in the same session is a second run, and owes a checklist of its own — unless it is a planned member of a stack.** A stack is seeded as one page with `run-checklist.py template --stack '<member>|<member>'`, which declares a stage per member and records every member's branch in the session marker, so moving between them never holds a turn end. Everything below is for the unplanned case: a branch this run cut without a stage to put it in. That is not the re-seed above: the first page is still the record of the first branch's obligations, and its link is already in that change request's description. Seed a new items file for the new branch, publish it, and write to both pages from then on. The `Stop` hook holds the first turn end where the session stands on a branch that **no** tracked page claims, and says which of the two cases it is — so a fork is caught rather than left untracked, which is what happened the one time a run did this. Several pages in one session is not a fork and never holds: the session marker keeps a record per page, so every page's branch is compared and every page's staleness is counted on its own.
 
@@ -201,6 +201,19 @@ git ls-files '*.tf' '*.tfvars' | head
 ```
 
 Escalate if the planned change will touch any `*.tf` or `*.tfvars` file, or if the repo carries an `atlantis.yaml` / `atlantis.yml`. Atlantis plans and applies from a **merge request branch**: the plan output is posted on the MR, a human reads it, and the apply is gated on that read. A Terraform change committed straight onto the default branch skips the plan review entirely — nothing is posted anywhere a human looks, and infrastructure can be applied with nobody having seen what it would do. No "it's a one-line change" makes that acceptable, and the user cannot waive it with a flag. If the repo has `*.tf` files but you cannot yet tell whether this change reaches them, leave the question open and settle it in the plan (Step 3) — never by starting to edit and seeing what happens. If it only turns out to be Terraform-touching mid-implementation, stop there and escalate — Step 2e moves a commit you have already made.
+
+**When this check answers yes, the page owes an apply obligation it could not have been seeded with.** `--iac` is unresolvable at Step 0 — *this* is the step that answers it — so re-seed the checklist here, with every flag Step 0's `template` command carried plus `--iac`, as an update against the recorded hash:
+
+```bash
+~/.claude/scripts/run-checklist.py template <every flag Step 0 passed> --iac > <items>.json
+~/.claude/scripts/run-checklist.py tick <items>.json arm=done --publish --update <hash>
+```
+
+**The second command is not optional.** `template` prints a fresh document, so the re-seed un-ticks everything already discharged — at this step that is `arm`, which is item 1 and the obligation these skills have already been caught skipping. Carry every tick already earned in the same command as the publish, and the `--update` keeps the link the user is holding.
+
+**Pass `--iac` whatever `--merge` resolved to.** With `--merge` it seeds the `apply` item `autopilot` Step 8 discharges. Without it, it seeds none and instead corrects the hand-over item to say the plan is unapplied as well as unmerged, which is what a held infrastructure run really hands over. So there is no condition to read here: the flag describes the change, and `--merge` decides what the page does with it.
+
+**The two later arrival points get the same re-seed.** Where this check left the question open for the plan, it goes at Step 3 once reading the code has settled it; where the change only turns out to touch Terraform mid-implementation, it goes with the Step 2e escalation, in the batch that re-seeds the branch mode. Never pass `--iac` on a guess: an `apply` item the run never applies has to be cleared with `skipped:<reason>`, which records a waiver on the user's page for an obligation that never existed.
 
 **2. The default branch is protected.** Detect this **before** committing, rather than discovering it when a push is rejected. The forge knows; git does not.
 
@@ -436,6 +449,8 @@ While the question is open the plan item on the run checklist is `in-flight`, wa
 ```
 
 `plan_page` is how the URL reaches the merge request's description at `autopilot` Step 4b. The items file is the one piece of run state that survives both the hand-off and a pause, so recording it here is what stops the link depending on a context window that gets compacted — the same argument that put the run's obligations on a page in the first place. A run whose publish failed has no URL and records none: the field stays empty and Step 4b writes no line.
+
+**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe and carry `plan=done` in the same command; if it does not, say so in one line and pass nothing.
 
 Then implement the changes.
 
