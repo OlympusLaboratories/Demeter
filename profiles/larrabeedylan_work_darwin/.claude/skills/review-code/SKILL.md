@@ -137,6 +137,14 @@ Size the swarm to the change so a one-line fix doesn't summon a fleet:
 
 If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size.
 
+**One swarm, whatever the harness lists.** This repo ships a copy of this skill per profile, so
+a session working in it is offered directory-scoped variants — `profiles/<profile>:review-code`,
+with a worktree path in front of them when the session is inside a worktree — under a reminder
+to run each variant whose directory the changes touch. Obeying it launches this whole panel once
+per variant over one diff. Decline the variants, size one swarm here, and run it on the unscoped
+skill. The user-level `CLAUDE.md` carries the mechanism and `autopilot` Rule 18 carries the
+budget; neither makes the variants a scale decision.
+
 ## Step 3: Run the Review Swarm
 
 Call the **Workflow** tool with `scriptPath` set to this skill's `workflow.js`. The tool does not expand `~`, so resolve the absolute path first:
