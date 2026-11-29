@@ -1233,7 +1233,7 @@ def locate(document, stage, ident):
     return shared
 
 
-def clobbers_named_blocker(waiting, entry):
+def would_clobber_named_blocker(waiting, entry):
     if waiting != BLOCKER_NONE:
         return False
     return entry.get("blocker_from", "") != RECONCILE_AUTHOR
@@ -1257,7 +1257,7 @@ def reconcile(document, forge, local=None, stage=""):
         if entry["state"] == state:
             if entry.get("waiting_on", "") == waiting:
                 continue
-            if clobbers_named_blocker(waiting, entry):
+            if would_clobber_named_blocker(waiting, entry):
                 continue
             entry["waiting_on"] = waiting
             entry["blocker_from"] = author
