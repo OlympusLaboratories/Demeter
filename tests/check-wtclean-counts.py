@@ -8,16 +8,9 @@ import sys
 import tempfile
 import time
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PROFILES = os.path.join(REPO, 'profiles')
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import names
-
-OPENER = '_wt_in_repo() {'
-CLOSER = "alias wtc='wtclean'"
-MARKER = 'alias freshen='
+from rc_discovery import HELPER_SPAN, MARKER, rc_copies, span
 
 STALE_DAYS = 90
 OLD_DAYS = 200
@@ -40,9 +33,10 @@ what it checks:
 
   every file directly under a profiles/<profile>/ directory that defines
   `alias freshen=`, discovered rather than listed - the same copies
-  check-worktree-rcs.py pins byte-identical. the `_wt_in_repo() {` through
-  `alias wtc='wtclean'` span is extracted from each one, sourced under bash,
-  and driven against planted git repositories. for each copy and each planted
+  check-worktree-rcs.py pins byte-identical. rc_discovery.py owns that
+  discovery and the anchors, so the helper span is asked for by name here
+  rather than bounded again. each one is extracted, sourced under bash, and
+  driven against planted git repositories. for each copy and each planted
   state:
 
     the dry run mutates nothing          the worktree directory and the local
@@ -78,8 +72,17 @@ what it checks:
                 touched and the count stays zero on both paths
 
   it reports how many copies it drove and how many states each one was driven
-  through. fewer than two copies is an error, and so is a span that cannot be
-  located - the states in which every assertion above would pass vacuously.
+  through.
+
+  FEWER THAN TWO RC COPIES is the error that means every assertion above would
+  pass vacuously, and a span that cannot be located is a separate failure
+  reported as the anchor failure it is. those used to be one thing, and that
+  was the defect: a copy counted only once its span extracted, so a changed
+  anchor emptied the list and this file answered `every assertion would pass
+  vacuously` - a sentence about coverage - while check-worktree-rcs.py called
+  the same cause an anchor failure. one cause, two diagnoses. the vacuous
+  guard now answers `are there rc copies` and the anchor answers for itself,
+  in rc_discovery.py's one wording.
 
 what it is written against:
 
@@ -225,9 +228,9 @@ def plant(state):
     return tmp, checkout, worktree, branch
 
 
-def sweep(span, checkout, *args):
+def sweep(script, checkout, *args):
     environment = dict(os.environ)
-    environment['SPAN'] = span
+    environment['SPAN'] = script
     environment['WT_STALE_DAYS'] = str(STALE_DAYS)
     environment['GIT_CONFIG_GLOBAL'] = os.path.join(checkout, '.absent-gitconfig')
     environment['GIT_CONFIG_SYSTEM'] = os.path.join(checkout, '.absent-gitconfig')
@@ -261,7 +264,7 @@ STATES = (
 )
 
 
-def drive(where, span, problems):
+def drive(where, script, problems):
     driven = 0
     for state, extra, deletes in STATES:
         tmp = None
@@ -276,7 +279,7 @@ def drive(where, span, problems):
             continue
         try:
             arguments = ('--no-fetch',) + extra
-            out, err, code = sweep(span, checkout, *arguments)
+            out, err, code = sweep(script, checkout, *arguments)
             preview = counts(out, 'dry')
             if preview is None:
                 problems.append(
@@ -295,7 +298,7 @@ def drive(where, span, problems):
                     f'a preview may not delete a branch to work out whether it '
                     f'would delete it')
 
-            out, err, code = sweep(span, checkout, *arguments, '-y')
+            out, err, code = sweep(script, checkout, *arguments, '-y')
             applied = counts(out, 'apply')
             if applied is None:
                 problems.append(
@@ -340,58 +343,6 @@ def drive(where, span, problems):
     return driven
 
 
-def span_of(lines, where, problems):
-    opened = closed = None
-    for number, text in enumerate(lines):
-        if opened is None:
-            if text.startswith(OPENER):
-                opened = number
-        elif text.startswith(CLOSER):
-            closed = number
-            break
-    if opened is None:
-        problems.append(
-            f'{where}: defines `{MARKER}` but has no line starting '
-            f'{OPENER!r}, so wtclean cannot be located. every copy carries '
-            f'this span, and an absent one is a failure rather than a silent '
-            f'skip')
-        return None
-    if closed is None:
-        problems.append(
-            f'{where}:{opened + 1}: the span opens and never closes - no line '
-            f'starting {CLOSER!r} after it')
-        return None
-    return '\n'.join(lines[opened:closed + 1])
-
-
-def discover(problems):
-    found = []
-    searched = 0
-    for profile in names():
-        directory = os.path.join(PROFILES, profile)
-        if not os.path.isdir(directory):
-            problems.append(
-                f'{profile}: listed under profiles/ but no such directory')
-            continue
-        searched += 1
-        for entry in sorted(os.listdir(directory)):
-            path = os.path.join(directory, entry)
-            if entry == '.claude' or os.path.islink(path) or not os.path.isfile(path):
-                continue
-            try:
-                with open(path, encoding='utf-8') as handle:
-                    lines = handle.read().split('\n')
-            except (UnicodeDecodeError, OSError):
-                continue
-            if not any(text.startswith(MARKER) for text in lines):
-                continue
-            where = f'{profile}/{entry}'
-            extracted = span_of(lines, where, problems)
-            if extracted is not None:
-                found.append((where, extracted))
-    return found, searched
-
-
 def main():
     if len(sys.argv) > 1:
         if sys.argv[1] == 'rules':
@@ -405,10 +356,10 @@ def main():
         return 1
 
     problems = []
-    found, searched = discover(problems)
+    copies, searched = rc_copies(problems)
 
-    if len(found) < 2:
-        print(f'{len(found)} copy(ies) of the wtclean span found across '
+    if len(copies) < 2:
+        print(f'{len(copies)} copy(ies) of `{MARKER}` found across '
               f'{searched} profile(s) - want at least 2. every assertion in '
               f'this checker would pass vacuously, so this is a failure rather '
               f'than a clean run')
@@ -416,14 +367,22 @@ def main():
             print(f'  {problem}')
         return 1
 
+    found = []
+    for copy in copies:
+        extracted, problem = span(copy.lines, *HELPER_SPAN)
+        if problem is not None:
+            problems.append(f'{copy.where}: the wtclean span {problem}')
+            continue
+        found.append((copy.where, extracted))
+
     scratch = tempfile.mkdtemp(prefix='wtclean-spans-')
     driven = []
     try:
         for index, (where, text) in enumerate(found):
-            span = os.path.join(scratch, f'span-{index}.sh')
-            with open(span, 'w', encoding='utf-8') as handle:
+            path = os.path.join(scratch, f'span-{index}.sh')
+            with open(path, 'w', encoding='utf-8') as handle:
                 handle.write(text + '\n')
-            driven.append((where, drive(where, span, problems)))
+            driven.append((where, drive(where, path, problems)))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
