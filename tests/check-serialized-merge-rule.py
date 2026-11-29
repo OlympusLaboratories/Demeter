@@ -74,8 +74,10 @@ what the base-check section owes, in every profile
   forbidden from pushing by its own rule, so a finding computed on a tree ahead
   of that head cites a line the forge refuses and degrades to a note with no
   line on it. measured on one run: the base merge sat local and unpushed when
-  the finding was posted, and the surviving thread carries a null path and a
-  null line.
+  the finding was posted, and the surviving thread carries that file and line
+  1, the file-level sentinel, with the line it cited discarded. the write's own
+  report is not the evidence either way - the position fields on the thread are,
+  read back with the shape the adapter documents.
 
   the merge is what the section had to place rather than merely allow. the step
   prescribed two diffs and one agent, and a run answering "do these interact"
