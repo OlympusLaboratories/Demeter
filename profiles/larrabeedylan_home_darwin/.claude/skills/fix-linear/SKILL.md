@@ -636,6 +636,22 @@ Immediately after implementation is complete — do not wait for the user to com
 
 1. Invoke the `commit-msg` skill using the `Skill` tool to generate a commit message.
 
+   **Stage by name, immediately before the commit.** `git add -A` and `git add .` are forbidden, and so are `git add -u` and `git commit -a`. Stage the paths this run changed, and nothing else:
+
+   ```bash
+   git add -- <every path this run changed>
+   ```
+
+   **The forbidden shapes fail in opposite directions, which is why all four are named.** A run refused one reaches for the other. Measured in a planted repository whose tree held a modified tracked file, a new file the run had created, and an agent's stray `CLAUDE.md.entries`: `git add -A` staged **all three**, so whatever is sitting in the tree gets committed — and a subagent's working file is sitting in the tree, which an emphatic read-only prompt has twice out of twice failed to prevent. `git add .` is that same sweep scoped to the working directory, which from the repository root is the same thing. `git add -u` staged the modified file alone and **silently dropped the new file the run had created**, so the change ships incomplete and nothing says so; `git commit -a` applies that same rule at commit time. The explicit path list was the only one of the three forms measured that staged exactly the run's own work, and it is the policy because it removes the mechanism rather than detecting it. **Immediately before** carries as much of this as the paths do: an index staged earlier does not hold an edit made since, and the description's fact-check edits files by design.
+
+   **Then read the tree after the commit, and report what it left behind.**
+
+   ```bash
+   git status --porcelain --untracked-files=all
+   ```
+
+   Every path it names is one of two things, and neither is a thing to stage. The user's own uncommitted work stays exactly where it is — on this repository a symlinked editor settings file is dirty on an ordinary run, and it was never this run's to commit. Anything else is a path this run did not create: report it, with its contents when it is small, and never fold it into a commit. **This read is the half that works when an agent ignores its prompt**, which is the measured case rather than the hypothetical one, and `--untracked-files=all` is what makes it a report rather than a bare signal — it names each file inside a stray directory where the default collapses them to the directory's own name. Its one blind spot is written down so nobody has to rediscover it: a path an ignore rule hides is invisible to this read, and invisible to every staging command too, so it cannot reach a commit either.
+
    **Commit under the repository's own configuration, and never disable signing** — on the runs where this skill commits at all, which is whenever the user asks it to. `git -c commit.gpgsign=false commit …` is forbidden, and so is `--no-gpg-sign`, overriding `gpg.format`, writing the repository's own config, and every other route to the same place. A run invented that flag at runtime with nothing asking for it, used it twice, recorded neither use, and gained nothing by it because signing was working on that machine. This is the *written down versus invented at runtime* line arriving on a security setting: a run that believes signing has to come off says so and asks, and never decides it alone.
 
    **A signing failure is a credential problem, so it goes to The re-auth gate and never to a switch.** Name the key that failed and the command that renews it, record the blocker on the checklist, ping at `permission`, and ask. Committing unsigned instead is the exact move that gate exists against — switching a check off, and then reporting the work as done.
