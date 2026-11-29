@@ -241,13 +241,20 @@ wrong sentence in all three copies is not drift and nothing else looks at it.
 The multi-ticket linking rule, over the same profiles:
 
   autopilot Step 4b's multi-ticket paragraph  is present, terminated, and states all of
-                                              the title linking one ticket, the bundling
-                                              being prescribed, the documented magic-word
-                                              form, the bare multi-identifier title being
-                                              unverified and unused, the bare description
-                                              list having linked nothing, comments linking
-                                              nothing, the items-file carrier, and Step 11
-                                              as the verifier
+                                              a one-identifier title linking only that
+                                              ticket, the bundling being prescribed, the
+                                              measurement and its date, the probe branch
+                                              carrying no identifier, the bare
+                                              multi-identifier title linking every
+                                              identifier and being used, the two title
+                                              identifiers being one matcher pool, the
+                                              word-class control, contributing being
+                                              inexpressible in a title, the bold label
+                                              attaching nothing, a bare description
+                                              identifier never moving state, comments
+                                              linking nothing, the items-file carrier,
+                                              Step 11 as the verifier, and the merge-time
+                                              transition being inference
   its fenced example                          carries a closing magic word and carries no
                                               bare `**Tickets:**` label
   autopilot Step 11's first item              reads the covered list out of the items
@@ -264,13 +271,22 @@ A change request covering several tickets links only the one in its title: the b
 `<FIRST_NAME>/<TICKET_ID>` and the title is `TICKET_ID: <subject>`, so both of the
 integration's matchers point at one ticket and the rest are linked by nothing - a
 well-formed request, a green pipeline, a clean merge, and a ticket in a column nobody
-watches. Measured against the integration's own documentation: a bare identifier links
-from the branch name and from the title, several identifiers link from a closing magic
-word followed by a comma-separated list in the title or description, and magic words in
-comments never link. What the documentation does not settle is whether a bare
-multi-identifier title links all of them, the first, or one arbitrarily - two sentences on
-the same page disagree - so the rule does not use that form, and the prose says it is
-unverified rather than guessing.
+watches. The documentation settled some of it: a bare identifier links from the branch
+name and from the title, several identifiers link from a closing magic word followed by a
+comma-separated list in the title or description, and magic words in comments never link.
+What it did not settle anywhere was whether a bare multi-identifier title links all of
+them, the first, or one arbitrarily - two sentences on the same page disagree.
+
+That hole was measured on 2026-11-29, with one probe change request carrying two bare
+identifiers in its title and four more in its description, on a branch deliberately
+carrying no identifier so the branch matcher could not answer for the title. A bare title
+identifier attaches and moves state, the second exactly like the first; a closing word in
+the description does the same; a contributing word attaches and stops one state earlier; a
+bare identifier alone on a description line attaches and never moves state; and an
+identifier behind a bold label attaches nothing. So the rule now uses the title, keeps the
+closing word as the measured alternative, and keeps the contributing word for a ticket the
+title cannot speak for. The probe was closed unmerged, so the merge-time transition is
+inference off the word-class control rather than a measurement.
 
 The two negative statements are asserted as present rather than pinned absent by pattern,
 and that is deliberate: the reverted instruction is prose prescribing a bare identifier
@@ -1504,8 +1520,8 @@ STEP_4B_OPEN = "**Both URLs come out of the items file, never out of this contex
 STEP_4B_CLOSE = "**An empty `plan_page` writes no line and earns no remark**"
 ITEMS_FILE_FORM = re.compile(r"run-checklist\.py\s+items\s+\S*(?:\.json|<items>)")
 
-MULTI_OPEN = ("**A change request may cover several tickets, and the title links "
-              "exactly one of them.**")
+MULTI_OPEN = ("**A change request may cover several tickets, and a title naming one "
+              "links only that one.**")
 MULTI_CLOSE = ("**The user may land the change themselves while the run is still "
                "working.**")
 
@@ -1513,31 +1529,45 @@ STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the cha
                 "covers, not just the one in the title.**")
 STEP_11_CLOSE = "2. **Attach the diagram only if Step 8b did not.**"
 
-STEP_1C_OPEN = ("**Both of those carry exactly one identifier, so they link this ticket "
-                "and no other.**")
+STEP_1C_OPEN = ("**The branch name carries exactly one identifier, so it links this "
+                "ticket and no other.**")
 STEP_1C_CLOSE = "### 1d. Confirm the ticket is still work to do"
 
 FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.S)
 CLOSING_WORD = re.compile(r"\bFixes\b")
+CONTRIBUTING_WORD = re.compile(r"\bPart of\b")
+BARE_TITLE_FORM = re.compile(r"TICKET_A TICKET_B:")
 BARE_TICKET_LINE = re.compile(r"\*\*Tickets:\*\*")
 
 MULTI_CLAIMS = (
-    ("the title links one ticket",
+    ("a title naming one ticket links only that one",
      "every ticket beyond it is linked by nothing"),
     ("the bundling is prescribed rather than accidental",
      "two tickets editing one asserted slice should land as one change"),
-    ("a closing magic word and a comma-separated list is the documented form",
-     "a closing magic word followed by a comma-separated identifier list"),
-    ("the bare multi-identifier title is unverified and unused",
-     "is unverified and this step does not use it"),
-    ("the bare identifier list in the description linked nothing",
-     "It formed none"),
+    ("the linking behaviour was measured rather than read",
+     "was measured here on 29 November 2026"),
+    ("the probe branch carried no identifier, so the title was isolated",
+     "so the branch matcher could not answer for the title"),
+    ("the bare multi-identifier title links every identifier and is used",
+     "links every identifier in it, and this step uses it"),
+    ("the two title identifiers are one matcher pool, not first-wins",
+     "rather than a first-wins rule"),
+    ("the word-class control is what settles the attach-without-state worry",
+     "the word-class control is what settles it"),
+    ("a contributing ticket cannot be expressed in the title",
+     "no title shape expresses *contributing*"),
+    ("the bold label attaches nothing, measured",
+     "no attachment at all"),
+    ("a bare description identifier attaches and never moves state",
+     "never moves at all"),
     ("a magic word in a comment links nothing",
      "links nothing on either forge"),
     ("the covered identifiers go in the items file's ticket field",
      "ticket='TICKET_A, TICKET_B'"),
-    ("Step 11 is what verifies the documented form",
+    ("Step 11 is what verifies the prescribed form",
      "Step 11 reads every covered ticket"),
+    ("the merge-time transition is inference rather than measurement",
+     "the merge-time transition is inferred"),
 )
 
 STEP_11_CLAIMS = (
@@ -1606,12 +1636,18 @@ def check_multi_ticket(suite, profile):
             suite.ok("%s Step 4b shows the description line" % tag, bool(fences),
                      "the paragraph carries no fenced example")
             body = "\n".join(fences)
+            suite.ok("%s Step 4b's example shows the bare multi-identifier title" % tag,
+                     BARE_TITLE_FORM.search(body) is not None,
+                     "the measured title form is in no example: %r" % body)
             suite.ok("%s Step 4b's example uses a closing magic word" % tag,
                      CLOSING_WORD.search(body) is not None,
                      "no magic word in the examples: %r" % body)
+            suite.ok("%s Step 4b's example uses a contributing magic word" % tag,
+                     CONTRIBUTING_WORD.search(body) is not None,
+                     "the title cannot express contributing, so a fence must: %r" % body)
             suite.ok("%s Step 4b prescribes no bare identifier line" % tag,
                      BARE_TICKET_LINE.search(body) is None,
-                     "a bare label linked nothing when a run tried it: %r" % body)
+                     "a bare label attaches nothing, measured: %r" % body)
 
         close = slice_between(suite, tag, "Step 11 covered-ticket item",
                               text, STEP_11_OPEN, STEP_11_CLOSE)
