@@ -24,6 +24,42 @@ forge-watch's terminal-state classification
   a conflict is said once per head and again on a new one
   a branch behind its base is reported, and says so rather than "conflicting"
   MERGEABLE, UNKNOWN and an absent field all report nothing
+  a blocking verdict predating the current head is reported stale, naming the
+      consequence -- wait for the re-review -- rather than two SHAs
+  one submitted after the head is reported plainly and never called stale
+  the two stamps are MEASURED ones: the stale pair is OLY-318's own incident, a
+      blocking review submitted 00:59:55 against a head committed 01:03:03, and
+      the fresh pair a request still reading CHANGES_REQUESTED on its final head,
+      whose blocking review postdates it. the watcher does the comparison, so
+      these drive it rather than asserting the answer it reached
+  either stamp absent claims no staleness, the question not having been askable
+  nor do two stamps of differing PRECISION: the fixture is a head stamped to
+      milliseconds against a review stamped to seconds and genuinely LATER, where
+      comparing digits reads the review's shorter number as the smaller one and
+      answers a false "stale" -- the one direction this line may not be wrong in
+  nor are equal stamps, a review submitted in the head commit's own second being
+      indistinguishable from one submitted against it
+  an approval is never called stale: the claim is scoped to the verdict it is about
+  a stale verdict is NOT terminal: the watch runs on to its poll budget
+  it is said once per head, again on a new head, and the stale-to-fresh
+      transition on one head is emitted rather than swallowed as already said
+  the new fields displace neither the mergeability flags nor the base64 body,
+      which is the half a line-layout change breaks silently
+
+What this cannot see. The stub replaces `gh`, so the --jq program never runs -- as
+has always been true of mergeable, reviewDecision and the body. The comparison was
+moved OUT of jq for exactly that reason: a first draft classified stale/fresh in jq
+and this file asserted the word it had itself written into the fixture, so inverting
+the comparison passed. One piece of logic is left in there, `max` over the blocking
+reviews, and `min` is caught by nothing -- a measured no-op on this repository,
+where the only reviewer is the bot and there is never a second blocking review to
+choose between. The README's smoke test against a live request is what covers the
+query, and is how both new selections were established.
+
+Also measured and recorded rather than asserted: dropping the emptiness guard on
+the review stamp alone is behaviour-preserving, because an empty stamp has zero
+digits against the head's fourteen and the precision guard refuses it first.
+Weakening both guards together is caught.
   both mergeability values reach the reconcile call, and an absent one sends no
       flag at all -- the line is of no use on the page the user refreshes if it
       only ever reaches the watch stream
@@ -65,6 +101,30 @@ seconds, and a permanent condition was reported in the words used for a transien
 one. Both halves are asserted here, because a conflict that ended the watch would
 reintroduce OLY-260 from the other direction: a conflict is resolvable, and the
 watch has to survive it to see the checks that follow.
+
+Why a carried-forward verdict is aged. OLY-318: GitHub holds `reviewDecision` at
+CHANGES_REQUESTED until a reviewer submits another review, so a push that
+re-triggers the reviewer left the old verdict standing and the watch re-emitted it
+on the new head in the words a reviewer blocking *this* head gets. autopilot Step 6
+routes those to opposite branches -- work the finding, or keep waiting -- so the run
+went hunting for a finding that did not exist, the blocking review's body being
+empty and its one thread already resolved.
+
+Why timestamps and not the review's own commit. The ticket prescribed comparing
+`latestReviews{commit{oid}}` against the head, and OLY-343 falsified it: a review's
+commit id follows the head while that review is the newest and freezes only once a
+later review supersedes it. On Demeter#86 the blocking review reads the old head
+today only *because* an approval froze it; when the line was re-emitted that review
+was the newest, so the comparison would have answered "fresh". `submitted_at` does
+not move, and a commit must exist before it can be reviewed -- so submittedAt
+earlier than committedDate *proves* the review predates the head.
+
+Why the absent case is silent. `committedDate` is commit time, not push time, there
+being no push time to read (`Commit.pushedDate` resolves and returns null), so a
+merge made locally and pushed later under-reports -- to the behaviour this tool had
+all along. No CHANGES_REQUESTED review and no committedDate are both "could not
+ask", and leave the plain line exactly as it was, which is the empty-value rule
+`UNKNOWN` mergeability already follows.
 
 Why UNKNOWN is silent. `MergeableState` is a closed three-value set and GitHub
 computes it asynchronously, so `UNKNOWN` is the ordinary first answer after a push
@@ -169,6 +229,24 @@ PR_CONFLICT_PUSHED=$'PR\037OPEN\037false\037NONE\0370\037def5678\037CONFLICTING\
 PR_BEHIND=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037MERGEABLE\037BEHIND'
 PR_UNKNOWN=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037UNKNOWN\037UNKNOWN'
 PR_NO_MERGE_FIELDS=$'PR\037OPEN\037false\037NONE\0370\037abc1234'
+
+STALE_HEAD='2026-11-29T01:03:03Z'
+STALE_REVIEW='2026-11-29T00:59:55Z'
+FRESH_HEAD='2026-11-23T17:05:38Z'
+FRESH_REVIEW='2026-11-23T17:11:04Z'
+
+PR_BLOCK_STALE=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\037'"$STALE_HEAD"$'\037'"$STALE_REVIEW"
+PR_BLOCK_STALE_PUSHED=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037def5678\037MERGEABLE\037BLOCKED\037'"$STALE_HEAD"$'\037'"$STALE_REVIEW"
+PR_BLOCK_FRESH=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\037'"$FRESH_HEAD"$'\037'"$FRESH_REVIEW"
+PR_BLOCK_NO_REVIEW=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\037'"$STALE_HEAD"$'\037'
+PR_BLOCK_NO_HEAD=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\037\037'"$STALE_REVIEW"
+PR_BLOCK_NO_AGE=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED'
+PR_BLOCK_SAME_SECOND=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\037'"$STALE_HEAD"$'\037'"$STALE_HEAD"
+PR_BLOCK_PRECISION=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\0372026-11-29T01:03:03.000Z\0372026-11-29T01:05:00Z'
+PR_APPROVED_STALE=$'PR\037OPEN\037false\037APPROVED\0370\037abc1234\037MERGEABLE\037CLEAN\037'"$STALE_HEAD"$'\037'"$STALE_REVIEW"
+PR_WITH_BODY=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037MERGEABLE\037CLEAN\037\037\037bGVkZ2VyIGhlcmU='
+
+STALE_LINE="submitted before this head existed"
 
 echo "forge-watch terminal-state classification"
 echo
@@ -275,6 +353,71 @@ out="$(run "$PR_MERGED")"
 refute "a merged request reports no mergeability" "$out" "MERGE "
 check "and is still terminal" "$out" "TERMINAL merged"
 
+out="$(run "$PR_BLOCK_STALE" 2)"
+check "a blocking verdict predating the head is reported stale" "$out" \
+  "REVIEW decision=CHANGES_REQUESTED $STALE_LINE"
+check "and the line names the consequence rather than two SHAs" "$out" \
+  "wait for the re-review rather than hunting for a finding to work"
+refute "a stale verdict is not terminal" "$out" "TERMINAL stale"
+check "a stale verdict keeps the watch open to its poll budget" "$out" \
+  "poll budget reached after 2 poll(s)"
+[[ "$(grep -c '^REVIEW ' <<<"$out")" == "1" ]] \
+  && { printf '  ok   — a stale verdict is reported once, not beside the plain line\n'
+       PASS=$((PASS + 1)); } \
+  || { printf '  fail — a stale verdict is reported once, not beside the plain line\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
+out="$(run "$PR_BLOCK_FRESH" 2)"
+check "a verdict submitted after the head is reported plainly" "$out" \
+  "REVIEW decision=CHANGES_REQUESTED"
+refute "a fresh verdict is never called stale" "$out" "$STALE_LINE"
+
+out="$(run "$PR_BLOCK_NO_REVIEW" 2)"
+check "no blocking review behind the verdict still reports it" "$out" \
+  "REVIEW decision=CHANGES_REQUESTED"
+refute "and claims no staleness, the question not having been askable" "$out" "$STALE_LINE"
+
+out="$(run "$PR_BLOCK_NO_HEAD" 2)"
+refute "nor does a missing head date" "$out" "$STALE_LINE"
+
+out="$(run "$PR_BLOCK_NO_AGE" 2)"
+check "both fields absent still reports the verdict" "$out" "REVIEW decision=CHANGES_REQUESTED"
+refute "and claims no staleness either" "$out" "$STALE_LINE"
+
+out="$(run "$PR_BLOCK_SAME_SECOND" 2)"
+check "a verdict stamped in the head's own second still reports" "$out" \
+  "REVIEW decision=CHANGES_REQUESTED"
+refute "and is not called stale, the two being indistinguishable" "$out" "$STALE_LINE"
+
+out="$(run "$PR_BLOCK_PRECISION" 2)"
+check "a precision mismatch still reports the verdict" "$out" "REVIEW decision=CHANGES_REQUESTED"
+refute "two stamps of differing precision are not compared as digits" "$out" "$STALE_LINE"
+
+out="$(run "$PR_APPROVED_STALE" 2)"
+check "an approval is reported plainly" "$out" "REVIEW decision=APPROVED"
+refute "the staleness claim is scoped to the verdict it is about" "$out" "$STALE_LINE"
+
+out="$(run_twice "$PR_BLOCK_STALE" "$PR_BLOCK_FRESH")"
+[[ "$(grep -c '^REVIEW ' <<<"$out")" == "2" ]] \
+  && { printf '  ok   — the stale-to-fresh transition on one head is not swallowed\n'
+       PASS=$((PASS + 1)); } \
+  || { printf '  fail — the stale-to-fresh transition on one head is not swallowed\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
+out="$(run_twice "$PR_BLOCK_STALE" "$PR_BLOCK_STALE_PUSHED")"
+check "a new head is reported" "$out" "head=def5678"
+[[ "$(grep -c -- "$STALE_LINE" <<<"$out")" == "2" ]] \
+  && { printf '  ok   — a verdict carried onto a new head is reported stale again\n'
+       PASS=$((PASS + 1)); } \
+  || { printf '  fail — a verdict carried onto a new head is reported stale again\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
+out="$(run "$PR_BLOCK_STALE" 3)"
+[[ "$(grep -c -- "$STALE_LINE" <<<"$out")" == "1" ]] \
+  && { printf '  ok   — and said once per head, not once per poll\n'; PASS=$((PASS + 1)); } \
+  || { printf '  fail — and said once per head, not once per poll\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
 out="$(STUB_FAIL=1 MAX_POLLS=9 SLEEP=0 PATH="$STUB_DIR:$PATH" "$WATCH" acme repo 7 2>&1)"
 check "a failed poll emits with stderr" "$out" "POLL ERROR gh exit=1 gh: stubbed failure"
 check "repeated failures give up" "$out" "consecutive failed polls"
@@ -365,6 +508,31 @@ out="$(STUB_OUT="$PR_CLOSED"$'\nCHECK\037build\037COMPLETED\037FAILURE' MAX_POLL
   PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
 check "the closed call site forwards them" "$out" "--mergeable UNKNOWN"
 check "and the failed call site is the one it took" "$out" "--checks-failed 1"
+
+out="$(STUB_OUT="$PR_BLOCK_STALE" MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "the review age does not displace the mergeability flags" "$out" "--mergeable MERGEABLE"
+check "nor the merge state beside them" "$out" "--merge-state BLOCKED"
+check "nor the decision reconcile reads" "$out" "--review CHANGES_REQUESTED"
+
+cat >"$STUB_DIR/body-checklist" <<'BODYCL'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == --body-file ]]; then
+    printf 'body=%s\n' "$(cat "$2")"
+    exit 0
+  fi
+  shift
+done
+echo "no --body-file was passed"
+BODYCL
+chmod +x "$STUB_DIR/body-checklist"
+
+out="$(STUB_OUT="$PR_WITH_BODY" MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/body-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "the request body still decodes from behind the new field" "$out" "body=ledger here"
 
 out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 CHECKLIST="" RUN_CHECKLIST=/nonexistent \
   PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" acme repo 7 2>&1)"

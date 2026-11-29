@@ -89,13 +89,16 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 1
 fi
 
-QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
+QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
 
 JQ='.data.repository.pullRequest as $pr
 | (["PR", ($pr.state // ""), ($pr.merged | tostring), ($pr.reviewDecision // "NONE"),
     ([$pr.reviewThreads.nodes[] | select(.isResolved == false)] | length | tostring),
     ($pr.commits.nodes[0].commit.oid[0:7] // "unknown"),
     ($pr.mergeable // ""), ($pr.mergeStateStatus // ""),
+    ($pr.commits.nodes[0].commit.committedDate // ""),
+    (([($pr.latestOpinionatedReviews.nodes // [])[]
+       | select(.state == "CHANGES_REQUESTED") | .submittedAt // empty] | max) // ""),
     (($pr.body // "") | @base64)] | join("\u001f")),
   (($pr.commits.nodes[0].commit.statusCheckRollup.contexts.nodes // [])[]
    | if .__typename == "CheckRun"
@@ -163,6 +166,13 @@ benign_conclusion() {
   esac
 }
 
+verdict_predates_head() {
+  local head_at="${1//[^0-9]/}" blocked_at="${2//[^0-9]/}"
+  [[ -n "$head_at" && -n "$blocked_at" ]] || return 1
+  [[ "${#head_at}" -eq "${#blocked_at}" ]] || return 1
+  [[ "$blocked_at" -lt "$head_at" ]]
+}
+
 poll() {
   local raw stderr_file status
   stderr_file="$(mktemp)"
@@ -183,9 +193,9 @@ poll() {
   fi
 
   local pending=0 failed=() checks=0
-  local state merged decision unresolved head mergeable merge_state body64
-  IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state body64 \
-    <<<"$(head -1 <<<"$raw")"
+  local state merged decision unresolved head mergeable merge_state head_at blocked_at body64
+  IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state \
+    head_at blocked_at body64 <<<"$(head -1 <<<"$raw")"
 
   if [[ -z "$state" || -z "$merged" ]]; then
     say "POLL ERROR the response carried no pull-request state, so $OWNER/$REPO#$PR may not exist"
@@ -210,7 +220,12 @@ poll() {
     *)
       [[ "$merge_state" == "BEHIND" ]] && say_once "MERGE behind the base, so the forge will refuse the merge until the base is merged in" ;;
   esac
-  [[ "$decision" != "NONE" ]] && say_once "REVIEW decision=$decision"
+  if [[ "$decision" == "CHANGES_REQUESTED" ]] \
+     && verdict_predates_head "${head_at:-}" "${blocked_at:-}"; then
+    say_once "REVIEW decision=$decision submitted before this head existed, so no verdict has been given on it — wait for the re-review rather than hunting for a finding to work"
+  elif [[ "$decision" != "NONE" ]]; then
+    say_once "REVIEW decision=$decision"
+  fi
   [[ "${unresolved:-0}" != "0" ]] && say_once "THREADS unresolved=$unresolved"
 
   while IFS=$'\037' read -r kind a b c; do
