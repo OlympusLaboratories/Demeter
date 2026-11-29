@@ -123,6 +123,8 @@ The target branch name is `FIRST_NAME/TICKET_ID` — e.g., `dylan/ENG-123`. Stor
 
 The identifier must survive into the branch name literally. It is one of the two things the forge integration matches to link the merge request back to the ticket — the other is the identifier in the merge request title, which `autopilot` Step 4b sets — and a link that never forms means the ticket stays in its pre-review state after the work merges, with nothing reporting it.
 
+**Both of those carry exactly one identifier, so they link this ticket and no other.** A branch named `FIRST_NAME/TICKET_ID` structurally cannot carry a second, and widening it is not the answer — only one of the two matchers ever needs to fire, so a second identifier in the branch name buys a worse branch name for nothing the title cannot do. What that leaves is a change request deliberately covering several tickets, where this ticket is linked for free and the rest are linked by nothing. **`autopilot` Step 4b owns what those further tickets are owed, and its Step 11 owns checking they got it** — so read the branch name here as the link for *this* ticket rather than as the whole of the linking story.
+
 ### 1d. Confirm the ticket is still work to do — before the worktree exists
 
 A completed or canceled ticket is not a change to implement, and nothing later in this skill will notice. Step 3d reads the ticket's status and only *prints* it; Step 3e branches on the ticket's content and never on its state. So settle the state here, where the answer is still free: Step 2 cuts a branch and a worktree, and a ticket read after that has already cost both.

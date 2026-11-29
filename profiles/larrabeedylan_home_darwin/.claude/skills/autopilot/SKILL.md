@@ -478,6 +478,28 @@ Push the branch, then open the PR with the helper's create command. Description 
 
 **The identifier in the title is what links the pull request to the ticket.** The forge integration matches it literally — in the pull request title and in the branch name — and on a match it attaches the pull request to the ticket and moves the ticket's state as the pull request opens, enters review and merges. `BRANCH_NAME` already carries the identifier, so the branch alone is usually enough; putting it in the title too costs nothing and stops the link depending on which of the two matchers fires. A paraphrase or an abbreviation matches neither, and it fails in the direction that matters: the pull request looks entirely normal, and the ticket sits in its pre-review state with the work already merged.
 
+**A change request may cover several tickets, and the title links exactly one of them.** The title carries the identifier this run was named for and `BRANCH_NAME` carries the same one, so both matchers point at the same ticket and every ticket beyond it is linked by nothing. It fails in the direction the paragraph above already names: the pull request looks entirely normal, and the second ticket sits in its pre-review state with the work already merged. **This is a workflow the repository prescribes rather than an accident** — two tickets editing one asserted slice should land as one change, because two change requests over that span mean a guaranteed conflict and two rounds of assertions against the same file. So it recurs, and it is invisible when it does.
+
+**What the integration matches for several tickets is measured, and the measurement is why this step takes the shape it does.** Its documentation states one mechanism outright: **a closing magic word followed by a comma-separated identifier list**, in the title or the description. What it states nowhere is whether a bare multi-identifier title links all of them, the first, or one arbitrarily — one page's FAQ implies bare plural identifiers in a title work and the dedicated multi-issue section implies the magic word is required, and the two do not agree. So **a bare `TICKET_A TICKET_B: <subject>` title is unverified and this step does not use it.** Nor is a bare identifier list in the description documented to link anything, which is what a run already tried — a `**Tickets:**` line naming both — on the expectation that it would form the link. It formed none, and the second ticket was attached by hand after the merge.
+
+So **the title keeps one identifier and every further ticket goes into the description behind a magic word**, on its own line with the links:
+
+```markdown
+Fixes TICKET_B, TICKET_C
+```
+
+Use a closing word — `Fixes` — where this change completes those tickets, and a contributing one — `Part of` — where it only moves them along. The two classes differ in whether the merge moves the ticket's state, so the choice is about what the change actually did rather than about phrasing. A magic word in a **comment** links nothing on either forge, so the description is the only place this works.
+
+**Record every covered identifier in the items file as well**, comma-separated in the one `ticket` field, which is free text and needs no new field:
+
+```bash
+~/.claude/scripts/run-checklist.py tick <items>.json --run ticket='TICKET_A, TICKET_B' --publish
+```
+
+That is the carrier rather than this context, for `plan_page`'s reason: the items file is the one piece of run state surviving both a compaction and a pause, and **Step 11 reads the covered list back out of it**. A run that knows it bundled two tickets and records it nowhere has recorded it nowhere.
+
+**None of this is trusted to have worked.** The magic-word form is documentation rather than a measurement taken here, so Step 11 reads every covered ticket and attaches the pull request to the ones the integration missed. That is what makes shipping on the documented form safe: it is verified on every run that uses it rather than once.
+
 **The user may land the change themselves while the run is still working.** It is not a conflict and not a race to recover from — a human merging is strictly stronger than the gate this skill was going to apply. Most often the run invited it — see Step 5b on never reporting a change request as ready while a review is still running. What it breaks is the assumption that the branch is still the place to put work: a squash merge rewrites the commit, so a later push onto that branch no longer shares history with the default branch, and the forge may have deleted the branch under you so the push silently recreates it. Observed exactly that way — a review round finished after the merge and pushed a fix onto a branch with no open pull request, where it would have sat unnoticed.
 
 So before pushing anything at Step 6 or later, **re-read the pull request's state**. Found merged: do not push to the old branch, do not reopen anything. Cut a fresh branch from the updated default branch, cherry-pick only the commits that did not land, and open a second pull request for them. Say in the report who merged the first one and which commits the follow-up carries, because the user's mental model is that everything went in together.
@@ -982,7 +1004,13 @@ Five things here are load-bearing, and four of them are easy to get wrong:
 
 When the PR merges, when a `--branch default` run has pushed, or when you stop for any reason:
 
-1. **Record it where the work lives.** On a ticket run, comment the PR URL and what shipped — **not the decision ledger**, which belongs in the description fold and must not be duplicated as a wall of text on the ticket as well. Anything noteworthy beyond those two is a line, not a section. A `--branch default` run has no PR, so record the pushed commit SHA and its forge URL instead. Work you deliberately did not do becomes its own ticket, linked back — never a buried bullet in a closing comment. Check whether the forge integration already moved the ticket before moving it by hand; that integration is asynchronous.
+1. **Record it where the work lives — on every ticket the change covers, not just the one in the title.** Comment the PR URL and what shipped — **not the decision ledger**, which belongs in the description fold and must not be duplicated as a wall of text on the ticket as well. Anything noteworthy beyond those two is a line, not a section. A `--branch default` run has no PR, so record the pushed commit SHA and its forge URL instead. Work you deliberately did not do becomes its own ticket, linked back — never a buried bullet in a closing comment.
+
+   **The covered list comes from the items file's `ticket` field**, which Step 4b wrote with every identifier in it. Read it from there rather than from this context, which may have been compacted since. One identifier is the ordinary case and this step then reads exactly as it always did.
+
+   **For each covered ticket, read its state and its attachments, and check whether the integration got there first.** That integration is asynchronous, so a ticket unlinked on the first read may link a moment later — read it again before concluding it was missed. Where the pull request's URL is absent, attach it by hand and move that ticket's state yourself.
+
+   **Then name in the report which tickets the integration linked and which this run linked by hand.** That claim comes from what this run did, never from reading the ticket back: **an attachment carries no provenance** — measured here, where one ticket's integration-made attachment and another's hand-made one were identical in every field the API returns, same title and same url, with nothing marking which was which. So the only question a ticket can answer is *is this URL present*, and the only thing that knows *who put it there* is the run.
 2. **Attach the diagram only if Step 8b did not.** Normally it did, and this is one line saying where the link already is. The attach moved to **Step 8b**, before the merge, because `changes-diagram` derives its base from a branch and a working tree that Steps 9a and 10d both destroy. Two cases arrive here instead:
 
    - **A `--diagram true` amendment landed after Step 8b had passed.** The amendment table commits to honouring it even on a merged request, so honour it.
