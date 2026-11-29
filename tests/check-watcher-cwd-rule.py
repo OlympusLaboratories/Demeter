@@ -20,6 +20,10 @@ INSIDE_BY_CONSTRUCTION = re.compile(r'inside\s+that\s+worktree\s+by\s+constructi
 
 WATCH_CALL = re.compile(r'forge-watch/watch\.sh')
 CD_PREFIX = re.compile(r'^\s*cd\s+(\S+)\s+&&')
+REPO_FLAG = re.compile(r'--repo\b')
+CHECKLIST_FLAG = re.compile(r'--checklist\b')
+RECONCILE_CWD = re.compile(r'resolves\s+the\s+repository\s+from\s+\*\*its\s+own\s+working\s+'
+                           r'directory\*\*', re.I)
 
 NO_GIT_REASON = re.compile(r'accepted\s+because\s+it\s+names\s+no\s+`git`', re.I)
 NOT_GENERAL = re.compile(r'not\s+read\s+that\s+as\s+the\s+guard\s+permitting\s+`cd`\s+'
@@ -101,6 +105,22 @@ slice discipline, inherited from check-swarm-opt-in-rule.py's shipped defects
   by anything further down. terminators are not looked for inside fenced
   blocks, since a shell comment in a fence matches a heading pattern and
   ends a slice early, dropping every assertion past it.
+
+the --repo assertion, and why it is in this checker rather than a new one
+
+the cd prefix this checker exists to require is what BROKE the derivation it
+now also guards. run-checklist.py resolves `repo = args.repo or os.getcwd()`,
+and watch.sh called reconcile with no --repo -- so the cd pointed reconcile at
+/tmp, branch_commits() found no ref, and `commit` and `implement` stayed
+pending for a whole run while reconcile exited 0 printing `unchanged:`. found
+by the Step 9 base-check agent, then measured three ways: from the worktree
+`(commit=done, implement=done)`, from /tmp `unchanged:`, from /tmp with --repo
+`(commit=done, implement=done)` again.
+
+so the fence assertion is conditional rather than absolute: --repo is required
+only when the recipe passes --checklist, because a watch syncing no checklist
+reads no repository and the flag would be noise. pinning it unconditionally is
+how a defence ends up forbidding a correct recipe.
 
 zero discovered profiles is an error: that is the one state in which every
 assertion above would pass vacuously. a profile shipping skills but no
@@ -224,6 +244,14 @@ def check_autopilot(problems, profile):
                                 f'`cd <shared checkout> && git status` is refused, '
                                 f'so that target does not survive a watcher '
                                 f'command gaining a git call')
+        joined = ' '.join(body)
+        if CHECKLIST_FLAG.search(joined) and not REPO_FLAG.search(joined):
+            problems.append(f'{label}: the watch.sh recipe passes --checklist with a '
+                            f'`cd` prefix and no --repo, so reconcile resolves the '
+                            f'repository from its own working directory and reads the '
+                            f'cd target instead of the checkout — measured, `commit` '
+                            f'and `implement` then stay pending for the whole run '
+                            f'while reconcile still exits 0 printing `unchanged:`')
 
     if not NO_GIT_REASON.search(prose):
         problems.append(f'{label}: the slice does not say the command is accepted '
@@ -244,6 +272,12 @@ def check_autopilot(problems, profile):
                         f'every repository over the main checkout; both are '
                         f'accepted today and only one survives a watcher command '
                         f'that grows a git call')
+
+    if not RECONCILE_CWD.search(prose):
+        problems.append(f'{label}: the slice does not say reconcile resolves the '
+                        f'repository from its own working directory, which is the '
+                        f'reason --repo is required beside the `cd` rather than '
+                        f'optional — without it a reader drops the flag as noise')
 
     if not FALLBACK_ORDERING.search(prose):
         problems.append(f'{label}: the ordering fallback (`TaskStop` before '
