@@ -42,10 +42,13 @@ Demeter/
                           # closer) is the raw-prefix anchor scan, closer=None meaning a one-line
                           # region, with ONE wording per anchor failure so a moved anchor reads the
                           # same from every caller. HELPER_SPAN is the one anchor pair both
-                          # checkers need and SHELLS the one shell list, with resolve_shells()
+                          # checkers need and SHELLS the shell list for both, with resolve_shells()
                           # returning the present ones and reporting each absent one — a missing
                           # shell is never a skip — splicing in the caller's own consequence
-                          # clause; fewer than two copies is the caller's error to raise.
+                          # clause; check-publish-artifact.sh carries its own SHELLS inline,
+                          # being shell and unable to import this, so a shell added or dropped
+                          # moves in two places and nothing compares them;
+                          # fewer than two copies is the caller's error to raise.
                           # a declared HELPER; a bare invocation exits 1 naming itself one.
                           # `rules` prints it, `list` prints what it found
     check-rc-discovery.py # drives rc_copies(), span() and resolve_shells() against planted trees

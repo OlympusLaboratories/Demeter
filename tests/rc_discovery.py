@@ -126,6 +126,15 @@ why the anchors for the shared region live here, and the shell list with them
   under BOTH, because the set spans them. a derived per-copy list answers a
   question neither checker asks.
 
+  SHELLS IS THE LIST FOR THIS FILE'S TWO CALLERS AND NOT FOR THE SUITE.
+  check-publish-artifact.sh carries its own `SHELLS=(zsh bash)` and the same
+  missing-shell-is-not-a-skip rule, because it is shell and cannot import
+  this - the exemption check-discovery-owner.py already declares for that
+  file's profile discovery, applied one fact over. nothing compares the two,
+  so adding a shell, dropping one, or changing how an absent one is reported
+  moves in both places with the suite green either way. stated here rather
+  than left as drift: the duplication is excusable and it is not invisible.
+
   check-worktree-rcs.py's REGIONS stays the owner of WHICH regions exist and
   what rule each carries - a fifth is still one more entry there - and its
   entry for this region references the pair rather than restating it.
