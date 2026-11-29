@@ -439,6 +439,12 @@ Two things hold on every route:
 
 Invoke `commit-msg` with the `Skill` tool and commit with the message it produces. One commit for the implementation.
 
+**Commit under the repository's own configuration, and never disable signing.** `git -c commit.gpgsign=false commit …` is forbidden, and so is `--no-gpg-sign`, overriding `gpg.format`, writing the repository's own config, and every other route to the same place. A run invented that flag at runtime with nothing asking for it, used it twice, recorded neither use, and gained nothing by it because signing was working on that machine. This is the *written down versus invented at runtime* line arriving on a security setting: a run that believes signing has to come off says so and asks, and never decides it alone.
+
+**A signing failure is a credential problem, so it goes to The re-auth gate and never to a switch.** Name the key that failed and the command that renews it, record the blocker on the checklist, ping at `permission`, and ask. Committing unsigned instead is the exact move that gate exists against — switching a check off, and then reporting the work as done.
+
+**`error: cannot run gpg: No such file or directory` is a red herring, and it is the one that caused this.** Measured rather than reasoned, four ways. Under `gpg.format=ssh` a commit is signed by `ssh-keygen` and `gpg` is never asked to make a signature. A good signature verifies with no error at all. A genuinely *unsigned* commit prints no error either — just `N`. What produces that message is git trying to **verify** a commit carrying a **PGP** signature with no `gpg` installed, which is every commit on a default branch whose merges the forge authored and signed with its own key. So `%G?` reading `N` beside the error means *could not verify* rather than *unsigned*, and neither of them says anything about whether this machine's signing works. The run that invented the flag read that error twice and concluded first that signing was broken and then that `gpg` needed installing; both were wrong. Settle it the one way that answers the question — make a commit and read `git log -1 --format='%G? %GS'`, where `G` and a signer identity mean signing works.
+
 ## Step 3: Describe
 
 **On a hand-off the description already exists** — the fix skill produced it before handing over. Use it as it stands; do not regenerate it, and do not run a second panel over the same diff. Regenerate only on an explicit `--quick-description false` amendment (see **Amending a run in flight**).
@@ -490,21 +496,47 @@ The fix skill committed onto the default branch and no pull request is coming. P
 
 ### 4b. Everything else — open the pull request
 
-Push the branch, then open the PR with the helper's create command. Description from Step 3. Where there is a ticket the title is `TICKET_ID: <commit subject>`; with no ticket it is the commit subject alone.
+Push the branch, then open the PR with the helper's create command. Description from Step 3. Where there is one ticket the title is `TICKET_ID: <commit subject>`; where the change closes several it carries each of their identifiers, per the multi-ticket paragraphs below; with no ticket it is the commit subject alone.
 
 **The identifier in the title is what links the pull request to the ticket.** The forge integration matches it literally — in the pull request title and in the branch name — and on a match it attaches the pull request to the ticket and moves the ticket's state as the pull request opens, enters review and merges. `BRANCH_NAME` already carries the identifier, so the branch alone is usually enough; putting it in the title too costs nothing and stops the link depending on which of the two matchers fires. A paraphrase or an abbreviation matches neither, and it fails in the direction that matters: the pull request looks entirely normal, and the ticket sits in its pre-review state with the work already merged.
 
-**A change request may cover several tickets, and the title links exactly one of them.** The title carries the identifier this run was named for and `BRANCH_NAME` carries the same one, so both matchers point at the same ticket and every ticket beyond it is linked by nothing. It fails in the direction the paragraph above already names: the pull request looks entirely normal, and the second ticket sits in its pre-review state with the work already merged. **This is a workflow the repository prescribes rather than an accident** — two tickets editing one asserted slice should land as one change, because two change requests over that span mean a guaranteed conflict and two rounds of assertions against the same file. So it recurs, and it is invisible when it does.
+**A change request may cover several tickets, and a title naming one links only that one.** The title carries the identifier this run was named for and `BRANCH_NAME` carries the same one, so both matchers point at the same ticket and every ticket beyond it is linked by nothing. It fails in the direction the paragraph above already names: the pull request looks entirely normal, and the second ticket sits in its pre-review state with the work already merged. **This is a workflow the repository prescribes rather than an accident** — two tickets editing one asserted slice should land as one change, because two change requests over that span mean a guaranteed conflict and two rounds of assertions against the same file. So it recurs, and it is invisible when it does.
 
-**What the integration matches for several tickets is measured, and the measurement is why this step takes the shape it does.** Its documentation states one mechanism outright: **a closing magic word followed by a comma-separated identifier list**, in the title or the description. What it states nowhere is whether a bare multi-identifier title links all of them, the first, or one arbitrarily — one page's FAQ implies bare plural identifiers in a title work and the dedicated multi-issue section implies the magic word is required, and the two do not agree. So **a bare `TICKET_A TICKET_B: <subject>` title is unverified and this step does not use it.** Nor is a bare identifier list in the description documented to link anything, which is what a run already tried — a `**Tickets:**` line naming both — on the expectation that it would form the link. It formed none, and the second ticket was attached by hand after the merge.
+**What the integration matches for several tickets was measured here on 29 November 2026, and the measurement is why this step takes the shape it does.** One probe change request carried two bare identifiers in its title and four more in its description, each in a different shape so each could be read on its own, on a branch deliberately named with **no** identifier so the branch matcher could not answer for the title. It was closed unmerged and every throwaway ticket canceled. What it found:
 
-So **the title keeps one identifier and every further ticket goes into the description behind a magic word**, on its own line with the links:
+| Shape | Attachment | State |
+|---|---|---|
+| a bare identifier in the **title**, first and second alike | yes | reaches the in-review state |
+| a bare identifier alone on its own **description** line | yes | **never moves at all** |
+| a **closing** word then identifiers, in the description | yes | reaches the in-review state |
+| a **contributing** word then identifiers, in the description | yes | stops at the in-progress state |
+| an identifier behind a bold label — `**Tickets:** TICKET_B` | **none** | never moves at all |
+
+**So a bare multi-identifier title links every identifier in it, and this step uses it.** Both title identifiers were stamped at the same instant, which is what makes them one matcher pool rather than a first-wins rule. The worry this replaces was that a bare form might attach *without* moving state, on the documentation's *contributing rather than closing* sentence — and **the word-class control is what settles it**: `Part of` stopped at the in-progress state while `Fixes` and both bare title identifiers reached the in-review state, from one description edit, at one instant. The bare title sits with the closing word rather than with the contributing one.
+
+So **the title carries every ticket this change closes**, bare and space-separated, with the subject after the last of them:
+
+```
+TICKET_A TICKET_B: <commit subject>
+```
+
+**Where that would make the subject unwieldy, a closing word in the description is the measured equivalent** — the same reading above, so this is a choice between two working forms rather than a fallback to an unverified one:
 
 ```markdown
 Fixes TICKET_B, TICKET_C
 ```
 
-Use a closing word — `Fixes` — where this change completes those tickets, and a contributing one — `Part of` — where it only moves them along. The two classes differ in whether the merge moves the ticket's state, so the choice is about what the change actually did rather than about phrasing. A magic word in a **comment** links nothing on either forge, so the description is the only place this works.
+**A ticket this change only moves along cannot go in the title at all**, because no title shape expresses *contributing* — a bare title identifier reaches the closing lifecycle, as measured. That one goes in the description behind a contributing word:
+
+```markdown
+Part of TICKET_C
+```
+
+The two word classes differ in whether the merge moves the ticket's state, so the choice is about what the change actually did rather than about phrasing. A magic word in a **comment** links nothing on either forge, so the title and the description are the only places any of this works.
+
+**Never a bold label.** `**Tickets:** TICKET_B` is the shape a run already tried, and it is now measured to form **no attachment at all** — not a weaker link, none. A bare identifier on its own description line *does* attach, so the label is what broke it rather than the description, and the earlier record reading that failure as the description form linking nothing was wrong in a way worth correcting: it attaches and never moves state, which is a different defect with a different fix.
+
+**What the probe could not reach.** It was closed rather than merged, so no shape here is measured through to a completed state: attachment and the open-time transition are measured, and **the merge-time transition is inferred** from the word-class control and from nothing else. Merging into a throwaway base branch was considered and not run, the completion transition commonly being configured for merges into the default branch alone — so a negative there would have been ambiguous between that restriction and the bare form, and an experiment whose negative teaches nothing does not earn a second change request. Step 11 is what covers the gap, on every run rather than once.
 
 **Record every covered identifier in the items file as well**, comma-separated in the one `ticket` field, which is free text and needs no new field:
 
@@ -773,7 +805,7 @@ git rev-list --count <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
 
 **Zero means nothing landed since this branch was cut.** Tick `basecheck=skipped:<reason>` and go on.
 
-**Read the merge base in its own call and write the SHA into the next command as a literal.** This step is reached from inside a worktree on every `--branch new` run, which is this machine's default, and the one-line form — `git rev-list --count $(git merge-base …)..` — is refused there: *names git in a form too complex to verify that it stays inside the worktree*. Measured from inside one, against the live guard, which is also what settles the shape of the fix: two plain `git` lines in a single call **run**, so the substitution is what offends and the newline is not. Do not read this as a reason to split every block that names `git`. Shell state does not survive between calls either — only the working directory does — so the SHA cannot be carried in a variable and has to be pasted in. `changes-description` Step 1a and `changes-branch` both already prescribe exactly this, which makes it the house form rather than a local workaround. The step that prescribes a command the guard refuses prescribes nothing, and at the merge boundary a run left to invent its own is improvising about whether the tree it is about to land on was ever tested.
+**Read the merge base in its own call and write the SHA into the next command as a literal.** This step is reached from inside a worktree on every `--branch new` run, which is this machine's default, and the one-line form — `git rev-list --count $(git merge-base …)..` — is refused there: *names git in a form too complex to verify that it stays inside the worktree*. Measured from inside one, against the live guard, which is also what settles the shape of the fix: two plain `git` lines in a single call **run**, so the newline is not what offends here. Do not read that as naming the substitution instead — a lone `DEFAULT_BRANCH=$(git …)` capture runs too, and so does the backtick form, so what is over the bar is the whole command's static complexity rather than any one shape. Do not read this as a reason to split every block that names `git`. Shell state does not survive between calls either — only the working directory does — so the SHA cannot be carried in a variable and has to be pasted in. `changes-description` Step 1a and `changes-branch` both already prescribe exactly this, which makes it the house form rather than a local workaround. The step that prescribes a command the guard refuses prescribes nothing, and at the merge boundary a run left to invent its own is improvising about whether the tree it is about to land on was ever tested.
 
 **Nothing derives this for you, and the reason is worth holding on to.** The count is observable, but what it *means* depends on when it was taken: a branch cut from a freshly fetched base reads zero at the start of every run, so a waiver recorded from an early reading is permanent — a skipped item is never revived — and false by the time the merge comes round. An unfetched ref reads zero whatever has landed, and merging the base in moves the merge-base and returns the count to zero with the work still owed. All of that was reproduced, which is why `basecheck` sits with `plan` and `review` among the items only the run can discharge, and why the reading that discharges it is the one taken under the claim rather than this one.
 

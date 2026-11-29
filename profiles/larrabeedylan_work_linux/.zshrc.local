@@ -31,7 +31,7 @@ alias update='CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD) && git prune && 
 alias freshen='DEFAULT_BRANCH=$(_wt_default_branch) && update && git rebase "origin/$DEFAULT_BRANCH" || { [ "$(git rev-parse --abbrev-ref HEAD)" = "$DEFAULT_BRANCH" ] && git merge --ff-only "origin/$DEFAULT_BRANCH"; }; wtclean --no-fetch -y; git status'
 alias f='freshen'
 
-# Go the language (alias 'go' is git checkout)
+# Go (alias 'go' is git checkout, use 'gol' for Go lang)
 alias gol='command go'
 
 ### GIT WORKTREES
