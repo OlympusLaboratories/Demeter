@@ -14,7 +14,8 @@ import profile_discovery
 import rc_discovery
 
 RULES = """
-rc_discovery.rc_copies and .span, driven against planted trees:
+rc_discovery.rc_copies, .span and .resolve_shells, driven against planted
+trees and a stubbed PATH:
 
   a file defining the marker                a copy
   a file not defining it                    not a copy
@@ -45,6 +46,16 @@ rc_discovery.rc_copies and .span, driven against planted trees:
   an anchor is a prefix, not a whole line   a longer line starting with it
                                             still matches
   the closer is sought AFTER the opener     one appearing above it is ignored
+  resolve_shells with both on PATH          both returned, nothing reported
+  resolve_shells with one missing           the sibling still returned, and one
+                                            problem naming the missing shell
+  resolve_shells with both missing          an empty list and two problems, the
+                                            one state in which a caller would
+                                            drive nothing and could still
+                                            exit 0
+  every problem it reports                  carries the caller's consequence
+                                            clause and the shared sentence
+                                            calling a skip a pass
   the real repo                             every copy's path exists, defines
                                             the marker at the recorded line,
                                             and yields the helper span
@@ -56,6 +67,18 @@ what it is written against:
   inverting the isfile test, would leave both of them green while the set they
   cover silently changed - the same silent-miss failure the roster work exists
   to remove, moved one layer down and made common to both callers.
+
+  resolve_shells arrived later and carries the sharper version of that: it is
+  the one place deciding that a missing shell is reported rather than skipped,
+  and BOTH of its callers would exit 0 on a box with no zsh if it quietly
+  returned the present list and appended nothing. that is the shape the rule
+  exists against, so the both-missing case is asserted as its own row - it is
+  the one state in which a caller drives nothing at all and could still report
+  success.
+
+  the stub replaces shutil.which THROUGH THE MODULE rather than by patching
+  shutil itself, because the module is the one knob - the same reason this
+  file reaches names() as profile_discovery.names().
 
   that is check-profile-discovery.py's reason, and it is not a hypothetical
   there: that file exists because eleven checkers trusted profile_discovery.py
@@ -358,6 +381,34 @@ def check_span_raw_prefix(suite):
              text == "open x\nbody\nclose y", repr(text))
 
 
+def check_shells(suite):
+    original = rc_discovery.shutil.which
+    try:
+        for absent in ((), ("zsh",), ("bash",), ("bash", "zsh")):
+            rc_discovery.shutil.which = (
+                lambda name, _gone=absent: None if name in _gone else "/bin/" + name)
+            problems = []
+            present = rc_discovery.resolve_shells(problems, "NOTHING RAN")
+            want = [s for s in rc_discovery.SHELLS if s not in absent]
+            suite.ok("absent=%r returns the present shells" % (absent,),
+                     present == want, "%r vs %r" % (present, want))
+            suite.ok("absent=%r reports one problem per absent shell" % (absent,),
+                     len(problems) == len(absent), repr(problems))
+            for shell in absent:
+                suite.ok("absent=%r names %s" % (absent, shell),
+                         any(problem.startswith(shell + " is not on PATH")
+                             for problem in problems), repr(problems))
+            suite.ok("absent=%r splices the caller's consequence" % (absent,),
+                     all("NOTHING RAN" in problem for problem in problems),
+                     repr(problems))
+            suite.ok("absent=%r calls a skip a pass rather than a skip"
+                     % (absent,),
+                     all("reads as a pass" in problem for problem in problems),
+                     repr(problems))
+    finally:
+        rc_discovery.shutil.which = original
+
+
 def check_real_repo(suite):
     using(REPO)
     problems = []
@@ -398,6 +449,7 @@ def main():
         check_empty(suite)
         check_span(suite)
         check_span_raw_prefix(suite)
+        check_shells(suite)
         check_real_repo(suite)
     finally:
         profile_discovery.REPO = original
