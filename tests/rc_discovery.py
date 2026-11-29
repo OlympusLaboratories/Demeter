@@ -74,6 +74,14 @@ RULES = """rc_discovery.py - the one owner of "which files are rc copies" and
   caller gets the present list and a problem for each absent one, and decides
   for itself what that costs.
 
+  `rc_discovery.py shells` prints that same list, one shell per line, for
+  the one consumer that cannot import it: check-publish-artifact.sh is shell,
+  so it reads the roster the way it already reads the profile list. the
+  subcommand is the LIST and nothing else - resolve_shells() stays python-side
+  because the PATH check carries a wording each caller splices its own
+  consequence into, and the shell checker writes its own failure text for that
+  same reason.
+
   AN ANCHOR IS A RAW PREFIX, matched against the unstripped line. that is two
   decisions. a prefix rather than a whole line, because an anchor has to locate
   a region by name while leaving the region's content free to change - the WT
@@ -126,20 +134,27 @@ why the anchors for the shared region live here, and the shell list with them
   under BOTH, because the set spans them. a derived per-copy list answers a
   question neither checker asks.
 
-  SHELLS IS THE LIST FOR THIS FILE'S TWO CALLERS AND NOT FOR THE SUITE.
-  check-publish-artifact.sh carries its own `SHELLS=(zsh bash)` and the same
-  missing-shell-is-not-a-skip rule, being shell and unable to import this.
-  nothing compares the two, so adding a shell, dropping one, or changing how
-  an absent one is reported moves in both places with the suite green either
-  way.
+  SHELLS IS THE LIST FOR THE SUITE, which it was not at first. it began as
+  the list for this file's two python callers, while check-publish-artifact.sh
+  wrote the roster down a second time and carried the same
+  missing-shell-is-not-a-skip rule, down to a shared closing clause - being
+  shell and unable to import this. nothing compared the two, so adding a
+  shell, dropping one, or changing how an absent one is reported moved in both
+  places with the suite green either way.
 
-  that duplication is avoidable and is not avoided, which is worth stating
-  plainly rather than excusing: the same file reaches profile_discovery.py by
-  SHELLING OUT to it - `profile_discovery.py discover scripts` - precisely so
-  it carries no copy of those guards, and it did not take that route for the
-  shell list. so the route exists, in that file, for the neighbouring fact.
-  closing it is a change to that checker rather than to this one, which is
-  why this is a note and not a fix.
+  what closed it was already in that file, for the neighbouring fact: it
+  reaches profile_discovery.py by SHELLING OUT to it -
+  `profile_discovery.py discover scripts` - precisely so it carries no copy of
+  those guards, and it had simply not taken that route for the shell list. so
+  the fix is a subcommand here and the same read there, rather than two copies
+  held in step by a comment, which is one copy and a comment.
+
+  ONLY THE LIST IS SHARED, AND THE CONSEQUENCE CLAUSE IS STILL THE CALLER'S.
+  that is the distinction one function down, reaching the third caller
+  unchanged: the python callers splice theirs into resolve_shells()'s wording,
+  and the shell checker writes its own, naming the fused --folder argument its
+  arm exists to catch. a shared list is one fact with one owner; a shared
+  sentence would be three checkers claiming to assert the same thing.
 
   check-worktree-rcs.py's REGIONS stays the owner of WHICH regions exist and
   what rule each carries - another is still one more entry there - and its
@@ -173,7 +188,7 @@ why it is declared in run-all.sh HELPERS
   the one hole that file documents about itself and says nothing can infer. so
   a bare invocation of this file prints what it discovers and exits 1, naming
   itself a helper: forgetting the declaration is loud rather than silent.
-  `rules` and `list` are the read-only forms and exit 0.
+  `rules`, `list` and `shells` are the read-only forms and exit 0.
 
   check-rc-discovery.py is what pins the behaviour above, on
   check-profile-discovery.py's precedent and for its reason: two checkers trust
@@ -271,6 +286,9 @@ def report():
 def main(argv):
     if len(argv) > 1 and argv[1] == 'rules':
         print(RULES, end='')
+        return 0
+    if len(argv) > 1 and argv[1] == 'shells':
+        print('\n'.join(SHELLS))
         return 0
     if len(argv) > 1 and argv[1] == 'list':
         report()
