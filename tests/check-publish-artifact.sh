@@ -6,10 +6,19 @@ discover_profiles() {
   python3 "$REPO/tests/profile_discovery.py" discover scripts
 }
 
+discover_shells() {
+  python3 "$REPO/tests/rc_discovery.py" shells
+}
+
 PROFILES=()
 while IFS= read -r line; do
   PROFILES+=("$line")
 done < <(discover_profiles)
+
+SHELLS=()
+while IFS= read -r line; do
+  SHELLS+=("$line")
+done < <(discover_shells)
 
 if [[ "${1:-}" == "rules" ]]; then
   cat <<'RULES'
@@ -83,8 +92,9 @@ looks for the real hook. A call site that forgets to stub NOTIFY_HOOK marks the 
 developer's own session, and the next turn end then claims a plan is waiting for approval —
 so the omission has to fail the suite rather than be made harmless.
 
-The two shells are resolved once, before the profile loop, and a shell missing from PATH is a
-failure rather than a skip. That arm pins the remote argv identical under both shells, and it is
+The shell roster comes from `rc_discovery.py shells` rather than from a copy written down here.
+The shells are resolved once, before the profile loop, and one missing from PATH is a failure
+rather than a skip. That arm pins the remote argv identical under both shells, and it is
 not incidental: the `${FOLDER:+--folder "$FOLDER"}` form this seam replaced yields two arguments
 under bash and one under zsh, which shipped --folder as a single fused argument and made every
 publish fail on the shell these commands actually run in. The script resolves the folder itself
@@ -101,18 +111,42 @@ bash 3.2 -- still /bin/bash on macOS -- turns into an `unbound variable` abort u
 That is an exit for the wrong reason stacked on top of the two failures already named, and the
 reason this guard is not the redundant restatement of them that it looks like.
 
+An EMPTY LIST FROM THE HELPER is a different failure and carries its own message, because the one
+above would be false for it. It means the roster is unreachable -- rc_discovery.py missing, renamed
+or raising on import -- so this checker cannot say which shells it owes an assertion under, rather
+than knowing and being unable to reach them. Reporting both through one message would name a cause
+that is not the cause. Same precedent as the zero-profiles check, for the same reason.
+
+Its cause is stated that narrowly because the obvious one is the wrong one, measured rather than
+assumed. A python3 that cannot run empties BOTH lists, and the zero-profiles guard above fires
+first, so this guard never sees that case at all. And a helper printing something OTHER than the
+roster -- one comma-joined line, or the usage text a bare invocation prints -- is not an empty list:
+it fills the array with names no shell answers to, and reports as those names not being on PATH.
+That case is left to check-rc-discovery.py, which pins this subcommand's output and names the real
+cause in the same suite run. Validating shell names here would be this file deciding what a shell
+is called, which is the roster it just stopped keeping.
+
 The profile list is derived, not written down: every real directory under profiles/ that
 ships its own .claude/scripts, which is where the script under test lives. A hardcoded
 roster keeps passing when a fourth profile arrives and silently stops covering it. Zero
 discovered profiles is an error, and the discovered count and names go in the ok line.
 
-This checker is shell and cannot import the Python helper, so it SHELLS OUT to it —
-`profile_discovery.py discover scripts` — rather than carrying its own copy of the guards.
-It did carry one, and it drifted the first time a link guard was added to the helper and
-not here: the two then disagreed about which profiles were real, which is the whole defect
-discovery was meant to remove, reintroduced one layer down. Two copies held together by a
-comment is one copy and a comment, so there is one copy. A python3 that cannot run leaves
-the list empty, which the zero-profiles check below turns into a loud failure.
+This checker is shell and cannot import the Python helpers, so it SHELLS OUT to them —
+`profile_discovery.py discover scripts` for the profiles and `rc_discovery.py shells` for the
+shell roster — rather than carrying its own copy of either. It did carry a profile copy, and it
+drifted the first time a link guard was added to the helper and not here: the two then disagreed
+about which profiles were real, which is the whole defect discovery was meant to remove,
+reintroduced one layer down. Two copies held together by a comment is one copy and a comment, so
+there is one copy. A python3 that cannot run leaves either list empty, which the zero-profiles and
+zero-shells checks below turn into loud failures.
+
+The shell roster took that route second, and the route was already here when it did. It was
+written down in this file as well as in rc_discovery.py, with the same missing-shell-is-not-a-skip
+rule down to a shared closing clause, and nothing compared the two -- so adding a shell, dropping
+one, or changing how an absent one is reported moved in both places with the suite green either
+way. Only the LIST is shared: every failure message here is this checker's own, because what a
+missing shell costs is the fused --folder argument this arm exists to catch, which is a fact about
+this file rather than about the roster.
 RULES
   exit 0
 fi
@@ -156,7 +190,14 @@ if [ "${#PROFILES[@]}" -eq 0 ]; then
   exit 1
 fi
 
-SHELLS=(zsh bash)
+if [ "${#SHELLS[@]}" -eq 0 ]; then
+  printf '  fail — rc_discovery.py shells printed no shell list, so this checker cannot say\n' >&2
+  printf '         which shells it owes an assertion under. that is not the same as neither\n' >&2
+  printf '         being on PATH, reported below: the roster itself is unreachable - the\n' >&2
+  printf '         helper missing, renamed, or raising on import\n' >&2
+  exit 1
+fi
+
 SHELLS_PRESENT=()
 for shell in "${SHELLS[@]}"; do
   if command -v "$shell" >/dev/null 2>&1; then
