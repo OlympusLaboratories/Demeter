@@ -533,8 +533,10 @@ def cmd_create_pr(token, args):
     if title.startswith('Draft: '):
         payload['title'] = title[len('Draft: '):]
         payload['draft'] = True
+    body = ''
     if len(args) > 5 and args[5]:
-        payload['body'] = _read_body(args[5])
+        body = _read_body(args[5])
+        payload['body'] = body
     pr = api_post(token, f'/repos/{owner}/{repo}/pulls', payload)
     emit({
         'number': pr.get('number'),
@@ -543,6 +545,7 @@ def cmd_create_pr(token, args):
         'draft': pr.get('draft', False),
         'head': pr.get('head', {}).get('ref', ''),
         'base': pr.get('base', {}).get('ref', ''),
+        'body_len': len(body),
     })
 
 
@@ -551,13 +554,14 @@ def cmd_update_pr_description(token, args):
         sys.exit('Usage: github_api.py update-pr-description <owner> <repo> <pr_number> <body_file>\n'
                  '       body_file is a path, or "-" for stdin.')
     owner, repo, number = args[0], args[1], args[2]
+    body = _read_body(args[3])
     pr = api_post(token, f'/repos/{owner}/{repo}/pulls/{number}',
-                  {'body': _read_body(args[3])}, method='PATCH')
+                  {'body': body}, method='PATCH')
     emit({
         'number': pr.get('number'),
         'html_url': pr.get('html_url', ''),
         'title': pr.get('title', ''),
-        'body_len': len(pr.get('body') or ''),
+        'body_len': len(body),
     })
 
 

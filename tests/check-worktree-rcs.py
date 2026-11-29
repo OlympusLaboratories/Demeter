@@ -29,6 +29,21 @@ NON_PORTABLE = (
 
 PARSE_CONSEQUENCE = 'no region below was parsed under it'
 
+STATED_RULES = (
+    (('portable', 'bash', 'zsh'),
+     'that every copy stays portable across bash and zsh',
+     '`bash -n` and `zsh -n` over every extracted region, plus the '
+     'NON_PORTABLE denylist'),
+    (('path', 'shadow'),
+     'that a local named `path` shadows $PATH under zsh',
+     'the DECLARATION/SHADOWED scan in portable_across_bash_and_zsh'),
+)
+
+OUTCOMES = (
+    ('git checkout', 'hands the name to git checkout'),
+    ('cd ', 'changes directory to the worktree holding it'),
+)
+
 
 def fetches_before_pulling(text):
     fetch = text.find('git fetch')
@@ -92,14 +107,59 @@ def portable_across_bash_and_zsh(text):
     return problems
 
 
+def commented(text):
+    return [line.strip().lower() for line in text.split('\n')
+            if line.strip().startswith('#')]
+
+
+def states_the_portability_rule(text):
+    problems = []
+    comments = commented(text)
+    for tokens, what, enforced_by in STATED_RULES:
+        if any(all(token in comment for token in tokens)
+               for comment in comments):
+            continue
+        problems.append(
+            f'carries no comment stating {what}. this region holds the only '
+            f'statement of a rule this checker enforces - {enforced_by} - so '
+            f'deleting the sentence leaves the rule checked and its reason '
+            f'gone. byte-identity cannot see that, because every copy loses '
+            f'it together')
+    return problems
+
+
+def documents_every_outcome(text):
+    comments = commented(text)
+    body = '\n'.join(line for line in text.split('\n')
+                     if not line.strip().startswith('#')).lower()
+    performed = [(needle, what) for needle, what in OUTCOMES if needle in body]
+    if not performed:
+        return [f'holds no code performing any of '
+                f'{[needle for needle, _ in OUTCOMES]}, so this rule would '
+                f'pass having compared the contract against nothing. the '
+                f'region is meant to carry go() as well as its contract']
+    problems = []
+    for needle, what in performed:
+        if any(needle in comment for comment in comments):
+            continue
+        problems.append(
+            f'performs {needle!r} ({what}) and no comment in the region says '
+            f'so. the contract above go() is the four-case list a reader uses '
+            f'to understand it, and an outcome the function has but the '
+            f'contract does not name is a case the reader will not expect')
+    return problems
+
+
 REGIONS = (
-    ('the helper span',) + HELPER_SPAN + ((portable_across_bash_and_zsh,),),
     ('the `alias update=` line', 'alias update=', None,
      (fetches_before_pulling,)),
+    ('the worktree preamble', 'alias f=', ': "${WT_ROOT:=',
+     (states_the_portability_rule,)),
     ('the WT_ROOT/WT_STALE_DAYS defaults', ': "${WT_ROOT:=',
      ': "${WT_STALE_DAYS:=', (stays_overridable,)),
-    ('the `go()` function', 'go() {', '}',
-     (portable_across_bash_and_zsh,)),
+    ('the helper span',) + HELPER_SPAN + ((portable_across_bash_and_zsh,),),
+    ('the `go()` contract and function', 'alias wtc=', '}',
+     (portable_across_bash_and_zsh, documents_every_outcome)),
 )
 
 STAGES = (
@@ -144,7 +204,7 @@ what it checks:
                                             operation asked for
     the alias is byte-identical everywhere  nothing else in the repo compares
                                             the copies
-    four named regions are byte-identical   each located by its own anchors,
+    five named regions are byte-identical   each located by its own anchors,
                                             and each reported under its own
                                             name so a divergence says where
     each region keeps its own property      the rule below. identity catches a
@@ -159,31 +219,45 @@ what it checks:
                                             on PATH is a failure rather than a
                                             skip
 
-  the regions, in the order they are reported, and the rule each one carries:
+  the regions, in file order - which is the order they are reported - and the
+  rule each one carries:
 
-    the helper span                 `_wt_in_repo() {` through
-                                    `alias wtc='wtclean'`, the block holding
-                                    wt, wtl and wtclean.
-                                    rule: portable across bash and zsh
     the `alias update=` line        one line. the pull chain freshen calls,
                                     and the stage whose refusal was the defect
                                     this checker was first written against.
                                     rule: it fetches before it pulls
+    the worktree preamble           `alias f=` through `: "${WT_ROOT:=` - the
+                                    f and gol aliases, the section header, and
+                                    the statement of the portability rule the
+                                    helper span and go() are held to.
+                                    rule: that statement survives, both halves
     the WT defaults                 `: "${WT_ROOT:=` through
                                     `: "${WT_STALE_DAYS:=` - where wt creates
                                     worktrees, and when wtclean calls one
                                     stale.
                                     rule: both stay `: "${NAME:=value}"`
                                     defaults the environment can override
-    the `go()` function             `go() {` through a column-0 `}` - the
-                                    checkout that treats worktrees as
-                                    branches.
+    the helper span                 `_wt_in_repo() {` through
+                                    `alias wtc='wtclean'`, the block holding
+                                    wt, wtl and wtclean.
                                     rule: portable across bash and zsh
+    the `go()` contract and         `alias wtc=` through a column-0 `}` - the
+    function                        four-case contract and the checkout that
+                                    treats worktrees as branches.
+                                    rules: portable across bash and zsh, and
+                                    the contract names every outcome the body
+                                    performs
 
   the parse check is not in that table, because it is carried by every region
   rather than declared per region. a list of which regions get it is one more
-  thing a fifth region can be left off, which is the defect three sections of
+  thing a sixth region can be left off, which is the defect three sections of
   this file are already about.
+
+  adjacent regions share a boundary line on purpose - the preamble closes on
+  the WT defaults' opener, and the go() region opens on the helper span's
+  closer - so that line is asserted twice and a divergence there reports under
+  two region names. that is the price of anchoring on code at both ends, and
+  what it buys is that a gap between two adjacent regions is unrepresentable.
 
   it reports how many profiles were searched, how many copies it found, each
   region's size, and the shells every extracted region was parsed under. fewer
@@ -256,13 +330,29 @@ why the separators are asserted and not the whole alias
   is what covers an edit landing in three of four; these three cover all four
   losing the fallback together.
 
-why four named regions and not one wide span
+why five named regions and not one wide span
 
   the block was pinned in two pieces, so three regions sat outside it,
   identical in every copy and compared by nothing: the pull chain the alias
   calls, the two WT defaults, and go(). an edit landing in three of four copies
   passed every check in the repo, and so did one applied identically to all
   four - the case check-transform.py structurally cannot see.
+
+  pinning those four still left a window between and around them covered by
+  nothing, and drift had already happened inside it. measured over the window
+  from the first anchor to the end of go(): 13 non-blank lines per copy fell
+  outside every region, 12 net of the `alias freshen=` line, which the
+  byte-identity and stage assertions above cover without a REGIONS entry of its
+  own. one of those 12 had diverged 2-of-4 - the Go comment above `alias gol=`,
+  reading `# Go (alias 'go' ...)` in two copies and `# Go the language ...` in
+  the other two - with nothing in the repo able to notice. it was reconciled in
+  the same change that added the region, because the region fails on the
+  divergence otherwise.
+
+  the preamble and the go() contract are the two regions that closed it, and
+  the 12 lines are now covered by both of them together. only `alias freshen=`
+  remains outside a REGIONS entry, which is the line this file already asserts
+  by name four other ways.
 
   extending the one span to cover them all would be cheaper and is wrong twice.
   it reports `3 different helper spans` and says nothing about which region
@@ -300,6 +390,35 @@ why identity alone was not enough
                                      the rest are zsh. shell/AGENTS.md recorded
                                      that rule for the span and nothing
                                      enforced it anywhere, go() included
+    the stated rule survives         the preamble carries the only statement of
+                                     the portability rule above - the sentence
+                                     naming bash and zsh, and the note that a
+                                     local named `path` shadows $PATH. the rule
+                                     was checked and its own statement was not,
+                                     so all four copies could lose the sentence
+                                     with every checker green. a gate whose
+                                     stated reason is gone is worse than one
+                                     with no reason written down
+    the contract names what go does  every outcome the body performs has to
+                                     appear in a comment in the region. the set
+                                     is DERIVED from the body rather than
+                                     listed: the body runs `git checkout` and
+                                     `cd`, so the contract has to name both,
+                                     and a body that stops doing one stops
+                                     owing it
+
+  the matching for both new rules is on tokens rather than on the sentence, so
+  a reword passes and only a deletion fails. that is the same line the freshen
+  separators drew - guard the region without forbidding edits to it.
+
+  documents_every_outcome is narrow and says so: deleting two of the four case
+  lines while leaving one `git checkout` line and one `cd` line standing
+  passes. so does a one-line contract naming both. that is the character of
+  fetches_before_pulling too, which pins an ordering rather than the whole
+  chain, and byte-identity is what covers the same deletion landing in one
+  copy. its one widening is a zero case - a region holding no code performing
+  any known outcome is a failure rather than a rule that compared the contract
+  against nothing.
 
   a value is not a property. changing WT_ROOT or WT_STALE_DAYS identically in
   every copy passes, because that is a configuration edit rather than drift -
@@ -397,6 +516,39 @@ why the regions are fed on stdin
   both shells accept `-n` with the script on stdin, so no temporary file is
   written and no path appears in the failure message. the message carries the
   shell's own first stderr line instead, which is the part that says where.
+
+why no anchor here is a comment, when two of the regions are mostly comment
+
+  the two regions that closed the window are a block of comments each, so the
+  obvious anchors are the comments themselves - and that collides head-on with
+  the rule above that an identical cosmetic edit must still pass. a reworded
+  comment moves a comment anchor, span() then reports the region unlocatable,
+  and the checker fails on a repository whose prose is entirely correct. the
+  other horn is to anchor on the nearest code line and let the comment above it
+  stay uncovered, which for go()'s contract means leaving the contract unpinned
+  - the thing the region was for.
+
+  neither horn is taken, because span() takes TWO anchors and the uncovered
+  text sits in exactly two contiguous blocks, each bounded by code lines that
+  were already anchors here. `alias f=` through `: "${WT_ROOT:=` brackets the
+  first; `alias wtc=` through a column-0 `}` brackets the second. so the
+  section header, the portability sentence, the `path` note and the four-case
+  contract are all covered with no comment anchor anywhere, and rewording any
+  of them still passes.
+
+  that is also why the go() region opens at `alias wtc=` rather than at the
+  contract's first line, and why it swallowed what used to be a separate
+  `go() {` region. a region ending AT `go() {` is unbuildable, in either
+  anchoring style: it is an unterminated function, and the parse check is
+  carried by every region, so `bash -n` answers `syntax error: unexpected end
+  of file` and `zsh -n` answers `parse error near '\\n'`. measured on the real
+  text rather than predicted. the contract therefore has to travel with the
+  function it describes, which is the better pairing anyway - the rule that
+  guards it reads the body.
+
+  one-line regions on `alias f=` and `alias gol=` were the cheaper shape and
+  cover the wrong thing: they pin the two alias lines and leave every comment
+  between them uncovered, which is the whole of what was missing.
 
 why an anchor is a raw prefix
 
