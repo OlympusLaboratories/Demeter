@@ -105,6 +105,17 @@ what it checks, and what each one is written against:
   ended a slice early once already, and this slice's churn fence carries awk
   comments
 
+  THE MASK IS COMPUTED ONCE, BEFORE BOTH ANCHOR SEARCHES, and that is the
+  repair rather than a precaution. check-swarm-opt-in-rule.py and two siblings
+  shipped the mask computed one line BELOW the start search, so it guarded the
+  terminator and not the anchor: a fenced block quoting an anchor counted as a
+  second anchor and failed a repository whose prose was entirely correct. this
+  file takes check-review-code-git-shape.py's shape instead - the caller
+  computes the mask and both helpers receive it - so the defect is not
+  reachable here. it is the SIXTH copy of these helpers in tests/, and the
+  durable answer is one slice_at in a shared module, which is owed its own
+  ticket and is not this checker's to do
+
   prose claims are matched over text with blockquote markers stripped and
   whitespace collapsed. the note IS a blockquote and the refusal message wraps
   across a line break in the shipped file, so a one-line pin that left '>' in
