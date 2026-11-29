@@ -1530,11 +1530,20 @@ what it guarantees, and what each one is written against:
   half, and the distinction matters to whoever adds a derived blocker next.
   that tuple FILTERS the ids observed() emits, and observed() emits no claim
   fact at all, so either omission on its own already leaves a recorded blocker
-  intact - measured by breaking each separately. a regression therefore needs
-  BOTH, a derived claim fact and the id listed as observable, which is exactly
-  the shape a derived conflict blocker on merge would take. so the test
-  asserts the surviving blocker rather than either omission, there being no
-  behaviour that distinguishes them
+  intact - measured by breaking each separately.
+
+  there is a THIRD guard in front of both of them, and it is not this item's:
+  would_clobber_named_blocker refuses to write BLOCKER_NONE over a blocker
+  whose blocker_from is not reconcile's own, and apply_ticks leaves that field
+  empty on a hand tick. so for the no-op blocker specifically, a hand-recorded
+  claim survives even with both omissions above broken - measured. what is
+  still caught by breaking them is a derived claim fact whose blocker NAMES a
+  condition, which is the shape a derived conflict blocker on merge would
+  take, and that is the mutation the test pins. the general protection for a
+  hand-written blocker belongs to would_clobber_named_blocker and is tested
+  with it; what these two omissions buy this item is that reconcile has no
+  claim fact to write at all, which is the stronger property and the one that
+  does not depend on a blocker string
 
   claim is seeded only alongside merge for apply's reason: --merge false holds
   the apply as well as the merge, so such a run takes no claim, and an item it

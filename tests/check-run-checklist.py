@@ -57,14 +57,21 @@ run-checklist.py, checked over every profile copy:
                                               standing() to read it was the rejected fix
   reconcile with the forge gates clear        leaves a manually recorded claim blocker
                                               alone, and the pass really did read them
-                                              clear. the protection is a CONJUNCTION -
-                                              observed() emits no claim fact AND claim is
-                                              absent from OBSERVABLE, which is a filter
-                                              over the ids observed() emits - so this
-                                              asserts the behaviour rather than either
-                                              half. measured: breaking one half alone
-                                              leaves the blocker intact and there is
-                                              nothing to catch, breaking both is caught
+                                              clear. claim is absent from OBSERVABLE and
+                                              observed() emits no claim fact, and either
+                                              alone already leaves the blocker intact -
+                                              that tuple only FILTERS the ids observed()
+                                              emits - so this asserts the behaviour and
+                                              not either omission. a THIRD guard sits in
+                                              front of both and is not this item's:
+                                              would_clobber_named_blocker keeps
+                                              BLOCKER_NONE off a blocker reconcile does
+                                              not own, so for that string a hand tick
+                                              survives both omissions being broken.
+                                              measured. what breaking them does still
+                                              catch is a derived claim fact whose blocker
+                                              NAMES a condition, the shape a derived
+                                              conflict blocker on merge would take
   template --branch-mode default              no change request, no merge, no ledger item
   template --request-name                     this machine's word reaches every item
   tick <id>=<state>                           rewrites the items file in place
@@ -1001,9 +1008,15 @@ def check_claim(suite, tag, script, work):
     and observed() emits no claim fact, so each omission alone is sufficient and
     neither is separately visible. What is asserted instead is the behaviour the
     two of them buy - a reconcile pass that finds the forge gates clear leaves
-    the recorded blocker alone - which catches a regression that adds a derived
-    claim fact AND lists the item as observable, the shape a conflict blocker on
-    merge would take.
+    the recorded blocker alone.
+
+    Be precise about what that catches, because would_clobber_named_blocker is a
+    third guard in front of both omissions and belongs to no item in particular:
+    it keeps BLOCKER_NONE off a blocker reconcile does not own, and a hand tick
+    leaves blocker_from empty, so for that one string the blocker survives both
+    omissions being broken. Measured. The regression this assertion does catch
+    is a derived claim fact whose blocker NAMES a condition, which is the shape
+    a derived conflict blocker on merge would take.
     """
     seeded = run(script, "template", "--branch", "b", "--merge", "--claim")
     path = write(os.path.join(work, "claim.json"), seeded.stdout)
