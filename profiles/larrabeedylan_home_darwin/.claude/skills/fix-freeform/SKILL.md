@@ -55,7 +55,7 @@ Seed it from the values Step 0 just resolved, so the page cannot list an obligat
 ~/.claude/scripts/run-checklist.py publish <items>.json
 ```
 
-Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. `publish` prints `url=`, `hash=` and `page=`.
+Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**, which it does in the same `skill-env.sh check` output Step 0 just read. That value means this machine serializes merges with a forge label rather than the forge doing it, so the run has a claim to take and owes it an item — the one item it can hold in flight while it waits behind another run's hold, which is otherwise unsayable and leaves the page alarming on a run that is behaving correctly. An empty value means the forge serializes merges itself: there is no claim, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
 
 **Record the url and the hash beside the seven flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
 
