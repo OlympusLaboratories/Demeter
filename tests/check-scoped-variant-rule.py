@@ -31,6 +31,8 @@ NOT_SKIPPING = re.compile(
     r'never\s+permission\s+to\s+skip\s+a\s+swarm', re.I)
 NOT_A_JUDGMENT_CALL = re.compile(
     r'not\s+a\s+judgment\s+call\s+to\s+re-make', re.I)
+COST_BUILD_NAMED = re.compile(r'Claude\s+Code\s+\d+\.\d+\.\d+')
+COST_CAN_BE_ZERO = re.compile(r'registered\s+none', re.I)
 
 ANTI_SKIP_CLAUSE = re.compile(
     r'not\s+permission\s+to\s+skip\s+one', re.I)
@@ -137,6 +139,35 @@ why the global section asserts the mechanism and not just the verdict
   the resolution is pinned as a sentence rather than a word -- "one panel, on
   the unscoped skill" -- because "one" and "panel" each appear elsewhere in
   that section and neither could carry the assertion alone.
+
+why the cost reason is pinned too, and what changed
+
+  the cost reason was the one of the three bullets pinned by nothing. that was
+  tolerable while it carried two numbers, a wrong count being a stale fact
+  rather than a reason to obey the reminder.
+
+  it stopped being tolerable when the count became build-dependent. a later
+  session drove both worktree arms on a named Claude Code build -- the out-of-
+  repo one FIRST, so it held the only un-cached entry of a fresh session, and
+  the in-repo one second where the cache works against it -- and registered
+  none in either. the in-repo arm is the arm known to reproduce, so that is
+  the second void A/B on this question and location is still not shown to be
+  the trigger. what it does establish is that the bill can be zero, which is
+  why the move that would have removed it stays declined.
+
+  so the bullet now carries the build and the zero reading, and both halves
+  are asserted. the build is matched on version SHAPE rather than on a
+  version, so re-measuring on a newer build is an ordinary edit rather than a
+  checker change. the zero reading is asserted because it is the half a reader
+  deletes to tidy the section, and deleting it is worse than leaving the
+  section alone: a run that sees no listing is then holding counts it cannot
+  reconcile and a rule it concludes is obsolete, which is how the rule gets
+  removed on the build where the behaviour comes back.
+
+  the rule itself is unchanged in force, and that is the point of recording a
+  zero rather than softening anything. it is inert while nothing registers and
+  correct the moment anything does, so the measurement retired the cost and
+  never the rule.
 
 every section needs one assertion over an INSTRUCTION, not only reasoning
 
@@ -302,6 +333,15 @@ def check_global(problems, profile):
         (NOT_A_JUDGMENT_CALL,
          'does not say this is not a judgment call to re-make per reminder. a '
          'rule re-argued on every skill call is the state this replaced'),
+        (COST_BUILD_NAMED,
+         'names no Claude Code build for the variant counts, so seventy and '
+         'twenty-four read as a standing property of this repo rather than '
+         'as what one build was measured to offer'),
+        (COST_CAN_BE_ZERO,
+         'does not record that a later build registered none of the '
+         'variants. that is the half a reader deletes to tidy the section, '
+         'and deleting it leaves a run that sees no listing holding counts '
+         'it cannot reconcile and a rule it concludes is obsolete'),
     ))
     return True
 
