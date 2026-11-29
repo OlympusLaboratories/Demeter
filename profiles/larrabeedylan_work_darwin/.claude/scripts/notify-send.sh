@@ -133,6 +133,13 @@ def push_text(envelope):
     return "%s%s" % (headline(envelope), " — " + body if body else "")
 
 
+def with_mention(text, mention):
+    if not mention:
+        return text
+    at = "<@%s>" % mention
+    return "%s %s" % (text, at) if text else at
+
+
 def blocks_for(envelope, mention=""):
     blocks = []
     body = (envelope.get("body") or "").strip()[:2900]
@@ -143,9 +150,7 @@ def blocks_for(envelope, mention=""):
             "type": "context",
             "elements": [{"type": "mrkdwn", "text": headline(envelope)}],
         })
-    lead = "<@%s>" % mention if mention else ""
-    if lead:
-        body = "%s %s" % (lead, body) if body else lead
+    body = with_mention(body, mention)
     if body:
         blocks.append({
             "type": "section",
@@ -158,8 +163,7 @@ def send(envelope):
     token, channel, webhook, mention, levels = config()
     text = push_text(envelope)
     at = mention if mention and envelope.get("level") in levels else ""
-    if at:
-        text = "<@%s> %s" % (at, text)
+    text = with_mention(text, at)
     blocks = blocks_for(envelope, at)
     if token:
         target = resolve(token, channel)
