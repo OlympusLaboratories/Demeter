@@ -170,6 +170,7 @@ verdict_predates_head() {
   local head_at="${1//[^0-9]/}" blocked_at="${2//[^0-9]/}"
   [[ -n "$head_at" && -n "$blocked_at" ]] || return 1
   [[ "${#head_at}" -eq "${#blocked_at}" ]] || return 1
+  [[ "${head_at:0:14}" -gt "$(date -u +%Y%m%d%H%M%S)" ]] && return 1
   [[ "$blocked_at" -lt "$head_at" ]]
 }
 
@@ -222,7 +223,7 @@ poll() {
   esac
   if [[ "$decision" == "CHANGES_REQUESTED" ]] \
      && verdict_predates_head "${head_at:-}" "${blocked_at:-}"; then
-    say_once "REVIEW decision=$decision submitted before this head existed, so no verdict has been given on it — wait for the re-review rather than hunting for a finding to work"
+    say_once "REVIEW decision=$decision carried forward from before this head existed, so no verdict has been submitted against it — read the finding itself rather than the verdict"
   elif [[ "$decision" != "NONE" ]]; then
     say_once "REVIEW decision=$decision"
   fi

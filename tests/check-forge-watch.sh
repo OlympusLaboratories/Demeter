@@ -25,8 +25,19 @@ forge-watch's terminal-state classification
   a branch behind its base is reported, and says so rather than "conflicting"
   MERGEABLE, UNKNOWN and an absent field all report nothing
   a blocking verdict predating the current head is reported stale, naming the
-      consequence -- wait for the re-review -- rather than two SHAs
+      consequence -- no verdict has been submitted against this head -- rather
+      than two SHAs, and pointing at the finding rather than prescribing a wait:
+      the head moves for reasons that are not a fix for the finding, so "wait
+      for the re-review" is an instruction that can be flatly wrong, and it
+      contradicts the unresolved-threads line emitted under it
   one submitted after the head is reported plainly and never called stale
+  a head stamped in the FUTURE is never grounds to call a verdict stale, that
+      stamp being the committer's clock and so the author's to set
+  the QUERY line and the JQ program are read from the script's own source: both
+      selections present, both stamps emitted ahead of the body in the order
+      `read` consumes
+  and where jq is installed the JQ program is driven, pinning the whole
+      eleven-field layout and that `max` takes the NEWEST blocking review
   the two stamps are MEASURED ones: the stale pair is OLY-318's own incident, a
       blocking review submitted 00:59:55 against a head committed 01:03:03, and
       the fresh pair a request still reading CHANGES_REQUESTED on its final head,
@@ -52,15 +63,31 @@ forge-watch's terminal-state classification
       alternative in it is a prefix watch.sh still emits
   a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
 
-What this cannot see. The stub replaces `gh`, so the --jq program never runs -- as
-has always been true of mergeable, reviewDecision and the body. The comparison was
-moved OUT of jq for exactly that reason: a first draft classified stale/fresh in jq
-and this file asserted the word it had itself written into the fixture, so inverting
-the comparison passed. One piece of logic is left in there, `max` over the blocking
-reviews, and `min` is caught by nothing -- a measured no-op on this repository,
-where the only reviewer is the bot and there is never a second blocking review to
-choose between. The README's smoke test against a live request is what covers the
-query, and is how both new selections were established.
+How the query and the jq program are covered, since the stub bypasses both. The
+`gh` stub prints the unit-separated line itself, so a fixture can say nothing about
+where that line came from -- and the first draft of this file proved the point by
+asserting a stale/fresh word it had written into its own fixture, which left
+inverting the comparison passing. Three things cover it now. The comparison lives
+in the shell, so the fixtures drive the real arithmetic. The QUERY line and the JQ
+program are read from the script's own source and pinned: both selections present,
+and the two stamps emitted ahead of the body in the order `read` consumes -- which
+is what catches a selection or a jq entry being deleted, the mutation that
+otherwise restores the pre-fix behaviour in silence. And where `jq` is installed
+the JQ program is EXTRACTED AND DRIVEN against a planted response, asserting the
+whole eleven-field layout and that `max` takes the newest blocking review rather
+than an older one or an approval's stamp.
+
+That last one is skipped where `jq` is absent, which is deliberate and is the one
+place this file reports reduced coverage rather than failing: `jq` is not installed
+on every box that runs this suite, and the whole reason watch.sh shells out to `gh
+api graphql --jq` is that it cannot depend on the binary. The static pins run
+everywhere. What is left uncovered on such a box is the field ORDER and `max`;
+neither can be reached without executing the program, and failing the suite there
+would fire on a correct machine.
+
+What nothing here covers is whether `latestOpinionatedReviews` is the right
+connection to read -- that is a question about GitHub rather than about this code,
+and the README's smoke test against a live request is what settled it.
 
 Also measured and recorded rather than asserted: dropping the emptiness guard on
 the review stamp alone is behaviour-preserving, because an empty stamp has zero
@@ -246,7 +273,9 @@ PR_BLOCK_PRECISION=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\03
 PR_APPROVED_STALE=$'PR\037OPEN\037false\037APPROVED\0370\037abc1234\037MERGEABLE\037CLEAN\037'"$STALE_HEAD"$'\037'"$STALE_REVIEW"
 PR_WITH_BODY=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037MERGEABLE\037CLEAN\037\037\037bGVkZ2VyIGhlcmU='
 
-STALE_LINE="submitted before this head existed"
+PR_BLOCK_FUTURE_HEAD=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\0372099-01-01T00:00:00Z\037'"$STALE_REVIEW"
+
+STALE_LINE="carried forward from before this head existed"
 
 echo "forge-watch terminal-state classification"
 echo
@@ -357,7 +386,10 @@ out="$(run "$PR_BLOCK_STALE" 2)"
 check "a blocking verdict predating the head is reported stale" "$out" \
   "REVIEW decision=CHANGES_REQUESTED $STALE_LINE"
 check "and the line names the consequence rather than two SHAs" "$out" \
-  "wait for the re-review rather than hunting for a finding to work"
+  "no verdict has been submitted against it"
+check "and points at the finding rather than prescribing a wait" "$out" \
+  "read the finding itself rather than the verdict"
+refute "it never prescribes an unconditional wait" "$out" "wait for the re-review"
 refute "a stale verdict is not terminal" "$out" "TERMINAL stale"
 check "a stale verdict keeps the watch open to its poll budget" "$out" \
   "poll budget reached after 2 poll(s)"
@@ -378,7 +410,13 @@ check "no blocking review behind the verdict still reports it" "$out" \
 refute "and claims no staleness, the question not having been askable" "$out" "$STALE_LINE"
 
 out="$(run "$PR_BLOCK_NO_HEAD" 2)"
-refute "nor does a missing head date" "$out" "$STALE_LINE"
+check "a missing head date still reports the verdict" "$out" "REVIEW decision=CHANGES_REQUESTED"
+refute "nor does a missing head date claim staleness" "$out" "$STALE_LINE"
+
+out="$(run "$PR_BLOCK_FUTURE_HEAD" 2)"
+check "a future-dated head still reports the verdict" "$out" "REVIEW decision=CHANGES_REQUESTED"
+refute "a head stamped in the future is never grounds to call a verdict stale" \
+  "$out" "$STALE_LINE"
 
 out="$(run "$PR_BLOCK_NO_AGE" 2)"
 check "both fields absent still reports the verdict" "$out" "REVIEW decision=CHANGES_REQUESTED"
@@ -546,6 +584,46 @@ check "a failing sync does not kill the watch" "$out" "poll budget reached after
 [[ "$(grep -c 'CHECKLIST ERROR' <<<"$out")" == "1" ]] \
   && { printf '  ok   — a repeated sync error is said once\n'; PASS=$((PASS + 1)); } \
   || { printf '  fail — a repeated sync error is said once\n'; FAIL=$((FAIL + 1)); }
+
+QSRC="$(sed -n "/^QUERY='/p" "$WATCH")"
+check "the query asks for the head commit's own date" "$QSRC" "committedDate"
+check "and for the newest opinionated reviews" "$QSRC" "latestOpinionatedReviews"
+check "with the stamp that does not move" "$QSRC" "submittedAt"
+
+JSRC="$(sed -n "/^JQ='/,/'$/p" "$WATCH")"
+JORDER="$(grep -oE 'committedDate|submittedAt|@base64' <<<"$JSRC" | tr '\n' ' ')"
+[[ "$JORDER" == "committedDate submittedAt @base64 " ]] \
+  && { printf '  ok   — the jq program emits the two stamps ahead of the body\n'
+       PASS=$((PASS + 1)); } \
+  || { printf '  fail — the jq program emits the two stamps ahead of the body\n'
+       printf '         got:    %s\n' "$JORDER"; FAIL=$((FAIL + 1)); }
+
+RORDER="$(grep -A1 'IFS=\$.\\037. read -r _ state' "$WATCH" | tr -s ' ' | tr '\n' ' ')"
+check "and read consumes them in that same order" "$RORDER" "head_at blocked_at body64"
+
+if command -v jq >/dev/null 2>&1; then
+  cat >"$STUB_DIR/response.json" <<'RESP'
+{"data":{"repository":{"pullRequest":{
+  "state":"OPEN","merged":false,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED",
+  "reviewDecision":"CHANGES_REQUESTED","body":"ledger here",
+  "latestOpinionatedReviews":{"nodes":[
+    {"state":"CHANGES_REQUESTED","submittedAt":"2026-11-29T00:59:55Z"},
+    {"state":"CHANGES_REQUESTED","submittedAt":"2026-11-29T01:20:00Z"},
+    {"state":"APPROVED","submittedAt":"2026-11-29T09:00:00Z"}]},
+  "reviewThreads":{"nodes":[{"isResolved":false}]},
+  "commits":{"nodes":[{"commit":{
+    "oid":"abc1234def","committedDate":"2026-11-29T01:03:03Z",
+    "statusCheckRollup":null}}]}}}}}
+RESP
+  printf '%s' "${JSRC#JQ=\'}" | sed "s/'\$//" > "$STUB_DIR/prog.jq"
+  JOUT="$(jq -r -f "$STUB_DIR/prog.jq" "$STUB_DIR/response.json" | head -1 | tr '\037' '|')"
+  check "the jq program lays the line out exactly as the fixtures do" "$JOUT" \
+    "PR|OPEN|false|CHANGES_REQUESTED|1|abc1234|MERGEABLE|BLOCKED|2026-11-29T01:03:03Z|2026-11-29T01:20:00Z|bGVkZ2VyIGhlcmU="
+  refute "and never picks an older blocking review than the newest" "$JOUT" "00:59:55"
+  refute "nor an approval's stamp" "$JOUT" "09:00:00"
+else
+  printf '  --   jq is absent, so the extracted program was not driven; the static pins above stand alone\n'
+fi
 
 README="$REPO/tools/forge-watch/README.md"
 FILTER="$(grep -o 'grep -E --line-buffered "[^"]*"' "$README" | head -1 \
