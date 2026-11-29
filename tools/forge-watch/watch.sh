@@ -120,7 +120,7 @@ say() {
 
 sync_checklist() {
   [[ -n "$CHECKLIST" ]] || return 0
-  local out body_file=""
+  local out body_file="" can_merge="${9:-}" merge_status="${10:-}"
   if [[ -n "${8:-}" ]]; then
     body_file="$(mktemp)"
     printf '%s' "$8" | base64 -d > "$body_file" 2>/dev/null || : > "$body_file"
@@ -130,6 +130,8 @@ sync_checklist() {
       ${CHECKLIST_REPO:+--repo "$CHECKLIST_REPO"} \
       --state "$1" --merged "$2" --review "$3" --unresolved "$4" \
       --checks-pending "$5" --checks-failed "$6" --checks-total "$7" \
+      ${can_merge:+--mergeable "$can_merge"} \
+      ${merge_status:+--merge-state "$merge_status"} \
       ${body_file:+--body-file "$body_file"} \
       --publish 2>&1)"; then
     [[ -n "$body_file" ]] && rm -f "$body_file"
@@ -223,26 +225,26 @@ poll() {
   done <<<"$raw"
 
   if [[ "$merged" == "true" ]]; then
-    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}"
+    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
     say "TERMINAL merged"
     return 0
   fi
   if [[ "$state" == "CLOSED" ]]; then
-    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}"
+    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
     say "TERMINAL closed without merging"
     return 0
   fi
   if [[ $checks -eq 0 ]]; then
-    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}"
+    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
     say_once "CHECKS none reported yet"
     return 2
   fi
   if [[ $pending -gt 0 ]]; then
-    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}"
+    sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
     say_once "WAITING $pending of $checks check(s) still running"
     return 2
   fi
-  sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}"
+  sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
 
   if [[ ${#failed[@]} -gt 0 ]]; then
     say_once "CHECKS finished with failures: ${failed[*]}"

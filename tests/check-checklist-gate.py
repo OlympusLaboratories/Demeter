@@ -193,6 +193,41 @@ the run checklist gate, checked over every profile copy:
   default is an equivalent mutation and no assertion here can distinguish it.
   what the assertion above pins is the property rather than the line
 
+  a conflict with the base is reported on the item the consequence lands on,
+  and the measurement is what decided which. driven against an open request
+  with zero checks, merge is PENDING and the merge tick carries
+  only_when=in-flight, so a blocker aimed at merge alone reaches the page on no
+  ordinary run - the window a conflict occurs in is exactly the window merge is
+  pending for. promoting merge is not available either: standing() reads any
+  in-flight item as healthy, so a merge promoted at pipeline time would mask a
+  stalled run. so the conflict takes pipeline, whose own blocker is otherwise
+  the line a healthy new push gets, and takes merge as well for the run already
+  at its merge gate
+
+    a conflict with zero checks           names itself on pipeline, displacing
+                                          "the forge has reported no checks yet"
+    a conflict                            leaves merge pending, never promotes it
+    a conflict on an in-flight merge      names itself there too
+    both conflict blockers                are marked as reconcile's, which is what
+                                          lets them clear - the guard above refuses
+                                          the no-op over a blocker reconcile does
+                                          not own, so an unmarked conflict blocker
+                                          would show the conflict and then be
+                                          permanent
+    a resolved conflict                   clears to the no-op, and a conflict after
+                                          that clear pass is reported again
+    a conflict with checks on this head   leaves pipeline's own count alone and
+                                          still blocks the merge
+    BEHIND                                blocks the merge and is never reported as
+                                          a conflict, nor says anything about the
+                                          pipeline
+    UNKNOWN and an absent field           report no conflict at all, UNKNOWN being
+                                          the ordinary first answer after a push
+    a skipped item                        is never revived by a conflict pass
+
+  a conflict is reported and never held. resolving one is an ordinary push, so a
+  refusal on the merge tick would fire on a run doing exactly the right thing
+
 the profile list is derived, not written down
 
   profile_discovery.discover("hooks", "scripts") answers it: every real
@@ -1368,6 +1403,7 @@ def check_reconcile(suite, profile, work):
              get(os.path.join(home, ".claude", "notify-state", "sessions")))
 
     check_blocker_authorship(suite, profile, work, env)
+    check_conflict_blocker(suite, profile, work, env)
 
 
 def authored(items, ident):
@@ -1460,6 +1496,163 @@ def check_blocker_authorship(suite, profile, work, env):
     suite.ok("%s: and an absent blocker_from reads as not reconcile's" % tag,
              states(upgraded)["merge"][1] == "PR 82 holds the merging claim",
              states(upgraded)["merge"])
+
+
+CONFLICT_TEXT = "a conflict with the base"
+BEHIND_TEXT = "the forge refuses the merge while the branch is behind"
+NO_CHECKS_TEXT = "the forge has reported no checks yet"
+
+
+def seeded(profile, work, env, name):
+    items = os.path.join(work, name)
+    made = run_checklist(profile, work, [
+        "template", "--title", "T", "--repo", "R", "--branch", "b",
+        "--branch-mode", "new", "--merge",
+    ], env)
+    with open(items, "w") as handle:
+        handle.write(made.stdout)
+    return items
+
+
+def check_conflict_blocker(suite, profile, work, env):
+    tag = profile
+    items = seeded(profile, work, env, "conflict.json")
+
+    opened = dict(url="https://forge/pr/1", state="OPEN", merged="false",
+                  review="NONE", unresolved=0, checks_failed=0)
+    silent = dict(opened, checks_pending=0, checks_total=0)
+    conflict = dict(silent, mergeable="CONFLICTING", merge_state="DIRTY")
+    conflict_clean_state = dict(silent, mergeable="CONFLICTING", merge_state="BLOCKED")
+    dirty_only = dict(silent, mergeable="MERGEABLE", merge_state="DIRTY")
+    unknown = dict(silent, mergeable="UNKNOWN", merge_state="UNKNOWN")
+    behind = dict(opened, checks_pending=0, checks_total=3, review="APPROVED",
+                  mergeable="MERGEABLE", merge_state="BEHIND")
+    behind_silent = dict(silent, mergeable="MERGEABLE", merge_state="BEHIND")
+    resolved = dict(opened, checks_pending=0, checks_total=3, review="APPROVED",
+                    mergeable="MERGEABLE", merge_state="CLEAN")
+    unknown_clear = dict(opened, checks_pending=0, checks_total=3, review="APPROVED",
+                         mergeable="UNKNOWN", merge_state="UNKNOWN")
+    absent_clear = dict(opened, checks_pending=0, checks_total=3, review="APPROVED")
+
+    first = reconciled(profile, work, items, env, **conflict)
+    suite.ok("%s: a conflict reconciles cleanly" % tag,
+             first.returncode == 0, first.stderr)
+    suite.ok("%s: a conflict names itself on the pipeline item" % tag,
+             CONFLICT_TEXT in states(items)["pipeline"][1], states(items)["pipeline"])
+    suite.ok("%s: and displaces the line a healthy new push gets" % tag,
+             NO_CHECKS_TEXT not in states(items)["pipeline"][1],
+             states(items)["pipeline"])
+    suite.ok("%s: the conflict blocker is marked as reconcile's" % tag,
+             authored(items, "pipeline") == "reconcile", authored(items, "pipeline"))
+    suite.ok("%s: a conflict leaves merge pending rather than promoting it" % tag,
+             states(items)["merge"][0] == "pending", states(items)["merge"])
+
+    reconciled(profile, work, items, env, **unknown)
+    suite.ok("%s: UNKNOWN mergeability reports no conflict" % tag,
+             states(items)["pipeline"][1] == NO_CHECKS_TEXT, states(items)["pipeline"])
+    reconciled(profile, work, items, env, **silent)
+    suite.ok("%s: an absent mergeability reports no conflict either" % tag,
+             states(items)["pipeline"][1] == NO_CHECKS_TEXT, states(items)["pipeline"])
+
+    reconciled(profile, work, items, env, **conflict)
+    suite.ok("%s: and the conflict is written again on the next pass" % tag,
+             CONFLICT_TEXT in states(items)["pipeline"][1], states(items)["pipeline"])
+
+    reconciled(profile, work, items, env, **conflict_clean_state)
+    suite.ok("%s: the conflict is read off mergeable, not off the merge state" % tag,
+             CONFLICT_TEXT in states(items)["pipeline"][1], states(items)["pipeline"])
+    reconciled(profile, work, items, env, **dirty_only)
+    suite.ok("%s: and a DIRTY merge state alone is no conflict" % tag,
+             states(items)["pipeline"][1] == NO_CHECKS_TEXT, states(items)["pipeline"])
+
+    gated = seeded(profile, work, env, "conflict-merge.json")
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions", "merge=in-flight:a green pipeline"):
+        run_checklist(profile, work, ["tick", gated, tick], env)
+
+    reconciled(profile, work, gated, env, **conflict)
+    suite.ok("%s: a conflict names itself on an in-flight merge" % tag,
+             CONFLICT_TEXT in states(gated)["merge"][1], states(gated)["merge"])
+    suite.ok("%s: and that blocker is reconcile's too" % tag,
+             authored(gated, "merge") == "reconcile", authored(gated, "merge"))
+
+    reconciled(profile, work, gated, env, **resolved)
+    suite.ok("%s: the conflict blocker clears once the conflict resolves" % tag,
+             states(gated)["merge"][1] == "nothing; the gates are clear",
+             states(gated)["merge"])
+    suite.ok("%s: and the pipeline item goes done with it" % tag,
+             states(gated)["pipeline"][0] == "done", states(gated)["pipeline"])
+
+    reconciled(profile, work, gated, env, **conflict)
+    suite.ok("%s: a conflict after a clear pass is reported again" % tag,
+             CONFLICT_TEXT in states(gated)["merge"][1], states(gated)["merge"])
+
+    reconciled(profile, work, gated, env, **behind)
+    suite.ok("%s: a branch behind its base blocks the merge" % tag,
+             BEHIND_TEXT in states(gated)["merge"][1], states(gated)["merge"])
+    suite.ok("%s: and is never reported as a conflict" % tag,
+             CONFLICT_TEXT not in states(gated)["merge"][1], states(gated)["merge"])
+
+    reconciled(profile, work, gated, env, **behind_silent)
+    suite.ok("%s: behind says nothing about the pipeline" % tag,
+             states(gated)["pipeline"][1] == NO_CHECKS_TEXT,
+             states(gated)["pipeline"])
+
+    reconciled(profile, work, gated, env, **dict(conflict, checks_pending=1,
+                                                 checks_total=3))
+    suite.ok("%s: a conflict outranks a running check count on pipeline" % tag,
+             CONFLICT_TEXT in states(gated)["pipeline"][1], states(gated)["pipeline"])
+    suite.ok("%s: while the merge still names the conflict" % tag,
+             CONFLICT_TEXT in states(gated)["merge"][1], states(gated)["merge"])
+
+    settled = seeded(profile, work, env, "conflict-settled.json")
+    reconciled(profile, work, settled, env, **resolved)
+    suite.ok("%s: a settled green head ticks the pipeline done" % tag,
+             states(settled)["pipeline"][0] == "done", states(settled)["pipeline"])
+    reconciled(profile, work, settled, env, **dict(conflict, checks_pending=0,
+                                                   checks_total=3))
+    suite.ok("%s: a conflict arriving after the checks settled is still reported" % tag,
+             CONFLICT_TEXT in states(settled)["pipeline"][1], states(settled)["pipeline"])
+    suite.ok("%s: and takes the pipeline item back off done" % tag,
+             states(settled)["pipeline"][0] == "in-flight", states(settled)["pipeline"])
+
+    stale = seeded(profile, work, env, "conflict-unknown.json")
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions", "merge=in-flight:a green pipeline"):
+        run_checklist(profile, work, ["tick", stale, tick], env)
+    reconciled(profile, work, stale, env, **dict(conflict, checks_pending=0,
+                                                 checks_total=3, review="APPROVED"))
+    suite.ok("%s: the merge names the conflict before the UNKNOWN pass" % tag,
+             CONFLICT_TEXT in states(stale)["merge"][1], states(stale)["merge"])
+    reconciled(profile, work, stale, env, **unknown_clear)
+    suite.ok("%s: a transient UNKNOWN never claims the gates are clear" % tag,
+             states(stale)["merge"][1] != "nothing; the gates are clear",
+             states(stale)["merge"])
+    suite.ok("%s: it names the unanswered mergeability instead" % tag,
+             "finish computing mergeability" in states(stale)["merge"][1],
+             states(stale)["merge"])
+
+    bare = seeded(profile, work, env, "conflict-absent.json")
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions", "merge=in-flight:a green pipeline"):
+        run_checklist(profile, work, ["tick", bare, tick], env)
+    reconciled(profile, work, bare, env, **dict(conflict, checks_pending=0,
+                                                checks_total=3, review="APPROVED"))
+    suite.ok("%s: the conflict takes the merge blocker first" % tag,
+             CONFLICT_TEXT in states(bare)["merge"][1], states(bare)["merge"])
+    reconciled(profile, work, bare, env, **absent_clear)
+    suite.ok("%s: an absent mergeability still reaches the no-op blocker" % tag,
+             states(bare)["merge"][1] == "nothing; the gates are clear",
+             states(bare)["merge"])
+
+    dropped = seeded(profile, work, env, "conflict-skipped.json")
+    run_checklist(profile, work, [
+        "tick", dropped, "pipeline=skipped:no pipeline in this repo"], env)
+    reconciled(profile, work, dropped, env, **conflict)
+    suite.ok("%s: a conflict never revives a skipped item" % tag,
+             states(dropped)["pipeline"][0] == "skipped", states(dropped)["pipeline"])
+    suite.ok("%s: and writes it no blocker" % tag,
+             states(dropped)["pipeline"][1] == "", states(dropped)["pipeline"])
 
 
 def git(repo, *args):

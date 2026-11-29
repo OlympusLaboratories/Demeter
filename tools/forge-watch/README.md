@@ -158,6 +158,43 @@ its poll budget with it.
 **It costs no extra request.** Both are fields on the pull request the one `gh api graphql`
 call per poll already fetches — the same argument that put `--checklist` on that call.
 
+### It reaches the run checklist as well as the stream, on the item the consequence lands on
+
+A `MERGE` line wakes the run and reaches nobody else. The checklist is the artefact the user
+opens on a phone mid-run, so `sync_checklist` forwards both values to `reconcile` as
+`--mergeable` and `--merge-state`, on the call it was already making. An absent field sends
+no flag at all.
+
+**Which item carries it was measured rather than chosen.** The obvious target is `merge`, and
+`merge` is **pending** for the whole window a conflict occurs in — `observed()` emits the merge
+blocker with `only_when="in-flight"`, so a blocker aimed there alone reaches the page on no
+ordinary run. Promoting `merge` instead is not available either: `standing()` reads any
+in-flight item as healthy, so a `merge` promoted at pipeline time would mask a stalled run.
+
+So the conflict takes **`pipeline`**, which is in flight and otherwise reads *the forge has
+reported no checks yet* — the identical line a healthy new push gets — and takes **`merge`** as
+well, ahead of *a green pipeline*, for the run already at its merge gate. `BEHIND` sits beneath
+it on `merge` only, its consequence being a refused merge rather than an absent pipeline.
+
+**The pipeline half sits ahead of the whole check-count ladder, not inside its zero-check arm.**
+Gated on *no checks reported* it reaches the page only for the first few seconds of a request,
+and the ordinary ordering is the other one: the checks go green, the base then advances, and the
+forge flips `mergeable` on an unchanged head whose check runs are already recorded against it. So
+the conflict would have a home early and none afterwards, which is the silent absence this whole
+signal exists to remove. A conflicted head's green checks are stale by construction here anyway —
+the pipeline runs against a merge commit that cannot be created while the branch conflicts — so
+reporting `pipeline` as in-flight is honest rather than merely louder.
+
+**`UNKNOWN` may not fall through to *nothing; the gates are clear*.** That is the one derived
+blocker asserting a negative, and mergeability is computed asynchronously, so an `UNKNOWN`
+arriving one poll after a conflict would overwrite the conflict blocker with it and report a
+branch that cannot merge as clear to merge. It takes a rung of its own instead, naming what is
+true: the forge has been asked and has not answered. An **absent** field is a different thing and
+says nothing at all, which is what keeps every caller that passes no mergeability working.
+
+**It is reported and never held.** Resolving a conflict is an ordinary push, so refusing the
+`merge` tick over one would fire on a run doing exactly the right thing.
+
 ### Why the forge's field and not `git merge-tree`
 
 `git merge-tree --write-tree` would classify the same conflict locally, for free, and would
