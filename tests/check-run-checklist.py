@@ -241,13 +241,20 @@ wrong sentence in all three copies is not drift and nothing else looks at it.
 The multi-ticket linking rule, over the same profiles:
 
   autopilot Step 4b's multi-ticket paragraph  is present, terminated, and states all of
-                                              the title linking one ticket, the bundling
-                                              being prescribed, the documented magic-word
-                                              form, the bare multi-identifier title being
-                                              unverified and unused, the bare description
-                                              list having linked nothing, comments linking
-                                              nothing, the items-file carrier, and Step 11
-                                              as the verifier
+                                              a one-identifier title linking only that
+                                              ticket, the bundling being prescribed, the
+                                              measurement and its date, the probe branch
+                                              carrying no identifier, the bare
+                                              multi-identifier title linking every
+                                              identifier and being used, the two title
+                                              identifiers being one matcher pool, the
+                                              word-class control, contributing being
+                                              inexpressible in a title, the bold label
+                                              attaching nothing, a bare description
+                                              identifier never moving state, comments
+                                              linking nothing, the items-file carrier,
+                                              Step 11 as the verifier, and the merge-time
+                                              transition being inference
   its fenced example                          carries a closing magic word and carries no
                                               bare `**Tickets:**` label
   autopilot Step 11's first item              reads the covered list out of the items
@@ -264,13 +271,22 @@ A change request covering several tickets links only the one in its title: the b
 `<FIRST_NAME>/<TICKET_ID>` and the title is `TICKET_ID: <subject>`, so both of the
 integration's matchers point at one ticket and the rest are linked by nothing - a
 well-formed request, a green pipeline, a clean merge, and a ticket in a column nobody
-watches. Measured against the integration's own documentation: a bare identifier links
-from the branch name and from the title, several identifiers link from a closing magic
-word followed by a comma-separated list in the title or description, and magic words in
-comments never link. What the documentation does not settle is whether a bare
-multi-identifier title links all of them, the first, or one arbitrarily - two sentences on
-the same page disagree - so the rule does not use that form, and the prose says it is
-unverified rather than guessing.
+watches. The documentation settled some of it: a bare identifier links from the branch
+name and from the title, several identifiers link from a closing magic word followed by a
+comma-separated list in the title or description, and magic words in comments never link.
+What it did not settle anywhere was whether a bare multi-identifier title links all of
+them, the first, or one arbitrarily - two sentences on the same page disagree.
+
+That hole was measured on 2026-11-29, with one probe change request carrying two bare
+identifiers in its title and four more in its description, on a branch deliberately
+carrying no identifier so the branch matcher could not answer for the title. A bare title
+identifier attaches and moves state, the second exactly like the first; a closing word in
+the description does the same; a contributing word attaches and stops one state earlier; a
+bare identifier alone on a description line attaches and never moves state; and an
+identifier behind a bold label attaches nothing. So the rule now uses the title, keeps the
+closing word as the measured alternative, and keeps the contributing word for a ticket the
+title cannot speak for. The probe was closed unmerged, so the merge-time transition is
+inference off the word-class control rather than a measurement.
 
 The two negative statements are asserted as present rather than pinned absent by pattern,
 and that is deliberate: the reverted instruction is prose prescribing a bare identifier
@@ -1513,8 +1529,8 @@ STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the cha
                 "covers, not just the one in the title.**")
 STEP_11_CLOSE = "2. **Attach the diagram only if Step 8b did not.**"
 
-STEP_1C_OPEN = ("**Both of those carry exactly one identifier, so they link this ticket "
-                "and no other.**")
+STEP_1C_OPEN = ("**The branch name carries exactly one identifier, so it links this "
+                "ticket and no other.**")
 STEP_1C_CLOSE = "### 1d. Confirm the ticket is still work to do"
 
 FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.S)

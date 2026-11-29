@@ -496,7 +496,7 @@ The fix skill committed onto the default branch and no merge request is coming. 
 
 ### 4b. Everything else — open the merge request
 
-Push the branch, then open the MR with the helper's create command. Description from Step 3. Where there is a ticket the title is `TICKET_ID: <commit subject>`; with no ticket it is the commit subject alone.
+Push the branch, then open the MR with the helper's create command. Description from Step 3. Where there is one ticket the title is `TICKET_ID: <commit subject>`; where the change closes several it carries each of their identifiers, per the multi-ticket paragraphs below; with no ticket it is the commit subject alone.
 
 **The identifier in the title is what links the merge request to the ticket.** The forge integration matches it literally — in the merge request title and in the branch name — and on a match it attaches the merge request to the ticket and moves the ticket's state as the merge request opens, enters review and merges. `BRANCH_NAME` already carries the identifier, so the branch alone is usually enough; putting it in the title too costs nothing and stops the link depending on which of the two matchers fires. A paraphrase or an abbreviation matches neither, and it fails in the direction that matters: the merge request looks entirely normal, and the ticket sits in its pre-review state with the work already merged.
 
