@@ -24,10 +24,13 @@ EXPORT_FORM = re.compile(r'`export\s+HOME=<scratch>')
 ONE_MESSAGE = re.compile(r'injecting\s+git\s+configuration', re.I)
 
 SUBST_START = re.compile(
-    r'`\$\(git\s*…\)`\s+command\s+substitution\s+is\s+refused\s+on\s+its\s+own', re.I)
+    r'No\s+single\s+construct\s+is\s+the\s+trigger', re.I)
 NEWLINE_DECIDES = re.compile(r'newline\s+decides\s+nothing', re.I)
 PLAIN_TWO_LINE = re.compile(r'plain\s+two-line\s+`?git`?\s+body\s+runs', re.I)
-SUFFICIENT_TRIGGER = re.compile(
+STATIC_COMPLEXITY = re.compile(r"whole\s+command's\s+static\s+complexity", re.I)
+NOT_EVEN_SUFFICIENT = re.compile(
+    r'do\s+not\s+read\s+it\s+as\s+a\s+sufficient\s+trigger\s+either', re.I)
+OLD_SUFFICIENT_CLAIM = re.compile(
     r'\*?a\s+sufficient\*?\s+trigger\s+rather\s+than\s+\*?the\*?\s+one', re.I)
 OLD_NEWLINE_CLAIM = re.compile(r'on\s+one\s+line\s+are\s+accepted', re.I)
 
@@ -155,37 +158,47 @@ what the guard catalogue owes, in both fix skills in every profile
   refusal is not about them, so the message is pinned rather than the
   prediction.
 
-  it names the $(git ...) substitution as the refused shape, and NOT the
-  newline. the entry used to open "a multi-line script body naming git is
-  refused where the same statements joined by ; on one line are accepted", and
-  measurement from inside a worktree says that is wrong on BOTH halves: two
-  plain git lines in one call run and printed the SHA, while the ;-joined
-  substitutions are refused exactly as the three-line form is. an over-statement
-  costs what an omission costs -- a reader checks a two-line git command against
-  the sentence, concludes the shape is refused, and rewrites a command that
-  would have run -- and the over-statement is worse here because the paragraph
-  hedged correctly two sentences later and the bold opening is what a skimming
-  reader takes away.
+  it names NO single construct as the refused shape - not the newline, and not
+  the substitution either. the entry used to open "a multi-line script body
+  naming git is refused where the same statements joined by ; on one line are
+  accepted", and measurement from inside a worktree says that is wrong on BOTH
+  halves: two plain git lines in one call run and printed the SHA, while the
+  ;-joined substitutions are refused exactly as the three-line form is. the
+  replacement opening then named the substitution instead, and OLY-306 measured
+  that wrong too: a lone DEFAULT_BRANCH=$(git ...) capture runs, the backtick
+  form runs, and a capture followed by a second statement runs, while the one
+  refused row the old conclusion rested on had ; echo "$A" appended and the
+  refusal belonged to that. an over-statement costs what an omission costs -- a
+  reader checks a command against the sentence, concludes the shape is refused,
+  and rewrites a command that would have run -- and it is worse here because
+  the paragraph hedged correctly two sentences later and the bold opening is
+  what a skimming reader takes away.
 
-  four claims are pinned to that entry's own SPAN, bounded at the entry headline
+  five claims are pinned to that entry's own SPAN, bounded at the entry headline
   and at the literal-redirect-operand headline, which this checker already
-  requires exactly once. the newline-decides-nothing claim, because that is the
-  whole correction. the plain two-line body RUNNING, because the entry's value
-  is in being checkable and a reader holding one should be able to tell from the
+  requires exactly once. the newline-decides-nothing claim, because that is half
+  the correction. the plain two-line body RUNNING, because the entry's value is
+  in being checkable and a reader holding one should be able to tell from the
   text that theirs is fine -- the same argument that put the positional
   argument's acceptance in the entry below. the refusal message, for the reason
-  every sibling pins it. and the A SUFFICIENT rather than THE trigger hedge,
-  which is the assertion that earns its place: the correction's own mirror image
-  is "the substitution is the trigger", and that is false in this repo's own
-  records -- a ~30-line heredoc naming no git is refused, and so is every
+  every sibling pins it. the WHOLE COMMAND'S STATIC COMPLEXITY as the mechanism,
+  because an entry that corrects one shape without naming what does decide the
+  refusal leaves the next reader to guess at another shape -- which is how the
+  newline correction turned into the substitution over-statement. and an
+  explicit refusal of the reading that a substitution is A SUFFICIENT trigger,
+  which is the assertion that earns its place: that hedge was itself the claim
+  this file used to REQUIRE, and OLY-306's measurement disproves sufficiency as
+  well -- a lone capture is under the bar in both syntaxes, and a capture
+  followed by a second statement runs -- so requiring it would now pin a false
+  claim with a test defending it, the failure this checker's sibling shipped
+  once already. a ~30-line heredoc naming no git is refused, and so is every
   zsh -ic payload naming neither cd nor git, where skills/AGENTS.md says
   outright that the diagnosis that it was the command substitution was wrong.
-  the honest statement leaves room for static complexity rather than naming any
-  one syntax, so a reword that drops the hedge fails.
 
-  the old wording is refused CATALOGUE-WIDE rather than only inside the span.
-  it is an over-statement wherever it is written, and a guard narrowed to the
-  one place it is expected exempts the places it is not -- the hole the
+  BOTH old wordings are refused CATALOGUE-WIDE rather than only inside the
+  span: the ;-on-one-line-are-accepted claim, and the A SUFFICIENT trigger
+  hedge. each is an over-statement wherever it is written, and a guard narrowed
+  to the one place it is expected exempts the places it is not -- the hole the
   swarm-opt-in checker shipped and had found by review.
 
 what the installer step owes, in both fix skills in every profile
@@ -296,11 +309,12 @@ def subst_span(problems, label, catalogue):
     lines = catalogue.split('\n')
     starts = [i for i, line in enumerate(lines) if SUBST_START.search(line)]
     if len(starts) != 1:
-        problems.append(f'{label}: {len(starts)} catalogue entry(ies) say a $(git …) '
-                        f'substitution is refused on its own; expected 1. the shape the '
-                        f'guard refuses is the substitution, and an entry naming the '
-                        f'newline instead sends a reader to rewrite a two-line git '
-                        f'command that would have run')
+        problems.append(f'{label}: {len(starts)} catalogue entry(ies) open by saying '
+                        f'no single construct is the trigger; expected 1. what the guard '
+                        f'refuses is the whole command\'s static complexity, and an entry '
+                        f'naming any one shape instead - the newline, or the '
+                        f'substitution - sends a reader to rewrite a command that would '
+                        f'have run')
         return None
     stop = next((i for i in range(starts[0] + 1, len(lines))
                  if ENTRY_START.search(lines[i])), None)
@@ -395,6 +409,14 @@ def main():
                                 f'so that half of the sentence is as wrong as the newline '
                                 f'half it was contrasted with')
 
+            if OLD_SUFFICIENT_CLAIM.search(catalogue):
+                problems.append(f'{label}: the catalogue still says a substitution is A '
+                                f'SUFFICIENT trigger rather than THE one. measured from '
+                                f'inside a worktree, a lone capture RUNS in both syntaxes '
+                                f'and a capture followed by a second statement runs, so '
+                                f'sufficiency is false as well and the hedge is the same '
+                                f'over-statement one step smaller')
+
             subst = subst_span(problems, label, catalogue)
             if subst is not None:
                 if not NEWLINE_DECIDES.search(subst):
@@ -407,13 +429,20 @@ def main():
                                     f'a plain two-line git body RUNS, so a reader holding '
                                     f'one cannot tell from the text that theirs is fine '
                                     f'and rewrites it for nothing')
-                if not SUFFICIENT_TRIGGER.search(subst):
-                    problems.append(f'{label}: the substitution entry does not say a '
-                                    f'substitution is A SUFFICIENT trigger rather than '
-                                    f'THE trigger, so the reword lands as the mirror-image '
-                                    f'over-statement: the mechanism is static complexity, '
-                                    f'and a heredoc naming no git is refused with no '
-                                    f'substitution in it at all')
+                if not STATIC_COMPLEXITY.search(subst):
+                    problems.append(f'{label}: the substitution entry does not name the '
+                                    f'whole command\'s static complexity as the '
+                                    f'mechanism, so it corrects one shape and leaves the '
+                                    f'next reader to guess at another: a heredoc naming '
+                                    f'no git is refused with no substitution in it at all')
+                if not NOT_EVEN_SUFFICIENT.search(subst):
+                    problems.append(f'{label}: the substitution entry does not refuse the '
+                                    f'reading that a substitution is A SUFFICIENT '
+                                    f'trigger. measured from inside a worktree, a lone '
+                                    f'capture RUNS in both syntaxes and a capture '
+                                    f'followed by a second statement runs, so an entry '
+                                    f'hedging only against THE trigger still leaves a '
+                                    f'reader rewriting a capture that would have run')
                 if not TOO_COMPLEX.search(subst):
                     problems.append(f'{label}: the substitution entry does not quote the '
                                     f'refusal message, so a reader greps for the wrong '
