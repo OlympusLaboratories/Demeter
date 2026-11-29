@@ -164,6 +164,22 @@ The template is seeded from the **resolved flags**, so the page can neither list
 
 **Adopt the existing checklist; do not publish a second.** On a hand-off the fix skill published it and handed over the items file, its url and its hash — use them. The items file is the one to keep hold of: besides the obligations it carries `plan_page`, which Step 4b writes into the change request's description. On a direct invocation the fix skill called at Step 1 does the same. The one route with no checklist to adopt is a mid-run amendment arriving on work that was never a fix-skill run, and that is the only route that publishes one here.
 
+**That route gets the command, because a step prescribing nothing runnable prescribes nothing.** Seed it from the flags Step 0 resolved — including the ones the amendment just changed — and from the state the work is already in:
+
+```bash
+~/.claude/scripts/run-checklist.py template \
+  --title '<the change in a few words>' \
+  --repo '<repository name>' --branch '<the branch the work is on>' \
+  --ticket '<the ticket id, or omit it>' \
+  --request-name "$(~/.claude/scripts/skill-env.sh get change_request)" \
+  --branch-mode new > <items>.json
+~/.claude/scripts/run-checklist.py publish <items>.json
+```
+
+Add `--review`, `--diagram` and `--merge` for each of those flags that resolved true, `--claim` when `merge_claim_label` came back non-empty, `--iac` when the branch carries an infrastructure plan — which on this route you can see, the work already existing — and `--branch-mode default` on a run committing to the default branch. Record the `url=` and `hash=` it prints; every later write is an `--update` against that hash.
+
+**Then tick what the work has already discharged, in one command**, before anything else. An amendment lands on work in flight, so the page is seeded describing a run at step one while the commits, the change request and sometimes the review already exist — and a page that wrong is worse than the absence it replaced, because `standing()` reads it as a stalled run with everything still outstanding. `reconcile` derives the forge-observable ones; `arm` and `plan` are yours to tick from what has actually happened, and `plan=skipped:<reason>` is the honest answer where this work never had a plan gate.
+
 ### The decision record
 
 An unattended run makes calls a reviewer never got to weigh in on, and those calls have to survive the run. That record used to be posted as its own comment on the change request, written at the moment each decision was made, with no format and no budget. It was the right information in the wrong place in the wrong shape: a wall of unedited prose, the first thing a reviewer sees, ahead of the diff it is talking about.
@@ -692,9 +708,18 @@ In a stack, each member clears its own gate. A predecessor's review says nothing
 
 Collect every directory the bot reported a plan for using `iac_plan_marker`. Run the apply by posting the comment the bot expects, once and idempotently. Then wait — via the watcher, not a sleep loop — until **every** planned directory has reported `iac_apply_marker`.
 
-- Every planned directory shows the apply marker → Step 8b.
-- An apply reported an error → **stop, do not merge, and escalate.** A failed infrastructure apply can leave partial state, and that needs a person.
+- Every planned directory shows the apply marker → tick `apply=done` and go to Step 8b.
+- An apply reported an error → **stop, do not merge, and escalate.** A failed infrastructure apply can leave partial state, and that needs a person. Re-tick the item with the failure as its blocker rather than leaving it claiming to be in flight behind a wait that has ended.
 - Nothing yet → keep waiting.
+
+**The `apply` item is ticked in the same batch as the comment that posts the apply**, `in-flight` with the planned directories as what it waits on, because it is the one item on the page whose step mutates real resources and the only evidence a reader has that it happened:
+
+```bash
+~/.claude/scripts/run-checklist.py tick <items>.json \
+  'apply=in-flight:the bot applying <the planned directories>' --publish
+```
+
+This item exists only on a run whose checklist was seeded with `--iac`, which both fix skills resolve at their Step 2b, and only alongside `--merge` — so a held run reaches Step 8b with no `apply` item and owes nothing here. **A seeded item nothing ticks is the same defect as a flag nothing passes**, one step further on: the page would hold every later turn end on an obligation that had in fact been discharged.
 
 The gate also sits after the forge's own approval requirements for a practical reason on top of the review one: the bot will usually refuse to apply before the MR meets them.
 
