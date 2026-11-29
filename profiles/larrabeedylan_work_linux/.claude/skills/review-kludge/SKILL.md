@@ -19,11 +19,16 @@ This skill reviews the code **as it currently stands** — history only tells it
 
 Figure out which "recent large features" to review. Run git with the Bash tool.
 
-```bash
-DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')
-[ -z "$DEFAULT_BRANCH" ] && DEFAULT_BRANCH=$(git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@')
-[ -z "$DEFAULT_BRANCH" ] && DEFAULT_BRANCH=main
-```
+> **This step needs no default branch, and the block that used to compute one here is gone.** It set
+> `DEFAULT_BRANCH` from `git symbolic-ref` with a `git branch -r` fallback, and nothing in this skill ever
+> read the value — this skill reviews the code as it stands and diffs against nothing, so every scope below
+> is a window over history or a set of paths rather than a comparison with a branch. Measured from inside a
+> `.claude/worktrees/` worktree, which is where a hand-invoked `/review-kludge` stands mid-fix-run on a
+> `--branch new` run: the three-statement block was **refused** as *names git in a form too complex to
+> verify that it stays inside the worktree*, while each of its two probes runs on its own and both fences
+> below run as written. So it was deleted rather than split — splitting is what `review-code` Step 0 needed,
+> because that skill diffs against the default branch and genuinely needs the value. Do not reinstate it,
+> and do not read this as a reason to split the fences below.
 
 Then pick the scope from `$ARGUMENTS`:
 
