@@ -54,9 +54,20 @@ Demeter/
                               # two declared exempt with their reason — and an exemption whose file
                               # stopped naming a profile or stopped existing is itself reported;
                               # `rules` prints it
+    check-discovery-owner.py # the sibling of the above over discovery rather than names: no file
+                             # under tests/ decides WHICH profiles are real, the signal being a path
+                             # resolving to profiles/ itself (or profiles/<wildcard>) handed to an
+                             # enumerator. python is PARSED rather than grepped, so the two-statement
+                             # shape the owner itself uses is caught and prose can never fire; shell
+                             # gets a regex. owners are declared with a reason, and one that stops
+                             # firing or stops existing is reported — the vacuity count being per
+                             # mechanism, since one summed total let a blinded parser pass on the
+                             # shell half's match; `rules` prints it
     uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
     check-change-request.py # the ping's link resolution order, over every profile copy; `rules` prints it
-    check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and arg forwarding; `rules` prints it
+    check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and arg forwarding, the argv
+                              # assertion run under every one of the two shells and a shell missing from PATH
+                              # named as a failure rather than skipped; `rules` prints it
     check-run-checklist.py  # the run checklist's schema, flag gating, nothing-armed rendering and page round-trip,
                             # plus autopilot Step 4b's two link fields: that `items` refuses an items file with the
                             # message the prose quotes, that no SKILL.md prescribes `items` against such a file, and
