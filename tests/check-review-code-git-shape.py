@@ -13,18 +13,22 @@ from profile_discovery import discover, vacuous
 SKILL = os.path.join('.claude', 'skills', 'review-code', 'SKILL.md')
 
 SUBST = re.compile(r'\$\(\s*git\b|`\s*git\b')
-UNSAFE = re.compile(r'(?:^|\s)cd\s|git\s+-C\s')
+CD = re.compile(r'(?:^|[^A-Za-z0-9_.-])cd\s')
+SUBBED_VAR = re.compile(r'\$\{?(?:REVIEW_WT|BASE_SHA|NAME|DEFAULT_BRANCH|ROOT)\b')
 FENCE = re.compile(r'^```')
 SHELL_LANGS = frozenset(['bash', 'sh', 'shell', 'zsh', 'console', ''])
 
 STEP0 = re.compile(r'^## Step 0: Resolve What You Are Reviewing\b')
 STEP1 = re.compile(r'^## Step 1: Gather the Proposed Changes\b')
 STEP1B = re.compile(r'^### Step 1b:')
+STEP4B = re.compile(r'^## Step 4b:')
 TOP = re.compile(r'^## ')
 
-SCOPE_NOTE = 'cannot be driven from inside a worktree'
+IN_REPO_WT = '.claude/worktrees/review'
+REVIEW_PATH = '~/.claude/review-worktrees'
 
-RULES = """check-review-code-git-shape.py - the captured-git-output shape in review-code's fences.
+RULES = """check-review-code-git-shape.py - the captured-git-output shape in review-code's fences,
+and the out-of-repo review worktree the Incoming-mode steps depend on.
 
 what it checks, and what each one is written against:
 
@@ -64,32 +68,142 @@ what it checks, and what each one is written against:
   refused shape by name - it has to, since a reader who cannot see the shape
   cannot recognise it - and four other skills plus two AGENTS.md discuss it at
   length. a file-wide grep fires on all of that, which is how a defence ends up
-  forbidding the explanation instead of the defect
+  forbidding the explanation instead of the defect. the Incoming-mode slices
+  make this sharper rather than merely true: their prose NAMES the refused
+  in-repo review path as the location the step moved away from, so the
+  fence-scoped pin on that path is the only form of it that can pass
 
-  TWO slices are checked and a third is treated differently, because
-  reachability differs per step and that is the whole of OLY-294's finding:
+  FOUR slices are checked, because reachability differs per step and that is the
+  whole of OLY-294's finding:
 
     Step 0  - runs on EVERY invocation, before the mode is known. it carried
               DEFAULT_BRANCH=$(git symbolic-ref ... | sed ...) twice
     Step 1  - Local mode, which is the mode all three callers land in
               (autopilot 5b, fix-linear 6f, fix-freeform 5e all pass no
               argument). it carried the same pair plus a MERGE_BASE=$(...)
-    Step 1b - Incoming mode, reached by no skill. left whole on purpose
+    Step 1b - Incoming mode, reached by no skill, so hand-invoked only
+    Step 4b - the line-number pin, same mode and the same two literals
 
-  Step 1b may keep its captures ONLY while the scope note survives, and the gate
-  keys on the note's actual SUBJECT rather than on the capture. the note says
-  that mode is unrunnable because the block enters another checkout - cd, or
-  git -C - so an earlier draft keyed on the capture alone let somebody remove the
-  captures, delete the note, and leave the mode just as unrunnable with no
-  explanation. keying on either shape tracks what the note is about. it still
-  fires on no correct state: today both are present and it passes, a real fix
-  that removes the cd and the captures passes, and deleting the note while
-  either remains fails - the only outcome that loses the measured reason
+  THE STEP 1b GATE FLIPPED, AND THE REASON IS THE HALF WORTH CARRYING. it used
+  to say: Step 1b may keep its captures ONLY while a note survives saying the
+  mode cannot be driven from a worktree at all, keyed on either a capture or a
+  cd/git -C in the slice. that gate was correct for a step with no runnable
+  form, and it is the wrong gate for a step that has one - the fix USES git -C,
+  so the old gate would have demanded a note stating something now false, which
+  is the shape of defence that outlives its own premise
 
-  both slices are bounded at BOTH ends on content this file independently
-  requires - Step 0 ends at the Step 1 heading, Step 1 ends at the Step 1b
-  heading, Step 1b ends at the next top-level heading - and an unterminated
-  slice is an error rather than a silent fall through to end of file. that is
+  what measurement established, from inside .claude/worktrees/dylan/OLY-319
+  against the live guard, is that THE LOCATION IS THE TRIGGER and not the
+  construct:
+
+    git worktree add --detach <in-repo review path> origin/main    RUNS
+    git -C <in-repo review path> rev-parse --show-toplevel        refused
+    cd <in-repo review path> && git rev-parse ...                 refused
+    git worktree add --detach ~/.claude/review-worktrees/... <ref> RUNS
+    git -C <out-of-repo worktree> rev-parse --show-toplevel        RUNS
+    git -C <out-of-repo worktree> diff --name-status <sha>         RUNS
+    git -C <out-of-repo worktree> diff -U0 <sha> -- <f> | grep @@  RUNS
+    git -C <out-of-repo worktree> fetch origin <name>              RUNS
+    git -C <out-of-repo worktree> checkout --detach FETCH_HEAD     RUNS
+    git worktree remove --force <out-of-repo worktree>             RUNS
+    cd <out-of-repo worktree> && git rev-parse ...                 RUNS,
+                                                       cwd then RESET
+
+  both refusals name the SHARED CHECKOUT, which is a different refusal from the
+  too-complex-to-verify one Step 0 is about. a worktree of the same repository
+  living outside the repository directory is not the shared checkout, so every
+  command the mode needs runs against one
+
+  so the two slices are pinned on four things each, and the asymmetry is
+  deliberate - git -C is REQUIRED where it was previously the evidence of a dead
+  end, while cd is forbidden where the guard actually ACCEPTS it:
+
+    no capture, because shell state does not survive between calls here any more
+    than it does in Step 0, so a value carried in a variable is read back unset
+
+    no `cd `, and this is the assertion with the worst disguise. a cd into the
+    out-of-repo worktree is ACCEPTED and the working directory is then reset to
+    the session's own worktree, so a cd of its own followed by four git calls
+    runs all four against the wrong tree and reports nothing. that is strictly
+    worse than the refusal it replaced, which at least said so - a reader
+    measuring only whether the command runs concludes cd is fine
+
+    no substituted value read back from a shell variable - $REVIEW_WT, $BASE_SHA,
+    $NAME, $DEFAULT_BRANCH, $ROOT - anywhere in the fence, for the same
+    no-shell-state reason: the operand has to be a literal, and OLY-264 measured
+    separately that a VARIABLE in a REDIRECT operand is refused outright, so a
+    reader who hoists the path has two ways to lose. the pattern names those
+    variables rather than matching any $ after -C, which fixes it in both
+    directions: `git worktree add --detach "$REVIEW_WT"` carries the identical
+    reversion and is not a -C call, while `git -C "$HOME/..."` is a form the
+    guard accepts and that runs correctly, and the old pattern failed the suite
+    over it with a message claiming the operand is read back unset - false for an
+    environment variable, and the shape of guard that gets deleted rather than
+    fixed
+
+    no occurrence of '.claude/worktrees/review' in any fence, AND at most one in
+    Step 1b's prose with none in Step 4b's. the fence half CANNOT CARRY THIS ON
+    ITS OWN and an earlier draft thought it could: no fence in either slice holds
+    a path at all, only the <REVIEW_WT> placeholder, so a reversion that rewrites
+    the PROSE to define <REVIEW_WT> as <repo>/.claude/worktrees/review/<NAME>
+    leaves every fence untouched and passes a fence-scoped scan with exit 0. that
+    is exactly the reversion this assertion is named for, so the guard was blind
+    to its own subject. the prose count is what closes it: the path is allowed
+    once, in the sentence recording it as retired, and a definition reverting to
+    it would be a second occurrence. the count is a proxy and is labelled one -
+    it cannot read intent - but it fires on no correct state, since the retired
+    sentence is one occurrence and nothing else needs to name that path
+
+    the prose string EXCLUDES fence bodies, which is what makes every prose
+    assertion here mean anything. normalise() used to join every line of the
+    slice, so each needle was satisfiable from a fence: `git reset --hard <base
+    sha>` in any fence satisfied the 'reset' claim while the blockquote it pins
+    was deleted, and the REVIEW_PATH needle was satisfiable by a fence even
+    though its own message says the step must say where the worktree goes
+    "rather than leaving it to the fences". that was the docstring describing a
+    property the code did not have
+    in review as a harmless relocation, and puts every command back on the
+    refused side of the line the slice exists to stay on
+
+  the positive half is pinned too, because deleting a command satisfies a
+  prohibition. Step 0 must still probe symbolic-ref, must still carry
+  'git fetch origin --prune' as a fence OF ITS OWN, and must still test the ref
+  with show-ref; Step 1 must still read the merge base and must still write it
+  into the diff commands as the <merge base> placeholder; Step 1b must still
+  read the repository name through --path-format=absolute --git-common-dir, must
+  still read the merge base, must still create the worktree detached, and must
+  still reach it with git -C; Step 4b must still reach it with git -C; and BOTH
+  Incoming slices must carry <base sha>, without which the pre-fix "$BASE_SHA"
+  comes back in all four of their fences with no other assertion firing.
+  --show-toplevel answers the WORKTREE, which is the wrong key for a path meant
+  to be per-repository, and --path-format=absolute is pinned beside it because
+  the bare --git-common-dir prints a RELATIVE .git from a main checkout -
+  measured - so dropping it derives an EMPTY repository name everywhere except
+  inside a linked worktree, which is the one position the step was first tested
+  from. the fetch
+  is the interesting one: it was measured to tip the show-ref block over on size
+  with the captures already gone, so it is the one split OLY-294 found that the
+  ticket itself did not predict
+
+  prose claims are matched over text with blockquote markers stripped and
+  whitespace collapsed. the refusal message wraps across a line break in the
+  shipped file, so a one-line pin returns zero matches on text that says exactly
+  the right thing; and the Step 1b notes are blockquotes, so leaving '>' in
+  place made a pure reflow - deleting nothing, rewording nothing - fail a
+  correct repo
+
+  Step 1b's prose owes three claims, each the reason for one of the four shape
+  assertions, so that removing a reason cannot pass: it must name the SHARED
+  CHECKOUT the guard refuses, it must name the out-of-repo path the worktree now
+  takes, and it must record that the working directory is RESET after a cd. the
+  third is the one nothing else could carry - the shape assertion forbids cd,
+  and without the prose the next reader measures a cd, finds it runs, and
+  removes the prohibition
+
+  slices are bounded at BOTH ends on content this file independently requires -
+  Step 0 ends at the Step 1 heading, Step 1 at the Step 1b heading, Step 1b and
+  Step 4b each at the next top-level heading - and an unterminated slice is an
+  error rather than a silent fall through to end of file. that is
   check-worktree-home-rule.py's rule one level down and
   check-swarm-opt-in-rule.py's shipped defect: an assertion scoped to a slice is
   only as strong as the slice, and a terminator matching nothing widens it to
@@ -97,21 +211,6 @@ what it checks, and what each one is written against:
 
   headings are not looked for inside fences. a '#' at column zero inside a fence
   ended a slice early once already
-
-  the positive half is pinned too, because deleting a command satisfies a
-  prohibition. Step 0 must still probe symbolic-ref, must still carry
-  'git fetch origin --prune' as a fence OF ITS OWN, and must still test the ref
-  with show-ref; Step 1 must still read the merge base and must still write it
-  into the diff commands as the <merge base> placeholder. the fetch is the
-  interesting one: it was measured to tip the show-ref block over on size with
-  the captures already gone, so it is the one split this ticket found that the
-  ticket itself did not predict
-
-  prose claims are matched over text with blockquote markers stripped and
-  whitespace collapsed. the refusal message wraps across a line break in the
-  shipped file, so a one-line pin returns zero matches on text that says exactly
-  the right thing; and the Step 1b note is a blockquote, so leaving '>' in place
-  made a pure reflow - deleting nothing, rewording nothing - fail a correct repo
 
   nothing here is compared across profiles. profiles/check-transform.py already
   compares every tracked file under a profile byte-identical modulo the
@@ -193,29 +292,85 @@ def shell_bodies(region):
 
 
 def normalise(region):
-    stripped = [re.sub(r'^\s*>\s?', '', line) for line in region]
+    mask = fenced_mask(region)
+    stripped = [re.sub(r'^\s*>\s?', '', line)
+                for index, line in enumerate(region) if not mask[index]]
     return re.sub(r'\s+', ' ', ' '.join(stripped))
+
+
+def offending_line(body, pattern):
+    return next((line for line in body.splitlines() if pattern.search(line)),
+                body.strip().replace('\n', ' ')).strip()
 
 
 def assert_no_capture(problems, profile, label, bodies):
     for body in bodies:
         if not SUBST.search(body):
             continue
-        offender = next((line for line in body.splitlines() if SUBST.search(line)),
-                        body.strip().replace('\n', ' '))
         fail(problems, f'{profile}: {label} captures git output in a fence: '
-                       f'{offender.strip()!r}. this step is reached from inside a worktree on '
-                       f'every --branch new run, and the block it would rebuild is refused '
-                       f'there as too complex to verify. the capture is pinned as a proxy for '
-                       f'that regression, not as the guard\'s trigger: read the value in its '
-                       f'own call and write it into the next command as a literal, because '
-                       f'shell state does not survive between calls')
+                       f'{offending_line(body, SUBST)!r}. this step is reached from inside a '
+                       f'worktree on every --branch new run, and the block it would rebuild is '
+                       f'refused there as too complex to verify. the capture is pinned as a '
+                       f'proxy for that regression, not as the guard\'s trigger: read the value '
+                       f'in its own call and write it into the next command as a literal, '
+                       f'because shell state does not survive between calls')
+
+
+def assert_no_cd(problems, profile, label, bodies):
+    for body in bodies:
+        if not CD.search(body):
+            continue
+        fail(problems, f'{profile}: {label} changes directory in a fence: '
+                       f'{offending_line(body, CD)!r}. measured from inside a worktree, a cd '
+                       f'into the review worktree is ACCEPTED and the working directory is '
+                       f'then reset to the session\'s own worktree - so a cd of its own '
+                       f'followed by separate git calls runs them against the wrong tree and '
+                       f'reports nothing, which is worse than a refusal. reach the review '
+                       f'worktree with git -C <REVIEW_WT> on every call')
+
+
+def assert_no_variable_target(problems, profile, label, bodies):
+    for body in bodies:
+        if not SUBBED_VAR.search(body):
+            continue
+        fail(problems, f'{profile}: {label} reads a substituted value from a shell variable in a fence: '
+                       f'{offending_line(body, SUBBED_VAR)!r}. shell state does not survive between '
+                       f'calls, so that operand is read back unset \u2014 which is the pre-fix defect '
+                       f'this step removed. write the value in as a literal. the pattern names the '
+                       f'variables this step told the reader to substitute rather than any $ after '
+                       f'-C, so an environment variable like $HOME is not flagged and git worktree '
+                       f'add is covered as well as git -C')
+
+
+def assert_outside_repo(problems, profile, label, bodies):
+    for body in bodies:
+        if IN_REPO_WT not in body:
+            continue
+        fail(problems, f'{profile}: {label} names {IN_REPO_WT!r} in a fence: '
+                       f'{body.strip().replace(chr(10), " ")!r}. the review worktree lives '
+                       f'outside the repository because the isolation guard refuses a git call '
+                       f'aimed at the shared checkout - measured both ways, in-repo refused and '
+                       f'out-of-repo accepted. moving the path back inside leaves every git -C '
+                       f'call in this step refused while every other assertion here still '
+                       f'passes')
 
 
 def assert_present(problems, profile, label, bodies, needle, why):
     if not any(needle in body for body in bodies):
         fail(problems, f'{profile}: {label} no longer carries {needle!r} in any shell fence. '
                        f'{why}')
+
+
+def assert_prose(problems, profile, label, prose, needle, why):
+    if needle not in prose:
+        fail(problems, f'{profile}: {label} prose no longer says {needle!r}. {why}')
+
+
+def assert_prose_at_most(problems, profile, label, prose, needle, limit, why):
+    found = prose.count(needle)
+    if found > limit:
+        fail(problems, f'{profile}: {label} prose names {needle!r} {found} time(s), at most '
+                       f'{limit} expected. {why}')
 
 
 def check(problems, profile, text):
@@ -225,30 +380,42 @@ def check(problems, profile, text):
     start0 = find_one(problems, 'Step 0', profile, lines, mask, STEP0)
     start1 = find_one(problems, 'Step 1', profile, lines, mask, STEP1)
     start1b = find_one(problems, 'Step 1b', profile, lines, mask, STEP1B)
-    if start0 is None or start1 is None or start1b is None:
+    start4b = find_one(problems, 'Step 4b', profile, lines, mask, STEP4B)
+    if start0 is None or start1 is None or start1b is None or start4b is None:
         return
 
     after1b = next((i for i in range(start1b + 1, len(lines))
+                    if not mask[i] and TOP.match(lines[i])), None)
+    after4b = next((i for i in range(start4b + 1, len(lines))
                     if not mask[i] and TOP.match(lines[i])), None)
 
     region0 = slice_between(problems, profile, 'Step 0', lines, start0, start1)
     region1 = slice_between(problems, profile, 'Step 1', lines, start1, start1b)
     region1b = slice_between(problems, profile, 'Step 1b', lines, start1b, after1b)
-    if region0 is None or region1 is None or region1b is None:
+    region4b = slice_between(problems, profile, 'Step 4b', lines, start4b, after4b)
+    if region0 is None or region1 is None or region1b is None or region4b is None:
         return
 
     shell0 = shell_bodies(region0)
     shell1 = shell_bodies(region1)
+    shell1b = shell_bodies(region1b)
+    shell4b = shell_bodies(region4b)
 
-    if not shell0:
-        fail(problems, f'{profile}: Step 0 has no shell fence, so every assertion over it '
-                       f'would pass vacuously')
-    if not shell1:
-        fail(problems, f'{profile}: Step 1 has no shell fence, so every assertion over it '
-                       f'would pass vacuously')
+    for label, bodies in (('Step 0', shell0), ('Step 1', shell1),
+                          ('Step 1b', shell1b), ('Step 4b', shell4b)):
+        if not bodies:
+            fail(problems, f'{profile}: {label} has no shell fence, so every assertion over it '
+                           f'would pass vacuously')
 
-    assert_no_capture(problems, profile, 'Step 0', all_bodies(region0))
-    assert_no_capture(problems, profile, 'Step 1', all_bodies(region1))
+    for label, region in (('Step 0', region0), ('Step 1', region1),
+                          ('Step 1b', region1b), ('Step 4b', region4b)):
+        assert_no_capture(problems, profile, label, all_bodies(region))
+
+    for label, region in (('Step 1b', region1b), ('Step 4b', region4b)):
+        bodies = all_bodies(region)
+        assert_no_cd(problems, profile, label, bodies)
+        assert_no_variable_target(problems, profile, label, bodies)
+        assert_outside_repo(problems, profile, label, bodies)
 
     assert_present(problems, profile, 'Step 0', shell0,
                    'git symbolic-ref refs/remotes/origin/HEAD',
@@ -270,6 +437,36 @@ def check(problems, profile, text):
                    '<merge base>',
                    'shell state does not survive between calls, so the SHA has to reach the '
                    'diff commands as a reader-substituted literal')
+    assert_present(problems, profile, 'Step 1b', shell1b,
+                   'git rev-parse --path-format=absolute --git-common-dir',
+                   'the review worktree path is keyed by repository, and --show-toplevel '
+                   'answers the worktree rather than the repository. --path-format=absolute '
+                   'is pinned with it because the bare form prints a RELATIVE .git from a '
+                   'main checkout, measured, so dropping it derives an empty repository '
+                   'name everywhere except inside a linked worktree')
+    assert_present(problems, profile, 'Step 1b', shell1b,
+                   'git merge-base origin/',
+                   'Step 1b has to read the base before it can write it in, and its base is '
+                   'the merge-base of their branch rather than of HEAD')
+    assert_present(problems, profile, 'Step 1b', shell1b,
+                   'git worktree add --detach',
+                   'the branch is reviewed in a detached worktree or it is not reviewed, so '
+                   'the creating command is pinned beside the prohibitions')
+    assert_present(problems, profile, 'Step 1b', shell1b,
+                   'git -C <REVIEW_WT>',
+                   'git -C against the literal out-of-repo path is the form that runs from '
+                   'inside a worktree, so deleting it is not a way to satisfy the cd ban')
+    assert_present(problems, profile, 'Step 4b', shell4b,
+                   'git -C <REVIEW_WT>',
+                   'Step 4b reads the changed ranges out of the same review worktree, and it '
+                   'is reached the same way or not at all')
+    for label, bodies in (('Step 1b', shell1b), ('Step 4b', shell4b)):
+        assert_present(problems, profile, label, bodies,
+                       '<base sha>',
+                       'shell state does not survive between calls, so the SHA has to reach '
+                       'these commands as a reader-substituted literal. without this pin the '
+                       'pre-fix "$BASE_SHA" can come back in every fence here with no other '
+                       'assertion firing')
 
     if not any(body.strip() == 'git fetch origin --prune' for body in shell0):
         fail(problems, f'{profile}: Step 0 does not carry "git fetch origin --prune" as a '
@@ -288,16 +485,27 @@ def check(problems, profile, text):
                        f'on size. without it the next reader folds the fetch back in, which '
                        f'reintroduces the refusal with no capture present to explain it')
 
-    bodies1b = all_bodies(region1b)
-    risky = any(SUBST.search(body) for body in bodies1b)
-    enters = any(UNSAFE.search(body) for body in bodies1b)
-    if (risky or enters) and SCOPE_NOTE not in normalise(region1b):
-        fail(problems, f'{profile}: Step 1b still enters another checkout or captures git '
-                       f'output, but no longer says why that is left alone. the note is there '
-                       f'because both cd-before-git and git -C are refused from inside a '
-                       f'worktree, so removing the captures alone buys nothing and a half-fix '
-                       f'reads as a completed one. restore the note, or make the mode '
-                       f'worktree-safe and remove both shapes with it')
+    prose1b = normalise(region1b)
+    assert_prose(problems, profile, 'Step 1b', prose1b, 'shared checkout',
+                 'the guard refuses a git call aimed at the shared checkout and names it in '
+                 'the refusal, which is a different refusal from Step 0\'s. a reader who greps '
+                 'the wrong string concludes it is not about them')
+    assert_prose(problems, profile, 'Step 1b', prose1b, REVIEW_PATH,
+                 'the out-of-repo location is the whole of the mechanism, so the step has to '
+                 'say where the worktree goes rather than leaving it to the fences')
+    assert_prose(problems, profile, 'Step 1b', prose1b, 'reset',
+                 'a cd into the out-of-repo worktree is accepted and the working directory is '
+                 'reset afterwards. nothing but this sentence stops the next reader measuring '
+                 'the cd, finding it runs, and removing the prohibition on it')
+    assert_prose_at_most(problems, profile, 'Step 1b', prose1b, IN_REPO_WT, 1,
+                         'the in-repo path belongs here once, in the sentence recording it '
+                         'as the location this step moved away from. a second occurrence is '
+                         'how the location comes back: the fence scan cannot see it, because '
+                         'no fence carries a path at all, so the prose is where a definition '
+                         'reverting to the in-repo path would have to appear')
+    assert_prose_at_most(problems, profile, 'Step 4b', normalise(region4b), IN_REPO_WT, 0,
+                         'Step 4b records no history, so it has no reason to name the '
+                         'retired path at all')
 
 
 def main():
@@ -329,8 +537,9 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: review-code Step 0 and Step 1 capture no git output, and Step 1b keeps its '
-          f'reason, across {checked} discovered profile(s): {", ".join(found)}')
+    print(f'ok: review-code Step 0 and Step 1 capture no git output, and Steps 1b and 4b reach '
+          f'an out-of-repo review worktree with git -C, across {checked} discovered '
+          f'profile(s): {", ".join(found)}')
     return 0
 
 

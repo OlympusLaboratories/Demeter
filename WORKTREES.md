@@ -11,7 +11,7 @@ about to commit.
 
 ## The layout
 
-Skills create worktrees under the repository's own `.claude/worktrees/<branch>`:
+Skills create worktrees under the repository's own `.claude/worktrees/<branch>` — with one exception, `review-code`'s, noted in the table below:
 
 ```
 ~/code/myrepo/                              main checkout, on the default branch
@@ -31,7 +31,7 @@ index that matters.
 | `fix-freeform` | The same, on the same default. `--branch new` is where the flag starts in both skills; they resolve it identically. |
 | `fix-feedback` | A worktree for the branch under review, in its merge/pull-request mode. |
 | `autopilot` | Creates none of its own — it inherits whichever worktree the fix skill it delegated to set up, and owns that one branch for the whole run. |
-| `review-code` | In incoming mode only, a **detached** worktree at `.claude/worktrees/review/<branch>`. It never checks somebody else's branch out over yours. |
+| `review-code` | In incoming mode only, a **detached** worktree at `~/.claude/review-worktrees/<repo>/<branch>` — the one worktree here that lives **outside** the repository, because the isolation guard refuses a git call aimed at the shared checkout, so an in-repo review worktree cannot be reached from a session already inside one. It never checks somebody else's branch out over yours. |
 | `commit-msg`, `changes-description`, `changes-diagram`, `docs-humanize` | None. They read the current directory. |
 
 `--branch default` is the way to not get a worktree: it commits onto the repository's
