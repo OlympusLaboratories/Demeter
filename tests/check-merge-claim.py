@@ -16,6 +16,8 @@ SCRIPT = os.path.join('.claude', 'scripts', 'merge-claim.sh')
 
 NS = 'merging'
 
+TTL = '10800'
+
 RULES = """check-merge-claim.py - the merge queue is ordered, and the mutex is atomic.
 
 what it checks:
@@ -26,60 +28,134 @@ what it checks:
   pushes and what another run is then allowed to do, which no pattern over the
   source establishes.
 
+  THE HOLDER IS KEYED ON THE QUEUE ENTRY, NOT ON A HEAD. that is the defect
+  this file was rewritten against, and it is why several assertions below look
+  redundant and are not. acquire used to store the caller's head sha, and the
+  merge sequence moves the head between acquire and release - it fetches the
+  base, merges it and pushes. so release's lease was computed against a value
+  that had moved, the push was refused, the mutex stayed held, and release
+  reported success and exited 0. the queue entry's sha is written once at
+  enqueue and never moves, so it is the only stable identity available, and
+  acquire and release therefore take NO sha argument at all. a value the caller
+  cannot supply is a value the caller cannot supply wrongly.
+
   per copy:
 
     help runs with no arguments       exit 0, and it names its own output
                                       shapes, so the house help-discovery rule
                                       reaches it the way it reaches the forge
                                       adapters
+    every line of output parses       run() counts lines it could not parse and
+                                      every case asserts that count is zero. a
+                                      parser that silently skipped them let a
+                                      subcommand print nothing, or print
+                                      invalid JSON, and still pass
+    an argument is validated          a non-numeric pr and a non-hex sha are
+                                      refused with exit 2 and a JSON error,
+                                      rather than interpolated into the output.
+                                      that is what removes the need to escape
+                                      arbitrary text into JSON at all
     an entry is created once          a second enqueue for the same change
                                       request returns the place already held
-                                      and does not deepen the queue. a run
-                                      that retries must not take two places.
-                                      the two calls are deliberately more than
-                                      a second apart: within one second a
-                                      mutated enqueue recomputes an IDENTICAL
-                                      ref name and pushes the same sha to it,
-                                      which git answers "everything
-                                      up-to-date" without consulting the
-                                      lease - so the dedup is only observable
-                                      across a second boundary, and a faster
-                                      test passes on an implementation that
-                                      duplicates. found by mutation, not by
-                                      reading
-    the queue is FIFO                 earlier epoch first, and an equal epoch
-                                      broken by the lower change request
-                                      number - the two keys OLY-337
-                                      established, here actually ordering
-                                      rather than only tie-breaking
+                                      and does not deepen the queue. the two
+                                      calls are deliberately more than a second
+                                      apart: within one second a duplicating
+                                      implementation recomputes an IDENTICAL
+                                      ref name and pushes the same sha, which
+                                      git answers "everything up-to-date"
+                                      without consulting the lease - so the
+                                      dedup is only observable across a second
+                                      boundary. found by mutation
+    the queue is FIFO                 earlier epoch first, and - driven
+                                      separately, in ONE second so the epochs
+                                      really are equal - an equal epoch broken
+                                      by the lower change request number. every
+                                      other fixture sleeps, so without that case
+                                      the secondary sort key is never exercised
     acquire refuses a latecomer       a run that is not first in the queue
                                       cannot take the mutex, and the refusal
                                       names which change request is ahead
-    THE LEASE IS LOAD-BEARING        with the mutex held and the holder's own
+    acquire refuses without an entry  the invariant below depends on it
+    THE LEASE IS LOAD-BEARING         with the mutex held and the holder's own
                                       queue entry gone, so the contender IS
-                                      first, a contender whose sha DESCENDS
-                                      from the holder's must still be refused.
-                                      this is the one assertion that fails if
-                                      --force-with-lease is dropped: a plain
-                                      push takes an existing ref by
+                                      first, a contender whose entry sha
+                                      DESCENDS from the holder's must still be
+                                      refused. this is the one assertion that
+                                      fails if --force-with-lease is dropped: a
+                                      plain push takes an existing ref by
                                       fast-forward, so a lease-less
                                       implementation passes every other
-                                      assertion here and is not a mutex at
-                                      all. measured against a real forge
-                                      before this was written - the plain push
-                                      returned 0 and stole the ref
-    release is scoped and idempotent  the holder is dropped only by the run
-                                      that holds it, a non-holder's release
-                                      leaves it alone, and releasing twice
-                                      exits 0. releasing on the way out of a
-                                      failure is prescribed, so it must be
-                                      safe to call when nothing is held
-    prune respects the ttl            an entry older than the ttl goes, a
-                                      fresh one stays
-    prune clears an orphaned holder   a holder ref matching no live queue
-                                      entry is dropped. that is the state a
-                                      killed session leaves, and it is the one
-                                      no age check on the queue can reach
+                                      assertion here and is not a mutex at all.
+                                      measured against a real forge before this
+                                      was written - the plain push returned 0
+                                      and stole the ref
+    the holder reads as holding       queue's `holding` flag is asserted true
+                                      for the real holder AFTER ITS HEAD MOVED,
+                                      which is the case the old keying got
+                                      backwards. nothing read this field before,
+                                      so it could have been constant-true and
+                                      the suite still passed - and the merge
+                                      sequence consults exactly this field
+                                      before merging
+    release works after a head move   the legitimate holder releases having
+                                      moved its head since acquire, and the
+                                      holder ref is gone afterwards. this is the
+                                      shipped critical defect, driven
+    release reports truthfully        driven against a remote whose
+                                      pre-receive hook refuses every push, so
+                                      the delete really is refused and the
+                                      setup pushes still land because the hook
+                                      goes in after acquire. receive.denyDeletes
+                                      was tried first and did not block it, and
+                                      the case's own setup guard caught that
+                                      rather than passing vacuously: release
+                                      must exit non-zero
+                                      and report released false with
+                                      held_mutex true. reporting released:true
+                                      there is what turned a stranded mutex
+                                      into a silent one. no other fixture
+                                      reaches that branch, because in all of
+                                      them the delete succeeds - found by
+                                      mutation, which deleted the branch and
+                                      passed
+    release is scoped and idempotent  a non-holder's release leaves the holder
+                                      alone and reports held_mutex false, and
+                                      releasing twice exits 0. releasing on the
+                                      way out of a failure is prescribed, so it
+                                      has to be safe when nothing is held
+    an unreadable queue is not empty  against an unreachable remote every
+                                      subcommand exits non-zero, prune deletes
+                                      nothing, and the error SAYS the queue
+                                      could not be read. that last clause is
+                                      the assertion: an implementation which
+                                      treats the failed read as an empty queue
+                                      also exits non-zero here, by reporting
+                                      that the change request is simply not
+                                      queued - so a bare exit-code check passes
+                                      on it. found by mutation
+    prune respects the ttl            an entry older than the ttl goes, a fresh
+                                      one stays
+    prune clears a dead holder        the real killed-session state is the
+                                      holder ref AND its own queue entry, both
+                                      aged out. prune drops them together - the
+                                      ref first, so a partial failure cannot
+                                      leave an entry with no holder
+    prune spares a live holder        a holder inside the ttl keeps both its ref
+                                      and its entry, even though its head has
+                                      moved. ageing out the holder's entry while
+                                      leaving its ref is what manufactured the
+                                      abandoned state whose deletion has no age
+                                      gate
+    prune clears an abandoned holder  a holder ref matching no entry is dropped.
+                                      that state is reachable only by a failure
+                                      between release's two pushes, which is why
+                                      it needs no age gate - the invariant below
+                                      is what makes that sound
+
+  the invariant, which three of those assertions exist to protect: a live holder
+  always has its own queue entry. acquire refuses without one, release drops the
+  holder before the entry, and prune never drops a holder's entry without
+  dropping its ref in the same pass.
 
 what it is written against:
 
@@ -102,7 +178,7 @@ what it is written against:
 def run(script, *args, cwd=None):
     proc = subprocess.run([script, *args], capture_output=True, text=True,
                           cwd=cwd)
-    rows = []
+    rows, unparsed = [], 0
     for line in proc.stdout.splitlines():
         line = line.strip()
         if not line:
@@ -110,8 +186,17 @@ def run(script, *args, cwd=None):
         try:
             rows.append(json.loads(line))
         except ValueError:
-            pass
-    return proc.returncode, rows, proc.stdout, proc.stderr
+            unparsed += 1
+    return proc.returncode, rows, unparsed, proc.stderr
+
+
+def parsed(problems, label, case, code, rows, unparsed, want_rows=True):
+    if unparsed:
+        problems.append(f'{label}: {case}: {unparsed} line(s) of output were '
+                        f'not valid JSON, so nothing downstream can read them')
+    if want_rows and not rows:
+        problems.append(f'{label}: {case}: printed no JSON at all (exit {code})')
+    return not unparsed and (rows or not want_rows)
 
 
 def git(*args, cwd=None):
@@ -150,24 +235,84 @@ def refs(origin, pattern):
     return found
 
 
+def holder_of(origin):
+    return refs(origin, f'refs/claims/{NS}/holder').get(
+        f'refs/claims/{NS}/holder')
+
+
 def check_help(problems, label, script):
-    code, _, out, _ = run(script, 'help')
-    if code != 0:
-        problems.append(f'{label}: help exited {code}; it must run with no '
-                        f'credentials and no arguments')
+    proc = subprocess.run([script, 'help'], capture_output=True, text=True)
+    if proc.returncode != 0:
+        problems.append(f'{label}: help exited {proc.returncode}; it must run '
+                        f'with no credentials and no arguments')
         return
     for want in ('json', 'ndjson', 'enqueue', 'acquire', 'release', 'prune'):
-        if want not in out:
+        if want not in proc.stdout:
             problems.append(f'{label}: help does not name {want!r}, so the '
                             f'house help-discovery rule cannot reach it')
+
+
+def check_arg_validation(problems, label, script, base):
+    origin, clones = plant(base)
+    sha = commit(clones['a'], 'one')
+    for case, args in (
+            ('a non-numeric pr', ('enqueue', origin, NS, 'abc', sha)),
+            ('a non-hex sha', ('enqueue', origin, NS, '10', 'zzzz999')),
+            ('a short sha', ('enqueue', origin, NS, '10', 'abc')),
+            ('a non-numeric ttl', ('prune', origin, NS, 'soon')),
+    ):
+        code, rows, unparsed, _ = run(script, *args, cwd=clones['a'])
+        parsed(problems, label, case, code, rows, unparsed)
+        if code == 0:
+            problems.append(f'{label}: {case} was accepted; an unvalidated '
+                            f'field is interpolated straight into the JSON')
+        elif rows and 'error' not in rows[0]:
+            problems.append(f'{label}: {case} was refused without an error '
+                            f'key: {rows[0]}')
+
+
+def check_unreadable_queue(problems, label, script, base):
+    origin, clones = plant(base)
+    sha = commit(clones['a'], 'one')
+    run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+    before = refs(origin, f'refs/claims/{NS}/q/*')
+    gone = os.path.join(base, 'no-such-remote.git')
+    for case, args in (
+            ('queue', ('queue', gone, NS)),
+            ('acquire', ('acquire', gone, NS, '10')),
+            ('release', ('release', gone, NS, '10')),
+            ('prune', ('prune', gone, NS, '0')),
+    ):
+        code, rows, unparsed, _ = run(script, *args, cwd=clones['a'])
+        parsed(problems, label, f'{case} on an unreachable remote', code,
+               rows, unparsed)
+        if code == 0:
+            problems.append(
+                f'{label}: {case} exited 0 against an unreachable remote, so a '
+                f'failed read is indistinguishable from an empty queue - which '
+                f'is how prune comes to revoke a live holder')
+        elif 'could not read the queue' not in str(rows):
+            problems.append(
+                f'{label}: {case} failed against an unreachable remote without '
+                f'saying the queue could not be read: {rows}. a non-zero exit '
+                f'is not enough on its own - an implementation that treats the '
+                f'failed read as an EMPTY queue also exits non-zero here, by '
+                f'reporting that this change request is simply not queued, '
+                f'which is the conflation that lets prune act on nothing')
+    after = refs(origin, f'refs/claims/{NS}/q/*')
+    if after != before:
+        problems.append(f'{label}: a command against an unreachable remote '
+                        f'changed the real queue: {before} -> {after}')
 
 
 def check_single_entry(problems, label, script, base):
     origin, clones = plant(base)
     sha = commit(clones['a'], 'one')
-    code, rows, _, err = run(script, 'enqueue', origin, NS, '10', sha,
-                             cwd=clones['a'])
-    if code != 0 or not rows:
+    code, rows, unparsed, err = run(script, 'enqueue', origin, NS, '10', sha,
+                                    cwd=clones['a'])
+    if not parsed(problems, label, 'a first enqueue', code, rows, unparsed):
+        return
+    if code != 0:
         problems.append(f'{label}: a first enqueue failed ({code}): {err.strip()}')
         return
     first = rows[0]
@@ -177,11 +322,9 @@ def check_single_entry(problems, label, script, base):
                         f'position 1 of depth 1 and first true')
     epoch = first.get('epoch')
     time.sleep(1.1)
-    code, rows, _, _ = run(script, 'enqueue', origin, NS, '10', sha,
-                           cwd=clones['a'])
-    if code != 0 or not rows:
-        problems.append(f'{label}: a repeated enqueue for one change request '
-                        f'failed; a retrying run must get its place back')
+    code, rows, unparsed, _ = run(script, 'enqueue', origin, NS, '10', sha,
+                                  cwd=clones['a'])
+    if not parsed(problems, label, 'a repeated enqueue', code, rows, unparsed):
         return
     again = rows[0]
     if again.get('depth') != 1:
@@ -200,10 +343,13 @@ def check_order(problems, label, script, base):
     run(script, 'enqueue', origin, NS, '40', sha_a, cwd=clones['a'])
     time.sleep(1.1)
     run(script, 'enqueue', origin, NS, '20', sha_b, cwd=clones['b'])
-    code, rows, _, _ = run(script, 'queue', origin, NS, cwd=clones['a'])
-    if code != 0 or len(rows) != 2:
-        problems.append(f'{label}: queue reported {len(rows)} entries after two '
-                        f'enqueues')
+    code, rows, unparsed, _ = run(script, 'queue', origin, NS, cwd=clones['a'])
+    if not parsed(problems, label, 'queue after two enqueues', code, rows,
+                  unparsed):
+        return
+    if len(rows) != 2:
+        problems.append(f'{label}: queue reported {len(rows)} entries after '
+                        f'two enqueues')
         return
     order = [row.get('pr') for row in rows]
     if order != [40, 20]:
@@ -211,8 +357,9 @@ def check_order(problems, label, script, base):
                         f'the earlier epoch must come first even though its '
                         f'change request number is higher, or the queue is '
                         f'ordering on the wrong key')
-    code, rows, _, _ = run(script, 'acquire', origin, NS, '20', sha_b,
-                           cwd=clones['b'])
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '20',
+                                  cwd=clones['b'])
+    parsed(problems, label, 'a refused acquire', code, rows, unparsed)
     if code == 0:
         problems.append(f'{label}: PR 20 acquired the mutex while PR 40 was '
                         f'ahead of it in the queue')
@@ -220,24 +367,65 @@ def check_order(problems, label, script, base):
         problems.append(f'{label}: a refused acquire reported first='
                         f'{rows[0].get("first")}, expected 40 so the waiting run '
                         f'knows what it is behind')
-    code, _, _, _ = run(script, 'acquire', origin, NS, '40', sha_a,
-                        cwd=clones['a'])
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '40',
+                                  cwd=clones['a'])
+    parsed(problems, label, 'the first entry acquiring', code, rows, unparsed)
     if code != 0:
         problems.append(f'{label}: the first entry in the queue could not '
                         f'acquire the mutex')
+
+
+def check_equal_epoch(problems, label, script, base):
+    origin, clones = plant(base)
+    sha_a = commit(clones['a'], 'a')
+    sha_b = commit(clones['b'], 'b')
+    epoch = int(time.time())
+    git('push', '-q', origin, f'{sha_a}:refs/claims/{NS}/q/{epoch}-70',
+        cwd=clones['a'])
+    git('push', '-q', origin, f'{sha_b}:refs/claims/{NS}/q/{epoch}-30',
+        cwd=clones['b'])
+    code, rows, unparsed, _ = run(script, 'queue', origin, NS, cwd=clones['a'])
+    if not parsed(problems, label, 'queue on an equal epoch', code, rows,
+                  unparsed):
+        return
+    order = [row.get('pr') for row in rows]
+    if order != [30, 70]:
+        problems.append(
+            f'{label}: on one epoch the queue order is {order}, expected '
+            f'[30, 70] - an equal timestamp must break on the lower change '
+            f'request number, and every other fixture here sleeps so this is '
+            f'the only case that drives the secondary sort key')
+    if any(r.get('epoch') != epoch for r in rows):
+        problems.append(f'{label}: the planted epochs did not survive the '
+                        f'read, so this case proved nothing: {rows}')
+
+
+def check_no_entry(problems, label, script, base):
+    origin, clones = plant(base)
+    commit(clones['a'], 'a')
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '10',
+                                  cwd=clones['a'])
+    parsed(problems, label, 'acquire with no entry', code, rows, unparsed)
+    if code == 0:
+        problems.append(f'{label}: acquire succeeded for a change request that '
+                        f'is not in the queue, breaking the invariant that a '
+                        f'live holder always has its own entry')
+    if holder_of(origin):
+        problems.append(f'{label}: acquire created a holder ref for a change '
+                        f'request with no queue entry')
 
 
 def check_lease(problems, label, script, base):
     origin, clones = plant(base)
     held = commit(clones['a'], 'held')
     run(script, 'enqueue', origin, NS, '50', held, cwd=clones['a'])
-    code, _, _, err = run(script, 'acquire', origin, NS, '50', held,
-                          cwd=clones['a'])
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '50',
+                                  cwd=clones['a'])
     if code != 0:
         problems.append(f'{label}: could not set up the lease case - acquire '
-                        f'failed: {err.strip()}')
+                        f'failed: {rows}')
         return
-    entry = [ref for ref in refs(origin, f'refs/claims/{NS}/q/*')]
+    entry = list(refs(origin, f'refs/claims/{NS}/q/*'))
     if len(entry) != 1:
         problems.append(f'{label}: expected one queue entry, found {entry}')
         return
@@ -246,120 +434,293 @@ def check_lease(problems, label, script, base):
     git('fetch', '-q', origin, f'refs/claims/{NS}/holder', cwd=clones['b'])
     git('checkout', '-q', '-B', 'probe', 'FETCH_HEAD', cwd=clones['b'])
     descendant = commit(clones['b'], 'descendant')
-    ancestry = git('merge-base', '--is-ancestor', held, descendant,
-                   cwd=clones['b'])
-    if ancestry.returncode != 0:
+    if git('merge-base', '--is-ancestor', held, descendant,
+           cwd=clones['b']).returncode != 0:
         problems.append(f'{label}: could not build a descendant sha, so the '
                         f'lease assertion below would not be testing the '
                         f'fast-forward case at all')
         return
     run(script, 'enqueue', origin, NS, '60', descendant, cwd=clones['b'])
-    code, rows, _, _ = run(script, 'queue', origin, NS, cwd=clones['b'])
+    code, rows, unparsed, _ = run(script, 'queue', origin, NS, cwd=clones['b'])
     if not rows or rows[0].get('pr') != 60:
         problems.append(f'{label}: could not set up the lease case - PR 60 is '
                         f'not first in the queue, so a refusal below would be '
                         f'about the ordering rather than about the mutex')
         return
-    code, rows, _, _ = run(script, 'acquire', origin, NS, '60', descendant,
-                           cwd=clones['b'])
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '60',
+                                  cwd=clones['b'])
+    parsed(problems, label, 'a contending acquire', code, rows, unparsed)
     if code == 0:
         problems.append(
             f'{label}: PR 60 acquired the mutex while PR 50 still held it. its '
-            f'sha descends from the holder\'s, so a plain push takes the ref by '
-            f'fast-forward - the mutex is not atomic and two runs can merge at '
-            f'once. --force-with-lease with an empty expected value is what '
-            f'refuses this')
-    holder = refs(origin, f'refs/claims/{NS}/holder')
-    if holder.get(f'refs/claims/{NS}/holder') != held:
+            f'entry sha descends from the holder\'s, so a plain push takes the '
+            f'ref by fast-forward - the mutex is not atomic and two runs can '
+            f'merge at once. --force-with-lease with an empty expected value '
+            f'is what refuses this')
+    if holder_of(origin) != held:
         problems.append(f'{label}: the holder ref moved off the holding run\'s '
-                        f'sha while it still held the mutex')
+                        f'entry sha while it still held the mutex')
 
 
-def check_release(problems, label, script, base):
+def check_moved_head(problems, label, script, base):
+    origin, clones = plant(base)
+    enqueued = commit(clones['a'], 'enqueued')
+    run(script, 'enqueue', origin, NS, '70', enqueued, cwd=clones['a'])
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '70',
+                                  cwd=clones['a'])
+    if code != 0:
+        problems.append(f'{label}: acquire failed while setting up the '
+                        f'moved-head case: {rows}')
+        return
+    if holder_of(origin) != enqueued:
+        problems.append(
+            f'{label}: the holder ref is {holder_of(origin)}, expected the '
+            f'queue entry sha {enqueued}. keying the mutex on anything that '
+            f'moves is the defect this case exists for')
+
+    moved = commit(clones['a'], 'merged the base in')
+    if moved == enqueued:
+        problems.append(f'{label}: the head did not move, so this case proved '
+                        f'nothing')
+        return
+
+    code, rows, unparsed, _ = run(script, 'queue', origin, NS, cwd=clones['a'])
+    if not parsed(problems, label, 'queue after the head moved', code, rows,
+                  unparsed):
+        return
+    mine = [r for r in rows if r.get('pr') == 70]
+    if not mine or mine[0].get('holding') is not True:
+        problems.append(
+            f'{label}: after its head moved the real holder reads '
+            f'holding={mine[0].get("holding") if mine else None}, expected '
+            f'True. the merge sequence consults exactly this field before '
+            f'merging, so a false reading stops the run that does hold it: '
+            f'{rows}')
+
+    code, rows, unparsed, _ = run(script, 'release', origin, NS, '70',
+                                  cwd=clones['a'])
+    if not parsed(problems, label, 'release after the head moved', code, rows,
+                  unparsed):
+        return
+    if code != 0 or rows[0].get('released') is not True \
+            or rows[0].get('held_mutex') is not True:
+        problems.append(
+            f'{label}: the legitimate holder could not release after its head '
+            f'moved: exit {code}, {rows[0]}. this is the shipped critical '
+            f'defect - the merge sequence moves the head between acquire and '
+            f'release, so keying release on a caller-supplied head stranded '
+            f'the mutex on every contended run')
+    if holder_of(origin):
+        problems.append(f'{label}: the holder ref survived a release by its '
+                        f'own holder after the head moved, so every later '
+                        f'merge waits on a mutex nobody holds')
+    if refs(origin, f'refs/claims/{NS}/q/*'):
+        problems.append(f'{label}: the queue entry survived its run\'s release')
+
+
+def check_release_scope(problems, label, script, base):
     origin, clones = plant(base)
     sha_a = commit(clones['a'], 'a')
     sha_b = commit(clones['b'], 'b')
     run(script, 'enqueue', origin, NS, '70', sha_a, cwd=clones['a'])
-    run(script, 'acquire', origin, NS, '70', sha_a, cwd=clones['a'])
+    run(script, 'acquire', origin, NS, '70', cwd=clones['a'])
     run(script, 'enqueue', origin, NS, '80', sha_b, cwd=clones['b'])
 
-    code, rows, _, _ = run(script, 'release', origin, NS, '80', sha_b,
-                           cwd=clones['b'])
+    code, rows, unparsed, _ = run(script, 'release', origin, NS, '80',
+                                  cwd=clones['b'])
+    parsed(problems, label, "a non-holder's release", code, rows, unparsed)
     if code != 0:
-        problems.append(f'{label}: a non-holder could not release its own queue '
-                        f'entry')
-    elif rows and rows[0].get('held_mutex') is not False:
+        problems.append(f'{label}: a non-holder could not release its own '
+                        f'queue entry (exit {code})')
+    elif rows[0].get('held_mutex') is not False:
         problems.append(f'{label}: a non-holder\'s release reported held_mutex '
-                        f'{rows[0].get("held_mutex")}; it must not claim to have '
-                        f'dropped a mutex it never held')
-    holder = refs(origin, f'refs/claims/{NS}/holder')
-    if holder.get(f'refs/claims/{NS}/holder') != sha_a:
+                        f'{rows[0].get("held_mutex")}; it must not claim to '
+                        f'have dropped a mutex it never held')
+    if holder_of(origin) != sha_a:
         problems.append(f'{label}: a non-holder\'s release dropped the holder '
                         f'ref, so any run can free another run\'s mutex')
 
-    code, rows, _, _ = run(script, 'release', origin, NS, '70', sha_a,
-                           cwd=clones['a'])
-    if code != 0 or not rows or rows[0].get('held_mutex') is not True:
-        problems.append(f'{label}: the holder\'s release did not report dropping '
-                        f'the mutex: {rows}')
-    if refs(origin, f'refs/claims/{NS}/holder'):
+    code, rows, unparsed, _ = run(script, 'release', origin, NS, '70',
+                                  cwd=clones['a'])
+    parsed(problems, label, "the holder's release", code, rows, unparsed)
+    if code != 0 or rows[0].get('held_mutex') is not True:
+        problems.append(f'{label}: the holder\'s release did not report '
+                        f'dropping the mutex: exit {code}, {rows}')
+    if holder_of(origin):
         problems.append(f'{label}: the holder ref survived its holder\'s release')
-    if refs(origin, f'refs/claims/{NS}/q/*'):
-        problems.append(f'{label}: a queue entry survived its run\'s release')
 
-    code, _, _, _ = run(script, 'release', origin, NS, '70', sha_a,
-                        cwd=clones['a'])
+    code, rows, unparsed, _ = run(script, 'release', origin, NS, '70',
+                                  cwd=clones['a'])
+    parsed(problems, label, 'a second release', code, rows, unparsed)
     if code != 0:
         problems.append(f'{label}: a second release exited {code}; releasing on '
                         f'the way out of a failure is prescribed, so it has to '
                         f'be safe when nothing is held')
 
 
-def check_prune(problems, label, script, base):
+def check_release_cannot_drop(problems, label, script, base):
+    origin, clones = plant(base)
+    enqueued = commit(clones['a'], 'enqueued')
+    run(script, 'enqueue', origin, NS, '70', enqueued, cwd=clones['a'])
+    code, rows, _, _ = run(script, 'acquire', origin, NS, '70', cwd=clones['a'])
+    if code != 0:
+        problems.append(f'{label}: acquire failed while setting up the '
+                        f'refused-delete case: {rows}')
+        return
+    hook = os.path.join(origin, 'hooks', 'pre-receive')
+    os.makedirs(os.path.dirname(hook), exist_ok=True)
+    with open(hook, 'w', encoding='utf-8') as handle:
+        handle.write('#!/bin/sh\nexit 1\n')
+    os.chmod(hook, 0o755)
+    code, rows, unparsed, _ = run(script, 'release', origin, NS, '70',
+                                  cwd=clones['a'])
+    os.remove(hook)
+    if not parsed(problems, label, 'a release the remote refuses', code, rows,
+                  unparsed):
+        return
+    if holder_of(origin) != enqueued:
+        problems.append(f'{label}: the remote was made to refuse every push '
+                        f'and the holder ref went away anyway, so this case '
+                        f'proved nothing')
+        return
+    if code == 0 or rows[0].get('released') is not False \
+            or rows[0].get('held_mutex') is not True:
+        problems.append(
+            f'{label}: release could not drop a mutex this change request '
+            f'holds and reported exit {code} with {rows[0]}. it has to exit '
+            f'non-zero and say so: a stranded mutex reported as released is '
+            f'what turns one failed push into every later merge waiting '
+            f'forever, and nothing downstream re-reads the holder to notice')
+
+
+def check_prune_ttl(problems, label, script, base):
     origin, clones = plant(base)
     sha = commit(clones['a'], 'a')
     fresh = commit(clones['a'], 'fresh')
-    old_epoch = int(time.time()) - 20000
-    git('push', '-q', origin, f'{sha}:refs/claims/{NS}/q/{old_epoch}-90',
+    old = int(time.time()) - 20000
+    git('push', '-q', origin, f'{sha}:refs/claims/{NS}/q/{old}-90',
         cwd=clones['a'])
     run(script, 'enqueue', origin, NS, '95', fresh, cwd=clones['a'])
 
-    code, rows, _, _ = run(script, 'prune', origin, NS, '10800',
-                           cwd=clones['a'])
+    code, rows, unparsed, _ = run(script, 'prune', origin, NS, TTL,
+                                  cwd=clones['a'])
+    parsed(problems, label, 'prune', code, rows, unparsed)
     if code != 0:
         problems.append(f'{label}: prune exited {code}')
-    pruned = [row.get('pr') for row in rows if row.get('pruned')]
+    pruned = [r.get('pr') for r in rows if r.get('pruned')]
     if 90 not in pruned:
-        problems.append(f'{label}: prune left a queue entry {20000 - 10800}s '
-                        f'past the ttl in place: {rows}')
+        problems.append(f'{label}: prune left an entry past the ttl in place: '
+                        f'{rows}')
     if 95 in pruned:
         problems.append(f'{label}: prune dropped a fresh queue entry')
     live = refs(origin, f'refs/claims/{NS}/q/*')
-    if any(ref.endswith('-90') for ref in live):
-        problems.append(f'{label}: the stale entry is still on the remote after '
-                        f'prune reported it')
-    if not any(ref.endswith('-95') for ref in live):
+    if any(r.endswith('-90') for r in live):
+        problems.append(f'{label}: the stale entry is still on the remote '
+                        f'after prune reported it')
+    if not any(r.endswith('-95') for r in live):
         problems.append(f'{label}: prune removed the fresh entry from the remote')
 
 
-def check_orphaned_holder(problems, label, script, base):
+def check_prune_spares_live_holder(problems, label, script, base):
+    origin, clones = plant(base)
+    enqueued = commit(clones['a'], 'enqueued')
+    run(script, 'enqueue', origin, NS, '70', enqueued, cwd=clones['a'])
+    run(script, 'acquire', origin, NS, '70', cwd=clones['a'])
+    commit(clones['a'], 'merged the base in')
+
+    code, rows, unparsed, _ = run(script, 'prune', origin, NS, TTL,
+                                  cwd=clones['a'])
+    parsed(problems, label, 'prune with a live holder', code, rows, unparsed,
+           want_rows=False)
+    if code != 0:
+        problems.append(f'{label}: prune exited {code} with a live holder')
+    if any(r.get('pruned') for r in rows):
+        problems.append(
+            f'{label}: prune dropped something belonging to a holder inside '
+            f'the ttl whose head had moved: {rows}')
+    if holder_of(origin) != enqueued:
+        problems.append(
+            f'{label}: prune freed a LIVE holder\'s mutex. it is inside the '
+            f'ttl, and its head moving since enqueue is what the merge '
+            f'sequence does on every contended run - two runs then merge at '
+            f'once')
+    if not refs(origin, f'refs/claims/{NS}/q/*'):
+        problems.append(
+            f'{label}: prune aged out the live holder\'s own queue entry, '
+            f'which manufactures the abandoned-holder state whose deletion '
+            f'has no age gate')
+
+
+def check_prune_dead_holder(problems, label, script, base):
+    origin, clones = plant(base)
+    sha = commit(clones['a'], 'a')
+    old = int(time.time()) - 20000
+    git('push', '-q', origin, f'{sha}:refs/claims/{NS}/q/{old}-90',
+        cwd=clones['a'])
+    git('push', '-q', origin, f'{sha}:refs/claims/{NS}/holder', cwd=clones['a'])
+
+    code, rows, unparsed, _ = run(script, 'prune', origin, NS, TTL,
+                                  cwd=clones['a'])
+    parsed(problems, label, 'prune on a dead holder', code, rows, unparsed)
+    if code != 0:
+        problems.append(f'{label}: prune exited {code} on a dead holder')
+    held = [r for r in rows if r.get('was_holder')]
+    if not held:
+        problems.append(
+            f'{label}: prune did not report dropping an aged-out holder. the '
+            f'real killed-session state is the holder ref AND its own queue '
+            f'entry, both past the ttl: {rows}')
+    elif held[0].get('pruned') is not True:
+        problems.append(f'{label}: prune found the dead holder and did not '
+                        f'drop it: {held[0]}')
+    if holder_of(origin):
+        problems.append(f'{label}: the dead holder\'s ref survived prune, so a '
+                        f'killed session wedges every later merge')
+    if refs(origin, f'refs/claims/{NS}/q/*'):
+        problems.append(f'{label}: the dead holder\'s queue entry survived prune')
+
+
+def check_prune_abandoned_holder(problems, label, script, base):
     origin, clones = plant(base)
     sha = commit(clones['a'], 'a')
     git('push', '-q', origin, f'{sha}:refs/claims/{NS}/holder', cwd=clones['a'])
-    code, rows, _, _ = run(script, 'prune', origin, NS, '10800', cwd=clones['a'])
+    code, rows, unparsed, _ = run(script, 'prune', origin, NS, TTL,
+                                  cwd=clones['a'])
+    parsed(problems, label, 'prune on an abandoned holder', code, rows,
+           unparsed)
     if code != 0:
-        problems.append(f'{label}: prune exited {code} on an orphaned holder')
-    orphans = [row for row in rows if row.get('orphaned_holder')]
+        problems.append(f'{label}: prune exited {code} on an abandoned holder')
+    orphans = [r for r in rows if r.get('abandoned_holder')]
     if not orphans:
-        problems.append(f'{label}: prune did not report a holder ref matching no '
-                        f'queue entry. that is the state a killed session '
-                        f'leaves, and no age check on the queue can reach it')
+        problems.append(
+            f'{label}: prune did not report a holder ref matching no queue '
+            f'entry. that state is reachable only by a failure between '
+            f'release\'s two pushes, and nothing else can clear it: {rows}')
     elif orphans[0].get('pruned') is not True:
-        problems.append(f'{label}: prune reported an orphaned holder and did not '
-                        f'drop it: {orphans[0]}')
-    if refs(origin, f'refs/claims/{NS}/holder'):
-        problems.append(f'{label}: the orphaned holder ref survived prune, so a '
-                        f'killed session wedges every later merge')
+        problems.append(f'{label}: prune reported an abandoned holder and did '
+                        f'not drop it: {orphans[0]}')
+    if holder_of(origin):
+        problems.append(f'{label}: the abandoned holder ref survived prune, so '
+                        f'a failure between release\'s two pushes wedges every '
+                        f'later merge')
+
+
+CASES = (
+    check_arg_validation,
+    check_unreadable_queue,
+    check_single_entry,
+    check_order,
+    check_equal_epoch,
+    check_no_entry,
+    check_lease,
+    check_moved_head,
+    check_release_scope,
+    check_release_cannot_drop,
+    check_prune_ttl,
+    check_prune_spares_live_holder,
+    check_prune_dead_holder,
+    check_prune_abandoned_holder,
+)
 
 
 def main():
@@ -383,8 +744,7 @@ def main():
             continue
         driven += 1
         check_help(problems, label, script)
-        for case in (check_single_entry, check_order, check_lease,
-                     check_release, check_prune, check_orphaned_holder):
+        for case in CASES:
             with tempfile.TemporaryDirectory() as base:
                 case(problems, label, script, base)
 
@@ -403,7 +763,7 @@ def main():
         print(f'{len(problems)} problem(s)')
         return 1
     print(f'ok: merge-claim.sh drove clean in {driven} profile cop'
-          f'{"y" if driven == 1 else "ies"} '
+          f'{"y" if driven == 1 else "ies"}, {len(CASES)} cases each '
           f'({", ".join(profiles)})')
     return 0
 
