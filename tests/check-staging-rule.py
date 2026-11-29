@@ -23,10 +23,11 @@ AGENT_SITE = ('autopilot', 'base-check section',
 FENCE = re.compile(r'^\s*(?:```|~~~)')
 
 BANNED = (
-    ('git add -A', re.compile(r'git add -A')),
+    ('git add -A', re.compile(r'git add (?:-A|--all)\b')),
     ('git add .', re.compile(r'git add \.')),
-    ('git add -u', re.compile(r'git add -u')),
-    ('git commit -a', re.compile(r'git commit -a')),
+    ('git add -u', re.compile(r'git add (?:-u|--update)\b')),
+    ('git commit -a', re.compile(r'git commit (?:-a\b|--all\b)')),
+    ('a blanket pathspec after --', re.compile(r'git add\s+--\s+(?:\.|:/)(?![\w/])')),
 )
 
 EXPLICIT = re.compile(r'git add -- ')
@@ -36,8 +37,9 @@ STATUS = re.compile(r'status --porcelain')
 ALL_UNTRACKED = re.compile(r'--untracked-files=all')
 SWEEPS = re.compile(r'sitting in the tree', re.I)
 OMITS = re.compile(r'silently drop', re.I)
-REPORTED = re.compile(r'report[^.]{0,160}never[^.]{0,80}commit', re.I)
-BLIND = re.compile(r'ignore rule', re.I)
+REPORTED = re.compile(r'never[^.]{0,30}fold[^.]{0,30}into a commit', re.I)
+BLIND = re.compile(r'ignore rule[^.]{0,120}invisible', re.I)
+CONTENT_LIMIT = re.compile(r"run's own paths", re.I)
 
 NOTHING_UNDER = re.compile(r'nothing under the repositor', re.I)
 MKTEMP = re.compile(r'mktemp -d')
@@ -94,11 +96,42 @@ the unit is the SLICE, bounded at BOTH ends
   unmasked, so a fenced example quoting a start anchor counted as a second
   anchor and refused a repository whose prose was entirely correct.
 
+the unit for a COMMAND assertion is the FENCE BODY, not the slice
+
+  a review panel found three of this file's first-draft assertions satisfied by
+  the prose that explains the thing rather than by the command that does it.
+  the sharpest: `--untracked-files=all` occurs twice in every commit slice, in
+  the fenced recipe and in the sentence saying why the flag is there, so
+  dropping it from the recipe in all nine copies left the checker green -- the
+  one regression that assertion names could not fail it.
+
+  so `fence_text` returns the fenced bodies inside a slice and nothing else,
+  and every assertion about a command is scoped to it: the explicit-path form,
+  `status --porcelain`, and the flag. the prose assertions stay on the whole
+  slice, because prose is what they are about. this is the proxy-pinning
+  failure one level up from the one the fence MASK already prevents.
+
 what the commit slice owes, in all three skills in every profile
 
   it names all four forbidden spellings -- `git add -A`, `git add .`,
   `git add -u` and `git commit -a`. without the exact spelling there is nothing
   for the next run to grep, which is the whole of how this survived.
+
+  each of those entries matches its LONG FORM too. measured in a planted repo:
+  `git add --all` stages what `-A` stages, `git add --update` what `-u` does,
+  and `git commit --all` what `commit -a` does -- so a roster of short flags
+  alone permitted all three in a fence body, which is the one place the rules
+  below say a forbidden spelling may never appear. one entry per SEMANTIC form
+  rather than per spelling: the prose names the short form and stays readable,
+  and the fence prohibition covers both.
+
+  a BLANKET PATHSPEC AFTER `--` is forbidden as a fifth shape, and it is the
+  one that was hiding inside the prescribed form. `git add -- .` matches the
+  positive-form pattern and none of the four spellings above, because the `-- `
+  separator defeats `git add \\.`; in a planted repo it staged every stray
+  agent file, exactly as `git add -A` does. so the one assertion pinning the
+  positive form endorsed the sweep the rule exists against. `git add -- :/` is
+  the same evasion and is covered by the same entry.
 
   all four are named because THEY FAIL IN OPPOSITE DIRECTIONS and a reader
   refused one reaches for the other. measured in a planted repository holding a
@@ -119,16 +152,40 @@ what the commit slice owes, in all three skills in every profile
   issues early.
 
   it reads the tree AFTER the commit, with `status --porcelain` and
-  `--untracked-files=all`, and says a left-over path is REPORTED rather than
-  staged. that read is the half that works when the agent ignores its prompt,
-  which is the measured case. the flag is pinned because it is what makes the
-  read a report: measured, the default collapses a stray directory to its own
-  name and `=all` names each file inside it, which is what matters when the
-  question is whether an agent wrote a token into one.
+  `--untracked-files=all` in the FENCE, and says a left-over path is REPORTED
+  rather than staged. that read is the half that works when the agent ignores
+  its prompt, which is the measured case. the flag is pinned because it is what
+  makes the read a report: measured, the default collapses a stray directory to
+  its own name and `=all` names each file inside it, which is what matters when
+  the question is whether an agent wrote a token into one.
 
-  it states the blind spot -- a path an ignore rule hides is invisible to the
-  read, and invisible to every staging command too, so it cannot reach a commit
-  either. a limit written down is a limit nobody has to rediscover.
+  it says the explicit-path form stages the run's own PATHS rather than its own
+  WORK, and that distinction is a measurement rather than pedantry: an agent
+  line appended to a file this run also changed is staged along with the run's
+  own edit to it, and the post-commit read then prints nothing. so NEITHER half
+  of this control sees a stray write that lands inside a path already on the
+  list. the mechanism cannot be extended to cover it -- the honest wording is
+  what stands in for that -- which is why the claim is asserted rather than
+  left to a reader to notice.
+
+  it states BOTH blind spots. a path an ignore rule hides is invisible to the
+  read and to every staging command alike, so it cannot reach a commit either;
+  a stray write inside a run-changed path is invisible in the other direction,
+  staged with that path and reported by nothing. a limit written down is a
+  limit nobody has to rediscover.
+
+the two prose claims are pinned DIRECTIONALLY, not by their tokens
+
+  the same panel found both of them satisfied by their own mirror images.
+  `report … never … commit` matched "never leave it OUT of the commit" --
+  prose instructing the exact thing the rule forbids -- so the pin is now on
+  `never … fold … into a commit`. and a bare `ignore rule` matched "a path an
+  ignore rule hides is swept in by every staging command", which is false and
+  would send a run hunting for ignored files it cannot stage; the pin now
+  requires `invisible` after it. this is the sibling signing checker's own
+  recorded lesson -- pin the claim IN ORDER so the mirror-image statement fails
+  rather than passing on the same two words -- which this file did not apply
+  until it was caught not applying it.
 
 the absent half is the one that matters
 
@@ -149,6 +206,11 @@ what the base-check slice owes, in autopilot in every profile
   that reads the working tree, and before this change it said nothing about
   writing at all -- the clause the two violating agents broke was improvised by
   that run rather than prescribed here.
+
+  its fenced read runs `status --porcelain` as well as carrying the flag. the
+  first draft asserted the flag alone, so `echo --untracked-files=all`
+  satisfied it and the step the whole block is named for -- the half this file
+  calls the stronger one -- need not have read the tree at all.
 
   it names the prompt as the WEAKER half and the read as the stronger one. that
   ordering is the opposite of how the two read on the page, and getting it
@@ -189,6 +251,19 @@ def fenced_mask(lines):
     return mask
 
 
+def fence_text(lines, start, stop, mask):
+    """The bodies of the fenced blocks inside the slice, and nothing else.
+
+    The commands are what a run executes, so an assertion about a command has
+    to be scoped to them. Over the whole slice the prose that EXPLAINS a flag
+    satisfies the assertion that the flag is in the recipe, which is the
+    proxy-pinning failure this repository keeps rediscovering.
+    """
+    body = [lines[i] for i in range(start, stop)
+            if mask[i] and not FENCE.match(lines[i])]
+    return normalise('\n'.join(body))
+
+
 def read_skill(problems, label, profile, skill):
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
                         skill, 'SKILL.md')
@@ -223,6 +298,7 @@ def slice_at(problems, label, site, lines, start_re, stop_re):
 
 def check_commit_slice(problems, label, site, lines, start, stop, mask):
     text = normalise('\n'.join(lines[start:stop]))
+    fences = fence_text(lines, start, stop, mask)
 
     for name, pattern in BANNED:
         inside = 0
@@ -249,12 +325,13 @@ def check_commit_slice(problems, label, site, lines, start, stop, mask):
                 f'nothing at all before this rule existed, which is how the command '
                 f'came to be invented at runtime')
 
-    if not EXPLICIT.search(text):
+    if not EXPLICIT.search(fences):
         problems.append(
-            f'{label}: the {site} slice gives no explicit-path staging form, so it '
-            f'forbids four commands and never says what to run. deleting a command '
-            f'satisfies a prohibition, which is why the positive half is pinned beside '
-            f'it')
+            f'{label}: no fenced command in the {site} slice gives the explicit-path '
+            f'staging form, so the slice forbids five shapes and never shows one to '
+            f'run. deleting a command satisfies a prohibition, which is why the '
+            f'positive half is pinned beside it — and pinned in the FENCE, since prose '
+            f'quoting the form is not a recipe')
     if not TIMING.search(text):
         problems.append(
             f'{label}: the {site} slice does not say to stage immediately before the '
@@ -271,30 +348,49 @@ def check_commit_slice(problems, label, site, lines, start, stop, mask):
             f'silently drop a file the run created. a rule naming only the sweeping '
             f'pair sends the next reader to the omitting pair, swapping a loud defect '
             f'for a silent one')
-    if not AFTER.search(text) or not STATUS.search(text):
+    if not AFTER.search(text):
         problems.append(
-            f'{label}: the {site} slice does not read the tree with status --porcelain '
-            f'after the commit. that read is the half that works when an agent ignores '
-            f'its prompt, which is the measured case rather than the hypothetical one')
-    elif not ALL_UNTRACKED.search(text):
+            f'{label}: the {site} slice does not say to read the tree after the commit. '
+            f'that read is the half that works when an agent ignores its prompt, which '
+            f'is the measured case rather than the hypothetical one')
+    if not STATUS.search(fences):
         problems.append(
-            f'{label}: the {site} slice reads the tree without --untracked-files=all, '
-            f'which is what makes it a report: measured, the default collapses a stray '
-            f'directory to its own name where the flag names each file inside it')
+            f'{label}: no fenced command in the {site} slice runs status --porcelain, '
+            f'so the step describes a tree read it does not prescribe')
+    elif not ALL_UNTRACKED.search(fences):
+        problems.append(
+            f'{label}: the fenced tree read in the {site} slice omits '
+            f'--untracked-files=all, which is what makes it a report: measured, the '
+            f'default collapses a stray directory to its own name where the flag names '
+            f'each file inside it. the flag is pinned in the FENCE because the slice '
+            f'prose also explains it, and an assertion satisfied by the explanation '
+            f'cannot fail the one regression it names')
     if not REPORTED.search(text):
         problems.append(
-            f'{label}: the {site} slice does not say a left-over path is reported '
-            f'rather than folded into a commit. detecting the file and then staging it '
-            f'is the original defect with one more step in front of it')
+            f'{label}: the {site} slice does not say a left-over path is never FOLDED '
+            f'INTO a commit. detecting the file and then staging it is the original '
+            f'defect with one more step in front of it, and the claim is pinned '
+            f'directionally because "never leave it out of the commit" is the '
+            f'mirror-image instruction and carries the same words')
     if not BLIND.search(text):
         problems.append(
             f'{label}: the {site} slice does not state the read\'s blind spot, that a '
-            f'path an ignore rule hides is invisible to it and to every staging command '
-            f'alike. a limit written down is a limit nobody has to rediscover')
+            f'path an ignore rule hides is INVISIBLE to it and to every staging command '
+            f'alike. the direction is pinned because the mirror-image statement — that '
+            f'such a path is swept in anyway — carries the same two words and is false')
+    if not CONTENT_LIMIT.search(text):
+        problems.append(
+            f'{label}: the {site} slice claims the explicit-path form stages the run\'s '
+            f'own WORK rather than its own PATHS. measured: an agent line appended to a '
+            f'file the run changed is staged by `git add -- <that path>` and reported by '
+            f'nothing afterwards, so the control bounds stray paths and not stray '
+            f'content. the honest wording is the only thing standing in for a mechanism '
+            f'that cannot see this')
 
 
-def check_agent_slice(problems, label, site, lines, start, stop):
+def check_agent_slice(problems, label, site, lines, start, stop, mask):
     text = normalise('\n'.join(lines[start:stop]))
+    fences = fence_text(lines, start, stop, mask)
 
     if not NOTHING_UNDER.search(text):
         problems.append(
@@ -305,9 +401,14 @@ def check_agent_slice(problems, label, site, lines, start, stop):
         problems.append(
             f'{label}: the {site} slice gives the agent no mktemp -d of its own. a '
             f'prohibition leaving no way to do the work is what gets improvised around')
-    if not ALL_UNTRACKED.search(text):
+    if not STATUS.search(fences):
         problems.append(
-            f'{label}: the {site} slice does not read the tree with '
+            f'{label}: no fenced command in the {site} slice runs status --porcelain, '
+            f'so the read this block calls the stronger half need not be a tree read at '
+            f'all — `echo --untracked-files=all` satisfied the flag assertion alone')
+    elif not ALL_UNTRACKED.search(fences):
+        problems.append(
+            f'{label}: the fenced tree read in the {site} slice omits '
             f'--untracked-files=all when the agent returns, which is the half that '
             f'works when the prompt is ignored')
     if not WEAKER.search(text):
@@ -363,9 +464,9 @@ def main():
         if lines is not None:
             found = slice_at(problems, label, site, lines, start_re, stop_re)
             if found is not None:
-                start, stop, _ = found
+                start, stop, mask = found
                 agent_checked += 1
-                check_agent_slice(problems, label, site, lines, start, stop)
+                check_agent_slice(problems, label, site, lines, start, stop, mask)
 
     if not commit_checked or not agent_checked:
         problems.append(
