@@ -13,8 +13,8 @@ from profile_discovery import discover, vacuous
 SKILL = os.path.join('.claude', 'skills', 'review-code', 'SKILL.md')
 
 SUBST = re.compile(r'\$\(\s*git\b|`\s*git\b')
-CD = re.compile(r'(?:^|\s)cd\s')
-GITC_VAR = re.compile(r'git\s+-C\s+["\']?\$')
+CD = re.compile(r'(?:^|[^A-Za-z0-9_.-])cd\s')
+SUBBED_VAR = re.compile(r'\$\{?(?:REVIEW_WT|BASE_SHA|NAME|DEFAULT_BRANCH|ROOT)\b')
 FENCE = re.compile(r'^```')
 SHELL_LANGS = frozenset(['bash', 'sh', 'shell', 'zsh', 'console', ''])
 
@@ -128,14 +128,40 @@ what it checks, and what each one is written against:
     worse than the refusal it replaced, which at least said so - a reader
     measuring only whether the command runs concludes cd is fine
 
-    no `git -C "$VAR"`, the variable form, for the same no-shell-state reason:
-    the operand has to be a literal, and OLY-264 measured separately that a
-    VARIABLE in a REDIRECT operand is refused outright, so a reader who hoists
-    the path has two ways to lose
+    no substituted value read back from a shell variable - $REVIEW_WT, $BASE_SHA,
+    $NAME, $DEFAULT_BRANCH, $ROOT - anywhere in the fence, for the same
+    no-shell-state reason: the operand has to be a literal, and OLY-264 measured
+    separately that a VARIABLE in a REDIRECT operand is refused outright, so a
+    reader who hoists the path has two ways to lose. the pattern names those
+    variables rather than matching any $ after -C, which fixes it in both
+    directions: `git worktree add --detach "$REVIEW_WT"` carries the identical
+    reversion and is not a -C call, while `git -C "$HOME/..."` is a form the
+    guard accepts and that runs correctly, and the old pattern failed the suite
+    over it with a message claiming the operand is read back unset - false for an
+    environment variable, and the shape of guard that gets deleted rather than
+    fixed
 
-    no occurrence of '.claude/worktrees/review' in any fence. this is the
-    reversion with the best disguise: moving the path back inside the repository
-    while keeping every git -C call satisfies all three assertions above, reads
+    no occurrence of '.claude/worktrees/review' in any fence, AND at most one in
+    Step 1b's prose with none in Step 4b's. the fence half CANNOT CARRY THIS ON
+    ITS OWN and an earlier draft thought it could: no fence in either slice holds
+    a path at all, only the <REVIEW_WT> placeholder, so a reversion that rewrites
+    the PROSE to define <REVIEW_WT> as <repo>/.claude/worktrees/review/<NAME>
+    leaves every fence untouched and passes a fence-scoped scan with exit 0. that
+    is exactly the reversion this assertion is named for, so the guard was blind
+    to its own subject. the prose count is what closes it: the path is allowed
+    once, in the sentence recording it as retired, and a definition reverting to
+    it would be a second occurrence. the count is a proxy and is labelled one -
+    it cannot read intent - but it fires on no correct state, since the retired
+    sentence is one occurrence and nothing else needs to name that path
+
+    the prose string EXCLUDES fence bodies, which is what makes every prose
+    assertion here mean anything. normalise() used to join every line of the
+    slice, so each needle was satisfiable from a fence: `git reset --hard <base
+    sha>` in any fence satisfied the 'reset' claim while the blockquote it pins
+    was deleted, and the REVIEW_PATH needle was satisfiable by a fence even
+    though its own message says the step must say where the worktree goes
+    "rather than leaving it to the fences". that was the docstring describing a
+    property the code did not have
     in review as a harmless relocation, and puts every command back on the
     refused side of the line the slice exists to stay on
 
@@ -144,10 +170,17 @@ what it checks, and what each one is written against:
   'git fetch origin --prune' as a fence OF ITS OWN, and must still test the ref
   with show-ref; Step 1 must still read the merge base and must still write it
   into the diff commands as the <merge base> placeholder; Step 1b must still
-  read the repository name through --git-common-dir (--show-toplevel answers the
-  WORKTREE, which is the wrong key for a path meant to be per-repository), must
+  read the repository name through --path-format=absolute --git-common-dir, must
   still read the merge base, must still create the worktree detached, and must
-  still reach it with git -C; Step 4b must still reach it with git -C. the fetch
+  still reach it with git -C; Step 4b must still reach it with git -C; and BOTH
+  Incoming slices must carry <base sha>, without which the pre-fix "$BASE_SHA"
+  comes back in all four of their fences with no other assertion firing.
+  --show-toplevel answers the WORKTREE, which is the wrong key for a path meant
+  to be per-repository, and --path-format=absolute is pinned beside it because
+  the bare --git-common-dir prints a RELATIVE .git from a main checkout -
+  measured - so dropping it derives an EMPTY repository name everywhere except
+  inside a linked worktree, which is the one position the step was first tested
+  from. the fetch
   is the interesting one: it was measured to tip the show-ref block over on size
   with the captures already gone, so it is the one split OLY-294 found that the
   ticket itself did not predict
@@ -259,7 +292,9 @@ def shell_bodies(region):
 
 
 def normalise(region):
-    stripped = [re.sub(r'^\s*>\s?', '', line) for line in region]
+    mask = fenced_mask(region)
+    stripped = [re.sub(r'^\s*>\s?', '', line)
+                for index, line in enumerate(region) if not mask[index]]
     return re.sub(r'\s+', ' ', ' '.join(stripped))
 
 
@@ -296,12 +331,15 @@ def assert_no_cd(problems, profile, label, bodies):
 
 def assert_no_variable_target(problems, profile, label, bodies):
     for body in bodies:
-        if not GITC_VAR.search(body):
+        if not SUBBED_VAR.search(body):
             continue
-        fail(problems, f'{profile}: {label} passes a variable to git -C in a fence: '
-                       f'{offending_line(body, GITC_VAR)!r}. shell state does not survive '
-                       f'between calls, so the operand is read back unset. write the review '
-                       f'worktree path in as a literal')
+        fail(problems, f'{profile}: {label} reads a substituted value from a shell variable in a fence: '
+                       f'{offending_line(body, SUBBED_VAR)!r}. shell state does not survive between '
+                       f'calls, so that operand is read back unset \u2014 which is the pre-fix defect '
+                       f'this step removed. write the value in as a literal. the pattern names the '
+                       f'variables this step told the reader to substitute rather than any $ after '
+                       f'-C, so an environment variable like $HOME is not flagged and git worktree '
+                       f'add is covered as well as git -C')
 
 
 def assert_outside_repo(problems, profile, label, bodies):
@@ -326,6 +364,13 @@ def assert_present(problems, profile, label, bodies, needle, why):
 def assert_prose(problems, profile, label, prose, needle, why):
     if needle not in prose:
         fail(problems, f'{profile}: {label} prose no longer says {needle!r}. {why}')
+
+
+def assert_prose_at_most(problems, profile, label, prose, needle, limit, why):
+    found = prose.count(needle)
+    if found > limit:
+        fail(problems, f'{profile}: {label} prose names {needle!r} {found} time(s), at most '
+                       f'{limit} expected. {why}')
 
 
 def check(problems, profile, text):
@@ -393,9 +438,12 @@ def check(problems, profile, text):
                    'shell state does not survive between calls, so the SHA has to reach the '
                    'diff commands as a reader-substituted literal')
     assert_present(problems, profile, 'Step 1b', shell1b,
-                   'git rev-parse --git-common-dir',
+                   'git rev-parse --path-format=absolute --git-common-dir',
                    'the review worktree path is keyed by repository, and --show-toplevel '
-                   'answers the worktree rather than the repository')
+                   'answers the worktree rather than the repository. --path-format=absolute '
+                   'is pinned with it because the bare form prints a RELATIVE .git from a '
+                   'main checkout, measured, so dropping it derives an empty repository '
+                   'name everywhere except inside a linked worktree')
     assert_present(problems, profile, 'Step 1b', shell1b,
                    'git merge-base origin/',
                    'Step 1b has to read the base before it can write it in, and its base is '
@@ -412,6 +460,13 @@ def check(problems, profile, text):
                    'git -C <REVIEW_WT>',
                    'Step 4b reads the changed ranges out of the same review worktree, and it '
                    'is reached the same way or not at all')
+    for label, bodies in (('Step 1b', shell1b), ('Step 4b', shell4b)):
+        assert_present(problems, profile, label, bodies,
+                       '<base sha>',
+                       'shell state does not survive between calls, so the SHA has to reach '
+                       'these commands as a reader-substituted literal. without this pin the '
+                       'pre-fix "$BASE_SHA" can come back in every fence here with no other '
+                       'assertion firing')
 
     if not any(body.strip() == 'git fetch origin --prune' for body in shell0):
         fail(problems, f'{profile}: Step 0 does not carry "git fetch origin --prune" as a '
@@ -442,6 +497,15 @@ def check(problems, profile, text):
                  'a cd into the out-of-repo worktree is accepted and the working directory is '
                  'reset afterwards. nothing but this sentence stops the next reader measuring '
                  'the cd, finding it runs, and removing the prohibition on it')
+    assert_prose_at_most(problems, profile, 'Step 1b', prose1b, IN_REPO_WT, 1,
+                         'the in-repo path belongs here once, in the sentence recording it '
+                         'as the location this step moved away from. a second occurrence is '
+                         'how the location comes back: the fence scan cannot see it, because '
+                         'no fence carries a path at all, so the prose is where a definition '
+                         'reverting to the in-repo path would have to appear')
+    assert_prose_at_most(problems, profile, 'Step 4b', normalise(region4b), IN_REPO_WT, 0,
+                         'Step 4b records no history, so it has no reason to name the '
+                         'retired path at all')
 
 
 def main():

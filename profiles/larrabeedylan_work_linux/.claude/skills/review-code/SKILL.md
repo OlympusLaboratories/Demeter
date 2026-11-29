@@ -134,13 +134,23 @@ Store as `REPO_ROOT`.
 
 **One command per call, and every value written into the next command as a literal.** Shell state does not survive between calls here any more than it does in Step 0, and the working directory does not survive a call that changes it either. So read each value in its own call and write it in.
 
-First the repository name, which keys the path. `--show-toplevel` answers the *worktree* you are standing in rather than the repository, so ask for the common git directory:
+First the repository name, which keys the path. `--show-toplevel` answers the *worktree* you are standing in rather than the repository, so ask for the common git directory — and ask for it **absolute**, because the bare form answers a path relative to the current directory:
 
 ```bash
-git rev-parse --git-common-dir
+git rev-parse --path-format=absolute --git-common-dir
 ```
 
-That prints `<repo path>/.git`, and the repository name is the last segment of `<repo path>`. `REVIEW_WT` below is `~/.claude/review-worktrees/<that name>/<NAME>`, written out in full on every command — a variable holding it is one more thing that does not survive the call.
+That prints `<repo path>/.git`, and the repository name is the last segment of `<repo path>`. **`--path-format=absolute` is load-bearing rather than tidy**: measured, the bare `git rev-parse --git-common-dir` prints `.git` from a main checkout and an absolute path only from inside a linked worktree — so a step that omits it works in the one position it was tested from and derives an **empty** repository name everywhere else. Incoming mode is hand-invoked, and the main checkout is where a hand invocation usually starts.
+
+Then the root the review worktree goes under, read absolute for the same reason:
+
+```bash
+echo "$HOME/.claude/review-worktrees"
+```
+
+`REVIEW_WT` below is `<that root>/<repo name>/<NAME>` — an **absolute** path, written out in full on every command. Two separate things need it absolute rather than a `~`. A variable holding it does not survive the call, which is why it is written out at all; and `REPO_ROOT` is this same path, which Step 3 hands to the workflow, where it is compared against the absolute paths reviewers report — see the `REPO_ROOT` paragraph below for what an unexpanded `~` costs there.
+
+**Quote every operand you substitute.** `<NAME>` is somebody else's branch name on a remote, which is the one value in this step the user does not control, so a space, a `;` or a backtick in it splits the command or runs. The form this replaced quoted its expansions; writing a literal in is not a reason to stop quoting it.
 
 Then the base:
 
@@ -215,7 +225,7 @@ git -C <REVIEW_WT> --no-pager diff <base sha>
 git -C <REVIEW_WT> --no-pager log --oneline <base sha>..HEAD
 ```
 
-The first is the file list, the second is the diff the workflow is given, and the third is orientation — what they say they did. **`REPO_ROOT` is `<REVIEW_WT>` itself**, so there is no `rev-parse --show-toplevel` to run for it: the path was written down before the worktree existed, which is the one value in this step that never had to be read back.
+The first is the file list, the second is the diff the workflow is given, and the third is orientation — what they say they did. **`REPO_ROOT` is `<REVIEW_WT>` itself, and it has to reach the workflow as that absolute path** rather than as a `~` form. `workflow.js` tells every reviewer to read and grep under `repoRoot`, and its scope filter drops any finding whose file is absolute and does not start with it — so a `~` nothing expanded discards every absolute-path finding as a stray, leaving a quiet partial review rather than an error, since the count it logs is not something this skill surfaces. The path was written down absolute before the worktree existed, which is the one value in this step that never had to be read back.
 
 Passing it correctly matters more here than anywhere else in this skill. Incoming mode makes "the diff lives outside the session's working directory" the *normal* case rather than the exception below — subagents inherit the session's cwd, so a reviewer that is not pointed at the worktree will read your checkout, find code with familiar names, and review the wrong branch convincingly.
 
