@@ -65,7 +65,9 @@ Demeter/
                              # shell half's match; `rules` prints it
     uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
     check-change-request.py # the ping's link resolution order, over every profile copy; `rules` prints it
-    check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and arg forwarding; `rules` prints it
+    check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and arg forwarding, the argv
+                              # assertion run under every one of the two shells and a shell missing from PATH
+                              # named as a failure rather than skipped; `rules` prints it
     check-run-checklist.py  # the run checklist's schema, flag gating, nothing-armed rendering and page round-trip,
                             # plus autopilot Step 4b's two link fields: that `items` refuses an items file with the
                             # message the prose quotes, that no SKILL.md prescribes `items` against such a file, and
