@@ -45,6 +45,12 @@ forge-watch's terminal-state classification
       transition on one head is emitted rather than swallowed as already said
   the new fields displace neither the mergeability flags nor the base64 body,
       which is the half a line-layout change breaks silently
+  both mergeability values reach the reconcile call, and an absent one sends no
+      flag at all -- the line is of no use on the page the user refreshes if it
+      only ever reaches the watch stream
+  the README's Monitor filter carries TERMINAL, CHECKS and MERGE, and every
+      alternative in it is a prefix watch.sh still emits
+  a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
 
 What this cannot see. The stub replaces `gh`, so the --jq program never runs -- as
 has always been true of mergeable, reviewDecision and the body. The comparison was
@@ -60,12 +66,6 @@ Also measured and recorded rather than asserted: dropping the emptiness guard on
 the review stamp alone is behaviour-preserving, because an empty stamp has zero
 digits against the head's fourteen and the precision guard refuses it first.
 Weakening both guards together is caught.
-  both mergeability values reach the reconcile call, and an absent one sends no
-      flag at all -- the line is of no use on the page the user refreshes if it
-      only ever reaches the watch stream
-  the README's Monitor filter carries TERMINAL, CHECKS and MERGE, and every
-      alternative in it is a prefix watch.sh still emits
-  a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
 
 Why this test exists. OLY-35 was a watcher that could not recognise the state it
 was in, so it watched a finished pull request forever. The first version of this
