@@ -23,6 +23,7 @@ REQUIRED=(
   rerun-workflow
   pr-label-add
   pr-label-remove
+  pr-label-check
   prs-with-label
 )
 
@@ -37,6 +38,7 @@ serialize its merge against the other runs sharing the repository:
   rerun-workflow   <owner> <repo> <run_id>
   pr-label-add     <owner> <repo> <pr_number> <label>
   pr-label-remove  <owner> <repo> <pr_number> <label>
+  pr-label-check   <owner> <repo> <pr_number> <label>
   prs-with-label   <owner> <repo> <label>
 
 checked for each one:

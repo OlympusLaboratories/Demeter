@@ -164,6 +164,66 @@ what the claim section owes, in every profile
   claiming otherwise would make the base check look optional when it is the
   thing that catches the race.
 
+  it does NOT say the window is "the milliseconds between the list call and the
+  apply call", and it carries the measured figure instead. that sentence was a
+  risk assessment and it was wrong by three orders of magnitude: measured on
+  this forge by applying a throwaway label and polling both endpoints, the
+  filtered listing the helper reads lagged the write by 1.3, 2.7 and 6.4
+  seconds on three runs, and went on reporting a RELEASED label for a further
+  1.9 to 3.0. the per-issue labels endpoint and the events endpoint that
+  carries claimed_at were both consistent immediately, 3 of 3 and 2 of 2. so
+  the window is the index lag rather than the gap between two calls, and the
+  defect is not pagination - api_get_all sends per_page=100 and returns on a
+  short batch, so one labelled change request yields a one-item first page and
+  zero bytes came from the API. both halves are asserted, because "seconds
+  rather than milliseconds" with no reading behind it is the same unearned
+  assessment in a smaller font.
+
+  it tells a waiting run to take NO label. re-applying restamps that run's own
+  claimed_at on every poll, which sends it to the back of the very order it is
+  waiting in - the starvation defect a sibling ticket owns, manufactured by
+  this fix rather than merely left alone. it is also why the first read is kept
+  rather than replaced by claim-then-resolve: a claim a few seconds old is past
+  the lag and reliably visible, so that read answers the common case.
+
+  it names the SETTLE before the deciding re-read, and the tie-break's TWO
+  keys. these fail together and are asserted separately. both runs in a tie
+  have to see each other before either can yield, and the listing cannot show
+  them for up to the measured 6.4 seconds, so an immediate re-read resolves
+  nothing and any ordering below it never fires. and claimed_at is
+  second-granular - the two claims that actually collided here were one second
+  apart, while runs queued on one claim wake within a poll of the same release
+  - so two claims in the same second is ordinary and earliest-wins ALONE leaves
+  a genuine tie unresolved with both runs proceeding, which is the defect
+  rather than a remainder of it. the change request number is unique and
+  totally ordered, so the pair of keys always names exactly one winner, both
+  runs compute the same answer from the same listing, and the rule is
+  asymmetric so it cannot livelock. the loser must RELEASE rather than merely
+  wait, or two holders stay in the listing and the next run to arrive orders
+  against a claim nobody is acting on.
+
+  it says this run's own holding is answered by the write and never by the
+  listing. the write now reads the label back off the change request before
+  reporting success and hands back the claimed_at it established - which
+  matters because the one stamp the tie-break needs about ITSELF was previously
+  only obtainable from the lagging index, the subcommand's own usage text
+  having sent the caller there for it.
+
+  it names step 5's predicate failure as EXCLUSIVITY and not presence, in those
+  words, and gives the test as well as the property. "do I still hold it" is
+  satisfied for every holder in a tie, so both confirmations succeeded and both
+  runs merged; a predicate that cannot separate two holders is not a check. the
+  contrast is pinned as the phrase because both words appear elsewhere in this
+  slice once the fix lands, and "sole holder" is asserted beside it because a
+  section naming the property without the test is the one that shipped.
+
+  it states the residual the ordering does NOT close: a label says when it was
+  applied and never that its holder is alive. the TTL covers a claim a killed
+  session left behind, nothing covers the converse, and a two-holder listing
+  fits a genuine tie and an abandoned claim equally well. a section claiming
+  the ordering turned the label into a mutex would be the over-statement this
+  file keeps recording.
+
   it says a stale claim is overridden rather than waited on, and names the
   timestamp it judges that by. a killed session must not wedge every future
   merge in the repository, and a TTL with no clock to read is not a TTL.
@@ -334,8 +394,12 @@ def slice_from(problems, label, what, lines, start, end_res):
     return None
 
 
+def flat(text):
+    return ' '.join(text.split())
+
+
 def want(problems, label, what, text, pattern, why):
-    if not re.search(pattern, text, re.I):
+    if not re.search(pattern, flat(text), re.I):
         problems.append(f'{label}: the {what} section does not {why}')
 
 
@@ -504,7 +568,7 @@ def check_claim_section(problems, label, lines, start):
          'the ladder is what applies. a merge commit provokes exactly that case')
     for bad in (r'goes to \*\*Step 6 branch 1\*\* exactly as',
                 r'goes to Step 6 branch 1 exactly as'):
-        if re.search(bad, section):
+        if re.search(bad, flat(section)):
             problems.append(
                 f'{label}: the claim section routes a blocking verdict to Step 6 '
                 f'branch 1 unconditionally. that is the form the blocking-verdict '
@@ -547,6 +611,93 @@ def check_claim_section(problems, label, lines, start):
     want(problems, label, 'claim', section, r'cannot see the tie',
          'state that the base check cannot see a simultaneous claim. it catches a '
          'sibling that already landed, and in a tie neither run has pushed')
+
+    if re.search(r'the milliseconds between the list call and the apply call',
+                 flat(section)):
+        problems.append(
+            f'{label}: the claim section still says the race window is the '
+            f'milliseconds between the list call and the apply call. measured on '
+            f'this forge, the filtered listing lags a write by 1.3 to 6.4 seconds '
+            f'and reports a released label for a further 1.9 to 3.0, so the window '
+            f'is the index lag and not the gap between two calls. the sentence '
+            f'reads as a risk assessment and understates the exposure by three '
+            f'orders of magnitude')
+    want(problems, label, 'claim', section,
+         r"index's lag rather than the gap between two calls.{0,400}6\.4 seconds",
+         'carry the measured lag as a figure IN THE ADVISORY BULLET, which is the '
+         'sentence the correction is about. the figure alone appears twice in this '
+         'slice once step 1 also carries it, so a bare "6.4 seconds" is satisfied by '
+         "step 1's copy and the bullet can drop its measurement with this checker "
+         'green - the vacuity class this file enumerates. the bullet clause and the '
+         'figure are therefore required together, in that order')
+    want(problems, label, 'claim', section,
+         r'wait at least ten seconds after applying the label.{0,600}6\.4 seconds|'
+         r'6\.4 seconds.{0,600}wait at least ten seconds after applying the label',
+         "carry the figure in step 1's settle paragraph too, beside the instruction it "
+         'justifies. ten seconds is only defensible next to the reading it is derived '
+         'from, and this is the occurrence the assertion above deliberately cannot see')
+    want(problems, label, 'claim', section, r'[Tt]ake no label while you wait',
+         'say a waiting run applies no label. re-applying restamps its own claimed_at '
+         'on every poll and sends it to the back of the order it is waiting in, which '
+         'is the starvation defect a sibling ticket owns - so this fix must not '
+         'manufacture it')
+    want(problems, label, 'claim', section,
+         r'wait at least ten seconds after applying the label',
+         'name the settle before the deciding re-read. both runs in a tie have to see '
+         'each other before either can yield, and the listing cannot show them for up '
+         'to the measured 6.4 seconds - so an immediate re-read resolves nothing and '
+         'the ordering below it never fires')
+    want(problems, label, 'claim', section,
+         r'earliest claim wins, and an equal timestamp is broken by the lower '
+         r'change request number',
+         'give the tie-break both of its keys in one sentence. claimed_at is '
+         'second-granular and queued runs converge on one instant, so earliest-wins '
+         'alone leaves a genuine tie unresolved with both runs proceeding - which is '
+         'the defect rather than a remainder of it. the number is unique, so the pair '
+         'always names exactly one winner')
+    want(problems, label, 'claim', section, r'is not the winner releases its own label',
+         'say the loser releases its own label rather than merely waiting. a run that '
+         'holds a losing claim and waits leaves two holders in the listing, so the '
+         'next run to arrive orders against a claim nobody is acting on')
+    want(problems, label, 'claim', section,
+         r'answered by the write, never by the listing',
+         "say this run's own holding comes from the verified write and not the "
+         'listing. the write reads the label back off the change request and hands '
+         'back the claimed_at, so the one stamp the tie-break needs about ITSELF no '
+         'longer comes from the index that lags - which is where the subcommand used '
+         'to send the caller for it')
+    want(problems, label, 'claim', section,
+         r'exclusivity and not presence',
+         "name step 5's predicate failure in those words. do I still hold it is "
+         'satisfied for EVERY holder in a tie, so both confirmations succeeded and '
+         'both runs merged; a predicate that cannot separate two holders is not a '
+         'check. "presence" and "exclusivity" each appear elsewhere in this slice '
+         'once this fix lands, so the contrast is pinned as the phrase')
+    want(problems, label, 'claim', section, r'sole holder',
+         'say step 5 proceeds only as the sole holder or the ordering winner. '
+         '"exclusivity" names the property and this names the test, and a section '
+         'naming the property without the test is the one that shipped')
+    want(problems, label, 'claim', section,
+         r'[Oo]nly a live claim is in that ordering',
+         'carve the stale claim out of the ordering. overriding a stale claim and '
+         'leaving its label in place hands it the win on its earlier timestamp, so '
+         'the overriding run releases its own label to a dead claim and comes back '
+         'round for ever - wedging the repository on exactly the claim the TTL exists '
+         'to clear. the ordering and the TTL are each correct alone and only the '
+         'carve-out makes them compose')
+    want(problems, label, 'claim', section,
+         r'[Oo]verriding one means removing its label',
+         'say in the TTL bullet that an override REMOVES the label, rather than '
+         'proceeding alongside it. "override" was undefined, and the reading that '
+         'leaves the dead label in the listing is the one that loops - so the action '
+         'has to be named where the TTL is stated and not only where the ordering is')
+    want(problems, label, 'claim', section,
+         r'never that its holder is alive',
+         'state the residual the tie-break does not close. the TTL covers a claim a '
+         'killed session left behind and nothing covers the converse, and a '
+         'two-holder listing fits a genuine tie and an abandoned claim equally well - '
+         'so a section claiming the ordering made the label a mutex would be the '
+         'over-statement this file keeps recording')
     direct = [line for line in section.split('\n')
               if 'claim was taken' in line and 'directly' in line]
     if not direct:
@@ -567,7 +718,8 @@ def check_claim_section(problems, label, lines, start):
          'say in step 3 that a finding routed by step 2 already took this merge and '
          'its push. without it the two sections disagree about who pushes, and the '
          'reader most likely to look here is one that has just routed a finding')
-    for name in ('pr-label-add', 'pr-label-remove', 'prs-with-label'):
+    for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
+                 'prs-with-label'):
         if name in section:
             problems.append(
                 f'{label}: the claim section names the subcommand {name}. this '
