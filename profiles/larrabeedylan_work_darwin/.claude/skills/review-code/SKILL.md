@@ -50,7 +50,7 @@ Then decide whether the argument names a branch. `NAME` below is the invocation'
 any flag stripped and any leading `origin/` removed:
 
 ```bash
-NAME="<the argument, with any flag stripped>"
+NAME="<the argument, with any flag and any leading origin/ stripped>"
 IS_BRANCH=no
 if [ "$NAME" != HEAD ]; then
   git show-ref --verify --quiet "refs/remotes/origin/$NAME" && IS_BRANCH=yes
@@ -67,14 +67,16 @@ clones.
 runs on every invocation, before the mode is known, and this skill is reached from inside a
 worktree on every `--branch new` run — `autopilot` Step 5b, `fix-linear` Step 6f and
 `fix-freeform` Step 5e each invoke it there, and that is this machine's default. The isolation
-guard refuses `DEFAULT_BRANCH=$(git symbolic-ref … | sed …)` with *names git in a form too complex
-to verify that it stays inside the worktree*. Measured from inside one, which is also what settles
-the shape of the fix: the same pipeline **runs** once the assignment around it is gone, so the
-substitution is what offends and the pipe is not. Do not read this as a reason to split every
-block that names `git` — the `IS_BRANCH` block above runs as one call, variables, `if` and `&&`
-included. What it may not absorb is the `git fetch`, which tips the same block over on size alone.
-Shell state does not survive between calls either — only the working directory does — so the
-default branch cannot ride in a variable and has to be written in.
+guard refuses the block this replaced with *names git in a form too complex to verify that it
+stays inside the worktree*, and what it judges is the **whole command's static complexity** rather
+than any one construct. Measured from inside a worktree, which is what settles the shape of the
+fix: the original fence is refused, and so is a single assignment with one more statement after
+it, while `DEFAULT_BRANCH=$(git symbolic-ref … | sed …)` **on its own runs** — so the substitution
+is not the trigger and neither is the pipe. Do not read this as a reason to split every block that
+names `git` — the `IS_BRANCH` block above runs as one call, variables, `if` and `&&` included.
+What it may not absorb is the `git fetch`, which tips the same block over on size alone. Shell
+state does not survive between calls either — only the working directory does — so once the block
+is split the default branch cannot ride in a variable and has to be written in.
 
 **Incoming** when `IS_BRANCH=yes` and `NAME` is not `<DEFAULT_BRANCH>`; **Local** otherwise. A ref that `git rev-parse` resolves but that names no branch — `HEAD~3`, a tag, a SHA — is always a base and never an incoming review.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assert review-code's worktree-reached bash fences carry no $(git ...) substitution."""
+"""Assert review-code's worktree-reached bash fences carry no captured-git-output shape."""
 
 import os
 import re
@@ -12,9 +12,10 @@ from profile_discovery import discover, vacuous
 
 SKILL = os.path.join('.claude', 'skills', 'review-code', 'SKILL.md')
 
-SUBST = re.compile(r'\$\(\s*git\b')
+SUBST = re.compile(r'\$\(\s*git\b|`\s*git\b')
+UNSAFE = re.compile(r'(?:^|\s)cd\s|git\s+-C\s')
 FENCE = re.compile(r'^```')
-BASH_OPEN = re.compile(r'^```bash\s*$')
+SHELL_LANGS = frozenset(['bash', 'sh', 'shell', 'zsh', 'console', ''])
 
 STEP0 = re.compile(r'^## Step 0: Resolve What You Are Reviewing\b')
 STEP1 = re.compile(r'^## Step 1: Gather the Proposed Changes\b')
@@ -23,16 +24,47 @@ TOP = re.compile(r'^## ')
 
 SCOPE_NOTE = 'cannot be driven from inside a worktree'
 
-RULES = """check-review-code-git-shape.py - the $(git ...) shape in review-code's bash fences.
+RULES = """check-review-code-git-shape.py - the captured-git-output shape in review-code's fences.
 
 what it checks, and what each one is written against:
+
+  THE PINNED SHAPE IS A PROXY, AND IS LABELLED ONE. the shape pinned here is a
+  git call whose output is captured - $(git ...) or the backtick form. that is
+  NOT the isolation guard's trigger, and an earlier draft of this file said it
+  was. measured from inside a worktree, against the live guard:
+
+    DEFAULT_BRANCH=$(git symbolic-ref ... | sed ...)   alone      RUNS
+    X=`git rev-parse HEAD`                             alone      RUNS
+    the same assignment plus `; echo "$DEFAULT_BRANCH"`           refused
+    git rev-list --count $(git merge-base ...)..origin/main       refused
+    the original Step 0 fence, verbatim                          refused
+    the original Step 1 fence, verbatim                          refused
+
+  so the guard judges the WHOLE command's static complexity, and a lone capture
+  is under the bar. what the proxy is good for is the regression that actually
+  threatens these steps: somebody folding the split calls back into one block,
+  which in practice reintroduces a capture because that is how you carry a value
+  between statements. pinning the real property - one command per fence - is
+  refused deliberately: OLY-283 pinned the shape alone for autopilot's recipe
+  for the same reason, and the ticket behind this file says in terms not to add
+  a one-command-per-fence rule. so the proxy stays and the MESSAGE no longer
+  claims it is the mechanism. pinning a proxy is fine; calling it the mechanism
+  is what shipped a false claim with a test defending it
+
+  the prohibition covers EVERY fence in the slice, whatever its language, and
+  the positive assertions cover shell fences only. an earlier draft opened only
+  on ```bash, so the same capture reintroduced in a ```sh or untagged fence
+  passed with the ok line - a false negative in a guard, raised independently by
+  the forge's reviewer and by the swarm. covering every fence removes the
+  dialect list rather than lengthening it, so there is nothing here to go stale.
+  the positive half still needs a language, because a renamed fence must not
+  read as a deleted command
 
   the unit is the FENCE BODY, never the file. review-code's own prose quotes the
   refused shape by name - it has to, since a reader who cannot see the shape
   cannot recognise it - and four other skills plus two AGENTS.md discuss it at
-  length. a file-wide grep for $(git fires on all of that, which is how a
-  defence ends up forbidding the explanation instead of the defect. so the
-  fences are extracted and the surrounding prose is invisible to the shape check
+  length. a file-wide grep fires on all of that, which is how a defence ends up
+  forbidding the explanation instead of the defect
 
   TWO slices are checked and a third is treated differently, because
   reachability differs per step and that is the whole of OLY-294's finding:
@@ -44,15 +76,15 @@ what it checks, and what each one is written against:
               argument). it carried the same pair plus a MERGE_BASE=$(...)
     Step 1b - Incoming mode, reached by no skill. left whole on purpose
 
-  Step 1b may keep its substitutions ONLY while the scope note survives. that
-  is the one shape of this check that cannot fire on a correct repo: today the
-  note is there and the fences carry two substitutions, so it passes; a later
-  change that makes the mode worktree-safe removes both and it passes; and
-  deleting the note while leaving the substitutions fails, which is the only
-  state that loses the measured reason they are there. the reason is not
-  decoration - removing them buys nothing, because the block cd's into the
-  review worktree and both cd-before-git and git -C are refused outright for a
-  different reason, so a half-fix would read as a completed one
+  Step 1b may keep its captures ONLY while the scope note survives, and the gate
+  keys on the note's actual SUBJECT rather than on the capture. the note says
+  that mode is unrunnable because the block enters another checkout - cd, or
+  git -C - so an earlier draft keyed on the capture alone let somebody remove the
+  captures, delete the note, and leave the mode just as unrunnable with no
+  explanation. keying on either shape tracks what the note is about. it still
+  fires on no correct state: today both are present and it passes, a real fix
+  that removes the cd and the captures passes, and deleting the note while
+  either remains fails - the only outcome that loses the measured reason
 
   both slices are bounded at BOTH ends on content this file independently
   requires - Step 0 ends at the Step 1 heading, Step 1 ends at the Step 1b
@@ -63,9 +95,8 @@ what it checks, and what each one is written against:
   only as strong as the slice, and a terminator matching nothing widens it to
   everything below
 
-  headings are not looked for inside fences. a bash fence here contains '# the
-  full set of proposed changes' style lines in other skills and a '#' at column
-  zero inside a fence ended a slice early once already
+  headings are not looked for inside fences. a '#' at column zero inside a fence
+  ended a slice early once already
 
   the positive half is pinned too, because deleting a command satisfies a
   prohibition. Step 0 must still probe symbolic-ref, must still carry
@@ -73,21 +104,21 @@ what it checks, and what each one is written against:
   with show-ref; Step 1 must still read the merge base and must still write it
   into the diff commands as the <merge base> placeholder. the fetch is the
   interesting one: it was measured to tip the show-ref block over on size with
-  the substitutions already gone, so it is the one split this ticket found that
-  the ticket itself did not predict
+  the captures already gone, so it is the one split this ticket found that the
+  ticket itself did not predict
 
-  prose claims are matched over WHITESPACE-NORMALISED text. the refusal message
-  wraps across a line break in the shipped file, so the obvious one-line pin
-  returns zero matches on text that says exactly the right thing. pinning the
-  message rather than a paraphrase is the HOME= precedent - a reader who greps
-  the wrong string concludes the refusal is not about them
+  prose claims are matched over text with blockquote markers stripped and
+  whitespace collapsed. the refusal message wraps across a line break in the
+  shipped file, so a one-line pin returns zero matches on text that says exactly
+  the right thing; and the Step 1b note is a blockquote, so leaving '>' in place
+  made a pure reflow - deleting nothing, rewording nothing - fail a correct repo
 
   nothing here is compared across profiles. profiles/check-transform.py already
   compares every tracked file under a profile byte-identical modulo the
   transform, and review-code/SKILL.md is on none of its exemption lists - but it
-  compares each copy against its COUNTERPART, so the substitution reintroduced
-  identically in all three copies is not drift and passes it with every other
-  check green. that is the hole this file exists in, the same one
+  compares each copy against its COUNTERPART, so the same edit made identically
+  in all three copies is not drift and passes it with every other check green.
+  that is the hole this file exists in, the same one
   check-swarm-opt-in-rule.py and check-review-mutation-rule.py were written
   against
 
@@ -132,43 +163,58 @@ def slice_between(problems, profile, label, lines, start, end):
     return lines[start:end]
 
 
-def bash_fences(region):
-    bodies = []
+def fences(region):
+    found = []
+    lang = None
     current = None
     for line in region:
-        if current is not None:
-            if FENCE.match(line):
-                bodies.append('\n'.join(current))
-                current = None
+        if FENCE.match(line):
+            if current is None:
+                lang = line.strip().strip('`').strip().lower()
+                current = []
             else:
-                current.append(line)
+                found.append((lang, '\n'.join(current)))
+                lang = None
+                current = None
             continue
-        if BASH_OPEN.match(line):
-            current = []
+        if current is not None:
+            current.append(line)
     if current is not None:
-        bodies.append('\n'.join(current))
-    return bodies
+        found.append((lang, '\n'.join(current)))
+    return found
+
+
+def all_bodies(region):
+    return [body for _, body in fences(region)]
+
+
+def shell_bodies(region):
+    return [body for lang, body in fences(region) if lang in SHELL_LANGS]
 
 
 def normalise(region):
-    return re.sub(r'\s+', ' ', ' '.join(region))
+    stripped = [re.sub(r'^\s*>\s?', '', line) for line in region]
+    return re.sub(r'\s+', ' ', ' '.join(stripped))
 
 
-def assert_no_subst(problems, profile, label, bodies):
+def assert_no_capture(problems, profile, label, bodies):
     for body in bodies:
-        if SUBST.search(body):
-            offender = next(line for line in body.splitlines() if SUBST.search(line))
-            fail(problems, f'{profile}: {label} carries a $(git ...) command substitution: '
-                           f'{offender.strip()!r}. the worktree isolation guard refuses that '
-                           f'shape, and this step is reached from inside a worktree on every '
-                           f'--branch new run, so the fence would prescribe a command that '
-                           f'cannot run where the step runs. read the value in its own call '
-                           f'and write it into the next command as a literal')
+        if not SUBST.search(body):
+            continue
+        offender = next((line for line in body.splitlines() if SUBST.search(line)),
+                        body.strip().replace('\n', ' '))
+        fail(problems, f'{profile}: {label} captures git output in a fence: '
+                       f'{offender.strip()!r}. this step is reached from inside a worktree on '
+                       f'every --branch new run, and the block it would rebuild is refused '
+                       f'there as too complex to verify. the capture is pinned as a proxy for '
+                       f'that regression, not as the guard\'s trigger: read the value in its '
+                       f'own call and write it into the next command as a literal, because '
+                       f'shell state does not survive between calls')
 
 
 def assert_present(problems, profile, label, bodies, needle, why):
     if not any(needle in body for body in bodies):
-        fail(problems, f'{profile}: {label} no longer carries {needle!r} in any bash fence. '
+        fail(problems, f'{profile}: {label} no longer carries {needle!r} in any shell fence. '
                        f'{why}')
 
 
@@ -191,40 +237,44 @@ def check(problems, profile, text):
     if region0 is None or region1 is None or region1b is None:
         return
 
-    fences0 = bash_fences(region0)
-    fences1 = bash_fences(region1)
-    fences1b = bash_fences(region1b)
+    shell0 = shell_bodies(region0)
+    shell1 = shell_bodies(region1)
 
-    if not fences0:
-        fail(problems, f'{profile}: Step 0 has no bash fence, so the shape check over it '
+    if not shell0:
+        fail(problems, f'{profile}: Step 0 has no shell fence, so every assertion over it '
                        f'would pass vacuously')
-    if not fences1:
-        fail(problems, f'{profile}: Step 1 has no bash fence, so the shape check over it '
+    if not shell1:
+        fail(problems, f'{profile}: Step 1 has no shell fence, so every assertion over it '
                        f'would pass vacuously')
 
-    assert_no_subst(problems, profile, 'Step 0', fences0)
-    assert_no_subst(problems, profile, 'Step 1', fences1)
+    assert_no_capture(problems, profile, 'Step 0', all_bodies(region0))
+    assert_no_capture(problems, profile, 'Step 1', all_bodies(region1))
 
-    assert_present(problems, profile, 'Step 0', fences0,
+    assert_present(problems, profile, 'Step 0', shell0,
                    'git symbolic-ref refs/remotes/origin/HEAD',
                    'a prohibition is satisfied by deleting the command, so the probe is '
                    'pinned alongside it')
-    assert_present(problems, profile, 'Step 0', fences0,
+    assert_present(problems, profile, 'Step 0', shell0,
                    'git show-ref --verify --quiet',
                    'Step 0 resolves the mode by testing the ref, and that test is what the '
                    'rest of the skill branches on')
-    assert_present(problems, profile, 'Step 1', fences1,
+    assert_present(problems, profile, 'Step 0', shell0,
+                   'origin/ stripped',
+                   'the deleted NAME="${ARG#origin/}" stripped a leading origin/, so the '
+                   'placeholder that replaced it has to name that strip or an '
+                   'origin/-prefixed argument falls through to Local mode')
+    assert_present(problems, profile, 'Step 1', shell1,
                    'git merge-base HEAD origin/',
                    'Step 1 has to read the merge base before it can write it in')
-    assert_present(problems, profile, 'Step 1', fences1,
+    assert_present(problems, profile, 'Step 1', shell1,
                    '<merge base>',
                    'shell state does not survive between calls, so the SHA has to reach the '
                    'diff commands as a reader-substituted literal')
 
-    if not any(body.strip() == 'git fetch origin --prune' for body in fences0):
+    if not any(body.strip() == 'git fetch origin --prune' for body in shell0):
         fail(problems, f'{profile}: Step 0 does not carry "git fetch origin --prune" as a '
-                       f'bash fence of its own. measured from inside a worktree, that fetch '
-                       f'tips the show-ref block over on size with the substitutions already '
+                       f'shell fence of its own. measured from inside a worktree, that fetch '
+                       f'tips the show-ref block over on size with the captures already '
                        f'removed, so it is a second split this step depends on and not a '
                        f'formatting choice')
 
@@ -236,16 +286,18 @@ def check(problems, profile, text):
     if 'on size' not in prose0:
         fail(problems, f'{profile}: Step 0 does not record that the fetch tips the block over '
                        f'on size. without it the next reader folds the fetch back in, which '
-                       f'reintroduces the refusal with no substitution present to explain it')
+                       f'reintroduces the refusal with no capture present to explain it')
 
-    if any(SUBST.search(body) for body in fences1b):
-        if SCOPE_NOTE not in normalise(region1b):
-            fail(problems, f'{profile}: Step 1b keeps its $(git ...) substitutions but no '
-                           f'longer says why. they are left whole because the block cd\'s into '
-                           f'the review worktree and both cd-before-git and git -C are refused '
-                           f'for a different reason, so removing them buys nothing and a '
-                           f'half-fix reads as a completed one. restore the note, or make the '
-                           f'mode worktree-safe and remove the substitutions with it')
+    bodies1b = all_bodies(region1b)
+    risky = any(SUBST.search(body) for body in bodies1b)
+    enters = any(UNSAFE.search(body) for body in bodies1b)
+    if (risky or enters) and SCOPE_NOTE not in normalise(region1b):
+        fail(problems, f'{profile}: Step 1b still enters another checkout or captures git '
+                       f'output, but no longer says why that is left alone. the note is there '
+                       f'because both cd-before-git and git -C are refused from inside a '
+                       f'worktree, so removing the captures alone buys nothing and a half-fix '
+                       f'reads as a completed one. restore the note, or make the mode '
+                       f'worktree-safe and remove both shapes with it')
 
 
 def main():
@@ -277,8 +329,8 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: review-code Step 0 and Step 1 carry no $(git ...) substitution, and Step 1b '
-          f'keeps its reason, across {checked} discovered profile(s): {", ".join(found)}')
+    print(f'ok: review-code Step 0 and Step 1 capture no git output, and Step 1b keeps its '
+          f'reason, across {checked} discovered profile(s): {", ".join(found)}')
     return 0
 
 
