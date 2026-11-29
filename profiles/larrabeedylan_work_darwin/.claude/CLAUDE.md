@@ -89,9 +89,14 @@ Three reasons, and the first is what makes a variant wrong rather than merely re
 - **They are the branch's copies, not the live ones.** `~/.claude/skills/<name>` points into
   the main checkout, so a run editing a skill would be invoking the version it is in the
   middle of changing.
-- **The cost scales with how much the branch touches.** A run editing all three profiles was
-  offered roughly seventy of these; a run that had edited nothing was offered twenty-four.
-  Either way it is a few thousand tokens per run of instructions that are all wrong.
+- **The cost is a few thousand tokens a run, and it is build-dependent.** On the build where
+  this was first measured, a run editing all three profiles was offered roughly seventy of
+  these and a run that had edited nothing was offered twenty-four — instructions that are all
+  wrong either way. A later session on **Claude Code 2.1.241** drove both worktree arms, in
+  the repo and outside it alike, and **registered none** of them. That retires the cost and
+  never the rule: the behaviour belongs to the harness and moved inside twelve hours, so a
+  reminder absent today is one that can return, and declining a listing that never appears
+  costs nothing.
 
 **For a skill that launches a swarm this is the sharp edge, and `autopilot` Rule 18 cannot see
 it.** Rule 18 bounds several *different* swarms running at once; obeying this reminder
