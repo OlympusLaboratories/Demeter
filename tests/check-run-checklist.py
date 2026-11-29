@@ -18,6 +18,7 @@ from profile_discovery import discover, vacuous
 
 PROFILES = discover("scripts")
 SKILL_PROFILES = discover("skills")
+CALLER_PROFILES = discover("scripts", "skills")
 
 RULES = """
 run-checklist.py, checked over every profile copy:
@@ -291,14 +292,64 @@ Each slice is bounded at both ends, the terminator is asserted to exist in the f
 own right, and an unterminated slice is an error rather than a fallback to the end of the
 file - an assertion scoped to a slice is only as strong as the slice.
 
+THE FLAG-CALLER RULE
+
+A template flag no caller passes gates an item nothing can ever seed. It looks entirely
+present in the script and is unreachable in practice, and --iac was exactly that from the
+day it shipped: it gates the apply item, the one obligation on the page whose step mutates
+real resources, and no SKILL.md passed it. So the flag list is DERIVED rather than written
+down, because fixing the instances leaves the next flag free to repeat them - the
+hand-maintained-roster failure this repo has already fixed three times.
+
+  template --help           the flags come off the USAGE block, which brackets each option
+                            exactly once. a help string naming another flag would pollute
+                            a whole-output scan, and a hand-written list is the defect
+  template <flag>           classifies the flag by DRIVING it alone and reading argparse's
+                            own refusal, rather than parsing a metavar out of the usage
+                            line. a value-taking flag is classified out: its VALUES rather
+                            than its presence decide what is seeded, so there is nothing to
+                            toggle, and both of today's two are named by a caller anyway
+  two directions            a boolean flag gates a seeded item when the full set MINUS it,
+                            or the flag ALONE, seeds different items. measured: the minus
+                            direction catches all five on its own, id sets alone included,
+                            so it is the necessary one, while the flag alone catches four -
+                            --claim gates nothing by itself, the claim item needing --merge
+                            too. whole items rather than id sets matters only in that
+                            second direction, --iac alone changing no id and rewriting
+                            exactly one obligation, the ready item's. both are kept to
+                            widen what the derivation can SEE rather than to catch anything
+                            today: narrowing it to "adds or removes an id, with every other
+                            flag already set" is how a derived check stops being derived
+  a gating flag             must be named by some SKILL.md that also mentions the script,
+                            matched on a word boundary so --branch does not answer for
+                            --branch-mode. unnamed is a failure naming the flag
+  zero gating flags         is a failure, that being the one state in which every assertion
+                            here passes vacuously - profile_discovery's zero-profile guard,
+                            applied to flags
+  autopilot's section       the checklist-adoption slice must carry a template command. it
+                            tells the mid-run amendment route that it is the only route
+                            which publishes a checklist, and a step prescribing nothing
+                            runnable prescribes nothing
+
+Deliberately NOT asserted: that every seeded item id is named as <id>=<state> by some
+caller. That is the natural generalisation one step on, and it fails on a CORRECT repo
+today - close, describe, diagram, push, ready, threads and verify carry no literal tick
+form, several of them because reconcile derives them. A check that fires on a correct
+state is one people learn to read past, so the measurement is recorded and the check is
+not. Nor is the rule scoped to every flag rather than the gating ones: a purely cosmetic
+flag nobody passes is harmless.
+
 The profile lists are derived, not written down: profile_discovery.discover("scripts")
 returns every real directory under profiles/ shipping its own .claude/scripts, which is
 where the script under test lives, and discover("skills") returns every one shipping its
 own .claude/skills, which is where the prose lives. They are two lists rather than one
 call for both capabilities, so a profile shipping only one of them keeps the coverage it
-qualifies for. A hardcoded roster keeps passing when a fourth profile arrives and silently
-stops covering it. Zero discovered profiles in either family is an error, and both
-discovered counts and their names go in the passing line.
+qualifies for. The flag-caller rule needs BOTH - it drives the script and reads the prose -
+so it discovers on both capabilities, which is the rule that discovery file states: the
+filter must name everything the checker drives. A hardcoded roster keeps passing when a
+fourth profile arrives and silently stops covering it. Zero discovered profiles in any of
+the three families is an error, and all three counts and their names go in the passing
+line.
 """
 
 
@@ -1610,6 +1661,139 @@ def check_items_pattern(suite):
                  "items on a page is the documented /unpause route and must stay legal")
 
 
+USAGE_FLAG = re.compile(r"\[(--[a-z][a-z0-9-]*)")
+NO_VALUE = "expected one argument"
+SCRIPT_NAME = "run-checklist.py"
+TEMPLATE_CALL = re.compile(r"run-checklist\.py\s+template")
+
+AMEND_OPEN = "**Adopt the existing checklist; do not publish a second.**"
+AMEND_CLOSE = "### The decision record"
+
+
+def template_flags(suite, tag, script):
+    """Every flag the template subparser accepts, read off its own usage block.
+
+    The usage block brackets each option exactly once, so it is the one place
+    a flag cannot hide: a help string that happened to mention another flag
+    would pollute a whole-output scan, and a hand-written list is the roster
+    failure this file exists against.
+    """
+    finished = run(script, "template", "--help",
+                   env=dict(os.environ, COLUMNS="400"))
+    suite.exits("%s template --help" % tag, 0, finished)
+    if finished.returncode != 0:
+        return []
+    usage = finished.stdout.split("\n\n", 1)[0]
+    flags = [flag for flag in dict.fromkeys(USAGE_FLAG.findall(usage))
+             if flag != "--help"]
+    suite.ok("%s template's usage block names its flags" % tag, bool(flags),
+             "no bracketed flag in %r" % usage)
+    return flags
+
+
+def gating_flags(suite, tag, script, flags):
+    """The boolean flags whose presence changes the seeded items, by driving.
+
+    Value-taking flags are classified out by running the flag alone and reading
+    argparse's own refusal, rather than by parsing a metavar out of the usage
+    line. Their VALUES rather than their presence decide what is seeded, so
+    there is nothing to toggle; both of today's are named by a caller anyway.
+    """
+    booleans = []
+    for flag in flags:
+        finished = run(script, "template", flag)
+        if finished.returncode == 2 and NO_VALUE in (finished.stderr or ""):
+            continue
+        suite.exits("%s template %s alone" % (tag, flag), 0, finished)
+        if finished.returncode == 0:
+            booleans.append(flag)
+    suite.ok("%s template has boolean flags to toggle" % tag, bool(booleans),
+             "every flag took a value, so nothing below can be derived")
+    if not booleans:
+        return []
+
+    def seeded(*args):
+        finished = run(script, "template", *args)
+        suite.exits("%s template %s" % (tag, " ".join(args) or "(bare)"), 0, finished)
+        if finished.returncode != 0:
+            return None
+        return json.loads(finished.stdout)["items"]
+
+    every = seeded(*booleans)
+    bare = seeded()
+    if every is None or bare is None:
+        return []
+
+    gating = []
+    for flag in booleans:
+        without = seeded(*[other for other in booleans if other != flag])
+        alone = seeded(flag)
+        if without is None or alone is None:
+            continue
+        if without != every or alone != bare:
+            gating.append(flag)
+    return gating
+
+
+def check_flag_callers(suite, profile):
+    """A template flag no caller passes gates an item nothing can ever seed."""
+    tag = "%s:" % profile
+    script = os.path.join(REPO, "profiles", profile, ".claude", "scripts",
+                          SCRIPT_NAME)
+    skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
+    if not os.path.exists(script):
+        suite.ok("%s has a %s for the flag-caller rule" % (tag, SCRIPT_NAME), False,
+                 "the profile ships .claude/scripts but no %s" % script)
+        return
+
+    flags = template_flags(suite, tag, script)
+    if not flags:
+        return
+    gating = gating_flags(suite, tag, script, flags)
+    suite.ok("%s some template flag gates a seeded item" % tag, bool(gating),
+             "no flag changed the seeded items, which is the one state in which "
+             "every assertion below passes vacuously")
+
+    callers = {}
+    for path in sorted(glob.glob(os.path.join(skills, "*", "SKILL.md"))):
+        text = open(path, encoding="utf-8").read()
+        if SCRIPT_NAME in text:
+            callers[os.path.basename(os.path.dirname(path))] = text
+    suite.ok("%s a skill names %s" % (tag, SCRIPT_NAME), bool(callers),
+             "no SKILL.md under %s mentions the script, so no flag has a caller"
+             % skills)
+
+    for flag in gating:
+        named = sorted(name for name, text in callers.items()
+                       if re.search(re.escape(flag) + r"(?![\w-])", text))
+        suite.ok("%s a caller passes %s" % (tag, flag), bool(named),
+                 "%s changes what template seeds and no SKILL.md naming %s passes "
+                 "it, so the item it gates can never be seeded - prescribe it "
+                 "where the run can know, or retire the flag and its item together"
+                 % (flag, SCRIPT_NAME))
+
+
+def check_amendment_seed(suite, profile):
+    """The one route told it publishes the checklist must carry the command."""
+    tag = "%s:" % profile
+    autopilot = os.path.join(REPO, "profiles", profile, ".claude", "skills",
+                             "autopilot", "SKILL.md")
+    if not os.path.isfile(autopilot):
+        suite.ok("%s ships autopilot/SKILL.md for the amendment seed" % tag, False,
+                 "the profile ships .claude/skills but no %s" % autopilot)
+        return
+    text = open(autopilot, encoding="utf-8").read()
+    section = slice_between(suite, tag, "checklist-adoption section", text,
+                            AMEND_OPEN, AMEND_CLOSE)
+    if not section:
+        return
+    suite.ok("%s the amendment route carries a template command" % tag,
+             TEMPLATE_CALL.search(section) is not None,
+             "this section names the amendment as the only route that publishes a "
+             "checklist here, and a step that prescribes nothing runnable "
+             "prescribes nothing")
+
+
 def check_step_4b(suite, profile):
     tag = "%s:" % profile
     skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
@@ -1656,6 +1840,9 @@ def main():
     if not SKILL_PROFILES:
         print("run-checklist: %s" % vacuous("skills"))
         return 1
+    if not CALLER_PROFILES:
+        print("run-checklist: %s" % vacuous("scripts", "skills"))
+        return 1
 
     global SANDBOX_HOME
     suite = Suite()
@@ -1674,14 +1861,18 @@ def main():
     for profile in SKILL_PROFILES:
         check_step_4b(suite, profile)
         check_multi_ticket(suite, profile)
+        check_amendment_seed(suite, profile)
+    for profile in CALLER_PROFILES:
+        check_flag_callers(suite, profile)
 
     if suite.failures:
         print("run-checklist: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1
-    print("run-checklist: %d checks passed over %d scripts profile(s): %s "
-          "and %d skills profile(s): %s"
+    print("run-checklist: %d checks passed over %d scripts profile(s): %s, "
+          "%d skills profile(s): %s and %d caller profile(s): %s"
           % (suite.checked, len(PROFILES), ", ".join(PROFILES),
-             len(SKILL_PROFILES), ", ".join(SKILL_PROFILES)))
+             len(SKILL_PROFILES), ", ".join(SKILL_PROFILES),
+             len(CALLER_PROFILES), ", ".join(CALLER_PROFILES)))
     return 0
 
 
