@@ -86,6 +86,13 @@ wtclean --days 30 -y     # stricter staleness cutoff
 wtclean --keep-branches  # remove the worktrees, keep every local branch
 ```
 
+A worktree it removes takes its branch with it, on the same test described below, and the
+**dry run says so and counts it** — `would delete  branch <name>`, with the branch count in
+the preview's summary matching the one the apply reports. That matters because the two used
+to disagree: the preview reached no branch at all and said `0 branch(es) to delete`, and
+`-y` on the same state then deleted one. A preview is only worth running if it predicts
+both of the numbers the apply prints.
+
 It then sweeps local branches **no worktree holds**, because the worktree pass can only
 ever see a branch some worktree has checked out — so a branch whose worktree went earlier,
 or that never had one, is invisible to it and survives every run. A branch goes when it is gone from the
