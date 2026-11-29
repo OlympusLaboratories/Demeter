@@ -250,7 +250,7 @@ what it checks:
 
   the parse check is not in that table, because it is carried by every region
   rather than declared per region. a list of which regions get it is one more
-  thing a sixth region can be left off, which is the defect three sections of
+  thing a further region can be left off, which is the defect three sections of
   this file are already about.
 
   adjacent regions share a boundary line on purpose - the preamble closes on
@@ -359,8 +359,8 @@ why five named regions and not one wide span
   drifted. and it fails on a correct repo the moment a profile legitimately
   inserts a machine-specific line between them - the regions are contiguous
   today, while the text around them is per-machine by design: two of the rcs
-  carry 136 differing lines, every one of them outside these four regions. so
-  the regions are named, and a fifth is one more entry in REGIONS rather than
+  carry 136 differing lines, every one of them outside every named region. so
+  the regions are named, and another is one more entry in REGIONS rather than
   one more hand-written extraction.
 
 why identity alone was not enough
@@ -467,8 +467,8 @@ why the parse check reads stderr and not only the exit status
   way - a shell that chatters on legitimate input would be a false positive -
   and that is the direction to accept, because a false positive here is loud
   on its first run and names the text it objected to, while a false negative
-  is the silence this whole checker is about. both shells print nothing on all
-  four regions of all four copies today.
+  is the silence this whole checker is about. both shells print nothing on
+  every region of all four copies today.
 
 what the parse check cannot see, which is narrower than `a runtime difference`
 
@@ -582,7 +582,7 @@ why the copies and the regions are located elsewhere
 why this file still owns REGIONS
 
   WHICH regions exist, and what rule each carries, is what this checker
-  asserts, so the table stays here and a fifth is still one more entry in it.
+  asserts, so the table stays here and another is still one more entry in it.
   only the one pair both checkers need - HELPER_SPAN - moved, and this file's
   entry for that region references it rather than restating it. the other three
   are not shared and declare their anchors inline.

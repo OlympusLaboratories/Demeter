@@ -128,15 +128,21 @@ why the anchors for the shared region live here, and the shell list with them
 
   SHELLS IS THE LIST FOR THIS FILE'S TWO CALLERS AND NOT FOR THE SUITE.
   check-publish-artifact.sh carries its own `SHELLS=(zsh bash)` and the same
-  missing-shell-is-not-a-skip rule, because it is shell and cannot import
-  this - the exemption check-discovery-owner.py already declares for that
-  file's profile discovery, applied one fact over. nothing compares the two,
-  so adding a shell, dropping one, or changing how an absent one is reported
-  moves in both places with the suite green either way. stated here rather
-  than left as drift: the duplication is excusable and it is not invisible.
+  missing-shell-is-not-a-skip rule, being shell and unable to import this.
+  nothing compares the two, so adding a shell, dropping one, or changing how
+  an absent one is reported moves in both places with the suite green either
+  way.
+
+  that duplication is avoidable and is not avoided, which is worth stating
+  plainly rather than excusing: the same file reaches profile_discovery.py by
+  SHELLING OUT to it - `profile_discovery.py discover scripts` - precisely so
+  it carries no copy of those guards, and it did not take that route for the
+  shell list. so the route exists, in that file, for the neighbouring fact.
+  closing it is a change to that checker rather than to this one, which is
+  why this is a note and not a fix.
 
   check-worktree-rcs.py's REGIONS stays the owner of WHICH regions exist and
-  what rule each carries - a fifth is still one more entry there - and its
+  what rule each carries - another is still one more entry there - and its
   entry for this region references the pair rather than restating it.
 
   the rejected alternative was for check-wtclean-counts.py to importlib-load
