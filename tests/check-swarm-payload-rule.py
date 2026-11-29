@@ -10,13 +10,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, vacuous
 
-FENCE = re.compile(r'^```')
+FENCE = re.compile(r'^\s*```')
+BULLET = re.compile(r'^(\s*)- ')
 
 REVIEW_CODE = os.path.join('.claude', 'skills', 'review-code', 'SKILL.md')
 CHANGES_DESC = os.path.join('.claude', 'skills', 'changes-description', 'SKILL.md')
 
-LINE_TRIGGER = re.compile(r'>\s*4000')
-BYTE_TRIGGER = re.compile(r'>\s*64KB of diff text')
+LINE_TRIGGER = re.compile(r'>\s*[\d,]+\s*(?:changed\s+)?lines?\b')
+BYTE_TRIGGER = re.compile(r'>\s*[\d,.]+\s*(?:[KMG]i?B|bytes?)\b')
 
 CACHE_RULE = 'content-addressed over each agent'
 
@@ -41,17 +42,25 @@ SHARED_CLAIMS = (
     ('check-transform.py',
      'the collapse is only lossless because CI enforces the identity, so a '
      'collapse with no guarantee named is indistinguishable from a guess'),
-    ('Strip `index `, `--- ` and `+++ ` and hash what is left',
-     'the metadata strip is what makes the hash match at all, and the whole '
+    ('Take each section from its first `@@` to the end and hash that',
+     'the extraction is what makes the hash match at all, and the whole '
      'prescriptive clause is the needle because the sentence ABOVE it names the '
-     '---/+++ lines to explain the problem: a token search is satisfied by the '
+     'header lines to explain the problem: a token search is satisfied by the '
      'explanation with the instruction deleted, which a mutation caught'),
+    ('carrying no `@@` at all',
+     'a pure rename or a mode change has empty hunk content, so every such '
+     'section hashes alike and would collapse into one — the one state in '
+     'which this rule loses a file rather than bytes'),
     ('Only the work pair is guaranteed identical',
      'the home copy matches only where the transform is the identity on that '
      'text, so a trio cannot be assumed'),
     ('never `files`',
-     'the name-status list is the only complete inventory of what changed and '
-     'collapsing it is the one way this costs coverage'),
+     'collapsing the name-status list is the one way this costs coverage '
+     'rather than bytes; each skill owes its own reason in OWN_CLAIMS'),
+    ('on every diff rather than only a big one',
+     'the collapse is lossless by CI guarantee and so unconditional, while the '
+     'truncation is lossy and so gated — re-gating the collapse on a size is '
+     'the one regression that satisfies every other needle here'),
 )
 
 # Claims owed by one slice only, keyed by file.
@@ -68,6 +77,11 @@ OWN_CLAIMS = {
         ('eight',
          "this skill's multiplier is its own and differs from its sibling's: "
          'CONTEXT reaches eight prompt sites, not a lens roster'),
+        ('only complete inventory of what changed',
+         "this skill's reason for never collapsing the name-status list, which "
+         'derives no scope filter from it: the list is simply the only record of '
+         'what changed that the panel sees. the sibling holds its own, stronger '
+         'reason through the reviewedFiles claim above'),
     ),
 }
 
@@ -95,22 +109,68 @@ what it checks, and what each one is written against:
   reversion that deletes the byte clause from the trigger while leaving the
   figure in the paragraph below satisfies a slice-wide grep, reads in review as
   a tidy reflow, and restores exactly the state this file exists against. so the
-  line carrying >4000 must carry the byte trigger too, and there must be exactly
-  one such line - a second one is two triggers that can disagree
+  bullet carrying the line trigger must carry the byte trigger too, and there
+  must be exactly one such bullet - a second one is two triggers that can
+  disagree
+
+  THE UNIT IS THE BULLET AND NOT THE PHYSICAL LINE, which is a review
+  correction. the first draft required both triggers on one LINE, so a cosmetic
+  hard-wrap of that one bullet failed three profiles with a message saying the
+  byte trigger was absent - false, it had moved to the continuation line. that
+  contradicted this docstring, which argued the scoping as "the same bullet"
+  from the start, and the CLAUDE.md bullet claiming a reflow still passes: both
+  were true of the reflow actually driven, which reflowed a DIFFERENT paragraph.
+  bullet_containing walks back to the bullet marker and forward to the blank
+  line, so a wrap in either direction passes while a figure in the paragraph
+  below - separated by a blank line - still does not count
+
+  NEITHER THRESHOLD IS PINNED TO A VALUE, also a review correction. the first
+  draft matched the literal '4000' and '64KB of diff text', so retuning either
+  number failed a wholly correct repository with a message that was factually
+  wrong - 'without the payload-size trigger beside it' on a bullet that carried
+  one. the property is that a payload-size trigger sits beside a changed-line
+  trigger, never that either number is any particular value, so the patterns
+  match a digit run plus a unit. that is the gate-that-fires-on-correct-runs
+  failure this repo keeps rediscovering, caught before it shipped
 
   the COLLAPSE is pinned with the three things that decide whether it fires,
   because each was measured and each is a way to ship a rule that never does:
 
-    HASH THE HUNK CONTENT, NEVER THE PER-FILE SECTION. the --- a/<path> and
-    +++ b/<path> lines carry the profile directory name, so the two work copies'
-    sections of one edit differ by exactly the two bytes between the two
-    profile-name tails. a byte-compare of the whole section matches NOTHING, so
-    the obvious reading of "collapse byte-identical hunks" is a no-op. the needle
-    is the WHOLE PRESCRIPTIVE CLAUSE rather than the tokens in it, and a mutation
-    is what established that: the sentence above the instruction names the
-    ---/+++ lines in order to explain the problem, so searching for 'index ' and
-    '+++ ' was satisfied by the explanation with the instruction deleted, and the
-    mutation that removed the strip passed under an assertion bearing its name
+    HASH THE HUNK CONTENT, NEVER THE PER-FILE SECTION. every line above the
+    first @@ carries the path, so the two work copies' sections of one edit
+    differ in the diff header and in both the ---/+++ lines. a byte-compare of
+    the whole section matches NOTHING, so the obvious reading of "collapse
+    byte-identical hunks" is a no-op.
+
+    THE PRESCRIPTION SHIPPED AS A NO-OP AND THE REVIEW SWARM CAUGHT IT. the
+    first draft said "Strip `index `, `--- ` and `+++ ` and hash what is left",
+    which omits the diff header line - the one that carries the path twice.
+    reproduced over this change's own diff: 8 sections -> 8 distinct hashes ->
+    0 collapsible groups, which is exactly the no-op the paragraph above it
+    warns about, and indistinguishable from "nothing was duplicated". the run
+    that built the payload collapsed correctly only because its script sliced
+    the header off before filtering - behaviour the prose never prescribed.
+
+    THE FIX IS AN EXTRACTION, NOT A LONGER LIST, and that is the whole of why
+    the swarm's proposed fix was modified rather than applied. naming the header
+    prefixes is a hand-maintained roster: the finding itself noted that
+    `new file mode`, `rename from|to` and `similarity index` were already
+    missing from it, and git may add more. taking each section from its first @@
+    has one owner and excludes every header there will ever be. measured: same 4
+    hashes, same two trios.
+
+    A SECTION WITH NO @@ IS NEVER COLLAPSED, which the extraction needs and the
+    strip list did not. a pure rename or a mode change has empty hunk content,
+    so every such section hashes alike - the one state in which this rule loses
+    a FILE rather than bytes, which is strictly worse than the duplication it
+    exists to remove.
+
+    the needle is the WHOLE PRESCRIPTIVE CLAUSE rather than the tokens in it,
+    and a mutation is what established that: the sentence above the instruction
+    names the header lines in order to explain the problem, so searching for
+    'index ' and '+++ ' was satisfied by the explanation with the instruction
+    deleted, and the mutation that removed it passed under an assertion bearing
+    its name
 
     ONLY THE WORK PAIR IS GUARANTEED IDENTICAL. check-transform.py enforces the
     work pair byte-identical and the home copy as the TRANSFORM of it, so the
@@ -124,10 +184,31 @@ what it checks, and what each one is written against:
     reviewedFiles out of the name-status list, so collapsing that list drops the
     omitted copies out of scope and the run reports full coverage having quietly
     excluded them. changes-description derives no filter and owes the same rule
-    for a different reason, which is why the two slices are pinned separately:
-    there the list is the only complete inventory of what changed that the panel
-    ever sees. a shared needle with one reason attached would have let the
-    weaker reason stand in for the stronger one
+    for a different reason: there the list is simply the only complete inventory
+    of what changed that the panel ever sees.
+
+    THE RULE IS SHARED AND EACH REASON IS PINNED PER SKILL, which is a review
+    correction rather than the original design. the first draft pinned the rule
+    with one shared needle carrying ONE shared reason - the weaker, inventory
+    one - and claimed in this docstring that the two slices were pinned
+    separately. they were not, and the docstring described a property the code
+    did not have, which is this file's own recorded failure mode arriving in its
+    own text. the swarm's reasoning about it was half wrong and that half is
+    worth recording: it held that review-code's stronger reason was unprotected
+    because 'a different sentence in the same slice' satisfied the reviewedFiles
+    claim. measured - reviewedFiles appears EXACTLY ONCE in that slice, in the
+    never-files sentence itself, so rewriting that sentence to carry only the
+    inventory reason deletes the token and the OWN_CLAIMS pin fails. the real
+    gap was changes-description's half, which nothing held, and that is what
+    gained a needle
+
+    THE COLLAPSE IS PINNED AS UNCONDITIONAL, which nothing held either. the
+    asymmetry the prose spends three sentences on - lossless by CI guarantee and
+    so unconditional, against lossy and so gated - is the one property that
+    distinguishes this new rule from the truncation that was already there, and
+    re-gating the collapse on a diff size satisfies EVERY other needle in this
+    file. the suite would go green with the duplication back on every diff under
+    the bar, which is the state this change exists to leave behind
 
   THE SCALE TABLE IS PINNED AS ANTI-SCOPE, in review-code only. deduplicated
   content still sizes to the same fleet, so the table is not the defect - and it
@@ -146,9 +227,18 @@ what it checks, and what each one is written against:
   so a slice buys nothing and would only add a way for the pin to go stale when
   the paragraph legitimately moves between steps
 
-  the unit for the trigger search is the NON-FENCE line. these slices carry the
-  git commands that produce the diff, and a fence is where a >4000 would be
-  quoted rather than prescribed
+  the trigger search skips FENCED lines. these slices carry the git commands
+  that produce the diff, and a fence is where a line trigger would be quoted
+  rather than prescribed
+
+  THE FENCE MASK MATCHES AN INDENTED FENCE, a third review correction. the first
+  draft anchored the fence pattern at column 0, so a fence indented under a
+  bullet never registered and the mask stayed False through its whole body. that
+  fails both ways: a fenced example quoting a slice anchor at an indent counts
+  as a second heading and refuses a correct repository, and prose inside an
+  indented fence satisfies a needle the real instruction no longer carries. both
+  slices already carry indented content under bullets, so an indented fence is
+  an ordinary future edit rather than a contrived one
 
   slices are bounded at BOTH ends on content this file independently requires -
   review-code's Step 1 at the Step 1b heading, changes-description's 1a at the
@@ -219,25 +309,44 @@ def cut(problems, profile, rel, lines):
     return label, lines[start:end], mask[start:end]
 
 
+def bullet_containing(region, index):
+    start = index
+    while start > 0 and not BULLET.match(region[start]) and region[start].strip():
+        start -= 1
+    opening = BULLET.match(region[start])
+    indent = len(opening.group(1)) if opening else 0
+    body = [region[start]]
+    for line in region[start + 1:]:
+        if not line.strip():
+            break
+        following = BULLET.match(line)
+        if following and len(following.group(1)) <= indent:
+            break
+        body.append(line)
+    return ' '.join(body)
+
+
 def assert_trigger(problems, profile, rel, label, region, mask):
-    hits = [line for index, line in enumerate(region)
+    hits = [bullet_containing(region, index) for index, line in enumerate(region)
             if not mask[index] and LINE_TRIGGER.search(line)]
     if len(hits) != 1:
         problems.append(
-            f'{profile}: {rel} {label} has {len(hits)} non-fence line(s) stating the '
+            f'{profile}: {rel} {label} has {len(hits)} non-fence bullet(s) stating a '
             f'changed-line trigger; expected exactly 1. two triggers can disagree '
             f'about the same diff, and none means the bullet this file is about is '
             f'gone')
         return
     if not BYTE_TRIGGER.search(hits[0]):
         problems.append(
-            f'{profile}: {rel} {label} states the changed-line trigger without the '
-            f'payload-size trigger beside it, so a many-kilobyte diff of few lines '
-            f'sails past it. measured here: 213 lines / 37,352 bytes and '
+            f'{profile}: {rel} {label} states the changed-line trigger without a '
+            f'payload-size trigger in the same bullet, so a many-kilobyte diff of '
+            f'few lines sails past it. measured here: 213 lines / 37,352 bytes and '
             f'1171 lines / 176,453 bytes, both an order of magnitude under the line '
-            f'and file counts. the byte clause must sit on this line rather than in '
-            f'the prose below it, because a figure in the paragraph satisfies a '
-            f'slice-wide grep while the trigger itself has gone')
+            f'and file counts. the byte clause must sit in this bullet rather than '
+            f'in the prose below it, because a figure in the paragraph satisfies a '
+            f'slice-wide grep while the trigger itself has gone. neither threshold '
+            f'is pinned to a value — retuning either number is fine, dropping '
+            f'either trigger is not')
 
 
 def assert_claims(problems, profile, rel, label, region, mask, claims):
