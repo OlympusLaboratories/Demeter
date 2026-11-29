@@ -39,7 +39,7 @@ jobs:
             profiles/*/.claude/scripts/publish-artifact.sh \
             tools/forge-watch/watch.sh
 
-      - name: install zsh, which check-worktree-rcs.py parses every rc region under
+      - name: install zsh, which the rc-span checkers parse and drive every region under
         run: command -v zsh || (sudo apt-get update && sudo apt-get install -y zsh)
 
       - name: tests/

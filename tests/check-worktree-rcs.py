@@ -3,13 +3,13 @@
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from rc_discovery import HELPER_SPAN, MARKER, rc_copies, span
+from rc_discovery import (HELPER_SPAN, MARKER, rc_copies, resolve_shells,
+                          span)
 
 DEFINITION = re.compile(r"^alias freshen=(?P<quote>['\"])(?P<body>.*)(?P=quote)\s*$")
 
@@ -27,7 +27,7 @@ NON_PORTABLE = (
     ('local -n', 'a bash nameref zsh rejects'),
 )
 
-SHELLS = ('bash', 'zsh')
+PARSE_CONSEQUENCE = 'no region below was parsed under it'
 
 
 def fetches_before_pulling(text):
@@ -57,19 +57,6 @@ def stays_overridable(text):
             f'default. a bare assignment overwrites a value the environment '
             f'already set, so wt and wtclean stop being overridable')
     return problems
-
-
-def resolve_shells(problems):
-    present = [shell for shell in SHELLS if shutil.which(shell)]
-    for shell in SHELLS:
-        if shell in present:
-            continue
-        problems.append(
-            f'{shell} is not on PATH, so no region below was parsed under it. '
-            f'one of these copies is a .bashrc and the rest are zsh, so a '
-            f'shell this checker cannot reach is coverage it cannot claim - '
-            f'and a skip that still exits 0 reads as a pass')
-    return present
 
 
 def parses_under_every_shell(text, shells):
@@ -377,10 +364,17 @@ what the parse check cannot see, which is narrower than `a runtime difference`
   function bodies - `_wt_in_repo`, `wt`, `wtl`, `wtclean` and `go` - so the
   class the check misses is the class most of this code is written in. the
   denylist covers the entries it names and nothing wider, so a bash-only
-  expansion nobody has listed is still uncovered. that is a real remaining
-  hole, stated here rather than implied, and closing it needs the behavioural
-  option: driving the span under zsh the way check-wtclean-counts.py drives it
-  under bash.
+  expansion nobody has listed is unreachable from here.
+
+  check-wtclean-counts.py closes it for THE HELPER SPAN, by driving that span
+  under zsh as well as bash: the expansion is evaluated there, so `${v^^}`
+  inside wtclean fails the way it would on a real rc. that is a partial close
+  and the boundary is worth stating, because it is the boundary of a driver
+  rather than of a rule. it reaches only the code a wtclean sweep evaluates,
+  so `go()` - a region of its own, called by nothing - and the `wt` and `wtl`
+  bodies, defined by the sourcing and never invoked, remain covered by the
+  parse check and the denylist alone. measured, planting `${v^^}`: caught
+  inside wtclean, not caught inside `wt` or `wtl`.
 
 why a missing shell is a failure and not a skip
 
@@ -391,6 +385,12 @@ why a missing shell is a failure and not a skip
   shell-checks.yml now makes sure zsh is installed before it calls the suite.
   a shell that is present still runs when its sibling is missing, so the report
   names what was covered rather than collapsing to nothing.
+
+  the list and that wording live in rc_discovery.py, which owns the copy set
+  the claim is about. this file supplies only PARSE_CONSEQUENCE, the clause
+  saying what a missing shell costs HERE - its sibling sweeps planted states
+  rather than parsing regions, and one message covering both would be vague
+  about the only thing a reader needs from it.
 
 why the regions are fed on stdin
 
@@ -494,7 +494,7 @@ def main():
         return 2
 
     problems = []
-    shells = resolve_shells(problems)
+    shells = resolve_shells(problems, PARSE_CONSEQUENCE)
     found, regions, searched = discover(problems, shells)
 
     if len(found) < 2:

@@ -3,6 +3,7 @@
 
 import collections
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -12,6 +13,8 @@ import profile_discovery
 MARKER = 'alias freshen='
 
 HELPER_SPAN = ('_wt_in_repo() {', "alias wtc='wtclean'")
+
+SHELLS = ('bash', 'zsh')
 
 Copy = collections.namedtuple('Copy', 'where lines number text')
 
@@ -55,6 +58,22 @@ RULES = """rc_discovery.py - the one owner of "which files are rc copies" and
   the opener's own line - which is why `alias update=` needs no special case at
   a call site.
 
+  resolve_shells(problems, consequence) returns the shells from SHELLS that
+  are on PATH, and appends one problem per shell that is not - splicing the
+  caller's `consequence` into one shared wording. BOTH CALLERS ASSERT UNDER
+  BOTH SHELLS AND THEY ASSERT DIFFERENT THINGS: check-worktree-rcs.py parses
+  every region, check-wtclean-counts.py sweeps every planted state. so the
+  consequence clause is the caller's and the rest is not, which is span()'s
+  rule one function over - one wording for the shared half, the caller says
+  what it is about.
+
+  A MISSING SHELL IS A PROBLEM AND NOT A SKIP, and the shell that is present
+  still runs. `command -v zsh || continue` exits 0 having asserted nothing,
+  which reports success for a shell nothing reached - and collapsing to
+  nothing when one is missing loses the coverage that was available. so the
+  caller gets the present list and a problem for each absent one, and decides
+  for itself what that costs.
+
   AN ANCHOR IS A RAW PREFIX, matched against the unstripped line. that is two
   decisions. a prefix rather than a whole line, because an anchor has to locate
   a region by name while leaving the region's content free to change - the WT
@@ -91,12 +110,25 @@ what it is written against:
   rc_copies() counts COPIES and span() is a separate call - the vacuous guard
   now answers `are there rc copies`, and the anchor answers for itself.
 
-why the anchors for the shared region live here
+why the anchors for the shared region live here, and the shell list with them
 
   HELPER_SPAN is the one pair both callers need, and the only pair that was
-  duplicated. check-worktree-rcs.py's REGIONS stays the owner of WHICH regions
-  exist and what rule each carries - a fifth is still one more entry there - and
-  its entry for this region references the pair rather than restating it.
+  duplicated. SHELLS arrived the same way: it lived in check-worktree-rcs.py
+  alone until check-wtclean-counts.py started driving the span under zsh as
+  well as bash, and a second copy of a two-element tuple is where the
+  hand-maintained roster begins. it belongs here because the fact is about the
+  COPY SET rather than about either checker - one of the discovered copies is
+  a .bashrc and the rest are zsh, so every region has to work under both, and
+  this file is what answers which copies there are.
+
+  deriving the list per copy from its filename was rejected: that would say
+  which shell each copy is read by, and the property is that EVERY copy works
+  under BOTH, because the set spans them. a derived per-copy list answers a
+  question neither checker asks.
+
+  check-worktree-rcs.py's REGIONS stays the owner of WHICH regions exist and
+  what rule each carries - a fifth is still one more entry there - and its
+  entry for this region references the pair rather than restating it.
 
   the rejected alternative was for check-wtclean-counts.py to importlib-load
   check-worktree-rcs.py and read REGIONS. no checker under tests/ imports a
@@ -166,6 +198,19 @@ def rc_copies(problems):
     return found, searched
 
 
+def resolve_shells(problems, consequence):
+    present = [shell for shell in SHELLS if shutil.which(shell)]
+    for shell in SHELLS:
+        if shell in present:
+            continue
+        problems.append(
+            f'{shell} is not on PATH, so {consequence}. one of these copies '
+            f'is a .bashrc and the rest are zsh, so a shell this checker '
+            f'cannot reach is coverage it cannot claim - and a skip that '
+            f'still exits 0 reads as a pass')
+    return present
+
+
 def span(lines, opener, closer):
     opened = closed = None
     for number, text in enumerate(lines):
@@ -193,7 +238,9 @@ def span(lines, opener, closer):
 
 def report():
     problems = []
+    present = resolve_shells(problems, 'nothing below would be driven under it')
     found, searched = rc_copies(problems)
+    print('  %-10s %s' % ('shells', ', '.join(present) if present else '(none)'))
     print('  %-10s %d profile(s)' % ('searched', searched))
     print('  %-10s %d: %s' % ('copies', len(found),
                               ', '.join(copy.where for copy in found)
