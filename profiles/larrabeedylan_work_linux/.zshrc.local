@@ -230,7 +230,7 @@ wtclean() {
   done
   case "$days" in ''|*[!0-9]*) echo "wtclean: --days needs a number" >&2; return 2 ;; esac
 
-  local root here list wp branch kind reason last cutoff removed=0 skipped=0 branches=0
+  local root here list wp branch kind reason last cutoff def fate freason removed=0 skipped=0 branches=0
   root=$(_wt_main_root)
   here=$(git rev-parse --show-toplevel 2>/dev/null)
 
@@ -242,6 +242,7 @@ wtclean() {
   git -C "$root" worktree prune
 
   cutoff=$(( $(date +%s) - days * 86400 ))
+  def=$(_wt_default_branch)
   list=$(_wt_list)
 
   while IFS=$'\t' read -r wp branch; do
@@ -275,22 +276,42 @@ wtclean() {
       continue
     fi
 
+    fate="keep"; freason=""
+    if [ "$keep_branches" -eq 1 ]; then
+      fate="untouched"
+    elif [ "$kind" = "gone" ]; then
+      fate="delete"; freason="gone from the remote"
+    elif _wt_absorbed "$branch" "refs/remotes/origin/$def"; then
+      fate="delete"; freason="already merged into $def"
+    else
+      freason="NOT in $def — 'git branch -D $branch' to drop it"
+    fi
+
     if [ "$apply" -eq 0 ]; then
       echo "  would remove  $branch — $reason"
       removed=$((removed + 1))
+      if [ "$fate" = "delete" ]; then
+        echo "           would delete  branch $branch — $freason"
+        branches=$((branches + 1))
+      elif [ "$fate" = "keep" ]; then
+        echo "           branch $branch kept — $freason"
+      fi
       continue
     fi
 
     git -C "$root" worktree remove "$wp" || continue
     echo "  removed  $branch — $reason"
     removed=$((removed + 1))
-    [ "$keep_branches" -eq 1 ] && continue
-    if [ "$kind" = "gone" ]; then
-      git -C "$root" branch -D "$branch" >/dev/null && echo "           branch $branch deleted"
-    elif git -C "$root" branch -d "$branch" >/dev/null 2>&1; then
-      echo "           branch $branch deleted"
-    else
-      echo "           branch $branch kept (unmerged — 'git branch -D $branch' to drop it)"
+    if [ "$fate" = "delete" ]; then
+      if git -C "$root" branch -D "$branch" >/dev/null 2>&1; then
+        echo "           branch $branch deleted — $freason"
+        branches=$((branches + 1))
+      else
+        echo "           branch $branch kept — git refused to delete it ($freason)"
+        skipped=$((skipped + 1))
+      fi
+    elif [ "$fate" = "keep" ]; then
+      echo "           branch $branch kept — $freason"
     fi
   done <<< "$list"
 
@@ -298,8 +319,7 @@ wtclean() {
   # worktree has checked out, so a branch whose worktree went earlier -- or that
   # never had one -- is invisible to it and survives every run.
   if [ "$keep_branches" -eq 0 ]; then
-    local def held b bstate bmerged
-    def=$(_wt_default_branch)
+    local held b bstate bmerged
     held=$(_wt_list | cut -f2)
     while IFS= read -r b; do
       [ -n "$b" ] || continue
