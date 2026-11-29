@@ -163,6 +163,34 @@ every assertion names the sentence, never a word that appears twice
   merge bullets. that is intended - the bullets are part of what this pins -
   but it means every pattern competes with pre-existing prose.
 
+slice boundaries, masked at both ends
+
+  an assertion scoped to a slice is only as strong as the slice, and NEITHER
+  END is looked for inside a fenced block. a shell comment in a ``` fence
+  matches HEADING, so an unmasked terminator search would end a slice early
+  and silently drop every assertion past it; a fenced example quoting an
+  anchor would count as a second anchor and fail a repository whose prose is
+  entirely correct.
+
+  the start half was a shipped defect rather than a precaution, and this file
+  hid it better than its siblings did: the start search lives in find_one and
+  the terminator search in slice_from, which computes a mask of its own, so
+  the guarded half and the unguarded half were not even in the same function.
+  a fenced quotation of "### Account for what landed on the base" or
+  "### Serialize the merge" failed with "2 ... heading(s); expected exactly 1".
+  measured by copying the real profiles/ tree, planting a ```markdown
+  quotation of each anchor above the real one and running main(): exit 0
+  before, exit 1 after, in all three profiles. find_one now computes the mask
+  and consults it.
+
+  the mask is computed twice per section, once in each function. that is a
+  linear scan over one file and deliberate: threading one mask from main()
+  through both signatures is the shape check-review-code-git-shape.py takes,
+  and the smaller diff is the one a reviewer can check against the two sibling
+  fixes in check-swarm-opt-in-rule.py and check-feedback-superset-rule.py.
+  the real answer is one slice_at in a shared module rather than five copies,
+  which is what let this half be repaired in one of them and left in three.
+
 what it deliberately does not check
 
   whether a run obeyed any of it. nothing reachable from a test observes a
@@ -212,7 +240,9 @@ def read_lines(problems, label, path):
 
 
 def find_one(problems, label, what, lines, start_re):
-    starts = [i for i, line in enumerate(lines) if start_re.match(line)]
+    mask = fenced_mask(lines)
+    starts = [i for i, line in enumerate(lines)
+              if not mask[i] and start_re.match(line)]
     if len(starts) != 1:
         problems.append(f'{label}: {len(starts)} {what}; expected exactly 1')
         return None
