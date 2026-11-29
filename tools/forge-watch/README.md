@@ -158,6 +158,27 @@ its poll budget with it.
 **It costs no extra request.** Both are fields on the pull request the one `gh api graphql`
 call per poll already fetches — the same argument that put `--checklist` on that call.
 
+### It reaches the run checklist as well as the stream, on the item the consequence lands on
+
+A `MERGE` line wakes the run and reaches nobody else. The checklist is the artefact the user
+opens on a phone mid-run, so `sync_checklist` forwards both values to `reconcile` as
+`--mergeable` and `--merge-state`, on the call it was already making. An absent field sends
+no flag at all.
+
+**Which item carries it was measured rather than chosen.** The obvious target is `merge`, and
+`merge` is **pending** for the whole window a conflict occurs in — `observed()` emits the merge
+blocker with `only_when="in-flight"`, so a blocker aimed there alone reaches the page on no
+ordinary run. Promoting `merge` instead is not available either: `standing()` reads any
+in-flight item as healthy, so a `merge` promoted at pipeline time would mask a stalled run.
+
+So the conflict takes **`pipeline`**, which is in flight and otherwise reads *the forge has
+reported no checks yet* — the identical line a healthy new push gets — and takes **`merge`** as
+well, ahead of *a green pipeline*, for the run already at its merge gate. `BEHIND` sits beneath
+it on `merge` only, its consequence being a refused merge rather than an absent pipeline.
+
+**It is reported and never held.** Resolving a conflict is an ordinary push, so refusing the
+`merge` tick over one would fire on a run doing exactly the right thing.
+
 ### Why the forge's field and not `git merge-tree`
 
 `git merge-tree --write-tree` would classify the same conflict locally, for free, and would

@@ -24,6 +24,9 @@ forge-watch's terminal-state classification
   a conflict is said once per head and again on a new one
   a branch behind its base is reported, and says so rather than "conflicting"
   MERGEABLE, UNKNOWN and an absent field all report nothing
+  both mergeability values reach the reconcile call, and an absent one sends no
+      flag at all -- the line is of no use on the page the user refreshes if it
+      only ever reaches the watch stream
   the README's Monitor filter carries TERMINAL, CHECKS and MERGE, and every
       alternative in it is a prefix watch.sh still emits
   a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
@@ -319,6 +322,25 @@ out="$(STUB_OUT="$PR_MERGED" MAX_POLLS=1 SLEEP=0 \
   RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
   PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
 check "a merged request syncs the checklist too" "$out" "--merged true"
+
+out="$(STUB_OUT="$PR_CONFLICT" MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "a conflict reaches the reconcile call" "$out" "--mergeable CONFLICTING"
+check "and the merge state goes with it" "$out" "--merge-state DIRTY"
+
+out="$(STUB_OUT="$PR_BEHIND" MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+check "a behind branch reaches the reconcile call" "$out" "--merge-state BEHIND"
+check "and its mergeability goes with it" "$out" "--mergeable MERGEABLE"
+
+out="$(STUB_OUT="$PR_NO_MERGE_FIELDS" MAX_POLLS=1 SLEEP=0 \
+  RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
+refute "an absent mergeability sends no flag" "$out" "--mergeable"
+refute "nor an empty merge state" "$out" "--merge-state"
+check "and the sync still happens without them" "$out" "--state OPEN"
 
 out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 CHECKLIST="" RUN_CHECKLIST=/nonexistent \
   PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" acme repo 7 2>&1)"

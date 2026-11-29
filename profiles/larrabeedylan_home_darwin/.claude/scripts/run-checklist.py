@@ -26,6 +26,10 @@ ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "no
                "link", "stage", "blocker_from")
 RECONCILE_AUTHOR = "reconcile"
 BLOCKER_NONE = "nothing; the gates are clear"
+BLOCKER_CONFLICT = ("a conflict with the base to be resolved; no checks will arrive"
+                    " on this head until it is")
+BLOCKER_BEHIND = ("the base to be merged in; the forge refuses the merge while the"
+                  " branch is behind it")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
 RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "change_request",
               "url", "hash")
@@ -1182,6 +1186,8 @@ def observed(forge):
     pending = int(forge.get("checks_pending") or 0)
     failed = int(forge.get("checks_failed") or 0)
     total = int(forge.get("checks_total") or 0)
+    conflicted = (forge.get("mergeable") or "").upper() == "CONFLICTING"
+    behind = (forge.get("merge_state") or "").upper() == "BEHIND"
 
     ticks = {}
     if forge.get("url"):
@@ -1193,7 +1199,9 @@ def observed(forge):
     elif state == "CLOSED":
         ticks["merge"] = ("skipped", "the change request was closed without merging", None)
     elif total == 0:
-        ticks["pipeline"] = ("in-flight", "the forge has reported no checks yet", None)
+        ticks["pipeline"] = ("in-flight",
+                             BLOCKER_CONFLICT if conflicted
+                             else "the forge has reported no checks yet", None)
     elif pending:
         ticks["pipeline"] = ("in-flight",
                              "%d of %d check(s) still running" % (pending, total), None)
@@ -1211,7 +1219,11 @@ def observed(forge):
             ticks["threads"] = ("done", "", None)
 
     if not merged and state and state != "CLOSED":
-        if pending or failed or total == 0:
+        if conflicted:
+            blocker = BLOCKER_CONFLICT
+        elif behind:
+            blocker = BLOCKER_BEHIND
+        elif pending or failed or total == 0:
             blocker = "a green pipeline"
         elif decision == "CHANGES_REQUESTED" or unresolved:
             blocker = "a clean review"
@@ -1306,6 +1318,8 @@ def cmd_reconcile(args):
             "unresolved": args.unresolved,
             "checks_pending": args.checks_pending,
             "checks_failed": args.checks_failed,
+            "mergeable": args.mergeable,
+            "merge_state": args.merge_state,
             "checks_total": args.checks_total,
         }
     repo = args.repo or os.getcwd()
@@ -1756,6 +1770,30 @@ what it guarantees, and what each one is written against:
   blocker_from reads as NOT reconcile's, since an absent provenance is
   unknown rather than a match
 
+  a conflict with the base is reported on pipeline as well as on merge, because
+  those are its two separate consequences and only one of them is visible when
+  it happens. no checks can arrive on a conflicted head, so with zero checks
+  reported the conflict replaces "the forge has reported no checks yet" - the
+  same line a healthy new push gets. the merge blocker is the other
+  consequence and sits ahead of "a green pipeline", with BEHIND beneath it
+  since the forge refuses that merge too. merge is pending for the whole window
+  a conflict occurs in and the merge tick carries only_when=in-flight, so the
+  merge half lands at the merge gate and the pipeline half is what reaches the
+  page on an ordinary run. promoting merge instead is not available: standing()
+  reads any in-flight item as healthy, so a merge promoted at pipeline time
+  would mask a stalled run. only CONFLICTING and BEHIND are acted on - UNKNOWN
+  is the ordinary first answer after every push, so reading it as a conflict
+  would report one on almost every run
+
+  the conflict blocker is written through the same path as every other derived
+  one, so blocker_from marks it as reconcile's. that is what lets it clear: the
+  guard above refuses "nothing; the gates are clear" over a blocker reconcile
+  does not own, so a conflict blocker written with no author would show the
+  conflict and then never clear once it was resolved
+
+  a conflict is reported and never held. resolving one is an ordinary push, so
+  refusing the merge tick over it would fire on a run doing the right thing
+
   reconcile refuses a url that disagrees with the recorded change request, and
   derives nothing from the forge when no change request is recorded - the facts
   must belong to this checklist
@@ -1883,6 +1921,10 @@ def main():
     sync.add_argument("--checks-pending", dest="checks_pending", default="0")
     sync.add_argument("--checks-failed", dest="checks_failed", default="0")
     sync.add_argument("--checks-total", dest="checks_total", default="0")
+    sync.add_argument("--mergeable", default="",
+                      help="the forge's mergeability; only CONFLICTING is acted on")
+    sync.add_argument("--merge-state", dest="merge_state", default="",
+                      help="the forge's merge state; only BEHIND is acted on")
     sync.add_argument("--body-file", dest="body_file", default="",
                       help="a file holding the change request body")
     sync.add_argument("--repo", default="",
