@@ -368,7 +368,7 @@ def slice_from(problems, label, what, lines, start, end_res):
 
 
 def want(problems, label, what, text, pattern, why):
-    if not re.search(pattern, text, re.I):
+    if not re.search(pattern, ' '.join(text.split()), re.I):
         problems.append(f'{label}: the {what} section does not {why}')
 
 
@@ -572,10 +572,20 @@ def check_claim_section(problems, label, lines, start):
             f'is the index lag and not the gap between two calls. the sentence '
             f'reads as a risk assessment and understates the exposure by three '
             f'orders of magnitude')
-    want(problems, label, 'claim', section, r'6\.4 seconds',
-         'carry the measured lag as a figure. "seconds rather than milliseconds" with '
-         'no reading behind it is the same unearned assessment in a smaller font, and '
-         'the figure is what justifies the settle window step 1 waits out')
+    want(problems, label, 'claim', section,
+         r"index's lag rather than the gap between two calls.{0,400}6\.4 seconds",
+         'carry the measured lag as a figure IN THE ADVISORY BULLET, which is the '
+         'sentence the correction is about. the figure alone appears twice in this '
+         'slice once step 1 also carries it, so a bare "6.4 seconds" is satisfied by '
+         "step 1's copy and the bullet can drop its measurement with this checker "
+         'green - the vacuity class this file enumerates. the bullet clause and the '
+         'figure are therefore required together, in that order')
+    want(problems, label, 'claim', section,
+         r'wait at least ten seconds after applying the label.{0,600}6\.4 seconds|'
+         r'6\.4 seconds.{0,600}wait at least ten seconds after applying the label',
+         "carry the figure in step 1's settle paragraph too, beside the instruction it "
+         'justifies. ten seconds is only defensible next to the reading it is derived '
+         'from, and this is the occurrence the assertion above deliberately cannot see')
     want(problems, label, 'claim', section, r'[Tt]ake no label while you wait',
          'say a waiting run applies no label. re-applying restamps its own claimed_at '
          'on every poll and sends it to the back of the order it is waiting in, which '
@@ -617,6 +627,20 @@ def check_claim_section(problems, label, lines, start):
          'say step 5 proceeds only as the sole holder or the ordering winner. '
          '"exclusivity" names the property and this names the test, and a section '
          'naming the property without the test is the one that shipped')
+    want(problems, label, 'claim', section,
+         r'[Oo]nly a live claim is in that ordering',
+         'carve the stale claim out of the ordering. overriding a stale claim and '
+         'leaving its label in place hands it the win on its earlier timestamp, so '
+         'the overriding run releases its own label to a dead claim and comes back '
+         'round for ever - wedging the repository on exactly the claim the TTL exists '
+         'to clear. the ordering and the TTL are each correct alone and only the '
+         'carve-out makes them compose')
+    want(problems, label, 'claim', section,
+         r'[Oo]verriding one means removing its label',
+         'say in the TTL bullet that an override REMOVES the label, rather than '
+         'proceeding alongside it. "override" was undefined, and the reading that '
+         'leaves the dead label in the listing is the one that loops - so the action '
+         'has to be named where the TTL is stated and not only where the ordering is')
     want(problems, label, 'claim', section,
          r'never that its holder is alive',
          'state the residual the tie-break does not close. the TTL covers a claim a '

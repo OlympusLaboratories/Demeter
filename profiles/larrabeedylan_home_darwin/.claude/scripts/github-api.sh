@@ -866,12 +866,25 @@ def _has_label(token, owner, repo, number, label):
 def _claimed_at(token, owner, repo, number, label):
     stamp = ''
     for event in api_get_all(token, f'/repos/{owner}/{repo}/issues/{number}/events'):
-        if event.get('event') != 'labeled':
+        kind = event.get('event')
+        if kind not in ('labeled', 'unlabeled'):
             continue
         if (event.get('label') or {}).get('name') != label:
             continue
-        stamp = event.get('created_at', '') or stamp
+        if kind == 'unlabeled':
+            stamp = ''
+        else:
+            stamp = event.get('created_at', '') or stamp
     return stamp
+
+
+def _drop_label(token, owner, repo, number, label):
+    quoted = urllib.parse.quote(label, safe='')
+    try:
+        api_delete(token, f'/repos/{owner}/{repo}/issues/{number}/labels/{quoted}')
+    except urllib.error.HTTPError as err:
+        return err.code == 404
+    return True
 
 
 def cmd_pr_label_add(token, args):
@@ -882,16 +895,32 @@ def cmd_pr_label_add(token, args):
                  '       applied, and returns the claimed_at that read establishes, so a\n'
                  '       caller never learns its own claim timestamp from the filtered\n'
                  '       listing prs-with-label reads. That listing lags a write by\n'
-                 '       seconds; this read does not.')
+                 '       seconds; this read does not.\n'
+                 '       applied is always reported. A read-back that fails after the\n'
+                 '       write landed drops the label again, so a failure never leaves\n'
+                 '       a claim held by nobody.')
     owner, repo, number, label = args[0], args[1], args[2], args[3]
     try:
         _ensure_label(token, owner, repo, label)
         api_post(token, f'/repos/{owner}/{repo}/issues/{number}/labels',
                  {'labels': [label]})
+    except urllib.error.HTTPError as err:
+        emit({'number': int(number), 'label': label, 'applied': False,
+              'claimed_at': '', 'error': http_error_message(err)})
+        sys.exit(1)
+    try:
         present = _has_label(token, owner, repo, number, label)
         stamp = _claimed_at(token, owner, repo, number, label) if present else ''
     except urllib.error.HTTPError as err:
-        emit({'error': http_error_message(err)})
+        dropped = _drop_label(token, owner, repo, number, label)
+        emit({'number': int(number), 'label': label, 'applied': False,
+              'claimed_at': '', 'released': dropped,
+              'error': f'the label was applied but could not be read back '
+                       f'({http_error_message(err)}); '
+                       + ('it has been released again, so no claim is held'
+                          if dropped else
+                          'releasing it also failed, so the claim may be held '
+                          'by nobody and needs removing by hand')})
         sys.exit(1)
     if not present:
         emit({'number': int(number), 'label': label, 'applied': False,
@@ -934,7 +963,8 @@ def cmd_pr_label_remove(token, args):
         api_delete(token, f'/repos/{owner}/{repo}/issues/{number}/labels/{quoted}')
     except urllib.error.HTTPError as err:
         if err.code != 404:
-            emit({'error': http_error_message(err)})
+            emit({'number': int(number), 'label': label, 'released': False,
+                  'error': http_error_message(err)})
             sys.exit(1)
         emit({'number': int(number), 'label': label, 'released': True,
               'was_present': False})
