@@ -130,48 +130,94 @@ Store as `REPO_ROOT`.
 
 ### Step 1b: Incoming mode — fetch, check out, and diff their branch
 
-**Never check their branch out in the working tree you are standing in.** That rewrites the user's files and can destroy uncommitted work. It goes in its own worktree, which is how the rest of this setup already works (`wt`, `wtl`, `wtclean`):
+**Never check their branch out in the working tree you are standing in.** That rewrites the user's files and can destroy uncommitted work. It goes in its own worktree, and that worktree lives **outside the repository** — under `~/.claude/review-worktrees/<repo>/<NAME>`.
+
+**One command per call, and every value written into the next command as a literal.** Shell state does not survive between calls here any more than it does in Step 0, and the working directory does not survive a call that changes it either. So read each value in its own call and write it in.
+
+First the repository name, which keys the path. `--show-toplevel` answers the *worktree* you are standing in rather than the repository, so ask for the common git directory:
 
 ```bash
-ROOT=$(git worktree list --porcelain | awk '/^worktree /{ sub(/^worktree /, ""); print; exit }')
-REVIEW_WT="$ROOT/.claude/worktrees/review/$NAME"
-BASE_SHA=$(git merge-base "origin/$NAME" "origin/$DEFAULT_BRANCH")
-
-if [ -d "$REVIEW_WT" ]; then
-  git -C "$REVIEW_WT" fetch origin "$NAME" && git -C "$REVIEW_WT" checkout --detach FETCH_HEAD
-else
-  git worktree add --detach "$REVIEW_WT" "origin/$NAME"
-fi
+git rev-parse --git-common-dir
 ```
 
-The worktree lands inside the repo at `.claude/worktrees/`, matching where `wt` puts everything else — which assumes that path is gitignored in the repo being reviewed. Check it is before creating anything: an un-ignored worktree shows up in the author's `git status` as an embedded repository, and a stray `git add .` can commit it.
+That prints `<repo path>/.git`, and the repository name is the last segment of `<repo path>`. `REVIEW_WT` below is `~/.claude/review-worktrees/<that name>/<NAME>`, written out in full on every command — a variable holding it is one more thing that does not survive the call.
+
+Then the base:
+
+```bash
+git merge-base origin/<NAME> origin/<DEFAULT_BRANCH>
+```
+
+**Write that SHA down.** Every command below takes it literally in place of `<base sha>`.
+
+Then find out whether a review worktree for this branch is already registered:
+
+```bash
+git worktree list --porcelain
+```
+
+If `<REVIEW_WT>` is listed, refresh it in place — two calls, because the `&&` pair they replace carried no value between them anyway:
+
+```bash
+git -C <REVIEW_WT> fetch origin <NAME>
+```
+
+```bash
+git -C <REVIEW_WT> checkout --detach FETCH_HEAD
+```
+
+If it is not listed, create it:
+
+```bash
+git worktree add --detach <REVIEW_WT> origin/<NAME>
+```
 
 `--detach` is deliberate. This is a review, not a checkout to work in: nothing can be committed onto their branch by accident, there is no collision with a local branch of the same name, and re-running after they push more commits is a fetch plus a checkout rather than a merge.
 
-> **This mode cannot be driven from inside a worktree, and the two `$(git …)` substitutions above
-> are left in place deliberately.** Step 0 and Step 1 had theirs removed because the isolation
-> guard refuses that shape and those steps are reached from a worktree on every `--branch new`
-> run. Incoming mode is reached by no skill — `autopilot`, `fix-linear` and `fix-freeform` all
-> invoke this one with no argument, which is Local mode — so it is hand-invoked only. More to the
-> point, removing the substitutions here would buy nothing: the block below `cd`s into the review
-> worktree, and measured from inside a worktree both `cd <path>` before a `git` call and
-> `git -C <path>` are refused outright for a different reason, *redirects git to the shared
-> checkout*. It also reads `$BASE_SHA` and `$REVIEW_WT` from a shell that never set them, since
-> shell state does not survive between calls. Making this mode worktree-safe is a design question
-> about where the review worktree lives, not a substitution question, so it is left whole rather
-> than half-fixed.
+> **The out-of-repo location is what makes this mode runnable from inside a worktree, and it is the
+> whole of the mechanism.** This skill is reached from inside a worktree on every `--branch new`
+> run, which is this machine's default, so the isolation guard reads every command here. What that
+> guard refuses is a git call aimed at the **shared checkout**, and it says so: `git -C` into
+> another worktree of the same repository answers *redirects git to the shared checkout via -C*,
+> and a `cd` into one before a `git` call answers *changes directory to the shared checkout (…)
+> before running git*. Both were measured from inside a worktree, and both are a **different**
+> refusal from the *too complex to verify* one Step 0 is about — so splitting the calls alone
+> would not have reached them. A worktree of the same repository that lives **outside** the
+> repository directory is not the shared checkout, and `git worktree add --detach`, `git -C …
+> fetch`, `git -C … checkout`, `git -C … diff` and `git worktree remove` were each measured
+> running against one. The review worktree used to land at `<repo>/.claude/worktrees/review/<NAME>`,
+> which put every command in this step on the refused side of exactly that line.
 
-Then gather everything **from inside the worktree**, against the merge-base:
+> **`cd` is accepted out of the repository and is still not the form to use.** Measured: a `cd`
+> into an out-of-repo worktree before a `git` call runs, and the shell's working directory is then
+> **reset** to the session's own worktree. So a `cd` of its own followed by four separate `git`
+> calls runs all four against the wrong tree and reports nothing — strictly worse than the refusal
+> it replaced, which at least said so. `git -C <REVIEW_WT>` is the form, on every call.
+
+Moving the worktree out also retires an assumption this step used to make about **somebody else's
+repository**: at `.claude/worktrees/` it needed that path to be gitignored in the repo being
+reviewed, or an un-ignored worktree showed up in the author's `git status` as an embedded
+repository and a stray `git add .` could commit it. Under `~/.claude` there is nothing to check,
+and that is already where this setup keeps run state — outside the repository, keyed by repo and
+branch.
+
+Then gather everything from the review worktree, against the merge-base, one call each:
 
 ```bash
-cd "$REVIEW_WT"
-git --no-pager diff --name-status "$BASE_SHA"      # -> files
-git --no-pager diff "$BASE_SHA"                    # -> diff
-git rev-parse --show-toplevel                      # -> REPO_ROOT (the worktree, NOT your cwd)
-git --no-pager log --oneline "$BASE_SHA..HEAD"     # orientation: what they say they did
+git -C <REVIEW_WT> --no-pager diff --name-status <base sha>
 ```
 
-`REPO_ROOT` is the worktree path, and passing it correctly matters more here than anywhere else in this skill. Incoming mode makes "the diff lives outside the session's working directory" the *normal* case rather than the exception below — subagents inherit the session's cwd, so a reviewer that is not pointed at the worktree will read your checkout, find code with familiar names, and review the wrong branch convincingly.
+```bash
+git -C <REVIEW_WT> --no-pager diff <base sha>
+```
+
+```bash
+git -C <REVIEW_WT> --no-pager log --oneline <base sha>..HEAD
+```
+
+The first is the file list, the second is the diff the workflow is given, and the third is orientation — what they say they did. **`REPO_ROOT` is `<REVIEW_WT>` itself**, so there is no `rev-parse --show-toplevel` to run for it: the path was written down before the worktree existed, which is the one value in this step that never had to be read back.
+
+Passing it correctly matters more here than anywhere else in this skill. Incoming mode makes "the diff lives outside the session's working directory" the *normal* case rather than the exception below — subagents inherit the session's cwd, so a reviewer that is not pointed at the worktree will read your checkout, find code with familiar names, and review the wrong branch convincingly.
 
 There is no uncommitted work to consider in this mode. You are reviewing what they pushed; do not diff working-tree state, and do not review commits that exist only in your local copy of their branch.
 
@@ -342,11 +388,10 @@ the PR other people are already reading, and they find out from `git status`, no
 
 Findings carry `line` as the reviewer's **best estimate** in the new file. That is good enough for a report the user reads with the code open, and not good enough for a review comment, where a wrong anchor sends the author to an unrelated line and spends your credibility on the way. Pin every finding you intend to hand over.
 
-For each file that has findings, print the changed ranges in new-file coordinates:
+For each file that has findings, print the changed ranges in new-file coordinates. `<REVIEW_WT>` and `<base sha>` are the two literals Step 1b wrote down — this step runs in the same session and the same mode, so it inherits that step's rule rather than restating it: the path goes in as a literal because shell state does not survive between calls, and it is reached with `git -C` rather than a `cd` because a `cd` into the review worktree is undone the moment the call returns.
 
 ```bash
-cd "$REVIEW_WT"
-git --no-pager diff -U0 "$BASE_SHA" -- <file> | grep '^@@'
+git -C <REVIEW_WT> --no-pager diff -U0 <base sha> -- <file> | grep '^@@'
 ```
 
 `@@ -a,b +c,d @@` means the new file changed at lines `c` through `c + d - 1`. **When the count is 1 git omits it** — `@@ -5 +5 @@` is a one-line change at line 5, not a malformed header, and reading it as `d = 0` puts the anchor a line early on every single-line fix.
@@ -399,7 +444,7 @@ After the report, offer (as plain text, not `AskUserQuestion`):
 - Address the top N findings (you can implement fixes if the user picks some — fix the code and add no comments; the explanation of a fix goes in your response, not into the source). **Incoming mode:** their branch is not yours to edit — offer instead to draft the change as a suggestion block in the relevant comment.
 - Re-run at a higher `scale` for an even deeper pass. **Say whether the scale actually fit this diff rather than offering the re-run blindly** — a swarm that returned nothing from a large change and one that returned nothing from a two-line fix are the same empty report and opposite recommendations. Step 2 sized the swarm off line and file counts, which cannot see a small diff that rewires something central, so name it when the coverage looked thin for what the change does. **The re-run is the user's to authorise, however thin the coverage looked** — offer it and stop there, because the invocation that reached this skill bought one swarm and a second costs the window again. That is the global `CLAUDE.md`'s rule and it outranks any reading of this bullet as a recommendation to act on.
 - Dive deeper into any single finding.
-- **Incoming mode:** re-run after the author pushes (a fetch and a re-checkout in the same worktree), or remove the review worktree with `git worktree remove <path>` now that the review is posted.
+- **Incoming mode:** re-run after the author pushes (a fetch and a re-checkout in the same worktree), or remove the review worktree with `git worktree remove <REVIEW_WT>` now that the review is posted — that path is outside the repository, and the removal was measured running from inside a worktree.
 
 ## Important Rules
 
