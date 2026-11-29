@@ -148,13 +148,19 @@ Demeter/
                               # node, no ````js fence drifts back into SKILL.md, the invocation path
                               # stays named, and no identifier living in the script is described as
                               # being in a step of SKILL.md; `rules` prints it
-    check-review-mutation-rule.py # the write prohibition in review-code's two swarm prompts,
-                              # driven rather than grepped: workflow.js runs under node with the
-                              # agent stubs and a sentinel repo root, so the assertion is over the
-                              # delivered prompt with ${repoRoot} interpolated. the prohibition is
-                              # the half asserted, both stages are asserted separately, a stage
-                              # that spawned no agent is a failure rather than a vacuous pass, and
-                              # profiles are discovered, not listed; `rules` prints it
+    check-review-mutation-rule.py # the write prohibition in every swarm skill's agent prompts,
+                              # driven rather than grepped: each carrier runs under node with the
+                              # agent stubs and a sentinel repo root — an extracted workflow.js,
+                              # or review-kludge's inline fence pulled out by its own backtick
+                              # count — so the assertion is over the delivered prompt with the
+                              # root interpolated. the prohibition is the half asserted, and the
+                              # unit is the agent LABEL rather than the workflow phase, two pairs
+                              # of changes-description prompts sharing a phase. a stage that
+                              # spawned no agent and a delivered prompt no stage claims are both
+                              # failures; the two skills whose repoRoot is optional are driven
+                              # again with none passed, since a clause anchored on the path alone
+                              # vanishes on exactly the run that omits it; and profiles are
+                              # discovered, not listed; `rules` prints it
     check-slack-mention.py    # notify-send.sh's Slack mention, driven rather than read: every
                               # discovered copy is imported with its config and HTTP post stubbed
                               # and the real send called, so the assertion is over the payload —
