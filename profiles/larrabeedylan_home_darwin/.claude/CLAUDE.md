@@ -71,6 +71,40 @@ Two things a spawned agent does not inherit, so put them in its prompt:
 Ask first only when the work is destructive, touches external state, or when the number of
 agents is itself the question.
 
+## Never invoke a directory-scoped copy of a skill this repo ships
+
+The harness registers a directory-scoped variant for every `.claude/skills/` tree it finds
+below the project, and this repo ships one per profile — so a session here is offered names
+like `profiles/<profile>:changes-description`, with the worktree path in front of them when
+the session is inside a worktree. A reminder then arrives on every skill call: *if your
+changes span more than one variant's directory, run each matching variant.* **Decline it. The
+unscoped skill is always the one to invoke, however many variants are listed.**
+
+Three reasons, and the first is what makes a variant wrong rather than merely redundant:
+
+- **The copies are written for different forges.** `profiles/check-transform.py` exists
+  because the work and home families differ in forge vocabulary throughout, so a variant from
+  the wrong family is a skill written for a forge this repository is not hosted on — visible
+  in the very title the harness displays for it.
+- **They are the branch's copies, not the live ones.** `~/.claude/skills/<name>` points into
+  the main checkout, so a run editing a skill would be invoking the version it is in the
+  middle of changing.
+- **The cost scales with how much the branch touches.** A run editing all three profiles was
+  offered roughly seventy of these; a run that had edited nothing was offered twenty-four.
+  Either way it is a few thousand tokens per run of instructions that are all wrong.
+
+**For a skill that launches a swarm this is the sharp edge, and `autopilot` Rule 18 cannot see
+it.** Rule 18 bounds several *different* swarms running at once; obeying this reminder
+launches the *same* swarm once per variant — identical panels over one diff, tens of agents
+each. Rule 18's own first clause says it is not permission to skip a swarm, so a reader
+holding both has a reminder telling it to triple and a rule telling it not to skip. It
+resolves one way every time: **one panel, on the unscoped skill.** Declining the variants is
+never permission to skip a swarm the flags named.
+
+Say once per run that the scoped variants are declined, and do not re-argue it per call. This
+is not a judgment call to re-make whenever a reminder arrives, and that is exactly what let it
+survive: declining by judgment works until the run that does not.
+
 ## Never edit a skill file to record what a run taught you
 
 A shortcoming you notice in a skill while that skill is running gets named to the user in
