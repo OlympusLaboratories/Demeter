@@ -96,6 +96,35 @@ nothing must not count as a write — otherwise the checklist's three-turn-end s
 can never accumulate for the rest of the run. `mark_outstanding()` owns that, and preserves
 the stop count and the spent hold together when nothing changed.
 
+## `--repo` exists because the watcher may not run in the checkout it watches
+
+`reconcile` derives `commit` and `implement` from the branch's own commits, and
+`run-checklist.py` resolves the repository as `args.repo or os.getcwd()`. This script passes
+no `--repo` of its own, so without the flag those two items are read out of **whatever
+directory the watcher happens to be standing in**.
+
+That is fine while the watcher runs inside the checkout, and it is wrong the moment it does
+not — which `autopilot` Step 5 now requires, because a watcher inside the worktree Step 10d
+reclaims fails on the harness's trailing `pwd`. The recipe therefore `cd`s outside every
+repository, and that `cd` is exactly what breaks the derivation. Measured three ways:
+
+| `reconcile` run from | Result |
+| -- | -- |
+| the checkout | `(commit=done, implement=done)` |
+| `/tmp`, no `--repo` | `unchanged:` |
+| `/tmp`, `--repo <checkout>` | `(commit=done, implement=done)` |
+
+**The middle row is the one to understand: it exits `0` and prints `unchanged:`.** Nothing
+reports it, the page simply shows two items pending for the whole run, and the state it was
+asserting — *no commits on this branch* — is indistinguishable from the state where the
+question could not be asked at all. Absence is not evidence, and this is the shape of that
+failure arriving as a side effect of a fix for a different one.
+
+So pass `--repo <the checkout>` whenever `--checklist` is passed and the watcher is not
+running inside that checkout. Where no checklist is synced the flag is noise, because no
+repository is read; `tests/check-watcher-cwd-rule.py` pins the recipe that way round rather
+than requiring the flag unconditionally.
+
 ## A conflict is reported, because otherwise it is an absence
 
 On GitHub a conflicted pull request gets **no checks at all**. A `pull_request` workflow runs
