@@ -33,6 +33,8 @@ NOT_A_JUDGMENT_CALL = re.compile(
     r'not\s+a\s+judgment\s+call\s+to\s+re-make', re.I)
 COST_BUILD_NAMED = re.compile(r'Claude\s+Code\s+\d+\.\d+\.\d+')
 COST_CAN_BE_ZERO = re.compile(r'registered\s+none', re.I)
+COST_RULE_SURVIVES = re.compile(
+    r'retires\s+the\s+cost\s+and\s+never\s+the\s+rule', re.I)
 
 ANTI_SKIP_CLAUSE = re.compile(
     r'not\s+permission\s+to\s+skip\s+one', re.I)
@@ -155,19 +157,54 @@ why the cost reason is pinned too, and what changed
   the trigger. what it does establish is that the bill can be zero, which is
   why the move that would have removed it stays declined.
 
-  so the bullet now carries the build and the zero reading, and both halves
-  are asserted. the build is matched on version SHAPE rather than on a
-  version, so re-measuring on a newer build is an ordinary edit rather than a
-  checker change. the zero reading is asserted because it is the half a reader
-  deletes to tidy the section, and deleting it is worse than leaving the
-  section alone: a run that sees no listing is then holding counts it cannot
-  reconcile and a rule it concludes is obsolete, which is how the rule gets
-  removed on the build where the behaviour comes back.
+  so the bullet now carries the build, the zero reading and the counterweight,
+  and all three are asserted. the build is matched on version SHAPE rather than
+  on a version, so re-measuring on a newer build is an ordinary edit rather
+  than a checker change. the zero reading is asserted because it is the half a
+  reader deletes to tidy the section. the counterweight -- that the zero
+  retires the COST and never the RULE -- is asserted because without it the
+  bullet can carry the zero and still tell its next reader the section is
+  obsolete, which is the one outcome recording a zero was supposed to prevent
+  and the way the rule gets removed on the build where the behaviour comes
+  back.
 
   the rule itself is unchanged in force, and that is the point of recording a
   zero rather than softening anything. it is inert while nothing registers and
-  correct the moment anything does, so the measurement retired the cost and
-  never the rule.
+  correct the moment anything does.
+
+why these three are scoped to the bullet and the other ten are not
+
+  the first draft put them in the section-wide require() alongside the other
+  ten, reasoning that the other ten are scoped that way too. that reasoning is
+  wrong and the review reproduced the consequence: restore the verbatim
+  pre-change bullet in all three profiles and append one sentence naming a
+  build and "registered none" to the section's closing paragraph, and the
+  checker prints its ok line and exits 0 with the bullet in exactly the state
+  COST_BUILD_NAMED's complaint forbids.
+
+  the asymmetry is what the first draft missed. each of the other ten is
+  pinned by a referent that occurs in ONE place in the section --
+  check-transform.py, ~/.claude/skills/<name>, "one panel, on the unscoped
+  skill" -- so a section-wide search and a bullet-scoped search cannot
+  disagree for them. a version shape and the words "registered none" are
+  satisfiable by any sentence anybody adds, so for these three the scope is
+  the whole assertion.
+
+  cost_bullet bounds the span at BOTH ends on anchors the checker
+  INDEPENDENTLY REQUIRES -- BRANCH_COPY's "middle of changing" below and
+  CANNOT_SEE_IT's "Rule 18 cannot see it" above -- which is what stops the
+  span silently widening: either anchor disappearing already fails its own
+  assertion loudly rather than quietly enlarging this one. that is
+  check-worktree-home-rule.py's recorded rule, and inventing a new anchor for
+  the bullet would have been the weaker fix, since nothing else would require
+  it to stay.
+
+  a missing or inverted anchor is an ERROR rather than a skipped check, for
+  slice_at's reason one level down: a span that cannot be located must not
+  degrade into a search over the whole section.
+
+  the span is matched over WHITESPACE-FLATTENED text, because the bullet wraps
+  across seven lines in the shipped file and both anchors wrap mid-phrase.
 
 every section needs one assertion over an INSTRUCTION, not only reasoning
 
@@ -285,6 +322,19 @@ def require(problems, label, section, checks):
             problems.append(f'{label}: {complaint}')
 
 
+def cost_bullet(problems, label, section):
+    flat = ' '.join(section.split())
+    opener = BRANCH_COPY.search(flat)
+    closer = CANNOT_SEE_IT.search(flat)
+    if opener is None or closer is None or closer.start() <= opener.end():
+        problems.append(
+            f'{label}: the cost bullet cannot be located between the '
+            f'branch-copies reason and the Rule 18 paragraph, so its '
+            f'assertions would be satisfied by prose anywhere in the section')
+        return None
+    return flat[opener.end():closer.start()]
+
+
 def check_global(problems, profile):
     label = f'{profile}/.claude/CLAUDE.md'
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'CLAUDE.md')
@@ -333,15 +383,27 @@ def check_global(problems, profile):
         (NOT_A_JUDGMENT_CALL,
          'does not say this is not a judgment call to re-make per reminder. a '
          'rule re-argued on every skill call is the state this replaced'),
+    ))
+
+    bullet = cost_bullet(problems, label, section)
+    if bullet is None:
+        return True
+
+    require(problems, label, bullet, (
         (COST_BUILD_NAMED,
-         'names no Claude Code build for the variant counts, so seventy and '
-         'twenty-four read as a standing property of this repo rather than '
-         'as what one build was measured to offer'),
+         'the cost bullet attributes its reading to no Claude Code build, so '
+         'whatever it reports reads as a standing property of this repo '
+         'rather than as what one build was measured to offer'),
         (COST_CAN_BE_ZERO,
-         'does not record that a later build registered none of the '
-         'variants. that is the half a reader deletes to tidy the section, '
-         'and deleting it leaves a run that sees no listing holding counts '
-         'it cannot reconcile and a rule it concludes is obsolete'),
+         'the cost bullet does not record that a later build registered none '
+         'of the variants. that is the half a reader deletes to tidy the '
+         'section, and deleting it leaves a run that sees no listing holding '
+         'counts it cannot reconcile and a rule it concludes is obsolete'),
+        (COST_RULE_SURVIVES,
+         'the cost bullet does not say the zero reading retires the cost and '
+         'never the rule. without that clause the bullet can carry the zero '
+         'and still tell its next reader the section is obsolete, which is '
+         'the one outcome recording a zero was supposed to prevent'),
     ))
     return True
 
