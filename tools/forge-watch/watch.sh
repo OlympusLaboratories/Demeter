@@ -7,6 +7,7 @@ PR="${PR:-}"
 SLEEP="${SLEEP:-60}"
 CHECKLIST="${CHECKLIST:-}"
 STAGE="${STAGE:-}"
+CHECKLIST_REPO="${CHECKLIST_REPO:-}"
 RUN_CHECKLIST="${RUN_CHECKLIST:-$HOME/.claude/scripts/run-checklist.py}"
 MAX_POLLS="${MAX_POLLS:-0}"
 MAX_ERRORS="${MAX_ERRORS:-3}"
@@ -25,6 +26,10 @@ Usage: watch.sh <owner> <repo> <pr-number>
   STAGE        which stack member on that page these facts belong to; one
                watcher runs per change request, so a stacked run needs it or
                every member writes onto the same items
+  CHECKLIST_REPO  the repository reconcile reads commit and implement from;
+               defaults to its own working directory, which is wrong whenever
+               this watcher is run from outside the checkout it is watching —
+               the two items then stay pending and reconcile still exits 0
   RUN_CHECKLIST  path to run-checklist.py (default ~/.claude/scripts/run-checklist.py)
 
 Smoke test before arming a Monitor:
@@ -53,6 +58,16 @@ while [[ $# -gt 0 ]]; do
     --stage=*)
       STAGE="${1#*=}"
       [[ -n "$STAGE" ]] || { echo "POLL ERROR --stage needs an id" >&2; exit 2; }
+      shift
+      ;;
+    --repo)
+      [[ $# -ge 2 && -n "${2:-}" ]] || { echo "POLL ERROR --repo needs a path" >&2; exit 2; }
+      CHECKLIST_REPO="$2"
+      shift 2
+      ;;
+    --repo=*)
+      CHECKLIST_REPO="${1#*=}"
+      [[ -n "$CHECKLIST_REPO" ]] || { echo "POLL ERROR --repo needs a path" >&2; exit 2; }
       shift
       ;;
     *) break ;;
@@ -112,6 +127,7 @@ sync_checklist() {
   fi
   if ! out="$("$RUN_CHECKLIST" reconcile "$CHECKLIST" \
       ${STAGE:+--stage "$STAGE"} \
+      ${CHECKLIST_REPO:+--repo "$CHECKLIST_REPO"} \
       --state "$1" --merged "$2" --review "$3" --unresolved "$4" \
       --checks-pending "$5" --checks-failed "$6" --checks-total "$7" \
       ${body_file:+--body-file "$body_file"} \
