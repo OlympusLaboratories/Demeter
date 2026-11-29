@@ -97,7 +97,14 @@ Demeter/
     check-checklist-gate.py # the run checklist's Stop-hook interlock — what holds a turn end, what
                             # never does, that the escape hatch refuses while items are open and
                             # `arm` gets back from it, and that the writer leaves the hook's own
-                            # keys alone; `rules` prints it
+                            # keys alone. Also reconcile's blocker authorship: that a hand-written
+                            # blocker survives clear forge gates while a derived one still
+                            # refreshes it, and the conflict ladder on top of it — a conflict
+                            # reported on `pipeline` ahead of the whole check-count ladder and on
+                            # an in-flight `merge`, both marked as reconcile's so they clear,
+                            # `BEHIND` on `merge` alone, `UNKNOWN` holding its own rung above the
+                            # no-op, an absent field changing nothing, and a skipped item never
+                            # revived; `rules` prints it
     check-notify-body.py    # when a notification body earns a change-request link, and that no url survives a summary mangled; `rules` prints it
     check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
     check-api-help-shape.py # the output-shape column every forge adapter prints in `help`, against a
@@ -141,7 +148,12 @@ Demeter/
                             # moved anchor is an anchor failure here as well; `rules` prints it
     check-forge-watch.sh    # the watcher's terminal-state classification: what ends the watch,
                             # what is only reported, that a new head re-reports it, and that a
-                            # conflict is reported without ending it; `rules` prints it
+                            # conflict is reported without ending it. Also that both mergeability
+                            # values reach the `reconcile` call rather than only the watch
+                            # stream, driven at every call site that forwards them — zero-check,
+                            # pending, settled-and-green, merged and closed, each identified by a
+                            # count so a case cannot drift back onto one branch — while an absent
+                            # field sends no flag at all; `rules` prints it
     check-diagram-template.py # the diagram page's viewport, its view maths under node, and
                               # that the three profile copies stay byte-identical; `rules` prints it
     check-py-root.py        # changes-diagram's py_root derivation, driven directly and then end to end
