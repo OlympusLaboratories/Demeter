@@ -87,12 +87,21 @@ Call the **Workflow** tool with the script below, passing `args` as a **real JSO
   "purpose": "<the Step 1b digest>",
   "glossary": "<the Step 1c glossary, or empty>",
   "preset": "<ticket|design|status|runbook|reference|decision, or empty to let the panel choose>",
-  "rounds": 2 }
+  "rounds": 2,
+  "repoRoot": "<REPO_ROOT, or omit when this session is not in a repository>" }
 ```
 
 `rounds` is `2` by default, **`1` under `--quick`**, or the number given to `--rounds` (the script clamps it to 1–3 regardless). `--quick` is nothing but that value: if you leave `rounds` at 2, the swarm runs a full two-round debate and the user is told it was quick.
 
 A JSON-encoded string makes every `args.x` lookup `undefined`; the script hard-throws rather than letting five personas argue about nothing.
+
+**`repoRoot` is the absolute path of the checkout these agents stand in, and it is what lets their write prohibition name a tree rather than gesture at one.** Read it in a call of its own and write the literal into `args`:
+
+```bash
+git rev-parse --show-toplevel
+```
+
+Three things about that one line. It **prints** rather than capturing into a shell variable, which is the shape the worktree isolation guard refuses. `--show-toplevel` is right here where `--git-common-dir` is this repo's rule elsewhere — that rule is about labelling a *session's* repository, and what these agents read is the worktree they are standing in. And the command fails outside a repository, which is an ordinary outcome here rather than an error: the target is as often a Notion page or a ticket as a file, so **omit the key** when it fails. The prohibition still arrives, naming the tree in words instead of by path, and it still binds — an agent given no root may write nowhere rather than anywhere.
 
 **Always pass the script inline via `script`.** Never re-run this skill's workflow with `scriptPath` or `resumeFromRunId` — those replay a frozen snapshot from the run they were taken in, silently discarding any fix made to this file since. The one sanctioned exception is `/workflow-resume`, which pairs `resumeFromRunId` with the script re-read from **this** file.
 
@@ -109,7 +118,7 @@ export const meta = {
   ],
 }
 
-// args = { source, sourceMeta, purpose, glossary, preset, rounds }
+// args = { source, sourceMeta, purpose, glossary, preset, rounds, repoRoot }
 const A = typeof args === 'string' ? JSON.parse(args) : (args || {})
 for (const k of ['source', 'purpose']) {
   if (typeof A[k] !== 'string' || !A[k].trim()) {
@@ -270,6 +279,12 @@ SOURCE>>>`
 
 const PURPOSE_BLOCK = `PURPOSE DIGEST (what this document is for, who acts on it, and what the operator knows that the source does not say — anything marked as external context is a real fact you may use, and the ONLY material permitted from outside the source):
 ${A.purpose}${A.glossary ? `\n\nSHARED GLOSSARY — use these exact terms and glosses, this document is part of a set:\n${A.glossary}` : ''}`
+
+const docTree = A.repoRoot || 'any repository or working tree you can reach'
+const writeRule = `THE SOURCE AND THE TREE AROUND IT ARE READ-ONLY:
+- Create, edit or delete NOTHING under ${docTree}. Your answer is the whole deliverable: the rewrite is returned to the caller as text, and it reaches a file only after the user has approved it and the original has been saved. A file you write yourself is a write nobody approved, and where the source is an untracked file it destroys the only copy of it there is.
+- Several other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your change and judges the document it landed in, and your restore races theirs. ${docTree} must be byte-identical when you finish, with a clean \`git status\`.
+- Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to try an edit against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.`
 
 const LEDGER_SCHEMA = {
   type: 'object',
@@ -444,6 +459,8 @@ Rules that make this ledger usable downstream:
 
 In \`purposeRead\`, say in one sentence what this document is actually for, judged from its content rather than from its title.
 
+${writeRule}
+
 ${SOURCE_BLOCK}
 
 ${PURPOSE_BLOCK}`,
@@ -459,6 +476,8 @@ Decide three things about the source below and support each with evidence quoted
 3. \`worstFailure\` — the single biggest reason a reader bounces off this: \`structure\` (the information is there but in no usable order), \`jargon\` (undefined nouns), \`padding\` (volume), \`false-certainty\` (asserts what it does not know), or \`no-point\` (the reader cannot tell what it is for or what to do).
 
 Quote at least three pieces of evidence. A diagnosis with no quotes is a guess, and the whole run is calibrated on your answer.
+
+${writeRule}
 
 ${SOURCE_BLOCK}
 
@@ -791,6 +810,8 @@ Every load-bearing ledger item must appear in some section's \`carries\` or in \
 
 ${HOUSE}
 
+${writeRule}
+
 ${COMMON}`,
     { label: `shape:${p.key}`, phase: 'Shape', schema: SHAPE_SCHEMA }
   ).then((s) => (s ? { persona: p.key, ...s } : null))
@@ -818,6 +839,8 @@ ${REFEREE}
 ${presetBlock}
 
 ${HOUSE}
+
+${writeRule}
 
 PROPOSALS:
 ${proposalBlock}
@@ -862,6 +885,8 @@ ${shapeBlock}
 ${REFEREE}
 
 ${HOUSE}
+
+${writeRule}
 
 ${COMMON}
 
@@ -940,6 +965,8 @@ ${breaches.length ? breaches.map((b) => `- BREACH: ${b}`).join('\n') : '- within
 ${observations.length ? observations.map((o) => `- OBSERVATION (not a breach, and not grounds for anyone's veto — nobody may ask for words to be added): ${o}`).join('\n') : ''}
 ${m.softSlop.length ? `- soft-slop words present (evidence, not a breach — judge them in context): ${m.softSlop.map((h) => `"${h.phrase}"×${h.count}`).join(', ')}` : ''}
 
+${writeRule}
+
 ${COMMON}
 
 Set \`verdict\` to "accept" if nothing in your veto list is triggered — accepting a document you merely would have written differently is the correct outcome, and the most common mistake here is blocking on taste. Otherwise "revise", with each blocking objection carrying an exact \`quote\`, a one-sentence \`problem\`, and a minimal \`fix\`. Use \`note\` for non-blocking preferences; they will be ignored, which is the point.`,
@@ -996,6 +1023,8 @@ ${REFEREE}
 
 ${HOUSE}
 
+${writeRule}
+
 CURRENT DOCUMENT:
 ${current.doc}
 
@@ -1033,6 +1062,8 @@ Set \`verdict\` to "repair" if any list is non-empty, "faithful" otherwise. Each
 
 DELIBERATELY CUT BY THE EDITOR, with the editor's reason: ${(settled.cut || []).map((c) => `${c.id} (${c.reason})`).join('; ') || '(nothing)'}
 
+${writeRule}
+
 REWRITTEN DOCUMENT:
 ${current.doc}
 
@@ -1058,6 +1089,8 @@ ${distorted.length ? `DISTORTED — restore the original meaning, including its 
 ${missing.length ? `MISSING — restore each in the shortest form that carries the fact:\n${missing.map((e) => `- ${e.id}: ${e.text} (matters because: ${e.whyItMatters})`).join('\n')}\nYou are still bound by the limits, so pay for each restored fact by cutting something that carries less. Do not simply append a section at the end.\n` : ''}
 
 ${HOUSE}
+
+${writeRule}
 
 CURRENT DOCUMENT:
 ${current.doc}

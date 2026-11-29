@@ -71,6 +71,20 @@ what it checks, and what each one is written against:
   stage is checked against the same pins, so a prompt matched to the wrong stage
   is asserted against identical properties and loses nothing
 
+  DOCS-HUMANIZE DECLARES `editor:r1` RATHER THAN `editor:r`, AND THAT IS THE
+  EXACTLY-ONE RULE ABOVE BITING FOR REAL. its round editor is labelled
+  `editor:r${round}` and its repair editor `editor:repair`, so an `editor:r`
+  prefix claims both and one stage's vacuity guard is satisfied by the other's
+  prompt - the collision the paragraph above says does not exist today. the
+  fixture passes `rounds: 1`, which reaches the round editor exactly once
+  (ROUNDS === 1 makes the `finalRound && ROUNDS > 1` break false), so `editor:r1`
+  is both disjoint from `editor:repair` and the label actually delivered. a
+  fixture later driving two rounds would deliver `editor:r2` claimed by nothing
+  and fail loudly, which is the right direction. renaming the skill's own
+  `editor:repair` was the alternative and was rejected: it changes a shipped
+  journal label to suit a test, and the roster is this file's to choose where the
+  script's labels are not
+
   three properties are pinned per prompt, and the prohibition is the half that
   matters. "mutation is encouraged" alone is what review-code's agents already
   inferred for themselves. so: mutation never happens IN PLACE, nothing is
@@ -80,8 +94,11 @@ what it checks, and what each one is written against:
 
   THE ROOTLESS RUN IS THE SECOND HALF, AND IT IS NOT A DUPLICATE. repoRoot is
   REQUIRED in review-code - its own validation loop throws without one - and
-  OPTIONAL in changes-description and review-kludge, whose scope clause degrades
-  to an empty string when it is absent. so a clause anchored on the root alone
+  OPTIONAL in changes-description, review-kludge and docs-humanize, whose scope
+  clause degrades to an empty string or to a tree named in words when it is
+  absent. docs-humanize is the one where that is the ordinary case rather than a
+  degraded one: its target is as often a Notion page or a ticket as a file, so
+  there is frequently no checkout to name at all. so a clause anchored on the root alone
   would vanish on exactly the run that omits it, while a checker driving only
   WITH a root would still pass. those two skills are therefore driven twice, and
   the second run pins that the prohibition survives with a tree named in words
@@ -92,10 +109,14 @@ what it checks, and what each one is written against:
 
   the carrier differs per skill and the driver branches on the extension.
   review-code and changes-description ship an extracted workflow.js;
-  review-kludge's script is inline in SKILL.md and is listed in
-  check-workflow-scripts.py's INLINE_ONLY, so it is extracted by its own backtick
-  count on check-kludge-synthesis.py's precedent, which fails loudly on a missing
-  or unclosed fence rather than parsing an empty string
+  review-kludge's and docs-humanize's scripts are inline in SKILL.md and are the
+  two entries in check-workflow-scripts.py's INLINE_ONLY, so each is extracted by
+  its OWN backtick count on check-kludge-synthesis.py's precedent, which fails
+  loudly on a missing or unclosed fence rather than parsing an empty string. both
+  fence with FOUR backticks today, so nothing yet depends on the count being read
+  per carrier - it is read that way so that neither file's fence is pinned by this
+  driver, a skill legitimately changing its own count being an editing decision
+  rather than a regression
 
   review-kludge GAINED a repoRoot arg so its clause could name a tree. it passed
   scopeDescription and per-area path strings and nothing else, both free text the
@@ -162,6 +183,11 @@ ROOTLESS_PINS = (IN_PLACE, NAMED, SCRATCH)
 DIFF = 'diff --git a/src/thing.py b/src/thing.py\n@@ -1,1 +1,1 @@\n-old\n+new\n'
 FILES = 'M\tsrc/thing.py'
 
+SOURCE = ('# The rota\n\nThe ingest service retries a failed batch three times before it '
+          'gives up and writes the batch to the dead-letter table. Nobody is named as the '
+          'owner of the overnight rota, and the date it was last reviewed is not recorded '
+          'anywhere in this document.\n')
+
 SKILLS = (
     {
         'skill': 'review-code',
@@ -208,6 +234,28 @@ SKILLS = (
                 {'name': 'alpha', 'paths': 'alpha.ts', 'summary': 's'},
                 {'name': 'beta', 'paths': 'beta.ts', 'summary': 's'},
             ],
+        },
+        'rootless': True,
+    },
+    {
+        'skill': 'docs-humanize',
+        'artefact': os.path.join('.claude', 'skills', 'docs-humanize', 'SKILL.md'),
+        'stages': (
+            ('inventory:ledger', 'fact-ledger archivist'),
+            ('inventory:diagnose', 'document diagnostician'),
+            ('shape:', 'shape persona'),
+            ('editor:shape', 'structural editor'),
+            ('compose', 'composing editor'),
+            ('judge:r', 'judge persona'),
+            ('editor:r1', 'round editor'),
+            ('audit:fidelity', 'fidelity auditor'),
+            ('editor:repair', 'repair editor'),
+        ),
+        'args': {
+            'source': SOURCE,
+            'sourceMeta': {'kind': 'markdown', 'title': 'the rota', 'isOwn': True},
+            'purpose': 'an on-call engineer reads this to find out who to wake',
+            'rounds': 1,
         },
         'rootless': True,
     },
@@ -292,6 +340,62 @@ const STUBS = {
     }
     if (label === 'editor:fact-fix') return desc()
     return null
+  },
+  'docs-humanize': () => {
+    const doc = () => ({
+      doc: '# The rota\n\nThe ingest service retries a failed batch three times, then writes it to the dead-letter table.\n\n## Nobody has decided\n\n- No owner is named for the overnight rota.\n',
+      spine: 'who to wake when a batch dies',
+      rationale: 'cut the benefit sentences',
+      unresolved: [],
+    })
+    const outline = () => ({
+      preset: 'runbook',
+      spine: 'who to wake when a batch dies',
+      outline: [{ heading: 'The rota', container: 'prose', carries: ['F1'], why: 'the reader starts here' },
+                { heading: 'Nobody has decided', container: 'bullets', carries: ['F2'], why: 'the gap is the point' }],
+      cut: [],
+      rationale: 'chose the doer over the skimmer',
+    })
+    return (prompt, opts) => {
+      const label = String(opts.label || '')
+      if (label === 'inventory:ledger') {
+        return {
+          items: [
+            { id: 'F1', text: 'the ingest service retries a failed batch three times', kind: 'claim', loadBearing: true },
+            { id: 'F2', text: 'no owner is named for the overnight rota', kind: 'open-question', loadBearing: true },
+          ],
+          conflicts: [],
+          purposeRead: 'it tells an on-call engineer what to do when a batch dies',
+        }
+      }
+      if (label === 'inventory:diagnose') {
+        return {
+          provenance: 'generated',
+          density: 'padded',
+          worstFailure: 'padding',
+          evidence: ['every bullet is shaped the same way', 'the closing restates the opening', 'no number appears twice'],
+        }
+      }
+      if (label.startsWith('shape:') || label === 'editor:shape') return outline()
+      if (label === 'compose') return doc()
+      if (label.startsWith('judge:r')) {
+        return {
+          verdict: 'revise',
+          blocking: [{ quote: 'The ingest service retries a failed batch three times', problem: 'it does not say what happens next', fix: 'name the dead-letter table' }],
+        }
+      }
+      if (label.startsWith('editor:r1')) return doc()
+      if (label === 'audit:fidelity') {
+        return {
+          missing: [{ id: 'F2', text: 'no owner is named for the overnight rota', whyItMatters: 'the reader cannot escalate' }],
+          invented: [],
+          distorted: [],
+          verdict: 'repair',
+        }
+      }
+      if (label === 'editor:repair') return doc()
+      return null
+    }
   },
   'review-kludge': () => (prompt, opts) => {
     if (opts.phase === 'Analyze') {
