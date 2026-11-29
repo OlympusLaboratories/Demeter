@@ -55,11 +55,21 @@ what it checks, and what each one is written against:
   every assertion on the missing prompt passing. eight prompts over six phases
   means a phase roster is two prompts short of the thing being asserted
 
-  and EVERY DELIVERED PROMPT MUST BE CLAIMED BY A DECLARED STAGE, which is the
-  other direction of the same hole: a skill that grows a ninth prompt with no
-  entry here would be driven, would deliver it, and nothing would check it - the
-  hand-maintained-roster failure this repo keeps rediscovering. an unclaimed
-  label is reported by name
+  and EVERY DELIVERED PROMPT MUST BE CLAIMED BY EXACTLY ONE DECLARED STAGE.
+  claimed by NONE is the other direction of the same hole: a skill that grows a
+  ninth prompt with no entry here would be driven, would deliver it, and nothing
+  would check it - the hand-maintained-roster failure this repo keeps
+  rediscovering. claimed by SEVERAL is the prefix collision, and the exactly-one
+  form is why the match can stay a plain startswith. a declared prefix that is
+  also a prefix of another stage's labels would otherwise have its vacuity guard
+  satisfied by that other stage's prompts - collapse the three editor stages
+  into one `editor:` entry and `editor:fact-fix` could stop being spawned with
+  nothing saying so, which is exactly the defect the label unit replaced the
+  phase unit to fix. no collision exists today; this makes one a failure that
+  names both stages rather than a hazard that depends on the roster staying
+  careful. NOTE the harm is the vacuity guard and not a mis-assertion: every
+  stage is checked against the same pins, so a prompt matched to the wrong stage
+  is asserted against identical properties and loses nothing
 
   three properties are pinned per prompt, and the prohibition is the half that
   matters. "mutation is encouraged" alone is what review-code's agents already
@@ -363,7 +373,7 @@ def drive(skill, artefact, args):
 
 def assert_prompts(problems, profile, spec, run, pins, payload):
     where = f'{profile}/{spec["skill"]} ({run})'
-    claimed = set()
+    owners = {}
     for label, what in spec['stages']:
         got = [p for p in payload['prompts']
                if str(p.get('label') or '').startswith(label)]
@@ -372,7 +382,7 @@ def assert_prompts(problems, profile, spec, run, pins, payload):
                            f'{what} assertion would pass vacuously')
             continue
         for prompt in got:
-            claimed.add(prompt.get('label'))
+            owners.setdefault(prompt.get('label'), set()).add(label)
             text = prompt.get('prompt') or ''
             for name, pattern, why in pins:
                 if not pattern.search(text):
@@ -381,10 +391,17 @@ def assert_prompts(problems, profile, spec, run, pins, payload):
 
     for prompt in payload['prompts']:
         label = prompt.get('label')
-        if label not in claimed:
+        claims = sorted(owners.get(label) or ())
+        if not claims:
             fail(problems, f'{where}: the prompt labelled {label!r} is claimed by no '
                            f'declared stage, so nothing asserted anything about it - '
                            f'add it to this skill\'s stages')
+        elif len(claims) > 1:
+            named = ', '.join(repr(c) for c in claims)
+            fail(problems, f'{where}: the prompt labelled {label!r} is claimed by '
+                           f'{len(claims)} declared stages ({named}), so one stage\'s '
+                           f'vacuity guard can be satisfied by another stage\'s prompt - '
+                           f'make the prefixes disjoint')
 
 
 def main():
