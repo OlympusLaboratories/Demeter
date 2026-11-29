@@ -112,6 +112,9 @@ def request_items(options, branch, suffix, belongs_to):
         items.append(member("review", "Review the diff with the swarm",
                             "review-code", branch))
     items.append(member("threads", "Clear every review thread", "fix-feedback", request))
+    if options.claim and options.merge:
+        items.append(member("claim", "Take the repository's merge claim",
+                            "autopilot", request))
     items.append(member("basecheck",
                         "Account for every change that landed on the base since this "
                         "branch was cut", "autopilot", branch))
@@ -1498,6 +1501,54 @@ what it guarantees, and what each one is written against:
   only the run can discharge, for the reason those have: a signal that is not
   solid is worse derived than left manual
 
+  the claim item is seeded by --claim on a MERGING run only, and it is the one
+  item that exists so a run can say it is waiting rather than working. where
+  the forge does not serialize merges itself the run provides the property
+  with a repository label, and a run that finds another change request holding
+  it has to wait - which it could not express, because every move led to the
+  same place. merge=in-flight is refused while basecheck is pending, basecheck
+  is LEGITIMATELY pending there (the deciding base read happens under the
+  claim, which this run does not hold), and a note on a pending item leaves
+  standing() reporting stalled. so the page read as an alarm on a run doing
+  exactly what the merge sequence prescribes, through most of a run that
+  queued behind two holders in turn
+
+  claim is therefore in neither BASECHECK_DEPENDENT nor OBSERVABLE, and both
+  omissions are the mechanism rather than an oversight. not basecheck-
+  dependent, so claim=in-flight:<who holds it> is accepted with basecheck
+  still open and standing() reads the run as armed with the blocker named -
+  while merge, apply and ready stay refused, so the base gate is untouched and
+  the stall verdict is not blunted for anything else. not observable, because
+  the claim is a forge LABEL and reconcile reads state, review decision,
+  unresolved threads and per-check conclusions: nothing it can see mentions
+  the label, so its derived "nothing; the gates are clear" would be true of
+  its own four sources and false of the run, and it would overwrite the
+  blocker on every poll. deriving it would also cost one more API call per
+  poll, against the no-extra-API-call property --checklist was built on
+
+  the omission from OBSERVABLE is belt and braces rather than the load-bearing
+  half, and the distinction matters to whoever adds a derived blocker next.
+  that tuple FILTERS the ids observed() emits, and observed() emits no claim
+  fact at all, so either omission on its own already leaves a recorded blocker
+  intact - measured by breaking each separately.
+
+  there is a THIRD guard in front of both of them, and it is not this item's:
+  would_clobber_named_blocker refuses to write BLOCKER_NONE over a blocker
+  whose blocker_from is not reconcile's own, and apply_ticks leaves that field
+  empty on a hand tick. so for the no-op blocker specifically, a hand-recorded
+  claim survives even with both omissions above broken - measured. what is
+  still caught by breaking them is a derived claim fact whose blocker NAMES a
+  condition, which is the shape a derived conflict blocker on merge would
+  take, and that is the mutation the test pins. the general protection for a
+  hand-written blocker belongs to would_clobber_named_blocker and is tested
+  with it; what these two omissions buy this item is that reconcile has no
+  claim fact to write at all, which is the stronger property and the one that
+  does not depend on a blocker string
+
+  claim is seeded only alongside merge for apply's reason: --merge false holds
+  the apply as well as the merge, so such a run takes no claim, and an item it
+  would have to skip on every run is a gate that fires on correct behaviour
+
   tick clears waiting_on when an item leaves in-flight, so a finished item
   cannot keep advertising a blocker that is gone
 
@@ -1672,10 +1723,14 @@ what it guarantees, and what each one is written against:
                         decision fold)
     from session state  arm (armed_at is present)
 
-  reconcile never touches plan, review, basecheck, apply, verify or close - no
-  signal for those is solid, and deriving one badly is worse than leaving it
-  manual. apply is also seeded only on a merging run, so on --merge false there
-  is no item to derive. basecheck looks like the exception and is not: the
+  reconcile never touches plan, review, claim, basecheck, apply, verify or
+  close - no signal for those is solid, and deriving one badly is worse than
+  leaving it manual. claim and apply are also seeded only on a merging run, so
+  on --merge false there is no item to derive. claim is the sharpest of them:
+  its subject is a label none of reconcile's four sources reports, so a
+  derived blocker there would assert the gates are clear from an absence of
+  forge-visible blockers and overwrite the one fact the run knows and the
+  watcher does not. basecheck looks like the exception and is not: the
   count git reports is observable, the moment it was taken is not, and a zero
   read at the start of a run becomes a permanent false waiver by the merge
 
@@ -1777,6 +1832,9 @@ def main():
     seed.add_argument("--diagram", action="store_true")
     seed.add_argument("--merge", action="store_true")
     seed.add_argument("--iac", action="store_true")
+    seed.add_argument("--claim", action="store_true",
+                      help="this machine serializes merges with a forge label, so the "
+                           "run owes the claim an item of its own")
     seed.set_defaults(func=cmd_template)
 
     page = sub.add_parser("render", help="write the page from a document")

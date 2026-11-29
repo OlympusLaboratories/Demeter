@@ -33,6 +33,45 @@ run-checklist.py, checked over every profile copy:
   template --iac without --merge              no apply item, and the ready item says the
                                               plan is unapplied - --merge false holds the
                                               apply as well as the merge
+  template --claim --merge                    the claim item sits ahead of the base check,
+                                              and ahead of the apply on an --iac run
+  template --claim without --merge            no claim item - a run that never merges takes
+                                              no claim, and an item it would always skip is
+                                              a gate that fires on correct behaviour
+  template --merge without --claim            no claim item either - the machines whose
+                                              forge serializes merges itself owe nothing
+  template --branch-mode default --claim      no claim item - no change request to label
+  tick claim=in-flight while basecheck is     exits 0, and the page then reads armed with
+  pending                                     the blocker named. this is the whole point:
+                                              basecheck is LEGITIMATELY pending under the
+                                              merge sequence, so claim is deliberately not
+                                              BASECHECK_DEPENDENT
+  tick merge=in-flight while basecheck is     still exits non-zero, with the claim item in
+  pending, with claim in flight               flight - the base gate is not relaxed by the
+                                              new item, only sidestepped by it
+  a run with nothing in flight                still reads stalled, claim item or not - the
+                                              stall detector is the property that must
+                                              survive this change
+  a NOTED pending claim                       still reads stalled - a note on a pending item
+                                              was the move that did not work, and teaching
+                                              standing() to read it was the rejected fix
+  reconcile with the forge gates clear        leaves a manually recorded claim blocker
+                                              alone, and the pass really did read them
+                                              clear. claim is absent from OBSERVABLE and
+                                              observed() emits no claim fact, and either
+                                              alone already leaves the blocker intact -
+                                              that tuple only FILTERS the ids observed()
+                                              emits - so this asserts the behaviour and
+                                              not either omission. a THIRD guard sits in
+                                              front of both and is not this item's:
+                                              would_clobber_named_blocker keeps
+                                              BLOCKER_NONE off a blocker reconcile does
+                                              not own, so for that string a hand tick
+                                              survives both omissions being broken.
+                                              measured. what breaking them does still
+                                              catch is a derived claim fact whose blocker
+                                              NAMES a condition, the shape a derived
+                                              conflict blocker on merge would take
   template --branch-mode default              no change request, no merge, no ledger item
   template --request-name                     this machine's word reaches every item
   tick <id>=<state>                           rewrites the items file in place
@@ -429,6 +468,29 @@ def check_profile(suite, profile, work):
              applied_ids.index("basecheck") < applied_ids.index("apply"),
              "got %s" % applied_ids)
 
+    claimed = run(script, "template", "--claim", "--merge")
+    suite.exits("%s template --claim --merge" % tag, 0, claimed)
+    claimed_ids = ids(claimed.stdout)
+    suite.ok("%s a claim machine carries the claim item" % tag,
+             "claim" in claimed_ids, "got %s" % claimed_ids)
+    suite.ok("%s the claim comes before the base check" % tag,
+             claimed_ids.index("claim") < claimed_ids.index("basecheck"),
+             "got %s" % claimed_ids)
+
+    claimed_iac = run(script, "template", "--claim", "--merge", "--iac")
+    suite.exits("%s template --claim --merge --iac" % tag, 0, claimed_iac)
+    claimed_iac_ids = ids(claimed_iac.stdout)
+    suite.ok("%s the claim comes before the apply" % tag,
+             claimed_iac_ids.index("claim") < claimed_iac_ids.index("apply"),
+             "got %s" % claimed_iac_ids)
+
+    unclaimed = run(script, "template", "--claim")
+    suite.exits("%s template --claim without --merge" % tag, 0, unclaimed)
+    suite.ok("%s a held run takes no claim" % tag,
+             "claim" not in ids(unclaimed.stdout), "got %s" % ids(unclaimed.stdout))
+    suite.ok("%s a merging run with no claim label owes no claim item" % tag,
+             "claim" not in full_ids, "got %s" % full_ids)
+
     bare = run(script, "template")
     suite.exits("%s template with no flags" % tag, 0, bare)
     bare_ids = ids(bare.stdout)
@@ -444,9 +506,11 @@ def check_profile(suite, profile, work):
              "Merge the pull request" in named.stdout
              and "change request" not in named.stdout, named.stdout)
 
-    default = run(script, "template", "--branch-mode", "default", "--merge")
+    default = run(script, "template", "--branch-mode", "default", "--merge", "--claim")
     suite.exits("%s template --branch-mode default" % tag, 0, default)
     default_ids = ids(default.stdout)
+    suite.ok("%s a default-branch template omits the claim item" % tag,
+             "claim" not in default_ids, "got %s" % default_ids)
     for absent in ("open", "link", "pipeline", "threads", "merge", "ready", "ledger",
                    "basecheck"):
         suite.ok("%s a default-branch template omits the %s item" % (tag, absent),
@@ -804,6 +868,7 @@ def check_profile(suite, profile, work):
     check_plan_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_ledger_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_basecheck_first(suite, tag, script, work, full.stdout, stacked.stdout)
+    check_claim(suite, tag, script, work)
     check_tick(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
@@ -924,6 +989,93 @@ def check_plan_first(suite, tag, script, work, seed_text, stack_text):
     suite.exits("%s the shared plan clears every stage" % tag, 0,
                 run(script, "tick", stacked, "plan=done",
                     "implement@2=in-flight:editing"))
+
+
+CLAIM_BLOCKER = "PR 80 holds the merging claim"
+CLAIM_URL = "https://example.invalid/owner/repo/pull/7"
+
+
+def check_claim(suite, tag, script, work):
+    """A run queued behind another's merge claim can say so, and still stalls empty.
+
+    The defect: merge=in-flight is refused while basecheck is pending, basecheck is
+    legitimately pending at that moment (the deciding base read happens under the
+    claim this run does not hold), and standing() reads a noted pending item as
+    stalled - so the page alarmed on a run following the merge sequence exactly.
+    The claim item is in neither BASECHECK_DEPENDENT nor OBSERVABLE. The first
+    omission is asserted directly, by ticking it in flight with basecheck open.
+    The second cannot be: OBSERVABLE is a filter over the ids observed() emits,
+    and observed() emits no claim fact, so each omission alone is sufficient and
+    neither is separately visible. What is asserted instead is the behaviour the
+    two of them buy - a reconcile pass that finds the forge gates clear leaves
+    the recorded blocker alone.
+
+    Be precise about what that catches, because would_clobber_named_blocker is a
+    third guard in front of both omissions and belongs to no item in particular:
+    it keeps BLOCKER_NONE off a blocker reconcile does not own, and a hand tick
+    leaves blocker_from empty, so for that one string the blocker survives both
+    omissions being broken. Measured. The regression this assertion does catch
+    is a derived claim fact whose blocker NAMES a condition, which is the shape
+    a derived conflict blocker on merge would take.
+    """
+    seeded = run(script, "template", "--branch", "b", "--merge", "--claim")
+    path = write(os.path.join(work, "claim.json"), seeded.stdout)
+    load = lambda: {e["id"]: e for e in json.loads(open(path).read())["items"]}
+    run(script, "tick", path, "plan=done")
+
+    taken = run(script, "tick", path, "claim=in-flight:" + CLAIM_BLOCKER)
+    suite.exits("%s the claim goes in flight with the base check pending" % tag, 0,
+                taken)
+    suite.ok("%s and the base check really was still pending" % tag,
+             load()["basecheck"]["state"] == "pending",
+             load()["basecheck"]["state"])
+
+    page = os.path.join(work, "claim.html")
+    run(script, "render", path, page, "--stamp", "S")
+    body = open(page, encoding="utf-8").read()
+    suite.ok("%s a run waiting on the claim reads armed" % tag,
+             "Armed" in body and "Nothing armed" not in body, body[-600:])
+    suite.ok("%s and the page names what holds it" % tag, CLAIM_BLOCKER in body)
+
+    refused = run(script, "tick", path, "ledger=done", "merge=in-flight:the queue")
+    suite.ok("%s the base gate is sidestepped, never relaxed" % tag,
+             refused.returncode != 0 and "basecheck" in refused.stderr,
+             refused.stderr)
+
+    idle = write(os.path.join(work, "claim-idle.json"), seeded.stdout)
+    run(script, "tick", idle, "plan=done", "claim=done")
+    idle_page = os.path.join(work, "claim-idle.html")
+    run(script, "render", idle, idle_page, "--stamp", "S")
+    idle_body = open(idle_page, encoding="utf-8").read()
+    suite.ok("%s a run with nothing in flight still stalls" % tag,
+             "Nothing armed" in idle_body and "nothing is in flight" in idle_body,
+             idle_body[-600:])
+
+    noted = write(os.path.join(work, "claim-noted.json"), seeded.stdout)
+    run(script, "tick", noted, "plan=done")
+    run(script, "tick", noted, "claim=pending:" + CLAIM_BLOCKER)
+    noted_page = os.path.join(work, "claim-noted.html")
+    run(script, "render", noted, noted_page, "--stamp", "S")
+    noted_body = open(noted_page, encoding="utf-8").read()
+    suite.ok("%s a noted pending item is still not armed" % tag,
+             "Nothing armed" in noted_body and "nothing is in flight" in noted_body,
+             noted_body[-600:])
+
+    kept = write(os.path.join(work, "claim-reconcile.json"), seeded.stdout)
+    run(script, "tick", kept, "plan=done", "--run", "change_request=" + CLAIM_URL)
+    run(script, "tick", kept, "claim=in-flight:" + CLAIM_BLOCKER)
+    swept = run(script, "reconcile", kept, "--url", CLAIM_URL, "--state", "open",
+                "--review", "APPROVED", "--unresolved", "0",
+                "--checks-pending", "0", "--checks-failed", "0", "--checks-total", "3")
+    suite.exits("%s reconcile runs over a claim-blocked run" % tag, 0, swept)
+    held = {e["id"]: e for e in json.loads(open(kept).read())["items"]}
+    suite.ok("%s reconcile leaves the claim in flight" % tag,
+             held["claim"]["state"] == "in-flight", held["claim"]["state"])
+    suite.ok("%s reconcile leaves the claim's blocker alone" % tag,
+             held["claim"]["waiting_on"] == CLAIM_BLOCKER,
+             held["claim"]["waiting_on"])
+    suite.ok("%s and reconcile did read the forge gates as clear" % tag,
+             held["threads"]["state"] == "done", held["threads"]["state"])
 
 
 def check_basecheck_first(suite, tag, script, work, seed_text, stack_text):
