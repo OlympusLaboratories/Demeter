@@ -68,6 +68,49 @@ what the base-check section owes, in every profile
   it routes a finding through the review path rather than straight to a fix,
   because a change made at the merge boundary is a change nobody reviewed.
 
+  and it places the merge, pushes it before routing, and bounds where the
+  finding may point - the three halves of the reason that routed finding could
+  not anchor. the poster anchors to the change request's PUSHED head and is
+  forbidden from pushing by its own rule, so a finding computed on a tree ahead
+  of that head cites a line the forge refuses and degrades to a note with no
+  line on it. measured on one run: the base merge sat local and unpushed when
+  the finding was posted, and the surviving thread carries a null path and a
+  null line.
+
+  the merge is what the section had to place rather than merely allow. the step
+  prescribed two diffs and one agent, and a run answering "do these interact"
+  merged the base in because reading the merged file settles it where comparing
+  two diffs guesses - so the merge happened, unprescribed, and the step named a
+  local merge only as a hazard. the ordering is load-bearing in one direction:
+  after the count, never before, because merging moves the merge-base and
+  returns that count to zero with the work still owed.
+
+  the zero-count path must keep gaining no push, and that clause is the
+  reversion with the best disguise. only a non-zero count can produce a finding
+  and step 3 pushes on that path anyway, so bringing the push forward is the
+  same push taken earlier rather than a new one - delete the sentence saying so
+  and the push reads as unconditional, which re-breaks the zero-count path a
+  sibling ticket exists to protect.
+
+  the location bound rests on a measurement rather than on taste, and it is
+  what rules out "push first and it anchors" as the whole fix. driven in a
+  planted repository: a line the base contributed appears in the change
+  request's own diff zero times BEFORE the base merge and zero times after,
+  while this branch's own line appears in both. the merge moves the merge-base,
+  so the sibling's lines stand on both sides of the three-dot diff and leave
+  it. such a finding therefore has no line to anchor to however the push is
+  ordered, which is why the deliberate file-level anchor is pinned beside the
+  push rule rather than instead of it - and why the honest reason is recorded
+  in the report, the poster's own step already requiring every unanchored note
+  to name one.
+
+  naming create-diff-comment here is safe where naming a label subcommand is
+  not. both forge adapters carry it, with the same <line|-> contract and the
+  same anchored and fallback_reason fields - checked rather than assumed. the
+  forge's own rejection text is deliberately NOT quoted: the transform rewrites
+  forge vocabulary only, so one forge's error string is a fixed point and would
+  ship unchanged onto a profile hosted on the other.
+
   it is reachable on a held run. the --merge false exit sits inside Step 9, so
   a base-check section placed after it would be unreachable on exactly the
   profile whose default is --merge false - while the gate still refuses the
@@ -303,6 +346,39 @@ def check_base_section(problems, label, lines, start):
          'route a finding through the review path rather than straight to a fix')
     want(problems, label, 'base-check', section, r'Step 6',
          'name the step a finding routes to')
+    want(problems, label, 'base-check', section, r'merged tree',
+         'say the semantic question is asked against the MERGED tree. the two diffs '
+         'say what each side changed and whether they interact is a question about '
+         'the tree they make together, which is why a run answers it by merging - '
+         'so the merge has to be placed by this section rather than improvised')
+    want(problems, label, 'base-check', section, r'appears \*\*zero\*\* times',
+         'carry the measurement that a line the base contributed is in the change '
+         "request's diff zero times, before the base merge and after it. that is "
+         'the half which rules out "push first and it anchors" as the whole fix: '
+         'the merge moves the merge-base and leaves the sibling lines on both '
+         'sides, so no ordering repairs such a finding and file level is the only '
+         'honest anchor for it')
+    want(problems, label, 'base-check', section,
+         r"has to name a line on this branch's side",
+         "require the finding's file:line to be on this branch's side of the merged "
+         'tree. that is the line a reviewer would change and the only one that can '
+         'anchor. "anchor" appears four times in this slice on its own, so the rule '
+         'is pinned as its own sentence')
+    want(problems, label, 'base-check', section, r'Push that merge before routing',
+         'say the merge is pushed BEFORE a finding is routed. fix-feedback anchors '
+         'each finding to the pushed head and is forbidden from pushing by its own '
+         'Rule 2, so the push is this step\'s or it is nobody\'s - and a finding '
+         'routed from an unpushed merge is refused and degrades to a note with no '
+         'line, which is the whole defect')
+    want(problems, label, 'base-check', section, r'No path gains a push',
+         'state that no path gains a push by that ordering. only a non-zero count '
+         'can produce a finding and step 3 pushes on that path anyway, so this is '
+         'the same push taken earlier - delete the clause and the push reads as '
+         "unconditional, which re-breaks OLY-296's zero-count path")
+    want(problems, label, 'base-check', section, r'in place of the line',
+         'name the deliberate file-level anchor, the helper taking "-" in place of '
+         'the line. letting the line be rejected instead reaches the same comment '
+         'through a refusal while reporting a line the reader cannot use')
     return 1
 
 
@@ -409,6 +485,11 @@ def check_claim_section(problems, label, lines, start):
          'release the claim on the way out of a failure too, in those words - '
          '"failure" alone also matches the refused-merge paragraph below')
 
+    want(problems, label, 'claim', section,
+         r'that merge and its push have already happened',
+         'say in step 3 that a finding routed by step 2 already took this merge and '
+         'its push. without it the two sections disagree about who pushes, and the '
+         'reader most likely to look here is one that has just routed a finding')
     for name in ('pr-label-add', 'pr-label-remove', 'prs-with-label'):
         if name in section:
             problems.append(
