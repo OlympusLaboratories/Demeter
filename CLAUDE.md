@@ -403,10 +403,13 @@ Demeter/
     starship.toml         # prompt config (copy of rdev's)
     tmux.conf             # ~/.tmux.conf, or ~/.tmux.conf.local on rdev
     install-tools.sh      # installs the tools + zsh plugins terminal.zsh uses
+  mise/                   # System CLIs managed by mise, shared by every profile
+    global.toml           # linked to ~/.config/mise/conf.d/demeter.toml; installed and upgraded on every run
   vscode/                 # Editor settings shared by every profile
     lib.sh                # editor CLI + path resolution, shared with install.sh
     settings.json         # symlinked over VS Code's user settings.json
     extensions.txt        # extension ids the installer keeps present
+    extensions-keep-updated.txt  # extension ids the installer also updates to latest on every run
     sync-extensions.sh    # rewrites extensions.txt from the current machine
   profiles/               # One directory per machine profile
     check-transform.py    # enforces the work<->home transform and the work pair; `rules` prints what it checks.
@@ -453,7 +456,7 @@ The installer does the following in order:
 2. Detects machine type — macOS = `mac`, a Raspberry Pi (`/etc/rpi-issue` present) = `pi`, any other Linux = `linux`. The Pi needs a type of its own rather than sharing `linux` with the rdev box: `SKIP_LIST` is keyed by machine, and the two need opposite treatment
 3. Initializes git submodules if `.gitmodules` exists
 4. Symlinks dotfiles from `profiles/<profile>/` to `~/` (skipping `.claude/`, and any path listed in `~/.rdev-managed.json` on an rdev box)
-5. Symlinks `shell/` config (`terminal.zsh` to `~/.config/zsh/`, `starship.toml`, `tmux.conf`) and offers to install any missing terminal tool or zsh plugin
+5. Symlinks `shell/` config (`terminal.zsh` to `~/.config/zsh/`, `starship.toml`, `tmux.conf`) and offers to install any missing terminal tool or zsh plugin. Then symlinks `mise/global.toml` to `~/.config/mise/conf.d/demeter.toml`, then prompts to `mise install` and `mise upgrade` the tools it names, and only those, so the user's own global mise tools are never upgraded. mise reads every file in `conf.d` as global config, which leaves `~/.config/mise/config.toml` to the user. The file is not named `mise/config.toml` because mise loads that path as a project config inside the repo. When `claude-code` is a mise tool and the Homebrew `claude-code` cask is also installed, offers to uninstall the cask. Warns and continues when mise is absent. Skipped on the Pi (`mise:pi`)
 6. Symlinks `.claude/` contents individually (skills linked per-directory into `~/.claude/skills/`)
 7. Unifies worktree project dirs into their main checkout's by running `.claude/hooks/link-worktree-session.py --backfill`, first probing it under a bare `PATH` (`/usr/bin:/bin`) — the environment Claude Code actually spawns hooks in
 8. Seeds `~/.claude/notify.json` (mode 600) from the profile's `notify.json.example` when absent, probes `notify.py` under the same bare `PATH`, and names the fields still set to `REPLACE_ME`. Never overwrites a filled-in config
@@ -465,7 +468,7 @@ The installer does the following in order:
 14. Symlinks `vscode/settings.json` over VS Code's user settings, on every editor user directory that already exists
 15. Sweeps repo workspace `.vscode/settings.json` files for color keys the shared settings own, via `vscode/strip-stale-peacock-keys.sh`
 16. Symlinks `git/ignore` to the machine-wide gitignore git actually reads, and verifies it took
-17. Prompts to install any extension in `vscode/extensions.txt` missing from the editor. Each `--install-extension` runs under a timeout (`EXTENSION_INSTALL_TIMEOUT`, default 180s) and is then judged by `--list-extensions`, because the server CLI can finish installing and never exit
+17. Prompts to install any extension in `vscode/extensions.txt` missing from the editor. Each `--install-extension` runs under a timeout (`EXTENSION_INSTALL_TIMEOUT`, default 180s) and is then judged by `--list-extensions`, because the server CLI can finish installing and never exit. Then prompts to update every extension in `vscode/extensions-keep-updated.txt` to its latest version with `--install-extension --force`, and reports each one's version before and after. That list is a separate file because `vscode/sync-extensions.sh` rewrites `extensions.txt` from scratch
 18. Cleans stale skill symlinks (removes symlinks pointing to deleted repo paths)
 19. Creates data directories for skills that accumulate context, gated on the skill being linked — a profile that ships no `reflect-*` gets no `reflect-*/context`
 20. Runs `profiles/check-transform.py` to report profile drift — **warning-only**, and skipped without complaint when `python3` is absent
@@ -476,7 +479,7 @@ Key behaviors:
 - Backs up existing real files before replacing
 - Skips already-correct symlinks
 - Removes stale skill symlinks that point into the repo but whose target no longer exists
-- Respects `SKIP_LIST` for machine-specific files (format: `"filename:machine"`, machine = `mac` | `linux` | `pi` | `both`). It is honoured by the dotfile loop, both `.claude/` loops, `link_directory_contents`, and every `vscode`/`shell`/`tools`/`gitignore` step gate — a new step that skips none of those will fire on a box with no editor
+- Respects `SKIP_LIST` for machine-specific files (format: `"filename:machine"`, machine = `mac` | `linux` | `pi` | `both`). It is honoured by the dotfile loop, both `.claude/` loops, `link_directory_contents`, and every `vscode`/`shell`/`mise`/`tools`/`gitignore` step gate — a new step that skips none of those will fire on a box with no editor
 - `.claude/CLAUDE.md` is symlinked to `~/.claude/CLAUDE.md` — the user-level instruction file loaded in every repository (no installer change was needed; the top-level `.claude/` file loop already handles it)
 - `settings.json` is **symlinked** like everything else, and only *copied* with `__DEMETER_REPO__` path templating when the profile's copy actually contains that token — templating cannot write through a symlink. No profile uses the token today, so in practice every profile's `settings.json` is a symlink, which is what lets `/config` edits land back in the repo as a tracked diff. The corollary bites on a box whose `settings.json` is owned by something else: a symlink there sends `/config` writes into the clone, leaving it dirty so the next pull silently stops fast-forwarding. That is why the `pi` profile ships no `settings.json` at all
 - `settings.local.json` lives at `.claude/.claude/` and is symlinked normally

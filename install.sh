@@ -156,6 +156,7 @@ SKIP_LIST=(
   "vscode:pi"
   "shell:pi"
   "tools:pi"
+  "mise:pi"
   "settings.json:pi"
   "CLAUDE.md:pi"
 )
@@ -344,6 +345,79 @@ install_extension() {
     grep -qxF "$(tr '[:upper:]' '[:lower:]' <<<"$ext")"
 }
 
+extension_version() {
+  local editor_bin="$1" ext="$2"
+  "$editor_bin" --list-extensions --show-versions 2>/dev/null |
+    awk -F@ -v id="$(tr '[:upper:]' '[:lower:]' <<<"$ext")" 'tolower($1) == id { print $2; exit }'
+}
+
+update_kept_extensions() {
+  local editor_bin="$1"
+  shift
+  local ext before after
+  for ext in "$@"; do
+    before="$(extension_version "$editor_bin" "$ext")"
+    if ! install_extension "$editor_bin" "$ext"; then
+      warn "Failed to update $ext"
+      info "  Retry with: $(basename "$editor_bin") --install-extension $ext --force"
+      continue
+    fi
+    after="$(extension_version "$editor_bin" "$ext")"
+    if [[ -z "$before" ]]; then
+      success "Installed $ext ${after:+$after}"
+    elif [[ "$before" == "$after" ]]; then
+      success "$ext already at $after"
+    else
+      success "Updated $ext $before → $after"
+    fi
+  done
+}
+
+mise_config_tools() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*\[/ { in_tools = ($0 ~ /^[[:space:]]*\[tools\][[:space:]]*$/); next }
+    in_tools && /=/ {
+      key = $0
+      sub(/[[:space:]]*=.*/, "", key)
+      gsub(/^[[:space:]]+|"/, "", key)
+      if (key != "") print key
+    }
+  ' "$1"
+}
+
+offer_cask_removal() {
+  local tool="$1" cask="$2"
+  command -v brew >/dev/null 2>&1 || return 0
+  brew list --cask "$cask" >/dev/null 2>&1 || return 0
+  mise where "$tool" >/dev/null 2>&1 || return 0
+  warn "The Homebrew cask $cask is installed as well as the mise copy of $tool."
+  info "  mise activate puts the mise copy first on PATH, so the cask only goes stale."
+  if ask "  Uninstall the $cask cask?"; then
+    brew uninstall --cask "$cask" || warn "brew uninstall --cask $cask reported an error"
+  else
+    info "  Kept. Remove it later with: brew uninstall --cask $cask"
+  fi
+}
+
+install_mise_tools() {
+  local config="$1" tool
+  local tools=()
+  while IFS= read -r tool; do
+    [[ -n "$tool" ]] && tools+=("$tool")
+  done < <(mise_config_tools "$config")
+  [[ "${#tools[@]}" -gt 0 ]] || return 0
+
+  info "Tools: ${tools[*]}"
+  mise install "${tools[@]}" || warn "mise install reported an error"
+  mise upgrade "${tools[@]}" || warn "mise upgrade reported an error"
+  mise ls --current "${tools[@]}" 2>/dev/null | sed 's/^/  /' || true
+
+  for tool in "${tools[@]}"; do
+    [[ "$tool" == "claude-code" ]] && offer_cask_removal claude-code claude-code
+  done
+}
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
 main() {
@@ -478,6 +552,22 @@ main() {
   fi
 
   echo ""
+
+  local mise_src="$REPO_DIR/mise/global.toml"
+  if [[ -f "$mise_src" ]] && ! should_skip "mise" "$machine"; then
+    bold "Linking mise tool config ..."
+    link_file "$mise_src" "$home/.config/mise/conf.d/demeter.toml"
+    if ! command -v mise >/dev/null 2>&1; then
+      warn "mise is not installed, so the tools in mise/global.toml are not installed."
+      info "  Install it with: curl https://mise.run | sh"
+      info "  Then re-run this installer."
+    elif ask "Install and upgrade the mise tools in mise/global.toml?"; then
+      install_mise_tools "$mise_src"
+    else
+      info "Skipped. Run later with: mise upgrade"
+    fi
+    echo ""
+  fi
 
   # ── .claude setup ──────────────────────────────────────────────────────────
   local claude_src="$user_dir/.claude"
@@ -796,6 +886,22 @@ main() {
               fi
             done
             info "Reload VS Code (Developer: Reload Window) to pick them up."
+          else
+            info "Skipped."
+          fi
+        fi
+
+        local kept=()
+        while IFS= read -r kept_ext; do
+          kept+=("$kept_ext")
+        done < <(read_extension_list "$REPO_DIR/vscode/extensions-keep-updated.txt")
+        if [[ "${#kept[@]}" -gt 0 ]]; then
+          echo ""
+          printf '  %s\n' "${kept[@]}"
+          echo ""
+          if ask "Update ${#kept[@]} kept-updated extension(s) to the latest version?"; then
+            update_kept_extensions "$editor_bin" "${kept[@]}"
+            info "Reload VS Code (Developer: Reload Window) to pick up an update."
           else
             info "Skipped."
           fi
