@@ -66,6 +66,7 @@ reason, along with the terminal-tool prompts it would raise.
 | `environment.json` | seeded from this profile's example when absent |
 | `notify.json` | seeded from this profile's example, mode 600, and **live immediately** — it references credentials this box already has |
 | `git/ignore` | linked, as on every machine |
+| `mise/global.toml` | linked into `~/.config/mise/conf.d/`, and its tools installed and upgraded when mise is present. `jarvis` has no interactive shell to run `mise activate`, so the Claude Code services keep the binary Gaia gives them until Gaia puts mise on their `PATH` |
 
 A user-level skills directory is the **only** route in. `claude remote-control` is
 one server for one directory, and flags passed to it do not reach the sessions it

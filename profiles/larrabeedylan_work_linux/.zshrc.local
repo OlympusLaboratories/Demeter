@@ -487,6 +487,7 @@ export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
 export PATH="$HOME/.tfenv/bin:$PATH"
 export PATH="$PATH:$HOME/.temporalio/bin"
 export PYTHONPATH="$HOME/tlaloc/python"
+command -v mise >/dev/null && eval "$(mise activate zsh)"
 
 # GKE / GCP
 export USE_GKE_GCLOUD_AUTH_PLUGIN=True
