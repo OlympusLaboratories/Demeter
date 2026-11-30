@@ -509,6 +509,7 @@ export PATH="$HOME/.local/bin:$PATH"
 export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
 export PATH="$HOME/.tfenv/bin:$PATH"
 export PYTHONPATH=$HOME/tlaloc/python
+command -v mise >/dev/null && eval "$(mise activate bash)"
 
 # GCP
 export USE_GKE_GCLOUD_AUTH_PLUGIN=True

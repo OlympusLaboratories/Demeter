@@ -44,6 +44,7 @@ demeter_link_roots() {
     echo "$HOME/.claude"
     echo "$HOME/.config/zsh"
     echo "$HOME/.config"
+    echo "$HOME/.config/mise/conf.d"
     dirname "$(git_excludes_path)"
     echo "$HOME/.vscode-server/data/Machine"
     vscode_user_dirs mac

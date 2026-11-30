@@ -25,10 +25,13 @@ Demeter/
 │   ├── starship.toml   # prompt config (a copy of rdev's)
 │   ├── tmux.conf       # symlinked to ~/.tmux.conf (~/.tmux.conf.local on rdev)
 │   └── install-tools.sh  # installs starship, fzf, fd, bat + the zsh plugins
+├── mise/               # system CLIs managed by mise, shared by every profile
+│   └── global.toml     # linked to ~/.config/mise/conf.d/demeter.toml
 ├── vscode/             # editor settings, shared by every profile
 │   ├── lib.sh          # editor CLI + path resolution, shared with install.sh
 │   ├── settings.json   # symlinked over VS Code's user settings.json
 │   ├── extensions.txt  # extensions the installer keeps present
+│   ├── extensions-keep-updated.txt  # extensions the installer also updates to latest
 │   └── sync-extensions.sh  # refresh that list from this machine
 └── profiles/           # one directory per machine profile
     └── <profile>/      # e.g. larrabeedylan_work_linux
@@ -91,6 +94,8 @@ The script will:
 - Symlink the shared shell config from `shell/` and offer to install the terminal tools it needs (see [Terminal](#terminal))
 - Symlink `vscode/settings.json` over VS Code's user settings (see [Editor Settings](#editor-settings))
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
+- Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
+- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
 - Back up any existing real files before replacing them
