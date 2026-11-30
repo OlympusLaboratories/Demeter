@@ -156,7 +156,6 @@ SKIP_LIST=(
   "vscode:pi"
   "shell:pi"
   "tools:pi"
-  "mise:pi"
   "settings.json:pi"
   "CLAUDE.md:pi"
 )
