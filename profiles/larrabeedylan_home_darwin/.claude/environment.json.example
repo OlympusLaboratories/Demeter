@@ -16,7 +16,7 @@
   "iac_plan_marker": "",
   "iac_apply_marker": "",
 
-  "_merge_claim_label": "Label a run applies to the change request it is merging, so parallel runs in one repository land one at a time. Switching the claim off is NOT done here: the loader discards an empty string and falls back to the compiled default, so the absent case is carried by each profile's own skill-env.sh — which is why the work profiles differ from this one.",
+  "_merge_claim_label": "Git ref namespace a run queues in while it merges, so parallel runs in one repository land one at a time. merge-claim.sh owns the mechanism: an entry per ready run carries the order, and one holder ref is the mutex, created with an empty --force-with-lease so the server answers it atomically. This was a forge label until two runs held it at once — the filtered issue index it was read through lagged a write by seconds in both directions. Switching it off is NOT done here: the loader discards an empty string and falls back to the compiled default, so the absent case is carried by each profile's own skill-env.sh — which is why the work profiles differ from this one.",
   "merge_claim_label": "merging",
 
   "_artifact_store": "auto | mnemosyne | claude | local. auto probes mnemosyne, then the Claude Artifact tool, then writes the file locally.",

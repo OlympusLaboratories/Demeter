@@ -48,10 +48,6 @@ EXPECTED = {
         'pr-review-list': 'ndjson',
         'dismiss-review': 'json',
         'request-review': 'json',
-        'pr-label-add': 'json',
-        'pr-label-remove': 'json',
-        'pr-label-check': 'json',
-        'prs-with-label': 'ndjson',
         'job-log': 'text',
     },
     BASH_ADAPTER: {
