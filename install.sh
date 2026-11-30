@@ -380,7 +380,8 @@ mise_config_tools() {
     in_tools && /=/ {
       key = $0
       sub(/[[:space:]]*=.*/, "", key)
-      gsub(/^[[:space:]]+|"/, "", key)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+      gsub(/^["\047]|["\047]$/, "", key)
       if (key != "") print key
     }
   ' "$1"
