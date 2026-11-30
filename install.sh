@@ -337,17 +337,17 @@ run_with_timeout() {
   fi
 }
 
+extension_version() {
+  local editor_bin="$1" ext="$2"
+  "$editor_bin" --list-extensions --show-versions 2>/dev/null |
+    awk -F@ -v id="$(tr '[:upper:]' '[:lower:]' <<<"$ext")" 'tolower($1) == id { print $2; exit }'
+}
+
 install_extension() {
   local editor_bin="$1" ext="$2"
   run_with_timeout "$EXTENSION_INSTALL_TIMEOUT" "$editor_bin" --install-extension "$ext" --force >/dev/null 2>&1 && return 0
   "$editor_bin" --list-extensions 2>/dev/null | tr '[:upper:]' '[:lower:]' |
     grep -qxF "$(tr '[:upper:]' '[:lower:]' <<<"$ext")"
-}
-
-extension_version() {
-  local editor_bin="$1" ext="$2"
-  "$editor_bin" --list-extensions --show-versions 2>/dev/null |
-    awk -F@ -v id="$(tr '[:upper:]' '[:lower:]' <<<"$ext")" 'tolower($1) == id { print $2; exit }'
 }
 
 update_kept_extensions() {
