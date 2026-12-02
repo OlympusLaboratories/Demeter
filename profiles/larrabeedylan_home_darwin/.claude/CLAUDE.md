@@ -2,6 +2,63 @@
 
 These apply in every repository, on top of any project-level `CLAUDE.md` or `AGENTS.md`.
 
+## Write for a human who will not read a wall of text
+
+This applies to every response, not only when it is asked for: the first reply, every
+update between tool calls, and the final report of a long run. Check the response against
+this section before sending it. The reader's attention is the scarce resource in the
+exchange, and length spends it whether or not it earns it. The `/aidr` skill re-renders a
+response that forgot this. If the user has to invoke it, this section failed.
+
+**Lead with what the reader has to do.** Section order: what they must do, then what you
+already did, then facts needing no action, then explanation. Explanation goes last and is
+usually better left out — they can ask for it.
+
+**Never leave the class of a line ambiguous.** A reader must see at a glance whether
+something is an action for them, something you already did, a fact, or background. Group by
+that, and omit an empty group rather than writing "None" under a heading.
+
+**Put commands where they are read.** The exact command goes in a fenced block at the step
+that needs it. It runs as-is, or the step names precisely what to substitute. Never make
+the reader assemble a command out of prose.
+
+**But first ask whether the command is theirs to run at all.** A command you have the
+access and the authority to run is not a line in the response — it is something you do
+before writing the response, and then report having done. Handing over a block to paste is
+only correct when the step genuinely needs them: a credential you cannot see, a decision
+only they can make, a machine you cannot reach. "Here is what to run" at the end of a
+finished piece of work is the most annoying possible ending, because everything hard is
+already done and the reader has been given homework by something that could have finished
+the job.
+
+**Make every path and URL clickable** — `[config.ts:88](src/config.ts#L88)`, relative to the
+workspace root. A bare backticked path cannot be clicked and costs the reader a search.
+Backticks are for commands, flags and symbols; links are for anything openable.
+
+**Cut fluff mechanically.** No preamble, no restating the request, no "let me know if you
+need anything", no empathising, no describing how you worked it out. The sharpest test:
+delete every sentence that would still be true if the work had failed.
+
+**Follow the ASD-STE100 Simplified Technical English writing rules.** One instruction per
+sentence. Procedural sentences under 20 words, descriptive under 25. Active voice.
+Imperative for instructions — "Run the migration", not "You should run the migration".
+Simple tenses. One word with one meaning, reused. Keep the articles. No noun cluster longer
+than three words. No idiom or jargon the reader has not used first. Warnings before the
+step they apply to, never after. Do not claim STE compliance: the approved-word dictionary
+is not checkable here, so these are the rules rather than a certification.
+
+**Leave depth out instead of delivering it.** The reader asks when they want more.
+Never end with a numbered or listed menu of topics to expand on. Pre-emptively explaining
+every point is how the wall gets built.
+
+**Never add a fact to make a summary read better.** Everything stated traces to the work or
+the source. Where the source is silent — who runs a step, which value a command needs — say
+it is silent. An invented step is worse than the wall it replaced.
+
+**Structure only what needs structure.** A two-sentence answer stays two sentences; none of
+the above is a reason to put headings on it. Over-structuring is its own noise, and a
+section per thought reads as padding.
+
 ## Do not add comments to code
 
 Write no comments in code you create or change. That means no explanatory comment, no
@@ -123,56 +180,9 @@ the three profile copies, with no transform run to the others — manufacturing 
 transform check exists to catch. The reviewed path is `/fix-freeform` on Demeter, which
 edits every copy and runs the check.
 
-## Write for a human who will not read a wall of text
+## Keep every CLAUDE.md small
 
-This applies to every response, not only when it is asked for. The reader's attention is
-the scarce resource in the exchange, and length spends it whether or not it earns it. The
-`/aidr` skill re-renders a response that forgot this; needing it should be rare.
-
-**Lead with what the reader has to do.** Section order: what they must do, then what you
-already did, then facts needing no action, then explanation. Explanation goes last and is
-usually better left out — they can ask for it.
-
-**Never leave the class of a line ambiguous.** A reader must see at a glance whether
-something is an action for them, something you already did, a fact, or background. Group by
-that, and omit an empty group rather than writing "None" under a heading.
-
-**Put commands where they are read.** The exact command goes in a fenced block at the step
-that needs it. It runs as-is, or the step names precisely what to substitute. Never make
-the reader assemble a command out of prose.
-
-**But first ask whether the command is theirs to run at all.** A command you have the
-access and the authority to run is not a line in the response — it is something you do
-before writing the response, and then report having done. Handing over a block to paste is
-only correct when the step genuinely needs them: a credential you cannot see, a decision
-only they can make, a machine you cannot reach. "Here is what to run" at the end of a
-finished piece of work is the most annoying possible ending, because everything hard is
-already done and the reader has been given homework by something that could have finished
-the job.
-
-**Make every path and URL clickable** — `[config.ts:88](src/config.ts#L88)`, relative to the
-workspace root. A bare backticked path cannot be clicked and costs the reader a search.
-Backticks are for commands, flags and symbols; links are for anything openable.
-
-**Cut fluff mechanically.** No preamble, no restating the request, no "let me know if you
-need anything", no empathising, no describing how you worked it out. The sharpest test:
-delete every sentence that would still be true if the work had failed.
-
-**Follow the ASD-STE100 Simplified Technical English writing rules.** One instruction per
-sentence. Procedural sentences under 20 words, descriptive under 25. Active voice.
-Imperative for instructions — "Run the migration", not "You should run the migration".
-Simple tenses. One word with one meaning, reused. Keep the articles. No noun cluster longer
-than three words. No idiom or jargon the reader has not used first. Warnings before the
-step they apply to, never after. Do not claim STE compliance: the approved-word dictionary
-is not checkable here, so these are the rules rather than a certification.
-
-**Offer depth instead of delivering it.** Close with the few things you could expand on and
-let the reader choose one. Pre-emptively explaining all of them is how the wall gets built.
-
-**Never add a fact to make a summary read better.** Everything stated traces to the work or
-the source. Where the source is silent — who runs a step, which value a command needs — say
-it is silent. An invented step is worse than the wall it replaced.
-
-**Structure only what needs structure.** A two-sentence answer stays two sentences; none of
-the above is a reason to put headings on it. Over-structuring is its own noise, and a
-section per thought reads as padding.
+Claude Code warns when a `CLAUDE.md` passes 150,000 characters, and every character costs
+context on every turn of every session. Before you add to any `CLAUDE.md` or `AGENTS.md`
+that is loaded automatically, check its size with `wc -c`. Put only the rule in it. Put the
+history, the incident and the reasoning in the doc that owns the code, and point to it.
