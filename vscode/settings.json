@@ -160,5 +160,7 @@
     "terminal.integrated.initialHint": false,
     "worktreeSync.direction": "both",
     "claudeCode.claudeProcessWrapper": "/Users/dylanlarrabee/Demeter/vscode/claude-wrapper.sh",
-    "claudeUsage.barStyle": "squares"
+    "claudeUsage.barStyle": "squares",
+    "terminal.integrated.mouseWheelScrollSensitivity": 3,
+    "terminal.integrated.gpuAcceleration": "off"
 }
