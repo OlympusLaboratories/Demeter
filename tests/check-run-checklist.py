@@ -379,6 +379,7 @@ def sandboxed(env):
         env["HOME"] = SANDBOX_HOME
     env["CLAUDE_CODE_SESSION_ID"] = SANDBOX_SESSION
     env["CLAUDE_SESSION_ID"] = SANDBOX_SESSION
+    env.setdefault("RUN_CHECKLIST_OPENER", "true")
     return env
 
 
@@ -1447,7 +1448,18 @@ def check_publish(suite, tag, script, work, seed):
                  '#!/bin/sh\necho "--CALL--" >>"%s"\nfor a in "$@"; do echo "$a" >>"%s"; done\n'
                  'echo https://store.invalid/abc123\n' % (log, log))
     os.chmod(fake, 0o755)
-    environment = dict(os.environ, PUBLISH_ARTIFACT=fake)
+    opened_log = os.path.join(work, "opened.txt")
+    browser = write(os.path.join(work, "browser.sh"),
+                    '#!/bin/sh\necho "$@" >>"%s"\n' % opened_log)
+    os.chmod(browser, 0o755)
+    environment = dict(os.environ, PUBLISH_ARTIFACT=fake, RUN_CHECKLIST_OPENER=browser)
+
+    def opened():
+        if not os.path.exists(opened_log):
+            return []
+        found = open(opened_log, encoding="utf-8").read().splitlines()
+        os.remove(opened_log)
+        return found
 
     def calls():
         if not os.path.exists(log):
@@ -1479,6 +1491,9 @@ def check_publish(suite, tag, script, work, seed):
     suite.ok("%s publish expires the page with its real value" % tag,
              all("--expires" in c and c[c.index("--expires") + 1] == "30d"
                  for c in sent), "got %s" % sent)
+    shown = opened()
+    suite.ok("%s a first publish opens the page once, at its own url" % tag,
+             shown == ["https://store.invalid/abc123"], "got %s" % shown)
 
     page = os.path.join(work, "p.html")
     embedded = run(script, "items", page)
@@ -1499,6 +1514,9 @@ def check_publish(suite, tag, script, work, seed):
     suite.ok("%s a recovered document still updates the same link" % tag,
              len(sent) == 1 and "--update" in sent[0]
              and sent[0][sent[0].index("--update") + 1] == "abc123", "got %s" % sent)
+    shown = opened()
+    suite.ok("%s a tick on a published page opens nothing" % tag, shown == [],
+             "got %s" % shown)
 
     os.remove(log)
     recorded = json.loads(open(seed, encoding="utf-8").read())
@@ -1512,6 +1530,46 @@ def check_publish(suite, tag, script, work, seed):
     suite.ok("%s a recorded identity publishes once, as an update" % tag,
              len(sent) == 1 and "--update" in sent[0]
              and sent[0][sent[0].index("--update") + 1] == "abc123", "got %s" % sent)
+    shown = opened()
+    suite.ok("%s a publish with a recorded identity opens nothing" % tag, shown == [],
+             "got %s" % shown)
+
+    finished = run(script, "publish", seed, "--update", "abc123",
+                   "--out", os.path.join(work, "p.html"), "--stamp", "S", env=environment)
+    suite.exits("%s a re-seed published as an update" % tag, 0, finished)
+    shown = opened()
+    suite.ok("%s a re-seed published as an update opens nothing" % tag, shown == [],
+             "got %s" % shown)
+
+    finished = run(script, "open", "https://store.invalid/xyz", env=environment)
+    suite.exits("%s open" % tag, 0, finished)
+    shown = opened()
+    suite.ok("%s open hands the url to the opener" % tag,
+             shown == ["https://store.invalid/xyz"], "got %s" % shown)
+
+    spaced_dir = os.path.join(work, "dir with space")
+    os.makedirs(spaced_dir, exist_ok=True)
+    spaced = write(os.path.join(spaced_dir, "browser.sh"),
+                   '#!/bin/sh\necho "$@" >>"%s"\n' % opened_log)
+    os.chmod(spaced, 0o755)
+    finished = run(script, "open", "https://store.invalid/sp",
+                   env=dict(os.environ, RUN_CHECKLIST_OPENER='"%s" --new-window' % spaced))
+    suite.exits("%s open with a quoted opener path holding a space" % tag, 0, finished)
+    shown = opened()
+    suite.ok("%s a quoted opener path is one argument, not split at the space" % tag,
+             shown == ["--new-window https://store.invalid/sp"], "got %s" % shown)
+
+    finished = run(script, "open", "https://store.invalid/xyz",
+                   env=dict(os.environ, RUN_CHECKLIST_OPENER='"unclosed'))
+    suite.exits("%s open with a malformed opener" % tag, 0, finished)
+    suite.ok("%s and says it could not read the opener" % tag,
+             "could not read the browser command" in finished.stderr, finished.stderr)
+
+    finished = run(script, "open", "https://store.invalid/xyz",
+                   env=dict(os.environ, RUN_CHECKLIST_OPENER=""))
+    suite.exits("%s open with no browser on the machine" % tag, 0, finished)
+    suite.ok("%s and says it opened nothing" % tag,
+             "no browser to open" in finished.stderr, finished.stderr)
 
 
 NO_BLOCK = "carries no checklist block"

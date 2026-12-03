@@ -3,7 +3,8 @@
   "model": "sonnet",
   "advisorModel": "opus",
   "env": {
-    "CLAUDE_CODE_SUBAGENT_MODEL": "opus"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "opus",
+    "CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "0"
   },
   "attribution": {
     "commit": "",

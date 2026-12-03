@@ -1010,6 +1010,7 @@ def check_escape_hatch(suite, profile, directory):
 def run_checklist(profile, work, args, environment):
     script = os.path.join(REPO, "profiles", profile, ".claude", "scripts", "run-checklist.py")
     env = dict(os.environ)
+    env.setdefault("RUN_CHECKLIST_OPENER", "true")
     env.update(environment)
     return subprocess.run([sys.executable, script] + args, capture_output=True,
                           text=True, cwd=work, env=env)
