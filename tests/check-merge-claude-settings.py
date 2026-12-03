@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import importlib.util
 import json
 import os
 import stat
@@ -25,6 +26,11 @@ It owns exactly model, advisorModel and env.CLAUDE_CODE_SUBAGENT_MODEL:
   a key the source drops   is removed from the destination
   the file mode            survives the rewrite
   invalid JSON             is refused with exit 1 and left untouched
+  an env that is no object is refused with exit 1, in the source or the
+                           destination, and the destination is left untouched
+  non-ASCII text           is written as itself, not as escapes
+  a concurrent writer      changing the file mid-merge makes the merge refuse,
+                           keep that writer's bytes and leave no temp file
   a symlinked destination  is refused with exit 1, because a symlink means
                            the file has another owner
 
@@ -126,6 +132,40 @@ def main():
         write(broken, "{bad")
         code, out = run(source, broken)
         check(failures, "invalid JSON refused and untouched", code == 1 and read(broken) == "{bad", out)
+
+        odd_env = os.path.join(tmp, "odd_env.json")
+        write(odd_env, '{"env": "x"}')
+        code, out = run(source, odd_env)
+        check(failures, "destination env that is no object refused",
+              code == 1 and read(odd_env) == '{"env": "x"}', out)
+        before = read(dest)
+        code, out = run(odd_env, dest)
+        check(failures, "source env that is no object refused",
+              code == 1 and read(dest) == before, out)
+
+        wide = os.path.join(tmp, "wide.json")
+        write(wide, {"name": "café ✓"})
+        code, out = run(source, wide)
+        check(failures, "non-ASCII text kept as itself",
+              code == 0 and "café ✓" in read(wide) and "\\u" not in read(wide), read(wide))
+
+        spec = importlib.util.spec_from_file_location("merge_claude_settings", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        raced_dir = os.path.join(tmp, "raced")
+        os.makedirs(raced_dir)
+        raced = os.path.join(raced_dir, "settings.json")
+        write(raced, GAIA)
+        expected = module.identity(raced)
+        write(raced, '{"other": "writer", "padding": true}')
+        try:
+            module.write_atomic(raced, {"model": "sonnet"}, expected)
+            refused = False
+        except RuntimeError:
+            refused = True
+        check(failures, "a concurrent writer is not overwritten",
+              refused and json.loads(read(raced)) == {"other": "writer", "padding": True}
+              and os.listdir(raced_dir) == ["settings.json"], ",".join(os.listdir(raced_dir)))
 
         link = os.path.join(tmp, "link.json")
         os.symlink(dest, link)

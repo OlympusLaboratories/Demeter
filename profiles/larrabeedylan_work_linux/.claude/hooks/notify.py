@@ -698,6 +698,7 @@ def summarizer_env(binary):
     environ = dict(os.environ)
     environ.pop("ANTHROPIC_API_KEY", None)
     environ[SUMMARY_GUARD] = "1"
+    environ["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"
     extra = [os.path.dirname(binary)] + [os.path.expanduser(d) for d in CLI_SEARCH_PATH]
     present = (environ.get("PATH") or "").split(os.pathsep)
     environ["PATH"] = os.pathsep.join(

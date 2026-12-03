@@ -622,7 +622,7 @@ main() {
       if [[ -f "$model_source" ]] && command -v python3 >/dev/null 2>&1; then
         bold "  Merging model settings into $claude_dst/settings.json ..."
         local merge_out=""
-        if merge_out="$(python3 "$REPO_DIR/lib/merge-claude-settings.py" "$model_source" "$claude_dst/settings.json")"; then
+        if merge_out="$(python3 "$REPO_DIR/lib/merge-claude-settings.py" "$model_source" "$claude_dst/settings.json" 2>&1)"; then
           success "  Model settings: $merge_out"
         else
           warn "  Model settings not merged: $merge_out"

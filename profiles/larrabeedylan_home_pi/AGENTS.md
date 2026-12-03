@@ -44,7 +44,10 @@ Demeter owns three keys in that file and nothing else: `model`, `advisorModel` a
 `settings.json`, so phone sessions get the same model tiering as a laptop. The
 merge removes an owned key that the home profile drops, and refuses a file that
 is a symlink or is not valid JSON. Gaia's headless `claude -p` jobs pass
-`--model default` and disable the advisor, so these keys do not change them.
+`--model default` and disable the advisor, so `model` and `advisorModel` do not
+reach them. `env.CLAUDE_CODE_SUBAGENT_MODEL` still does: a subagent one of those
+jobs starts runs on Opus. The nightly vault pass disallows `Task`, so it starts
+none.
 
 ### No user-level `CLAUDE.md`
 

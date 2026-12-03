@@ -10,10 +10,12 @@ OWNED_ENV = ("CLAUDE_CODE_SUBAGENT_MODEL",)
 
 
 def read_json(path):
-    with open(path) as handle:
+    with open(path, encoding="utf-8") as handle:
         loaded = json.load(handle)
     if not isinstance(loaded, dict):
         raise ValueError("%s is not a JSON object" % path)
+    if not isinstance(loaded.get("env", {}), dict):
+        raise ValueError("%s has an env that is not a JSON object" % path)
     return loaded
 
 
@@ -38,16 +40,38 @@ def merged(source, dest):
     return result
 
 
-def write_atomic(path, data):
+def write_atomic(path, data, expected):
     directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
     handle_fd, tmp = tempfile.mkstemp(dir=directory)
-    with os.fdopen(handle_fd, "w") as handle:
-        json.dump(data, handle, indent=2)
-        handle.write("\n")
-    if os.path.exists(path):
-        os.chmod(tmp, os.stat(path).st_mode & 0o777)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(handle_fd, "w") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        if identity(path) != expected:
+            raise RuntimeError("%s changed while it was being merged" % path)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    directory_fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def identity(path):
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return (info.st_ino, info.st_mtime_ns, info.st_size)
 
 
 def main(argv):
@@ -63,11 +87,12 @@ def main(argv):
     except (OSError, ValueError) as exc:
         print("refused: cannot read %s: %s" % (source_path, exc))
         return 1
-    if os.path.exists(dest_path):
+    expected = identity(dest_path)
+    if expected is not None:
         try:
             dest = read_json(dest_path)
         except (OSError, ValueError) as exc:
-            print("refused: %s is not valid JSON, left untouched: %s" % (dest_path, exc))
+            print("refused: %s is not a valid settings object, left untouched: %s" % (dest_path, exc))
             return 1
     else:
         dest = {}
@@ -75,7 +100,11 @@ def main(argv):
     if result == dest:
         print("unchanged")
         return 0
-    write_atomic(dest_path, result)
+    try:
+        write_atomic(dest_path, result, expected)
+    except (OSError, RuntimeError) as exc:
+        print("refused: %s left untouched: %s" % (dest_path, exc))
+        return 1
     owned = [k for k in OWNED_TOP if k in result]
     owned += ["env.%s" % k for k in OWNED_ENV if k in (result.get("env") or {})]
     print("set: %s" % (", ".join(owned) or "nothing (owned keys removed)"))
