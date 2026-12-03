@@ -9,9 +9,6 @@ import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, "profiles", "check-transform.py")
-WORK = "profiles/larrabeedylan_work_darwin/.claude"
-LINUX = "profiles/larrabeedylan_work_linux/.claude"
-HOME = "profiles/larrabeedylan_home_darwin/.claude"
 SKILL = "skills/sample/SKILL.md"
 
 RULES = """
@@ -83,6 +80,12 @@ def load():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+MODULE = load()
+WORK = MODULE.PROFILES["work_darwin"]
+LINUX = MODULE.PROFILES["work_linux"]
+HOME = MODULE.PROFILES["home_darwin"]
 
 
 def write(path, text):
@@ -245,7 +248,7 @@ def main():
         return 0
 
     suite = Suite()
-    module = load()
+    module = MODULE
     for name in ("parse_sections", "strip_sections", "marker_errors", "SECTION_TAGS"):
         suite.ok("%s exists" % name, hasattr(module, name))
     if suite.failures:
