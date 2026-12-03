@@ -13,6 +13,23 @@ WORK_DARWIN = 'profiles/larrabeedylan_work_darwin/.claude'
 WORK_LINUX = 'profiles/larrabeedylan_work_linux/.claude'
 HOME_DARWIN = 'profiles/larrabeedylan_home_darwin/.claude'
 
+PROFILES = {
+    'work_darwin': WORK_DARWIN,
+    'work_linux': WORK_LINUX,
+    'home_darwin': HOME_DARWIN,
+}
+
+SECTION_TAGS = {
+    'work': {'work_darwin', 'work_linux'},
+    'home': {'home_darwin'},
+    'work_darwin': {'work_darwin'},
+    'work_linux': {'work_linux'},
+    'home_darwin': {'home_darwin'},
+}
+
+SECTION_OPEN = re.compile(r'^\s*(?:<!--|#|//)\s*profile-only:\s*(?P<tags>.*?)\s*(?:-->)?\s*$')
+SECTION_CLOSE = re.compile(r'^\s*(?:<!--|#|//)\s*end profile-only\s*(?:-->)?\s*$')
+
 SUBSTITUTIONS = [
     (r'an MR', 'a PR'),
     (r'An MR', 'A PR'),
@@ -30,22 +47,16 @@ SUBSTITUTIONS = [
 TRANSFORM_EXEMPT = {
     'environment.json.example':
         'the per-profile forge, reviewer and store values skill-env.sh exists to carry',
-    'scripts/skill-env.sh':
-        'the seam itself: each profile carries its own defaults in code',
     'scripts/notify-send.sh':
         'the home copy also speaks Telegram, which the Pi reaches through its '
         'scripts/ symlink; the Slack half is this file',
     'skills/fix-feedback/SKILL.md':
-        "documents the forge adapter's response shape, which is per-forge",
-    'skills/changes-explain/SKILL.md':
         "documents the forge adapter's response shape, which is per-forge",
     'skills/AGENTS.md':
         'documents the adapter contract, the per-profile skill inventory, and rationale '
         'that contrasts the two forges by name',
     'skills/changes-diagram/SKILL.md':
         'the frontmatter trigger list is deliberately bilingual on both profiles',
-    'skills/security-audit/resources/stages/stage1_recon.md':
-        '"GitLab CI" names a CI product to detect, not forge vocabulary',
 }
 
 PRESENCE_EXEMPT = {
@@ -61,10 +72,7 @@ PRESENCE_EXEMPT = {
         "consumes reflect-week's weekly reports; work-only by design",
 }
 
-WORK_PAIR_EXEMPT = {
-    'skills/reflect-week/SKILL.md':
-        'BSD date on darwin, GNU date on linux',
-}
+WORK_PAIR_EXEMPT = {}
 
 DERIVE_GUARDS = (
     ('TRANSFORM_EXEMPT', TRANSFORM_EXEMPT),
@@ -96,6 +104,69 @@ def transform(text):
     for pattern, replacement in SUBSTITUTIONS:
         text = re.sub(pattern, replacement, text)
     return text
+
+
+def parse_sections(text, profile):
+    sections = []
+    errors = []
+    open_at = None
+    open_profiles = set()
+    for index, line in enumerate(text.split('\n')):
+        opened = SECTION_OPEN.match(line)
+        if opened:
+            if open_at is not None:
+                errors.append((index + 1, 'a section opens inside the one opened on '
+                                          f'line {open_at + 1}'))
+                continue
+            names = [name.strip() for name in opened.group('tags').split(',')
+                     if name.strip()]
+            unknown = [name for name in names if name not in SECTION_TAGS]
+            open_at = index
+            open_profiles = set()
+            for name in names:
+                open_profiles |= SECTION_TAGS.get(name, set())
+            if not names:
+                errors.append((index + 1, 'the section names no profile'))
+            elif unknown:
+                errors.append((index + 1, f'unknown profile tag {", ".join(unknown)}; '
+                                          f'known: {", ".join(SECTION_TAGS)}'))
+            elif profile not in open_profiles:
+                errors.append((index + 1, f'the section is tagged {", ".join(names)} '
+                                          f'but sits in the {profile} copy'))
+            continue
+        if SECTION_CLOSE.match(line):
+            if open_at is None:
+                errors.append((index + 1, 'closes a section that was never opened'))
+                continue
+            sections.append((open_at, index, open_profiles))
+            open_at = None
+    if open_at is not None:
+        errors.append((open_at + 1, 'the section is never closed'))
+    return sections, errors
+
+
+def strip_sections(text, sections, other):
+    lines = text.split('\n')
+    drop = set()
+    for start, end, profiles in sections:
+        if other not in profiles:
+            drop.update(range(start, end + 1))
+    if not drop:
+        return text, False
+    return '\n'.join(line for index, line in enumerate(lines) if index not in drop), True
+
+
+def marker_errors():
+    found = []
+    for profile, prefix in PROFILES.items():
+        for rel, path in sorted(tracked(prefix).items()):
+            text = read(path)
+            if text is None:
+                continue
+            _sections, errors = parse_sections(text, profile)
+            for line, reason in errors:
+                found.append((profile, rel, line, reason))
+    return found
 
 
 def tracked(prefix):
@@ -142,9 +213,9 @@ def first_difference(want, got):
     return first, changed
 
 
-def compare(left_prefix, right_prefix, content_exempt, presence_exempt, apply_transform):
-    left = tracked(left_prefix)
-    right = tracked(right_prefix)
+def compare(left_name, right_name, content_exempt, presence_exempt, apply_transform):
+    left = tracked(PROFILES[left_name])
+    right = tracked(PROFILES[right_name])
     enforced = []
     exempted = []
 
@@ -162,13 +233,19 @@ def compare(left_prefix, right_prefix, content_exempt, presence_exempt, apply_tr
         got = read(right[rel])
         if want is None or got is None:
             continue
+        want_sections, want_errors = parse_sections(want, left_name)
+        got_sections, got_errors = parse_sections(got, right_name)
+        if want_errors or got_errors:
+            continue
+        want, want_stripped = strip_sections(want, want_sections, right_name)
+        got, got_stripped = strip_sections(got, got_sections, left_name)
         if apply_transform:
             want = transform(want)
         if want == got:
             continue
 
         first, total = first_difference(want, got)
-        entry = (rel, 'differs', first, total)
+        entry = (rel, 'differs', first + (want_stripped or got_stripped,), total)
         (exempted if rel in content_exempt else enforced).append(entry)
 
     return enforced, exempted
@@ -180,8 +257,10 @@ def render(title, enforced, exempted, reasons, quiet):
         for rel, kind, first, total in enforced:
             if kind == 'differs':
                 lines.append(f'DRIFT  {rel}  ({total} differing lines)')
-                line, want, got = first
-                lines.append(f'       line {line}')
+                line, want, got, stripped = first
+                where = (f'line {line}, counted with the profile-only sections removed'
+                         if stripped else f'line {line}')
+                lines.append(f'       {where}')
                 lines.append(f'         expected: {want[:160]}')
                 lines.append(f'         found:    {got[:160]}')
             else:
@@ -201,12 +280,19 @@ def render(title, enforced, exempted, reasons, quiet):
 
 
 def cmd_check(args):
+    markers = marker_errors()
     work_enforced, work_exempted = compare(
-        WORK_DARWIN, WORK_LINUX, WORK_PAIR_EXEMPT, {}, False)
+        'work_darwin', 'work_linux', WORK_PAIR_EXEMPT, {}, False)
     home_enforced, home_exempted = compare(
-        WORK_DARWIN, HOME_DARWIN, TRANSFORM_EXEMPT, PRESENCE_EXEMPT, True)
+        'work_darwin', 'home_darwin', TRANSFORM_EXEMPT, PRESENCE_EXEMPT, True)
 
-    lines = ['Demeter profile transform check', '']
+    lines = ['Demeter profile transform check', '', '## profile-only markers', '']
+    if markers:
+        for profile, rel, line, reason in markers:
+            lines.append(f'MARKER  {profile}  {rel}  line {line}: {reason}')
+        lines.append('')
+    else:
+        lines += ['clean', '']
     lines += render('work_darwin vs work_linux (byte-identical)',
                     work_enforced, work_exempted, WORK_PAIR_EXEMPT, args.quiet)
     reasons = dict(TRANSFORM_EXEMPT)
@@ -214,7 +300,7 @@ def cmd_check(args):
     lines += render('transform(work_darwin) vs home_darwin',
                     home_enforced, home_exempted, reasons, args.quiet)
 
-    total = len(work_enforced) + len(home_enforced)
+    total = len(work_enforced) + len(home_enforced) + len(markers)
     diverging, declared, settled = allowlist_status(work_exempted, home_exempted)
     lines.append(f'{total} file(s) drifted outside the allowlist.' if total
                  else 'No drift outside the allowlist.')
@@ -234,8 +320,9 @@ def cmd_check(args):
             '  profiles/check-transform.py derive <path-inside-.claude> --apply',
             'An allowlisted path is refused there, because deriving it would overwrite',
             'the divergence the entry records; --force overrides that.',
-            'If the divergence is deliberate, add it to the allowlist in this script',
-            'with a one-line reason.',
+            'If the divergence is deliberate, wrap each passage that belongs to one',
+            'side in a profile-only section in that copy (see: rules), or add the',
+            'whole file to the allowlist in this script with a one-line reason.',
         ]
 
     report = '\n'.join(lines)
@@ -286,8 +373,32 @@ def cmd_derive(args):
     if text is None:
         print(f'cannot read {source}', file=sys.stderr)
         return 1
-    derived = transform(text)
+    sections, errors = parse_sections(text, 'work_darwin')
+    if errors:
+        print(f'refusing to derive {args.path}: its profile-only markers are malformed',
+              file=sys.stderr)
+        for line, reason in errors:
+            print(f'  line {line}: {reason}', file=sys.stderr)
+        return 1
+    derived = transform(strip_sections(text, sections, 'home_darwin')[0])
+
+    existing = read(target)
+    home_only = 0
+    if existing is not None:
+        home_sections, _home_errors = parse_sections(existing, 'home_darwin')
+        home_only = sum(1 for _s, _e, profiles in home_sections
+                        if 'work_darwin' not in profiles)
+    if home_only and args.apply and not args.force:
+        print(f"refusing to derive {args.path}: home_darwin's copy carries {home_only} "
+              'home-only section(s), and the derived text has none of them.',
+              file=sys.stderr)
+        print('Pass --force to overwrite anyway, then restore the sections by hand.',
+              file=sys.stderr)
+        return 1
     if args.apply:
+        if home_only:
+            print(f'--force: discarding {home_only} home-only section(s) in '
+                  f'{os.path.relpath(target, REPO)}')
         if entries:
             report_forced_overwrite(target, derived, entries)
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -322,6 +433,20 @@ def cmd_rules(args):
         print(f'  {name}')
     print('--force overrides the refusal and prints what it replaced.')
     print('WORK_PAIR_EXEMPT is not consulted: derive only ever writes home_darwin.')
+    print()
+    print('profile-only sections, for a deliberate difference inside an enforced file:')
+    print('  <!-- profile-only: home -->      or  # profile-only: work_darwin')
+    print('  ...lines only those profiles carry...')
+    print('  <!-- end profile-only -->        or  # end profile-only')
+    print('  leaders: <!-- -->, #, //. tags, comma-separated:')
+    for name, profiles in SECTION_TAGS.items():
+        print(f'    {name:<12} -> {", ".join(sorted(profiles))}')
+    print('  comparing profile A with B removes, on each side, every section whose tags')
+    print('  do not include the other profile, then compares the rest as usual.')
+    print('  a section that is unclosed, nested, has an unknown tag, or sits in a copy')
+    print('  its tags do not include is drift. derive --apply refuses a home copy that')
+    print('  carries home-only sections, since the derived text drops them; --force')
+    print('  overrides.')
     return 0
 
 

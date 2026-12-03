@@ -12,12 +12,14 @@ The snippet covers the past 7 days. **Immediately** use the Bash tool to calcula
 
 **IMPORTANT:** Run each `date` command as its own Bash tool call — do NOT wrap them in `echo` statements, as `echo` triggers an unnecessary user permission prompt. Just run the bare `date` command directly.
 
+<!-- profile-only: work_darwin -->
 **IMPORTANT (macOS):** this machine uses BSD `date`, which has no `-d` flag — `date -u -d "7 days ago"` fails. Use `-v-7d` instead.
 
 ```
 date -u +%Y-%m-%d
 date -u -v-7d +%Y-%m-%d
 ```
+<!-- end profile-only -->
 
 **Check the range against the previous report, and cover gaps explicitly.** `ls` the
 `reflect-self/context/` directory (Step 1 does this anyway) and compare the newest report's

@@ -12,10 +12,12 @@ The snippet covers the past 7 days. **Immediately** use the Bash tool to calcula
 
 **IMPORTANT:** Run each `date` command as its own Bash tool call — do NOT wrap them in `echo` statements, as `echo` triggers an unnecessary user permission prompt. Just run the bare `date` command directly.
 
+<!-- profile-only: work_linux -->
 ```
 date -u +%Y-%m-%d
 date -u -d "7 days ago" +%Y-%m-%d
 ```
+<!-- end profile-only -->
 
 **Check the range against the previous report, and cover gaps explicitly.** `ls` the
 `reflect-self/context/` directory (Step 1 does this anyway) and compare the newest report's

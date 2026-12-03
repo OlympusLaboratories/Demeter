@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(REPO, "profiles", "check-transform.py")
+WORK = "profiles/larrabeedylan_work_darwin/.claude"
+LINUX = "profiles/larrabeedylan_work_linux/.claude"
+HOME = "profiles/larrabeedylan_home_darwin/.claude"
+SKILL = "skills/sample/SKILL.md"
+
+RULES = """
+check-transform.py's profile-only sections: a passage one profile carries and another
+does not, inside a file whose every other line stays enforced.
+
+the parser, driven directly:
+
+  a well-formed section              is returned with the profiles its tags expand to
+  work                               expands to work_darwin and work_linux
+  a section opened inside another    is an error naming the outer section's line
+  an unknown tag                     is an error naming the tag
+  no tag at all                      is an error
+  a section whose tags exclude the   is an error: a home section in a work copy is a
+  copy it sits in                    passage no comparison would ever strip
+  an unclosed section                is an error naming the opening line
+  a close with no open               is an error
+  # and // leaders                   open and close a section as <!-- --> does
+
+the stripper:
+
+  a section excluding the other      is removed, markers included, and reports that
+  side                               it removed something
+  a section including it             is kept, markers included
+
+the real script over a throwaway profile tree:
+
+  a home-only section in home        check exits 0: the rest of the file is enforced
+                                     and matches
+  a home-only section plus a stray   check exits 1 and says its line number counts
+  difference outside it              the text with the sections removed
+  a home section in the work copy    check exits 1 and reports MARKER with the line
+  work_darwin / work_linux sections  the work pair compares clean
+  derive <path>                      drops work-only sections from what it prints
+  derive <path> --apply on a home    refuses and writes nothing, since the derived
+  copy with home-only sections       text has none of them
+  ... --force                        overwrites and says how many it discarded
+
+the real repository, read-only:
+
+  fix-linear and fix-freeform        carry the close-out step in home_darwin, inside
+                                     a home section, and nowhere in either work copy
+"""
+
+
+class Suite:
+    def __init__(self):
+        self.failures = 0
+        self.checked = 0
+
+    def ok(self, label, condition, detail=""):
+        self.checked += 1
+        if not condition:
+            self.failures += 1
+            print("FAIL  %s" % label)
+            if detail != "":
+                print("        %s" % detail)
+
+    def report(self, name):
+        if self.failures:
+            print("%s: %d of %d checks failed" % (name, self.failures, self.checked))
+            return 1
+        print("%s: %d checks passed" % (name, self.checked))
+        return 0
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("check_transform", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def errors_of(module, text, profile):
+    return module.parse_sections(text, profile)[1]
+
+
+def parser_checks(suite, module):
+    text = "a\n<!-- profile-only: home -->\nb\n<!-- end profile-only -->\nc"
+    sections, errors = module.parse_sections(text, "home_darwin")
+    suite.ok("a well-formed section parses", errors == [] and len(sections) == 1,
+             (sections, errors))
+    suite.ok("and spans its marker lines", sections and sections[0][:2] == (1, 3), sections)
+
+    sections, errors = module.parse_sections(
+        "<!-- profile-only: work -->\nx\n<!-- end profile-only -->", "work_linux")
+    suite.ok("work expands to both work profiles",
+             errors == [] and sections[0][2] == {"work_darwin", "work_linux"},
+             (sections, errors))
+
+    errors = errors_of(module, "# profile-only: home\n# profile-only: home\n"
+                       "# end profile-only\n", "home_darwin")
+    suite.ok("a nested section is an error naming the outer line",
+             any("line 1" in reason for _l, reason in errors), errors)
+
+    errors = errors_of(module, "<!-- profile-only: pi -->\n<!-- end profile-only -->",
+                       "home_darwin")
+    suite.ok("an unknown tag is an error naming it",
+             any("pi" in reason for _l, reason in errors), errors)
+
+    errors = errors_of(module, "<!-- profile-only: -->\n<!-- end profile-only -->",
+                       "home_darwin")
+    suite.ok("a section with no tag is an error", errors != [], errors)
+
+    errors = errors_of(module, "<!-- profile-only: home -->\n<!-- end profile-only -->",
+                       "work_darwin")
+    suite.ok("a home section in a work copy is an error",
+             any("work_darwin" in reason for _l, reason in errors), errors)
+
+    errors = errors_of(module, "x\n// profile-only: home\ny", "home_darwin")
+    suite.ok("an unclosed section is an error naming its line",
+             errors == [(2, "the section is never closed")], errors)
+
+    errors = errors_of(module, "# end profile-only", "home_darwin")
+    suite.ok("a close with no open is an error", errors != [], errors)
+
+    sections, errors = module.parse_sections(
+        "// profile-only: home_darwin\nz\n// end profile-only", "home_darwin")
+    suite.ok("the // leader works", errors == [] and len(sections) == 1, errors)
+
+    text = "a\n# profile-only: home\nb\n# end profile-only\nc"
+    sections, _errors = module.parse_sections(text, "home_darwin")
+    stripped, removed = module.strip_sections(text, sections, "work_darwin")
+    suite.ok("a section excluding the other side is removed with its markers",
+             stripped == "a\nc" and removed, (stripped, removed))
+    stripped, removed = module.strip_sections(text, sections, "home_darwin")
+    suite.ok("a section including the other side is kept",
+             stripped == text and not removed, (stripped, removed))
+
+
+BASE_WORK = "# Sample\n\nOpen an MR on GitLab.\n\n## Rules\n"
+BASE_HOME = "# Sample\n\nOpen a PR on GitHub.\n\n## Rules\n"
+HOME_WITH_SECTION = ("# Sample\n\nOpen a PR on GitHub.\n\n<!-- profile-only: home -->\n"
+                     "## Close out\n\nHome only.\n\n<!-- end profile-only -->\n## Rules\n")
+WORK_WITH_SECTION = ("# Sample\n\n<!-- profile-only: work -->\nWork only.\n"
+                     "<!-- end profile-only -->\nOpen an MR on GitLab.\n\n## Rules\n")
+
+
+def build(root, work, home, linux=None):
+    shutil.rmtree(os.path.join(root, "profiles"), ignore_errors=True)
+    os.makedirs(os.path.join(root, "profiles"), exist_ok=True)
+    shutil.copy(SCRIPT, os.path.join(root, "profiles", "check-transform.py"))
+    write(os.path.join(root, WORK, SKILL), work)
+    write(os.path.join(root, LINUX, SKILL), work if linux is None else linux)
+    write(os.path.join(root, HOME, SKILL), home)
+
+
+def run(root, *args):
+    result = subprocess.run(
+        [sys.executable, os.path.join(root, "profiles", "check-transform.py")] + list(args),
+        capture_output=True, text=True)
+    return result.returncode, result.stdout, result.stderr
+
+
+def end_to_end(suite, root):
+    build(root, BASE_WORK, HOME_WITH_SECTION)
+    code, out, err = run(root, "check", "--quiet")
+    suite.ok("a home-only section in home compares clean", code == 0, out + err)
+
+    build(root, BASE_WORK, HOME_WITH_SECTION.replace("## Rules", "## Rule"))
+    code, out, _err = run(root, "check", "--quiet")
+    suite.ok("a difference outside the section is still drift", code == 1, out)
+    suite.ok("and its line number says the sections were removed",
+             "counted with the profile-only sections removed" in out, out)
+
+    build(root, BASE_WORK.replace("## Rules", "<!-- profile-only: home -->\nx\n"
+                                  "<!-- end profile-only -->\n## Rules"), BASE_HOME)
+    code, out, _err = run(root, "check", "--quiet")
+    suite.ok("a home section in the work copy fails the check", code == 1, out)
+    suite.ok("and is reported as MARKER", "MARKER  work_darwin  " + SKILL in out, out)
+
+    darwin = BASE_WORK.replace("## Rules", "<!-- profile-only: work_darwin -->\nbsd\n"
+                               "<!-- end profile-only -->\n## Rules")
+    linux = BASE_WORK.replace("## Rules", "<!-- profile-only: work_linux -->\ngnu\n"
+                              "<!-- end profile-only -->\n## Rules")
+    build(root, darwin, BASE_HOME, linux)
+    code, out, err = run(root, "check", "--quiet")
+    suite.ok("per-machine work sections compare clean", code == 0, out + err)
+
+    build(root, WORK_WITH_SECTION, BASE_HOME)
+    code, out, err = run(root, "check", "--quiet")
+    suite.ok("a work-only section in work compares clean against home", code == 0,
+             out + err)
+    code, out, _err = run(root, "derive", SKILL)
+    suite.ok("derive drops work-only sections", out == BASE_HOME, out)
+
+    build(root, BASE_WORK, HOME_WITH_SECTION)
+    target = os.path.join(root, HOME, SKILL)
+    code, out, err = run(root, "derive", SKILL, "--apply")
+    suite.ok("derive --apply refuses a home copy with home-only sections", code == 1, err)
+    suite.ok("and writes nothing", read(target) == HOME_WITH_SECTION, read(target))
+    suite.ok("and says how many sections it would drop", "1 home-only section" in err, err)
+
+    code, out, err = run(root, "derive", SKILL, "--apply", "--force")
+    suite.ok("--force overwrites", code == 0 and read(target) == BASE_HOME, err)
+    suite.ok("and says what it discarded", "discarding 1 home-only section" in out, out)
+
+
+def real_repo(suite):
+    marker = "## Step 7: Close Out the Run"
+    freeform_marker = "## Step 6: Close Out the Run"
+    for skill, heading in (("fix-linear", marker), ("fix-freeform", freeform_marker)):
+        rel = "skills/%s/SKILL.md" % skill
+        home = read(os.path.join(REPO, HOME, rel)) or ""
+        suite.ok("home %s carries the close-out step" % skill, heading in home, rel)
+        opener = "<!-- profile-only: home -->\n" + heading
+        suite.ok("inside a home section", opener in home, rel)
+        for prefix in (WORK, LINUX):
+            work = read(os.path.join(REPO, prefix, rel)) or ""
+            suite.ok("%s %s does not carry it" % (prefix.split("/")[1], skill),
+                     "Close Out the Run" not in work, rel)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "rules":
+        print(RULES.strip())
+        return 0
+
+    suite = Suite()
+    module = load()
+    for name in ("parse_sections", "strip_sections", "marker_errors", "SECTION_TAGS"):
+        suite.ok("%s exists" % name, hasattr(module, name))
+    if suite.failures:
+        return suite.report("check-transform-sections")
+
+    parser_checks(suite, module)
+    with tempfile.TemporaryDirectory() as root:
+        end_to_end(suite, root)
+    real_repo(suite)
+    return suite.report("check-transform-sections")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

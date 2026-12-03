@@ -89,7 +89,9 @@ Draw the boundaries explicitly. Each crossing is a risk. Examples:
 - Tenant A → tenant B (how is isolation enforced?)
 
 ### CI/CD & observability
+<!-- profile-only: work -->
 - CI config (GitHub Actions, GitLab CI, CircleCI, Buildkite, Jenkinsfile, Azure Pipelines, Drone, Woodpecker).
+<!-- end profile-only -->
 - Registry usage, signing (cosign, notary, SLSA provenance).
 - Secrets management (Vault, SOPS, sealed-secrets, doppler, AWS SM, GCP SM, `.env` patterns).
 - Observability (OpenTelemetry, Sentry, Datadog, New Relic, Honeycomb, Grafana, Prometheus).
