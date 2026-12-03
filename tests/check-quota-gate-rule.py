@@ -112,13 +112,17 @@ what this checker pins, per discovered profile, over three skills
                       latched, the worked example carrying NO window-group id,
                       the measurement kept, the asking prohibition with its one
                       named carve-out, a weekly pause stated not to arm a
-                      return, and the merge queue left when it does not
+                      return, and the merge queue named as pause Step 2's
+                      to release rather than restated here
   autopilot Rule 13   the same derivation, the asking prohibition, the floor
                       stated as the window rather than the id, and the
                       no-window-meter clause
   pause Step 4        an armed return only for a session-group window, any
-                      other window pinging and stopping, keyed on group, and
-                      the claim released before the state file is written
+                      other window pinging and stopping, keyed on group. the
+                      RELEASE is deliberately NOT asserted here: pause Step 2
+                      owns it, guarded on merge_claim_label and ordered before
+                      the state write, and this branch's own duplicate of it in
+                      Step 4 was deleted rather than reworded
   unpause Step 4      the recorded window read by group and not by the id
 
 three of those exist because the first draft of this change shipped them wrong
