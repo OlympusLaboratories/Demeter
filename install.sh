@@ -615,6 +615,20 @@ main() {
       should_skip "$name" "$machine" && { warn "  Skipping $name (machine=$machine)"; continue; }
       link_file "$src" "$claude_dst/$name"
     done
+
+    if should_skip "settings.json" "$machine" && [[ -d "$claude_src/skills" ]]; then
+      local model_source
+      model_source="$(cd -P "$claude_src/skills/.." && pwd -P)/settings.json"
+      if [[ -f "$model_source" ]] && command -v python3 >/dev/null 2>&1; then
+        bold "  Merging model settings into $claude_dst/settings.json ..."
+        local merge_out=""
+        if merge_out="$(python3 "$REPO_DIR/lib/merge-claude-settings.py" "$model_source" "$claude_dst/settings.json" 2>&1)"; then
+          success "  Model settings: $merge_out"
+        else
+          warn "  Model settings not merged: $merge_out"
+        fi
+      fi
+    fi
   fi
 
   local worktree_hook="$claude_dst/hooks/link-worktree-session.py"

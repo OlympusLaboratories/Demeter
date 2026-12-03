@@ -1,5 +1,10 @@
 {
   "cleanupPeriodDays": 30,
+  "model": "sonnet",
+  "advisorModel": "opus",
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "opus"
+  },
   "attribution": {
     "commit": "",
     "pr": ""

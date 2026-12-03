@@ -45,6 +45,7 @@ Demeter/
     check-notify-body.py    # when a notification body earns a change-request link; `rules` prints it
     check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
     check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
+    check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns; `rules` prints it
     check-api-help-shape.py # each forge adapter's `help` output-shape column against an oracle table; `rules` prints it
     check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it
     check-worktree-rcs.py   # the worktree regions in every profile rc stay byte-identical; `rules` prints it
@@ -100,7 +101,7 @@ Demeter/
       .bash_profile
       .claude/
         CLAUDE.md         # global agent instructions, synced to ~/.claude/CLAUDE.md
-        settings.json     # permissions + hook registrations
+        settings.json     # permissions, hook registrations, model tiering
         notify.json.example       # notification transport template; seeded to ~/.claude/notify.json
         environment.json.example  # forge/reviewer/artifact-store overrides; seeded to ~/.claude/environment.json
         skills/           # Claude Code skills, synced to ~/.claude/skills/
@@ -159,6 +160,7 @@ Key behaviors:
 - Respects `SKIP_LIST` for machine-specific files (format: `"filename:machine"`, machine = `mac` | `linux` | `pi` | `both`). It is honoured by the dotfile loop, both `.claude/` loops, `link_directory_contents`, and every `vscode`/`shell`/`mise`/`tools`/`gitignore` step gate — a new step that skips none of those will fire on a box with no editor
 - `.claude/CLAUDE.md` is symlinked to `~/.claude/CLAUDE.md` — the user-level instruction file loaded in every repository (no installer change was needed; the top-level `.claude/` file loop already handles it)
 - `settings.json` is **symlinked** like everything else, and only *copied* with `__DEMETER_REPO__` path templating when the profile's copy actually contains that token — templating cannot write through a symlink. No profile uses the token today, so in practice every profile's `settings.json` is a symlink, which is what lets `/config` edits land back in the repo as a tracked diff. The corollary bites on a box whose `settings.json` is owned by something else: a symlink there sends `/config` writes into the clone, leaving it dirty so the next pull silently stops fast-forwarding. That is why the `pi` profile ships no `settings.json` at all
+- Model tiering lives in each profile's `settings.json`: `model: sonnet`, `advisorModel: opus`, and `env.CLAUDE_CODE_SUBAGENT_MODEL: opus` so unpinned subagents and swarms stay on Opus. On `pi`, where `settings.json` is skipped, the installer merges only those three keys into the Gaia-owned file with `lib/merge-claude-settings.py`, reading them from the profile its `skills/` symlink resolves to
 - `settings.local.json` lives at `.claude/.claude/` and is symlinked normally
 - `.mcp.json` holds every MCP server's token and is **never committed**. On most machines you write `~/.claude/.mcp.json` by hand. On an rdev box it arrives from GCP through rdev's persisted-files service at the allowlisted path `~/.config/nvim/mcp.json` — an available slot, nothing to do with nvim — and step 10 copies it into place at mode 600, which also hardens a staged file that arrived looser
 - `.claude/hooks/` is linked per-file into `~/.claude/hooks/` by the same `.claude/` directory loop; the hooks that run from there are registered in each profile's `settings.json`
