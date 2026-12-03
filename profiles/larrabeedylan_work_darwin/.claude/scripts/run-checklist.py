@@ -46,6 +46,8 @@ PUBLISH_SCRIPT = os.environ.get(
 )
 ABSENT = 3
 EXPIRES = "30d"
+OPENER = os.environ.get("RUN_CHECKLIST_OPENER")
+OPEN_TIMEOUT = 15
 
 SESSIONS = os.path.join(os.path.expanduser("~"), ".claude", "notify-state", "sessions")
 SESSION_KEYS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
@@ -963,8 +965,41 @@ def send(document, page, update, stamp):
     return 0, url
 
 
+def opener():
+    if OPENER is not None:
+        return OPENER.split()
+    if sys.platform == "darwin":
+        return ["open"]
+    browser = os.environ.get("BROWSER", "").split(os.pathsep)[0].split()
+    if browser:
+        return browser
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ["xdg-open"]
+    return []
+
+
+def open_in_browser(url):
+    command = opener()
+    if not command:
+        print("no browser to open on this machine; the page is %s" % url, file=sys.stderr)
+        return
+    try:
+        finished = subprocess.run(command + [url], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                  text=True, timeout=OPEN_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as error:
+        print("could not open %s with %s: %s" % (url, command[0], error), file=sys.stderr)
+        return
+    if finished.returncode != 0:
+        print("could not open %s with %s: exit %d %s" % (
+            url, command[0], finished.returncode, finished.stderr.strip()), file=sys.stderr)
+        return
+    print("opened %s in the browser" % url, file=sys.stderr)
+
+
 def publish(document, items_path, update, out, stamp):
     run = document["run"]
+    minted = not (run["url"] or update)
     page = out or os.path.join(
         os.environ.get("TMPDIR", "/tmp"), "run-checklist-%d.html" % os.getpid())
 
@@ -986,9 +1021,16 @@ def publish(document, items_path, update, out, stamp):
                   "url=%s hash=%s page=%s" % (run["url"], digest, page), file=sys.stderr)
             return status
 
+    if minted:
+        open_in_browser(run["url"])
     print("url=%s" % run["url"])
     print("hash=%s" % run["hash"])
     print("page=%s" % page)
+    return 0
+
+
+def cmd_open(args):
+    open_in_browser(args.url)
     return 0
 
 
@@ -1436,7 +1478,9 @@ run-checklist.py — the run's obligations as a page it can read back.
   template    print a seed document, shaped by the run's resolved flags
   tick        set item states and publish, in ONE command - the step-boundary call
   render      write the page from a document
-  publish     render, then publish or update through publish-artifact.sh
+  publish     render, then publish or update through publish-artifact.sh;
+              the first publish of a page opens it in the browser
+  open        open a url in the browser - for a page the Artifact tool published
   items       print the document embedded in a rendered page, local or published
   arm         rewrite the session's gate marker from the items file, no publish
   rules       this
@@ -1918,6 +1962,10 @@ def main():
     send.add_argument("--out", default="")
     send.add_argument("--stamp", default=None)
     send.set_defaults(func=cmd_publish)
+
+    show = sub.add_parser("open", help="open a published page in the browser")
+    show.add_argument("url")
+    show.set_defaults(func=cmd_open)
 
     mark = sub.add_parser(
         "tick", help="set item states and publish the page, in one command")

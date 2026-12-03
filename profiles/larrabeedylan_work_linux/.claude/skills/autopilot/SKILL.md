@@ -143,7 +143,7 @@ So the run keeps a checklist, and the checklist is a **published page**. `~/.cla
 | Profile | `artifact_store` | First publish | Every later write |
 |---|---|---|---|
 | home | `auto` → mnemosyne | `run-checklist.py publish`, which is `publish-artifact.sh --purpose tasks` | the recorded hash becomes `--update`, so the URL holds |
-| work | `claude` | the **Artifact** tool, on the rendered page | a publish with the same `url` |
+| work | `claude` | the **Artifact** tool, on the rendered page, then `run-checklist.py open <url>` | a publish with the same `url` |
 | anything with no store | — | exit `3`, so the rendered file stays local | rewrite that file |
 
 `--purpose tasks` is the whole of the configuration: the script looks up `tasks_folder` itself, omits the folder flag when that key is empty, and publishes the page **public** — a private artifact is a 404 to everybody but an admin, which is the one reader this page does not need to reach. Never pass `--folder` with a name of your own.
@@ -176,7 +176,7 @@ The template is seeded from the **resolved flags**, so the page can neither list
 ~/.claude/scripts/run-checklist.py publish <items>.json
 ```
 
-Add `--review`, `--diagram` and `--merge` for each of those flags that resolved true, `--claim` when `merge_claim_label` came back non-empty, `--iac` when the branch carries an infrastructure plan — which on this route you can see, the work already existing — and `--branch-mode default` on a run committing to the default branch. Record the `url=` and `hash=` it prints; every later write is an `--update` against that hash.
+Add `--review`, `--diagram` and `--merge` for each of those flags that resolved true, `--claim` when `merge_claim_label` came back non-empty, `--iac` when the branch carries an infrastructure plan — which on this route you can see, the work already existing — and `--branch-mode default` on a run committing to the default branch. Record the `url=` and `hash=` it prints; every later write is an `--update` against that hash. That first publish opens the page in the browser. On exit `3`, publish with the **Artifact** tool and run `run-checklist.py open <url>` once.
 
 **Then tick what the work has already discharged, in one command**, before anything else. An amendment lands on work in flight, so the page is seeded describing a run at step one while the commits, the change request and sometimes the review already exist — and a page that wrong is worse than the absence it replaced, because `standing()` reads it as a stalled run with everything still outstanding. `reconcile` derives the forge-observable ones; `arm` and `plan` are yours to tick from what has actually happened, and `plan=skipped:<reason>` is the honest answer where this work never had a plan gate.
 
