@@ -27,8 +27,11 @@ SECTION_TAGS = {
     'home_darwin': {'home_darwin'},
 }
 
-SECTION_OPEN = re.compile(r'^\s*(?:<!--|#|//)\s*profile-only:\s*(?P<tags>.*?)\s*(?:-->)?\s*$')
-SECTION_CLOSE = re.compile(r'^\s*(?:<!--|#|//)\s*end profile-only\s*(?:-->)?\s*$')
+SECTION_OPEN = re.compile(
+    r'^\s*(?:<!--\s*profile-only:\s*(?P<html>.*?)\s*-->'
+    r'|(?:#|//)\s*profile-only:\s*(?P<line>(?:(?!-->).)*?))\s*$')
+SECTION_CLOSE = re.compile(r'^\s*(?:<!--\s*end profile-only\s*-->|(?:#|//)\s*end profile-only)\s*$')
+SECTION_NEAR_MISS = re.compile(r'^\s*(?:<!--|#|//)\s*(?:end\s+)?profile-only\b')
 
 SUBSTITUTIONS = [
     (r'an MR', 'a PR'),
@@ -118,8 +121,10 @@ def parse_sections(text, profile):
                 errors.append((index + 1, 'a section opens inside the one opened on '
                                           f'line {open_at + 1}'))
                 continue
-            names = [name.strip() for name in opened.group('tags').split(',')
-                     if name.strip()]
+            tags = opened.group('html')
+            if tags is None:
+                tags = opened.group('line')
+            names = [name.strip() for name in tags.split(',') if name.strip()]
             unknown = [name for name in names if name not in SECTION_TAGS]
             open_at = index
             open_profiles = set()
@@ -140,6 +145,10 @@ def parse_sections(text, profile):
                 continue
             sections.append((open_at, index, open_profiles))
             open_at = None
+            continue
+        if SECTION_NEAR_MISS.match(line):
+            errors.append((index + 1, 'malformed marker; an HTML marker must close with --> '
+                                      'on the same line, and a # or // marker must not'))
     if open_at is not None:
         errors.append((open_at + 1, 'the section is never closed'))
     return sections, errors

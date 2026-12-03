@@ -27,6 +27,8 @@ the parser, driven directly:
   an unclosed section                is an error naming the opening line
   a close with no open               is an error
   # and // leaders                   open and close a section as <!-- --> does
+  <!-- without --> on its line,      is a malformed marker: an unclosed HTML comment
+  or # / // ending in -->            hides the rest of the file when rendered
 
 the stripper:
 
@@ -144,6 +146,21 @@ def parser_checks(suite, module):
 
     errors = errors_of(module, "# end profile-only", "home_darwin")
     suite.ok("a close with no open is an error", errors != [], errors)
+
+    errors = errors_of(module, "<!-- profile-only: home\nx\n<!-- end profile-only -->",
+                       "home_darwin")
+    suite.ok("an HTML open without --> is a malformed marker",
+             any(line == 1 and "malformed" in reason for line, reason in errors), errors)
+
+    errors = errors_of(module, "<!-- profile-only: home -->\nx\n<!-- end profile-only",
+                       "home_darwin")
+    suite.ok("an HTML close without --> is a malformed marker",
+             any(line == 3 and "malformed" in reason for line, reason in errors), errors)
+
+    errors = errors_of(module, "# profile-only: home -->\nx\n# end profile-only",
+                       "home_darwin")
+    suite.ok("a # marker ending in --> is a malformed marker",
+             any(line == 1 and "malformed" in reason for line, reason in errors), errors)
 
     sections, errors = module.parse_sections(
         "// profile-only: home_darwin\nz\n// end profile-only", "home_darwin")
