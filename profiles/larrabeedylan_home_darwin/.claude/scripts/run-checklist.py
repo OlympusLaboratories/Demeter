@@ -6,6 +6,7 @@ import html
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -967,10 +968,10 @@ def send(document, page, update, stamp):
 
 def opener():
     if OPENER is not None:
-        return OPENER.split()
+        return shlex.split(OPENER)
     if sys.platform == "darwin":
         return ["open"]
-    browser = os.environ.get("BROWSER", "").split(os.pathsep)[0].split()
+    browser = shlex.split(os.environ.get("BROWSER", "").split(os.pathsep)[0])
     if browser:
         return browser
     if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
@@ -979,7 +980,12 @@ def opener():
 
 
 def open_in_browser(url):
-    command = opener()
+    try:
+        command = opener()
+    except ValueError as error:
+        print("could not read the browser command: %s; the page is %s" % (error, url),
+              file=sys.stderr)
+        return
     if not command:
         print("no browser to open on this machine; the page is %s" % url, file=sys.stderr)
         return

@@ -1547,6 +1547,24 @@ def check_publish(suite, tag, script, work, seed):
     suite.ok("%s open hands the url to the opener" % tag,
              shown == ["https://store.invalid/xyz"], "got %s" % shown)
 
+    spaced_dir = os.path.join(work, "dir with space")
+    os.makedirs(spaced_dir, exist_ok=True)
+    spaced = write(os.path.join(spaced_dir, "browser.sh"),
+                   '#!/bin/sh\necho "$@" >>"%s"\n' % opened_log)
+    os.chmod(spaced, 0o755)
+    finished = run(script, "open", "https://store.invalid/sp",
+                   env=dict(os.environ, RUN_CHECKLIST_OPENER='"%s" --new-window' % spaced))
+    suite.exits("%s open with a quoted opener path holding a space" % tag, 0, finished)
+    shown = opened()
+    suite.ok("%s a quoted opener path is one argument, not split at the space" % tag,
+             shown == ["--new-window https://store.invalid/sp"], "got %s" % shown)
+
+    finished = run(script, "open", "https://store.invalid/xyz",
+                   env=dict(os.environ, RUN_CHECKLIST_OPENER='"unclosed'))
+    suite.exits("%s open with a malformed opener" % tag, 0, finished)
+    suite.ok("%s and says it could not read the opener" % tag,
+             "could not read the browser command" in finished.stderr, finished.stderr)
+
     finished = run(script, "open", "https://store.invalid/xyz",
                    env=dict(os.environ, RUN_CHECKLIST_OPENER=""))
     suite.exits("%s open with no browser on the machine" % tag, 0, finished)
