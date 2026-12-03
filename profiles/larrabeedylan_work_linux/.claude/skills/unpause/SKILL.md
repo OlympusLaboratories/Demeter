@@ -49,10 +49,10 @@ If several runs were paused, several pollers may fire at once. Handle them one a
 
 Read the usage cache — `$CLAUDE_USAGE_CACHE_DIR`, else `~/Library/Caches/claude-usage/usage.json` on macOS, else `${XDG_CACHE_HOME:-~/.cache}/claude-usage/usage.json`. Read it; never take `usage.lock`, and never write into that directory. Freshness is `snapshot.fetchedAt`, falling back to the top-level `updatedAt`; the top-level field is when the file was last written, not how old the numbers are, and the cadence to judge it against is the file's own `intervalMs`.
 
-**A reset session window is necessary, not sufficient.** Check all of it:
+**A reset window is necessary, not sufficient.** Check all of it:
 
-- `session` — the window that reset. `percent` is quota **used**.
-- `weekly` — **re-read it now, not at pause time.** It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause, which is a net loss.
+- The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. `percent` is quota **used**. **Read it by `group` rather than by the id `session`**, which is the defect `autopilot` Step 0c carried for six filings: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the file does carry.
+- `weekly` — **re-read it now, not at pause time**, whether or not it was the window that reset. It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause, which is a net loss.
 - `scoped:<Model>` — a session at 40% with a model-scoped meter at 100% fails every agent while the headline number looks healthy.
 - `spend` — same reasoning.
 

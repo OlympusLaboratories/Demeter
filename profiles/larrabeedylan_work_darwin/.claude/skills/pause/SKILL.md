@@ -1,6 +1,6 @@
 ---
 name: pause
-description: Suspend a complex run — swarms, watchers, subagents and all — so it can be brought back later by /unpause without losing work or repeating it. Use when the user says pause, pause here, I'm running out of tokens, I'm nearly out of quota, stop for now and pick it up later, suspend this, park this, wrap up gracefully, or invokes /pause. Also used by autopilot when it judges its own session quota is nearly gone.
+description: Suspend a complex run — swarms, watchers, subagents and all — so it can be brought back later by /unpause without losing work or repeating it. Use when the user says pause, pause here, I'm running out of tokens, I'm nearly out of quota, stop for now and pick it up later, suspend this, park this, wrap up gracefully, or invokes /pause. Also used by autopilot when it judges its own quota window is nearly gone.
 ---
 
 # Pause — Suspend a Run So It Can Come Back
@@ -102,7 +102,9 @@ Create `~/.claude/pause-state/` if it does not exist.
 
 ## Step 4: Arm the Return, If It Should Be Armed
 
-Only for the **session** window. A weekly exhaustion is the user's call: ping and stop.
+Only for a **`session`-group** window. That one refills in hours, so a return armed against it brings the run back the same day.
+
+**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there — the defect `autopilot` Step 0c carried for six filings.
 
 Launch a detached background poll — not a `Monitor`, whose deadline is capped at 30 minutes and would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. A detached background command keeps running across turns and re-invokes the session once, when it exits.
 
