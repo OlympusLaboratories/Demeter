@@ -590,6 +590,51 @@ What crosses the hand-off is the *state*, not the invocation: the branch, the wo
 
 **On `--branch default` the hand-off still happens, and it is short.** There is no pull request to open, so autopilot pushes the default branch at its Step 4a, records the commit, and ends with a report saying the change is live and nobody reviewed it. That is the trade `--branch default` makes; it is the user's to make, and it is the one fact they need back from a run they were not watching.
 
+<!-- profile-only: home -->
+## Step 6: Close Out the Run
+
+Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+
+Close out this run.
+
+DEFAULT TO FILING NOTHING. Most runs should end with no new ticket. File only if you
+can state a concrete recurring cost in numbers — tokens, minutes, or dollars — or a
+specific way work ships wrong with nobody noticing, or a path by which a credential
+or data could leak. If you cannot quantify it, it does not qualify.
+
+NEVER file these, however real they are:
+- imprecise, stale, or overstated prose in a skill, doc, comment, or ticket title
+- a stale measurement, or a measurement that needs re-taking
+- a refactor: duplicated helpers, something that "should be shared", a hand-maintained
+  list that could be derived
+- a follow-up to a ticket that already shipped
+- anything whose worst outcome is that a future run hedges a sentence or re-measures
+
+SEARCH BEFORE YOU FILE, for the same root cause rather than the same words. If an
+existing ticket shares the root, add a comment there with what this run measured and
+file nothing. If two or more existing tickets share one root, say so and recommend
+consolidating them into one decision — do not add another to the pile. Mark an exact
+duplicate as a duplicate; leave bigger consolidations for me to approve.
+
+HARD CAP: ONE TICKET. If two things qualify, file the more expensive one and name what
+you left out in one line.
+
+Never reopen a closed ticket. If shipped work needs more, that is a new ticket linked
+to the old one, with the remaining work as its description.
+
+When you do file: correct project, High or Urgent only, labels matching that project's
+conventions, the measured cost in the description, and links to related tickets.
+
+Findings that fail the bar get one line each in your report. Do not file them.
+
+Then report in this order: what you filed or why you filed nothing, what you changed,
+and anything I need to do. No options and no questions — use your judgement, I am done
+for this session. You may change other projects if appropriate.
+
+End your reply with exactly "you can close this session" on its own line, every time,
+whether or not you filed anything.
+
+<!-- end profile-only -->
 ## Important Rules
 
 1. **This skill never pushes and never opens a pull request — the hand-off does.** Local git is yours: creating a branch, creating a worktree, and committing are all fine. Pushing, opening a pull request and merging belong to `autopilot`, which owns them from 5f onwards under its own rules. That is a statement about which skill is accountable, not a prohibition on the run, and it is what makes `--autopilot false` reliably mean *nothing left this machine*. Never quote this rule back as a reason to refuse the hand-off. **`--branch default` means the commit lands on the default branch, not that it is unreviewed by accident.** That distinction matters more here than anywhere else in these skills: a stray push of a feature branch creates a branch nobody asked for, while a stray push of the default branch is a direct write to the branch every other checkout, every CI pipeline, and (with Atlantis) every apply is cut from. So do not run `git push` in any form — not with `-u`, not as a `--dry-run` "check", not because "it would be rejected anyway" — and do not create a pull request. Pushing is the user's explicit action, always. Never remove a worktree the user didn't ask you to — cleanup is the user's call. **This rule scopes to this skill's own flow.** Naming `/autopilot` in the arguments *is* the user's explicit action, and it hands the run to a skill that owns pushing and merging under its own rules — see **Delegation** above, and never quote this rule back as a reason to refuse it.

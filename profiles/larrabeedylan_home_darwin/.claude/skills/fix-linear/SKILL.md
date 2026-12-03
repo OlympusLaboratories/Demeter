@@ -696,6 +696,51 @@ With autopilot off, nothing is going to push this branch, so the diagram and the
 
    **It must never fail this run**, on exactly the terms the diagram has: if `review-code` errors or is not installed, say so in one line and carry on.
 
+<!-- profile-only: home -->
+## Step 7: Close Out the Run
+
+Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+
+Close out this run.
+
+DEFAULT TO FILING NOTHING. Most runs should end with no new ticket. File only if you
+can state a concrete recurring cost in numbers — tokens, minutes, or dollars — or a
+specific way work ships wrong with nobody noticing, or a path by which a credential
+or data could leak. If you cannot quantify it, it does not qualify.
+
+NEVER file these, however real they are:
+- imprecise, stale, or overstated prose in a skill, doc, comment, or ticket title
+- a stale measurement, or a measurement that needs re-taking
+- a refactor: duplicated helpers, something that "should be shared", a hand-maintained
+  list that could be derived
+- a follow-up to a ticket that already shipped
+- anything whose worst outcome is that a future run hedges a sentence or re-measures
+
+SEARCH BEFORE YOU FILE, for the same root cause rather than the same words. If an
+existing ticket shares the root, add a comment there with what this run measured and
+file nothing. If two or more existing tickets share one root, say so and recommend
+consolidating them into one decision — do not add another to the pile. Mark an exact
+duplicate as a duplicate; leave bigger consolidations for me to approve.
+
+HARD CAP: ONE TICKET. If two things qualify, file the more expensive one and name what
+you left out in one line.
+
+Never reopen a closed ticket. If shipped work needs more, that is a new ticket linked
+to the old one, with the remaining work as its description.
+
+When you do file: correct project, High or Urgent only, labels matching that project's
+conventions, the measured cost in the description, and links to related tickets.
+
+Findings that fail the bar get one line each in your report. Do not file them.
+
+Then report in this order: what you filed or why you filed nothing, what you changed,
+and anything I need to do. No options and no questions — use your judgement, I am done
+for this session. You may change other projects if appropriate.
+
+End your reply with exactly "you can close this session" on its own line, every time,
+whether or not you filed anything.
+
+<!-- end profile-only -->
 ## Important Rules
 
 1. **This skill never pushes and never writes to Linear — the hand-off does.** Inside Steps 1 through 6 you create local branches and worktrees, commit when asked, and publish the diagram; you do not push, open a PR, or update a Linear ticket. That is not a prohibition on the *run* — `autopilot` owns every one of those actions and performs them under its own rules from Step 6 onwards — it is a statement about which skill is accountable for them, so that `--autopilot false` reliably means nothing left this machine. Never quote this rule back as a reason to refuse the hand-off. And never remove a worktree the user did not ask you to: cleanup is the user's call.

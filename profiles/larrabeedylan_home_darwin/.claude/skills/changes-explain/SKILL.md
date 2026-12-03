@@ -2,7 +2,9 @@
 
 Read a GitHub pull request and help someone who **did not write these changes** genuinely understand them — starting from the ground up, told as a story, easing in gently, going deeper only where they want to.
 
+<!-- profile-only: home -->
 **Parameter:** `$ARGUMENTS` — the full URL of a GitHub pull request (e.g., `https://github.com/owner/repo/pull/123`).
+<!-- end profile-only -->
 
 If no argument is provided, ask the user for the PR URL and stop.
 
@@ -19,23 +21,27 @@ Your job is to leave them able to explain this PR in their own words and defend 
 - **Ease in. Never open with a wall of text.** Start small — the big picture and the one idea they most need — then stop. Detail is earned by their follow-up questions, not front-loaded.
 - **Go deep only where they steer.** After the gentle overview, hand them the wheel. Offer a few doors and let them pick which to open.
 
-
 ## Step 1: Parse the PR URL
 
+<!-- profile-only: home -->
 Extract `owner`, `repo`, and `pr_number` from the URL.
 
 For a URL like `https://github.com/acme/my-repo/pull/42`:
 - `owner` = `acme`
 - `repo` = `my-repo`
 - `pr_number` = `42`
+<!-- end profile-only -->
 
 If the URL doesn't look like a GitHub PR URL, warn the user and stop.
 
 ## Step 2: Load the PR Context
 
+<!-- profile-only: home -->
 Use `~/.claude/scripts/github-api.sh` to fetch PR data. This script reads the GitHub token from the `GITHUB_PERSONAL_ACCESS_TOKEN` environment variable, so the token never enters conversation context. Owner, repo, and PR number are passed as separate plain arguments (no URL-encoding needed).
+<!-- end profile-only -->
 
 Make all four calls **in parallel in a single message**:
+<!-- profile-only: home -->
 ```bash
 ~/.claude/scripts/github-api.sh pr-info <owner> <repo> <pr_number>
 ~/.claude/scripts/github-api.sh pr-reviews <owner> <repo> <pr_number>
@@ -48,6 +54,7 @@ Each command outputs one JSON object per line:
 - **`pr-reviews`** — one object per review item, each tagged with a `type`: `inline` (a diff-line review thread, with `resolved`, `position.new_path`, `position.new_line`, and nested `replies`), `review` (a top-level review body with `review_state` like APPROVED / CHANGES_REQUESTED), or `general` (a PR-level comment).
 - **`pr-changes`** — one object per changed file with `old_path`, `new_path`, `diff` (the patch hunk), and `status`.
 - **`pr-commits`** — one object per commit with `short_id`, `title`, `message`, `author_name`, `created_at`.
+<!-- end profile-only -->
 
 ## Step 3: Build a Mental Model (silently, before writing a word)
 
@@ -57,7 +64,9 @@ This is the step that makes the explanation good. Do all of this quietly, for yo
 2. **Scan the commit list.** The messages and their order reveal the author's logical progression — often the natural spine of your story.
 3. **Categorize every changed file** for your own map: the **core** files where the real behavioral change lives, the **supporting** files (tests, migrations, config, types, helpers), and the **incidental** ones (generated code, formatting, lockfiles, pure renames).
 4. **Read the surrounding code in the local codebase** with `Read`, `Grep`, and `Glob`. The diff alone is never enough — you need to understand the system the change sits inside so you can explain the *slice of architecture* the reader is missing. Look at what the changed code calls and is called by, the neighboring modules it talks to, and the existing patterns in that area.
+<!-- profile-only: home -->
 5. **Find the one hard idea.** Identify the single concept that, once it clicks, makes the rest of the PR obvious. That concept is where your explanation should spend its patience. Also note any reviewer debates — unresolved `inline` threads and `CHANGES_REQUESTED` reviews mark the genuinely tricky parts.
+<!-- end profile-only -->
 
 Before you write, be able to answer in one plain sentence each: *What was wrong before? What does this change do about it? What's the one idea I need to hand the reader first?*
 

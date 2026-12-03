@@ -12,6 +12,38 @@ that list and for both comparisons; the root `CLAUDE.md` states the rule, and th
 records why the checker exists and what its allowlist is for. Run it with
 `profiles/check-transform.py check`, and `rules` to print what it checks.
 
+## Profile-only sections: a deliberate difference without exempting the file
+
+Wrap a passage that only some profiles should carry in a section:
+
+```
+<!-- profile-only: home -->
+…
+<!-- end profile-only -->
+```
+
+Use `#` or `//` as the leader in a script. The tags are `work`, `home`, `work_darwin`,
+`work_linux` and `home_darwin`. The Pi has no tag of its own, because it reads the home
+copy through its symlinks.
+
+When the checker compares profile A with profile B, it removes each section whose tags
+do not include the other profile. It then compares the rest exactly as before. Every line
+outside a section stays enforced. A whole-file allowlist entry gives that up for the
+whole file.
+
+**Prefer a section to an allowlist entry** wherever the difference is a few separate
+passages. `skill-env.sh`, `changes-explain`, `stage1_recon.md` and the `reflect-week`
+work pair moved from the allowlist to sections for this reason. The home-only close-out
+step in `fix-linear` and `fix-freeform` is a section too. Keep the allowlist for files
+that are two implementations rather than one file with a few variants: `fix-feedback`,
+`notify-send.sh`, `skills/AGENTS.md`. Keep it also for files that cannot carry a comment
+in the right place: the JSON example, and YAML frontmatter such as `changes-diagram`'s.
+
+Each section costs two lines of loaded context in the copy that carries it, and none in
+the copies that do not. Put the blank line that separates a section from the next heading
+**inside** the section. A blank line outside it is left behind in the stripped copy and
+reads as drift.
+
 ## Why the checker exists, and why it has an allowlist
 
 ### An asserted guarantee is not a guarantee, and this one had already failed on both halves before anybody looked

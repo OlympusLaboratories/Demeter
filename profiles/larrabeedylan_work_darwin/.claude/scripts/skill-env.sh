@@ -6,10 +6,13 @@ import sys
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".claude", "environment.json")
 
 DEFAULTS = {
+# profile-only: work
     "forge": "gitlab",
+# end profile-only
     "api_script": "~/.claude/scripts/gitlab-api.sh",
     "change_request": "merge request",
     "change_request_short": "MR",
+# profile-only: work
     "change_request_url_re": r"/-/merge_requests/(\d+)",
     "review_bots": ["griddy-bot", "gemini-mr-reviewer"],
     "review_job": "ai-review",
@@ -23,15 +26,20 @@ DEFAULTS = {
     "plan_folder": "",
     "diagram_folder": "",
     "tasks_folder": "",
+# end profile-only
     "default_remote": "origin",
+# profile-only: work
     "merge_claim_label": "",
+# end profile-only
     "require_human_approval": False,
     "fix_autopilot": True,
     "fix_branch": "new",
+# profile-only: work
     "fix_quick_description": False,
     "fix_diagram": True,
     "fix_review": True,
     "fix_merge": False,
+# end profile-only
     "fix_max_rounds": 3,
 }
 

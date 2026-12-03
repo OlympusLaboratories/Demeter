@@ -6,10 +6,13 @@ import sys
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".claude", "environment.json")
 
 DEFAULTS = {
+# profile-only: home
     "forge": "github",
+# end profile-only
     "api_script": "~/.claude/scripts/github-api.sh",
     "change_request": "pull request",
     "change_request_short": "PR",
+# profile-only: home
     "change_request_url_re": r"/pull/(\d+)",
     "review_bots": [],
     "review_job": "",
@@ -23,15 +26,20 @@ DEFAULTS = {
     "plan_folder": "PRtifacts/Plans",
     "diagram_folder": "PRtifacts/Diagrams",
     "tasks_folder": "PRtifacts/Tasks",
+# end profile-only
     "default_remote": "origin",
+# profile-only: home
     "merge_claim_label": "merging",
+# end profile-only
     "require_human_approval": False,
     "fix_autopilot": True,
     "fix_branch": "new",
+# profile-only: home
     "fix_quick_description": True,
     "fix_diagram": False,
     "fix_review": False,
     "fix_merge": True,
+# end profile-only
     "fix_max_rounds": 3,
 }
 

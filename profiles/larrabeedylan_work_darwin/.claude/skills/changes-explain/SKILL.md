@@ -2,7 +2,9 @@
 
 Read a GitLab merge request and help someone who **did not write these changes** genuinely understand them — starting from the ground up, told as a story, easing in gently, going deeper only where they want to.
 
+<!-- profile-only: work -->
 **Parameter:** `$ARGUMENTS` — the full URL of a GitLab merge request (e.g., `https://gitlab.com/group/project/-/merge_requests/123`).
+<!-- end profile-only -->
 
 If no argument is provided, ask the user for the MR URL and stop.
 
@@ -21,21 +23,26 @@ Your job is to leave them able to explain this MR in their own words and defend 
 
 ## Step 1: Parse the MR URL
 
+<!-- profile-only: work -->
 Extract `project_id` (slash-separated path) and `merge_request_iid` from the URL.
 
 For a URL like `https://gitlab.com/group/subgroup/project/-/merge_requests/42`:
 - `project_id` = `group/subgroup/project`
 - `merge_request_iid` = `42`
+<!-- end profile-only -->
 
 If the URL doesn't look like a GitLab MR URL, warn the user and stop.
 
 ## Step 2: Load the MR Context
 
+<!-- profile-only: work -->
 Use `~/.claude/scripts/gitlab-api.sh` to fetch MR data. This script reads the GitLab token securely from `~/.claude/.mcp.json` and keeps it out of conversation context.
 
 The script accepts a **URL-encoded** project path (e.g., `gridmatic%2Ftlaloc-env`). URL-encode the `project_id` by replacing `/` with `%2F`.
+<!-- end profile-only -->
 
 Make all four calls **in parallel in a single message**:
+<!-- profile-only: work -->
 ```bash
 ~/.claude/scripts/gitlab-api.sh mr-info "<project_id_urlencoded>" <mr_iid>
 ~/.claude/scripts/gitlab-api.sh mr-discussions "<project_id_urlencoded>" <mr_iid>
@@ -44,6 +51,7 @@ Make all four calls **in parallel in a single message**:
 ```
 
 Each command outputs one JSON object per line.
+<!-- end profile-only -->
 
 ## Step 3: Build a Mental Model (silently, before writing a word)
 
@@ -53,7 +61,9 @@ This is the step that makes the explanation good. Do all of this quietly, for yo
 2. **Scan the commit list.** The messages and their order reveal the author's logical progression — often the natural spine of your story.
 3. **Categorize every changed file** for your own map: the **core** files where the real behavioral change lives, the **supporting** files (tests, migrations, config, types, helpers), and the **incidental** ones (generated code, formatting, lockfiles, pure renames).
 4. **Read the surrounding code in the local codebase** with `Read`, `Grep`, and `Glob`. The diff alone is never enough — you need to understand the system the change sits inside so you can explain the *slice of architecture* the reader is missing. Look at what the changed code calls and is called by, the neighboring modules it talks to, and the existing patterns in that area.
+<!-- profile-only: work -->
 5. **Find the one hard idea.** Identify the single concept that, once it clicks, makes the rest of the MR obvious. That concept is where your explanation should spend its patience. Also note any reviewer debates — unresolved threads mark the genuinely tricky parts.
+<!-- end profile-only -->
 
 Before you write, be able to answer in one plain sentence each: *What was wrong before? What does this change do about it? What's the one idea I need to hand the reader first?*
 
