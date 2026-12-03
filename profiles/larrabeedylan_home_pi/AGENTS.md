@@ -38,6 +38,14 @@ script, one owner per key — the same arrangement its other two setup scripts u
 `permissions.allow` is not merged either. These sessions run in `bypassPermissions`,
 where an allowlist is moot.
 
+Demeter owns three keys in that file and nothing else: `model`, `advisorModel` and
+`env.CLAUDE_CODE_SUBAGENT_MODEL`. `install.sh` merges them with
+`lib/merge-claude-settings.py`, reading the values from the home profile's
+`settings.json`, so phone sessions get the same model tiering as a laptop. The
+merge removes an owned key that the home profile drops, and refuses a file that
+is a symlink or is not valid JSON. Gaia's headless `claude -p` jobs pass
+`--model default` and disable the advisor, so these keys do not change them.
+
 ### No user-level `CLAUDE.md`
 
 `~/.claude/CLAUDE.md` does not exist on the Pi, so nothing would be overwritten —
