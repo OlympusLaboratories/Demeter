@@ -72,6 +72,8 @@
   },
   "remoteControlAtStartup": true,
   "inputNeededNotifEnabled": true,
+  "agentPushNotifEnabled": true,
+  "theme": "dark",
   "hooks": {
     "PreToolUse": [
       {

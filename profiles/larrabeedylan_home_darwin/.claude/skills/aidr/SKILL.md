@@ -19,7 +19,6 @@ The user is looking at text an agent produced and will not read it. Your job is 
 | Pasted text | That text. |
 | A pointer — "the plan above", "that review", "the ticket" | Resolve it in the conversation and summarize that. |
 | A file path or URL | Read it, then summarize it. |
-| A number or label from a previous `/aidr` **Expand** line | Elaborate on that item only. Same rules, same budget. |
 
 ## Step 1: Classify Every Item
 
@@ -72,8 +71,6 @@ Fixed section order. Actions come first because theirs is the only section with 
 **Why** *(usually omitted — they can ask)*
 
 - <reason>
-
-**Expand:** `1` <topic> · `2` <topic> · `3` <topic>
 ````
 
 ### Commands
@@ -88,11 +85,9 @@ Fixed section order. Actions come first because theirs is the only section with 
 - **Every path and URL is a clickable markdown link.** Files relative to the workspace root: `[install.sh](install.sh)`, `[SKILL.md:42](profiles/x/.claude/skills/y/SKILL.md#L42)`. URLs plain: `[the pipeline](https://…)`.
 - **A bare backticked path is not clickable** and costs the reader a search. Use backticks for commands, flags and symbols — not for things that can be opened.
 
-### Expand
+### No expand menu
 
-End with the handful of things you could say more about, each a few words. The user picks one and you elaborate on that, under these same rules.
-
-This exists so depth is **offered rather than delivered**. Pre-emptively explaining every point is how the wall got built in the first place. Three to five candidates; omit the line when the source genuinely has no more in it.
+Never end with a numbered or listed menu of topics the user could ask about. Leave depth out; the user asks when they want it. Pre-emptively explaining every point is how the wall got built in the first place.
 
 ## Step 4: Check the Writing
 
@@ -117,7 +112,7 @@ Delete all of this on sight. The test for each: the reader is worse off for havi
 
 - Preamble: "Here is a summary", "Sure", "Great question", "Let me break this down".
 - Any restatement of what the user asked for.
-- Closing offers: "Let me know if you need anything else", "Happy to go deeper". The **Expand** line replaces every one of them.
+- Closing offers: "Let me know if you need anything else", "Happy to go deeper", and any numbered menu of topics to expand on.
 - Empathy and editorialising: "This is a bit tricky", "Unfortunately", "I understand the frustration", "Good news!".
 - Self-description: how you worked it out, what you read, how many files you looked at.
 - Hedging that changes nothing: "it seems", "arguably", "it is worth noting that".

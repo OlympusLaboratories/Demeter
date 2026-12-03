@@ -37,7 +37,7 @@ GATE_CARVE_OUT = re.compile(
     r'the\s+one\s+carve-out\s+is\s+at\s+a\s+gate\s+you\s+are\s+already\s+'
     r'stopped\s+at', re.I)
 CLAIM_RELEASED = re.compile(
-    r'releases?\s+the\s+merge\s+claim', re.I)
+    r'pause\s+leaves\s+the\s+merge\s+queue', re.I)
 NEVER_A_LIST_OF_IDS = re.compile(r'key\s+on\s+group,\s+never\s+on\s+a\s+list\s+of\s+ids', re.I)
 NO_WINDOW_SAY_SO = re.compile(
     r'no\s+window\s+meter\s+at\s+all,\s+say\s+so\s+in\s+one\s+line', re.I)
@@ -112,7 +112,7 @@ what this checker pins, per discovered profile, over three skills
                       latched, the worked example carrying NO window-group id,
                       the measurement kept, the asking prohibition with its one
                       named carve-out, a weekly pause stated not to arm a
-                      return, and the merge claim released when it does not
+                      return, and the merge queue left when it does not
   autopilot Rule 13   the same derivation, the asking prohibition, the floor
                       stated as the window rather than the id, and the
                       no-window-meter clause
@@ -141,6 +141,15 @@ on states that are transient rather than structural -- an empty or badly stale
 cache while `retryUntil` forbids the one-shot fetch, or a snapshot whose only
 meter is `spend`, both representable and both repaired by the next refresh that
 a run which had stopped reading would never see.
+
+the CLAIM assertion tracks a MECHANISM that changed under this branch while it
+was paused. OLY-389 replaced the forge-label claim with an atomic git ref queue,
+so the sentence moved from 'releases the merge claim' to 'a pause leaves the
+merge queue' and the pattern moved with it. The property did not change: letting
+the gate fire on a weekly window is what makes a parked run's place in the
+serialization hazardous, so the step has to say the run leaves it. Worth knowing
+that this assertion is the one most likely to need the same treatment again -- it
+pins a sentence about a mechanism this repository has now rebuilt once.
 
 the CARVE-OUT assertion is pinned to the prohibition's own sentence and NOT to
 the phrase, which is this checker's own shipped defect: the first version
@@ -356,12 +365,11 @@ def check_step_0c(problems, profile, lines):
             'survives below it prescribing exactly the question it forbids — '
             'a reader holding both follows whichever they read last')
     require(problems, label, text, CLAIM_RELEASED,
-            'the instruction to release the merge claim on a pause that arms '
-            'no return',
+            'the instruction that a pause leaves the merge queue',
             'letting the gate fire on a weekly window is what made this '
-            'reachable: such a pause arms no return, a paused change request '
-            'is open rather than abandoned, and the stale-claim override is '
-            'forbidden from clearing it')
+            'reachable: a paused change request is open rather than abandoned, '
+            'so prune cannot clear it on age, and a parked run holds both the '
+            'mutex and a place in the order it is not using')
     require(problems, label, text, NO_WINDOW_SAY_SO,
             'the rule that an absent window meter is said in one line',
             'the line is the whole value of that row — it is the only reading '
