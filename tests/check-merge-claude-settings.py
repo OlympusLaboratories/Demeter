@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import names
+
+SCRIPT = os.path.join(REPO, "lib", "merge-claude-settings.py")
+
+RULES = """lib/merge-claude-settings.py merges Demeter's model keys into a
+settings.json another repository owns, which is the Pi's, owned by Gaia.
+
+It owns exactly model, advisorModel and env.CLAUDE_CODE_SUBAGENT_MODEL:
+
+  a merge                  sets the owned keys and keeps every other key,
+                           including other env entries
+  a second run             prints unchanged and leaves the bytes alone
+  a missing destination    is created with only the owned keys
+  a key the source drops   is removed from the destination
+  the file mode            survives the rewrite
+  invalid JSON             is refused with exit 1 and left untouched
+  a symlinked destination  is refused with exit 1, because a symlink means
+                           the file has another owner
+
+And the installer's source resolves: every profile that ships no
+settings.json and reaches skills/ through a symlink, which is the shape the
+installer merges into, leads to a profile whose settings.json carries all
+three owned keys. Finding no such profile is an error, so the check cannot
+pass vacuously."""
+
+GAIA = {
+    "permissions": {"defaultMode": "bypassPermissions"},
+    "env": {"KEEP_ME": "1"},
+    "hooks": {"PreToolUse": [{"matcher": "Artifact", "hooks": [{"type": "command", "command": "x"}]}]},
+}
+SOURCE = {
+    "model": "sonnet",
+    "advisorModel": "opus",
+    "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "NOT_OWNED": "x"},
+    "theme": "dark",
+}
+
+
+def write(path, data):
+    with open(path, "w") as handle:
+        if isinstance(data, str):
+            handle.write(data)
+        else:
+            json.dump(data, handle)
+
+
+def read(path):
+    with open(path) as handle:
+        return handle.read()
+
+
+def run(source, dest):
+    done = subprocess.run([sys.executable, SCRIPT, source, dest], capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+def check(failures, label, ok, detail=""):
+    print("  %s  %s%s" % ("ok  " if ok else "FAIL", label, (" -- " + detail) if detail and not ok else ""))
+    if not ok:
+        failures.append(label)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "rules":
+        print(RULES)
+        return 0
+
+    failures = []
+    with tempfile.TemporaryDirectory() as tmp:
+        source = os.path.join(tmp, "source.json")
+        write(source, SOURCE)
+
+        dest = os.path.join(tmp, "settings.json")
+        write(dest, GAIA)
+        os.chmod(dest, 0o640)
+        code, out = run(source, dest)
+        merged = json.loads(read(dest))
+        check(failures, "merge exits 0", code == 0, out)
+        check(failures, "owned keys set",
+              merged.get("model") == "sonnet" and merged.get("advisorModel") == "opus"
+              and merged["env"].get("CLAUDE_CODE_SUBAGENT_MODEL") == "opus", json.dumps(merged))
+        check(failures, "foreign keys kept",
+              merged["permissions"] == GAIA["permissions"] and merged["hooks"] == GAIA["hooks"]
+              and merged["env"].get("KEEP_ME") == "1", json.dumps(merged))
+        check(failures, "unowned source keys not copied",
+              "theme" not in merged and "NOT_OWNED" not in merged["env"], json.dumps(merged))
+        check(failures, "file mode kept", stat.S_IMODE(os.stat(dest).st_mode) == 0o640,
+              oct(stat.S_IMODE(os.stat(dest).st_mode)))
+
+        before = read(dest)
+        code, out = run(source, dest)
+        check(failures, "second run is unchanged", code == 0 and out == "unchanged" and read(dest) == before, out)
+
+        fresh = os.path.join(tmp, "fresh", "settings.json")
+        code, out = run(source, fresh)
+        check(failures, "missing destination created",
+              code == 0 and json.loads(read(fresh)) == {
+                  "model": "sonnet", "advisorModel": "opus",
+                  "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}, out)
+
+        bare = os.path.join(tmp, "bare.json")
+        write(bare, {"cleanupPeriodDays": 1})
+        code, out = run(bare, dest)
+        dropped = json.loads(read(dest))
+        check(failures, "dropped keys removed",
+              code == 0 and "model" not in dropped and "advisorModel" not in dropped
+              and dropped["env"] == {"KEEP_ME": "1"}, json.dumps(dropped))
+
+        lone = os.path.join(tmp, "lone.json")
+        write(lone, {"model": "opus", "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}})
+        code, out = run(bare, lone)
+        check(failures, "an emptied env is removed", code == 0 and json.loads(read(lone)) == {}, read(lone))
+
+        broken = os.path.join(tmp, "broken.json")
+        write(broken, "{bad")
+        code, out = run(source, broken)
+        check(failures, "invalid JSON refused and untouched", code == 1 and read(broken) == "{bad", out)
+
+        link = os.path.join(tmp, "link.json")
+        os.symlink(dest, link)
+        before = read(dest)
+        code, out = run(source, link)
+        check(failures, "symlink refused", code == 1 and os.path.islink(link) and read(dest) == before, out)
+
+    merged_into = [
+        name for name in names()
+        if os.path.islink(os.path.join(REPO, "profiles", name, ".claude", "skills"))
+        and not os.path.exists(os.path.join(REPO, "profiles", name, ".claude", "settings.json"))
+    ]
+    check(failures, "a merge-target profile exists", bool(merged_into), "none found under profiles/")
+    for name in merged_into:
+        claude = os.path.join(REPO, "profiles", name, ".claude")
+        resolved = os.path.join(os.path.realpath(os.path.join(claude, "skills", "..")), "settings.json")
+        try:
+            home = json.loads(read(resolved))
+        except (OSError, ValueError) as exc:
+            home = {}
+            check(failures, "%s: installer source readable" % name, False, "%s: %s" % (resolved, exc))
+        check(failures, "%s: installer source carries all owned keys" % name,
+              "model" in home and "advisorModel" in home
+              and "CLAUDE_CODE_SUBAGENT_MODEL" in (home.get("env") or {}), resolved)
+
+    if failures:
+        print("FAILED: %d check(s)" % len(failures))
+        return 1
+    print("ok: merge-claude-settings")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

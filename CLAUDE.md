@@ -45,6 +45,7 @@ Demeter/
     check-notify-body.py    # when a notification body earns a change-request link; `rules` prints it
     check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
     check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
+    check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns; `rules` prints it
     check-api-help-shape.py # each forge adapter's `help` output-shape column against an oracle table; `rules` prints it
     check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it
     check-worktree-rcs.py   # the worktree regions in every profile rc stay byte-identical; `rules` prints it
