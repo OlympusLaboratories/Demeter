@@ -54,6 +54,8 @@ publish-artifact.sh, checked over every profile copy:
                                               that whole line is a url - never a url
                                               grepped out of surrounding chatter
   --purpose plan on the local path            the same, with the local url
+  --purpose plan --update HASH                the gate is recorded again, so a revised
+                                              plan earns its own question
   --purpose diagram                           no gate call
   --purpose tasks                             no gate call
   no --purpose                                no gate call
@@ -543,6 +545,16 @@ REMOTEFAIL
   checked=$((checked + 1))
   if [[ "$(gate_calls)" != "--gate-pending https://example.invalid/abc|" ]]; then
     printf '  fail — %s: --purpose plan did not record the gate\n      got: %s\n' \
+      "$profile" "$(gate_calls)"
+    failures=$((failures + 1))
+  fi
+
+  rm -f "$WORK/gate-calls.txt"
+  run_remote "$WORK/purpose/skill-env.sh" "$page" --purpose plan --update abc
+  checked=$((checked + 1))
+  if [[ "$(gate_calls)" != "--gate-pending https://example.invalid/abc|" ]] \
+    || ! grep -qx -- '--update' "$WORK/remote-args.txt" 2>/dev/null; then
+    printf '  fail — %s: --purpose plan --update did not re-record the gate\n      got: %s\n' \
       "$profile" "$(gate_calls)"
     failures=$((failures + 1))
   fi
