@@ -109,7 +109,7 @@ read a second time. "Reported" means one audit pass found it.
 
 | Where | Problem | Status |
 |---|---|---|
-| `fix-freeform` 559, 567; `fix-linear` 675; `autopilot` 447, 510, 795, 1166 | On `--branch default` with autopilot, each side says the other runs the diagram and the review. Neither does. | Checked |
+| `fix-freeform` 559, 567; `fix-linear` 675; `autopilot` 447, 510, 795, 1166 | On `--branch default` with autopilot, each side says the other runs the diagram and the review. Only the flag checkpoint in `autopilot` Step 4 tells the run to produce a missing one. | Checked |
 | `fix-freeform` 539, 589; `fix-linear` 655, 679; `autopilot` 449 | The fix skill commits only when asked, yet says commits exist at hand-off. `autopilot` Step 2 then commits. | Checked |
 | `fix-linear` 118 | `TICKET_ID` is the whole `$ARGUMENTS`, so flags become part of the ID. | Checked |
 | `fix-linear` 472, 493 | Mentions entering plan mode. Line 509 forbids it. | Checked |
