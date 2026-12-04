@@ -56,11 +56,15 @@ export interface LayoutOptions {
 export const DEFAULT_AUTO_COLLAPSE = 12;
 export const DEFAULT_INITIAL_DEPTH = 1;
 
+export function spawnedChildren(node: AgentNode): AgentNode[] {
+  return node.children.filter((child) => child.kind !== 'advisor');
+}
+
 export function isExpanded(node: AgentNode, depth: number, options: LayoutOptions = {}): boolean {
   if (node.children.length === 0) return true;
   const override = options.overrides?.get(node.id);
   if (override !== undefined) return override;
-  const fits = node.children.length <= (options.autoCollapseThreshold ?? DEFAULT_AUTO_COLLAPSE);
+  const fits = spawnedChildren(node).length <= (options.autoCollapseThreshold ?? DEFAULT_AUTO_COLLAPSE);
   if (node.activity === 'live') return fits;
   if (depth >= (options.initialDepth ?? DEFAULT_INITIAL_DEPTH)) return false;
   return fits;

@@ -400,11 +400,23 @@ After this step, confirm to the user which branch they are now on.
 
 So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and plan under the session's own mode, then gate on `AskUserQuestion`, which asks just as plainly, notifies the user's phone through the same hook, and leaves the session's permission mode exactly where it was.
 
-**Nothing is created or modified before the plan is approved.** Plan mode used to enforce that and now it is a rule you keep yourself. Read, Glob, Grep and read-only shell are the whole toolkit of this step: no Edit, no Write, no `git` command that changes state, no install, no network write.
+**Steps 3 and 4 run in one implementer agent, because this session runs on Sonnet.** Spawn it once, before exploring: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "high"` and `name: "implementer"`. Its prompt restates what a subagent does not inherit:
+
+- The worktree's absolute path, and the problem statement with Step 1b's findings.
+- Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
+- It explores, then returns the plan and any open questions as text. It never publishes, asks the user, ticks the checklist or pings.
+- It makes no git write: no commit, push, stage, stash or checkout.
+- It writes no code comments, by the rule in Step 4, and it invokes the `ponytail` skill.
+- It reads Steps 3 and 4 of `~/.claude/skills/fix-freeform/SKILL.md` and follows their exploration and implementation rules. The spawn, publish, gate and task-list instructions in them are this session's, never its own.
+- It reports a credential failure, or a step that must leave the worktree such as the scratch-`HOME` installer run, with the exact command and output. It never works around either.
+
+This session keeps the checklist, the plan publish, the gate question, the task list, the re-auth gate, and every git, forge and CI step. Load `SendMessage` with `ToolSearch` (`select:SendMessage`), and send every revision, the approval, and each resume to `implementer`, so its context carries over. If no `implementer` answers, for example after a resume in a new process, spawn a fresh one with the same prompt plus the run checklist's `plan_page` URL and the current diff, then carry on. Never implement inline on that account. When it reports the work done, read `git diff` yourself before the summary. **Exception:** when this skill already runs inside a subagent, or the `Agent` tool is unavailable, do Steps 3 and 4 inline and say so in one line.
+
+**Nothing is created or modified before the plan is approved.** Plan mode used to enforce that and now it is a rule you keep yourself. Read, Glob, Grep, read-only shell and the read-only implementer are the whole toolkit of this step: no Edit, no Write, no `git` command that changes state, no install, no network write.
 
 Carry Step 1b's findings with you — the restatement, anything the code already contradicted, and whether the tree is current — and then:
 
-1. **Explore the codebase** — use Glob, Grep, and Read to understand the relevant files, existing patterns, and architecture. Step 1b checked the statement's claims; this step is where you find what it never mentioned, which on a freeform request is most of it. The statement names what the user noticed; the plan has to cover what the change actually touches.
+1. **Explore the codebase** — the implementer uses Glob, Grep, and Read to understand the relevant files, existing patterns, and architecture. Step 1b checked the statement's claims; this step is where you find what it never mentioned, which on a freeform request is most of it. The statement names what the user noticed; the plan has to cover what the change actually touches.
 
    **Do not trust a call-site count, and do not stop at the obvious grep.** Grepping for a constructor misses call sites that go through a test helper: `rg 'Owner\('` found nine, while two more reached the model as `owner(fetch=..., transform=...)` via the `owner()` factory in `tests/conftest.py`, and only the type-checker caught them. When deleting a field or parameter, also grep for the *lowercase helper* and any `**kwargs` forwarder — or treat the first typecheck run as part of discovery rather than as verification.
 
@@ -412,7 +424,7 @@ Carry Step 1b's findings with you — the restatement, anything the code already
 2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order.
 3. **Confirm the branch mode still holds.** If exploration shows the change reaches a `*.tf` file, or any other Step 2b condition, say so in the plan and escalate before implementing (Step 2e).
 4. **Ask clarifying questions** — if the problem statement is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan.
-5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision and plan again. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
+5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
 
 **Publish the plan first, so the gate can hand over a link to the whole thing.** Render the plan as a self-contained HTML page and publish it:
 
@@ -452,13 +464,13 @@ While the question is open the plan item on the run checklist is `in-flight`, wa
 
 **This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe and carry `plan=done` in the same command; if it does not, say so in one line and pass nothing.
 
-Then implement the changes.
+Then send the approval to `implementer` with `SendMessage`.
 
 ## Step 4: Implement the Changes
 
 **Keep a task list, whatever the size of the change.** It was skipped on the grounds that a one-line change had no tasks worth listing, which is the same judgement Step 3's gate refuses and is wrong for the same reason: the list is a record the user checks the work against, so whether a change deserves one is theirs to decide rather than yours. `TodoWrite` is how you keep it. **Where that tool is not available in the session, say so in one line and keep the list on the run checklist instead** — measured on the run that wrote this rule, where `TodoWrite` was absent. An absent capability is reported, never worked around, and never read as permission to keep no list at all.
 
-Execute the approved plan:
+The implementer executes the approved plan by these rules, and this session keeps the task list:
 - Use `TodoWrite` to track implementation tasks.
 - Write clean, minimal code that follows existing codebase patterns.
 - **Add no comments to the code you write or change.** No explanatory comments, no banners, no docstring on a symbol that did not have one, no `TODO`s, no commented-out code — and never a reference to the Linear ticket, task, or initiative (`# ENG-123`, `// per PLAT-1180`, `# for the X initiative`). A comment written alongside the code restates the line, goes stale, and makes the reviewer read past it to reach the change. Write the code so it does not need one, and put every explanation in the commit message and MR description instead. Exempt because they are program input rather than commentary: linter and type directives, build pragmas, codegen markers, required license headers, and any doc-comment CI fails without. Leave comments already in the file alone unless your change makes one untrue — then correct or delete it.
@@ -491,7 +503,7 @@ Execute the approved plan:
 
 A command that fails for a missing or expired login is not work to route around. **The trigger is naming the credential, not failing twice.** The moment you can say which login died, you are already past the point where continuing helps — `invalid_grant` or `invalid_rapt`, any message telling you to run `gcloud auth login` or `gcloud auth application-default login`, `Reauthentication required`, `ERR_PNPM_FETCH_403` from a registry behind a minted token, a `401` or `403` from the forge API, a non-zero auth-status check on the adapter `skill-env.sh` resolved, an expired cluster credential, `Resource not accessible by integration`. Anything meaning *log in again* is in the list.
 
-Four things, in this order, in the same turn:
+When the implementer reports a credential failure, this session runs the gate and then resumes it with `SendMessage`. Four things, in this order, in the same turn:
 
 1. **Say it in the reply**, with the exact re-auth command in a fenced block of its own. The credential is one this session cannot see, which makes this the one shape of command that is genuinely the user's to run.
 2. **Record the blocker on the run checklist**, against whichever item is in flight — `implement=in-flight:waiting on gcloud ADC re-auth`. The page is the only run state that survives a compaction, and a run stopped on a login with nothing saying so reads as a run still working.

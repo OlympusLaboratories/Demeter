@@ -510,7 +510,19 @@ Step 1d is listed here as well as at its own step because planning is the expens
 
 So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and plan under the session's own mode, then gate on `AskUserQuestion`, which asks just as plainly, notifies the user's phone through the same hook, and leaves the session's permission mode exactly where it was.
 
-**Nothing is created or modified before the plan is approved.** Plan mode used to enforce that and now it is a rule you keep yourself. Read, Glob, Grep and read-only shell are the whole toolkit of this step: no Edit, no Write, no `git` command that changes state, no install, no network write.
+**Steps 4 and 5 run in one implementer agent, because this session runs on Sonnet.** Spawn it once, before exploring: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "high"` and `name: "implementer"`. Its prompt restates what a subagent does not inherit:
+
+- The worktree's absolute path, and the ticket with the Step 3f and 3g context.
+- Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
+- It explores, then returns the plan and any open questions as text. It never publishes, asks the user, ticks the checklist or pings.
+- It makes no git write: no commit, push, stage, stash or checkout.
+- It writes no code comments, by the rule in Step 5, and it invokes the `ponytail` skill.
+- It reads Steps 4 and 5 of `~/.claude/skills/fix-linear/SKILL.md` and follows their exploration and implementation rules. The spawn, publish, gate and task-list instructions in them are this session's, never its own.
+- It reports a credential failure, or a step that must leave the worktree such as the scratch-`HOME` installer run, with the exact command and output. It never works around either.
+
+This session keeps the checklist, the plan publish, the gate question, the task list, the re-auth gate, and every git, forge and CI step. Load `SendMessage` with `ToolSearch` (`select:SendMessage`), and send every revision, the approval, and each resume to `implementer`, so its context carries over. If no `implementer` answers, for example after a resume in a new process, spawn a fresh one with the same prompt plus the run checklist's `plan_page` URL and the current diff, then carry on. Never implement inline on that account. When it reports the work done, read `git diff` yourself before the summary. **Exception:** when this skill already runs inside a subagent, or the `Agent` tool is unavailable, do Steps 4 and 5 inline and say so in one line.
+
+**Nothing is created or modified before the plan is approved.** Plan mode used to enforce that and now it is a rule you keep yourself. Read, Glob, Grep, read-only shell and the read-only implementer are the whole toolkit of this step: no Edit, no Write, no `git` command that changes state, no install, no network write.
 
 **Confirm the tree you are about to read is current — Step 2's fetch does not settle it.** Step 2 cut this worktree from a freshly fetched `origin/<DEFAULT_BRANCH>`, so unlike a freeform run there is no window here in which exploration precedes a fetch at all. What that does not give you is a *current* remote ref by the time this step runs, and three routes get there behind: Step 3 reads the ticket, its siblings and any linked Notion page in between, Step 2c's "the branch I am on" bullet never fetches, and a base that is itself a feature branch is behind the default branch by design. So fetch again — one quiet command — and read the gap:
 
@@ -526,7 +538,7 @@ Anything but `0` and the per-path rule in `fix-freeform` Step 1b applies here in
 
 Use the ticket title, description, comments, the parent/sibling/related context from Step 3f, and any labels/context to:
 
-1. **Explore the codebase** — use Glob, Grep, and Read to understand relevant files, existing patterns, and architecture. **Re-verify the ticket's own factual claims against the source rather than restating them.** A ticket written during research routinely overstates ("every row is wrong", "X carries no Y") or describes a pre-implementation design that shipped narrower. Both happened here: one table row was already correct, and a sibling PR shipped a stale-snapshot behavior the ticket described as absent. Restating an unchecked ticket claim puts it in the plan, the code, the commit message and the PR description, where a reviewer has to disprove it four times. Where ticket and code disagree, implement what the code says and say so explicitly — but only once the tree is known current. If the count above was not `0`, read the contradicting line through `origin/<DEFAULT_BRANCH>` before you quote the ticket back, since telling the author their ticket is wrong on the strength of a stale checkout is worse than never checking it.
+1. **Explore the codebase** — the implementer uses Glob, Grep, and Read to understand relevant files, existing patterns, and architecture. **Re-verify the ticket's own factual claims against the source rather than restating them.** A ticket written during research routinely overstates ("every row is wrong", "X carries no Y") or describes a pre-implementation design that shipped narrower. Both happened here: one table row was already correct, and a sibling PR shipped a stale-snapshot behavior the ticket described as absent. Restating an unchecked ticket claim puts it in the plan, the code, the commit message and the PR description, where a reviewer has to disprove it four times. Where ticket and code disagree, implement what the code says and say so explicitly — but only once the tree is known current. If the count above was not `0`, read the contradicting line through `origin/<DEFAULT_BRANCH>` before you quote the ticket back, since telling the author their ticket is wrong on the strength of a stale checkout is worse than never checking it.
 
    **Check every path the ticket names actually exists, and do not trust its call-site count.** On PLAT-3276 the ticket's scope list named two files that do not exist (`src/ftl/bigquery/registry.py` → really `rule_registry.py`; `tests/unit/test_registry_loader.py` → really `test_registry_packages.py`), said "9 call sites" when there were 11, and missed a docs reference entirely. A ticket author greps once from memory; you have the tree. Run the ticket's own "done when" greps *before* planning, not just after.
 
@@ -535,7 +547,7 @@ Use the ticket title, description, comments, the parent/sibling/related context 
    **`rg -r` is `--replace`, not "recursive".** `rg -rn 'foo-bar' .` silently rewrites every match to `n` in the output, which reads as a real but wrong result (it made a bucket named `ftl-local-dev` appear to be named `n`, sending me down a false trail). ripgrep is recursive by default; never pass `-r`.
 2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order.
 3. **Ask clarifying questions** — if the ticket description is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan.
-4. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision and plan again. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
+4. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
 
 **Publish the plan first, so the gate can hand over a link to the whole thing.** Render the plan as a self-contained HTML page and publish it:
 
@@ -575,13 +587,13 @@ While the question is open the plan item on the run checklist is `in-flight`, wa
 
 **This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe and carry `plan=done` in the same command; if it does not, say so in one line and pass nothing.
 
-Then implement the changes.
+Then send the approval to `implementer` with `SendMessage`.
 
 ## Step 5: Implement the Changes
 
 **Keep a task list, whatever the size of the change.** It was skipped on the grounds that a one-line change had no tasks worth listing, which is the same judgement Step 4's gate refuses and is wrong for the same reason: the list is a record the user checks the work against, so whether a change deserves one is theirs to decide rather than yours. `TodoWrite` is how you keep it. **Where that tool is not available in the session, say so in one line and keep the list on the run checklist instead** — measured on the run that wrote this rule, where `TodoWrite` was absent. An absent capability is reported, never worked around, and never read as permission to keep no list at all.
 
-Execute the approved plan:
+The implementer executes the approved plan by these rules, and this session keeps the task list:
 - Use `TodoWrite` to track implementation tasks.
 - Write clean, minimal code that follows existing codebase patterns.
 - **Add no comments to the code you write or change.** No explanatory comments, no banners, no docstring on a symbol that did not have one, no `TODO`s, no commented-out code — and never a reference to the Linear ticket, task, or initiative (`# ENG-123`, `// per PLAT-1180`, `# for the X initiative`). A comment written alongside the code restates the line, goes stale, and makes the reviewer read past it to reach the change. Write the code so it does not need one, and put every explanation in the commit message and PR description instead. Exempt because they are program input rather than commentary: linter and type directives, build pragmas, codegen markers, required license headers, and any doc-comment CI fails without. Leave comments already in the file alone unless your change makes one untrue — then correct or delete it.
@@ -611,7 +623,7 @@ Execute the approved plan:
 
 A command that fails for a missing or expired login is not work to route around. **The trigger is naming the credential, not failing twice.** The moment you can say which login died, you are already past the point where continuing helps — `invalid_grant` or `invalid_rapt`, any message telling you to run `gcloud auth login` or `gcloud auth application-default login`, `Reauthentication required`, `ERR_PNPM_FETCH_403` from a registry behind a minted token, a `401` or `403` from the forge API, a non-zero auth-status check on the adapter `skill-env.sh` resolved, an expired cluster credential, `Resource not accessible by integration`. Anything meaning *log in again* is in the list.
 
-Four things, in this order, in the same turn:
+When the implementer reports a credential failure, this session runs the gate and then resumes it with `SendMessage`. Four things, in this order, in the same turn:
 
 1. **Say it in the reply**, with the exact re-auth command in a fenced block of its own. The credential is one this session cannot see, which makes this the one shape of command that is genuinely the user's to run.
 2. **Record the blocker on the run checklist**, against whichever item is in flight — `implement=in-flight:waiting on gcloud ADC re-auth`. The page is the only run state that survives a compaction, and a run stopped on a login with nothing saying so reads as a run still working.

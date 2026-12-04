@@ -53,7 +53,7 @@ real size.
 
 A node's second line always reports its own **event count**, since the expand badge already
 reports how many children it has; only a node with no events of its own (a workflow or a
-phase band) shows a child count instead.
+phase band) shows a child count instead, and an advisor child shows its call count.
 
 A node's third line is a pill naming **the model it runs on and its reasoning effort** —
 `Fable 5.2 · high`. Both come from the newest assistant turn in that agent's own transcript,
@@ -61,6 +61,14 @@ so a subagent shows the model it was really given, not the one its parent runs. 
 half is left out where the transcript does not record one (Haiku 4.5 agents, and sessions
 older than Claude Code 2.1.276), and the pill is absent on a node with no transcript of its
 own — a workflow or a phase band — and on an agent that has not answered yet.
+
+**A node that consulted the advisor tool gets one `advisor` child**, covering every call
+it made. The child's second line counts the calls and the advisor's tokens in and out, and
+its pill names the advisor model. Open it for one entry per consultation, with the time,
+the tokens and the advice. Advice from an advisor that encrypts it shows as encrypted,
+followed by the agent's own `Advisor said:` restatement when the agent wrote one. The
+child runs while a call in a live transcript has no result yet, and fails when the last
+call returned an error. It never changes its parent's status.
 
 **Status comes from each node's own transcript**, not from its parent. `●` green means the
 transcript was written within the last `liveWindowSeconds` — it is working right now. `◐`

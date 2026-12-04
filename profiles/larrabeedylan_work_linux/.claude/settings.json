@@ -2,6 +2,7 @@
   "cleanupPeriodDays": 30,
   "env": {
     "CLAUDE_CODE_SUBAGENT_MODEL": "opus",
+    "CLAUDE_CODE_SUBAGENT_EFFORT": "high",
     "CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "0"
   },
   "attribution": {
@@ -161,6 +162,20 @@
     ]
   },
   "advisorModel": "opus",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    },
+    "claude-haiku-5-5": {
+      "effortLevel": "high"
+    }
+  },
   "theme": "dark",
   "remoteControlAtStartup": true,
   "inputNeededNotifEnabled": true,

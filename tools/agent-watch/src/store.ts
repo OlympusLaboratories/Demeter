@@ -10,7 +10,7 @@ import {
   preferredSession,
   repoRootFor,
 } from './repos';
-import { DEFAULT_AUTO_COLLAPSE, layoutForest } from './graphLayout';
+import { DEFAULT_AUTO_COLLAPSE, layoutForest, spawnedChildren } from './graphLayout';
 import { TranscriptCache } from './tail';
 import type { NodeDetail, RepoSummary, ViewState, WorktreeSummary } from './protocol';
 import { FirstChildrenWatch } from './firstChildren';
@@ -178,11 +178,11 @@ export class Store {
     for (const session of shown?.sessions ?? []) index(session.tree, onScreen);
 
     const arrivals = this.firstChildren.claim(
-      [...onScreen.values()].map((node) => ({ id: node.id, childCount: node.children.length })),
+      [...onScreen.values()].map((node) => ({ id: node.id, childCount: spawnedChildren(node).length })),
     );
     for (const id of arrivals) {
       const node = onScreen.get(id);
-      if (!node || node.children.length > DEFAULT_AUTO_COLLAPSE) continue;
+      if (!node || spawnedChildren(node).length > DEFAULT_AUTO_COLLAPSE) continue;
       if (!this.overrides.has(id)) this.overrides.set(id, true);
     }
   }

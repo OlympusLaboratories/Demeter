@@ -98,7 +98,7 @@ Docs describe intent. The repo decides what a single MR can actually contain. Sk
 
 Work out which repo the docs describe. If the current working directory is not it, ask the user for the path rather than slicing against the wrong tree.
 
-**Fan out.** Dispatch `Explore` subagents in parallel — one per major area the implementation doc names (service, package, schema, frontend surface). Send the `Agent` calls in a single message so they run concurrently. Under `--no-fanout`, do this inline.
+**Fan out.** Dispatch `Explore` subagents in parallel — one per major area the implementation doc names (service, package, schema, frontend surface). Pass `model: "sonnet"` on each, and send the `Agent` calls in a single message so they run concurrently. Under `--no-fanout`, do this inline.
 
 Brief each subagent:
 
