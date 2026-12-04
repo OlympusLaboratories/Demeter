@@ -80,6 +80,11 @@ Every line is one complete message. Lines carry `sessionId`, `timestamp`, `type`
 `cwd`, `gitBranch`, and `version`. `message.content` is an array of blocks:
 `text`, `thinking`, `tool_use`, `tool_result`.
 
+An `assistant` line also names what produced it: `message.model` (`claude-fable-5-2`) on
+every version, and a top-level `effort` (`high`, `medium`) beside `message` from Claude
+Code 2.1.276 on. An API-error line carries the placeholder model `<synthetic>` and no
+effort, and a `claude-haiku-4-5` line carries a model and no effort key at all.
+
 ### Parent → child linkage
 
 This is the part that makes a tree view cheap. A subagent's `.meta.json` carries the
@@ -359,6 +364,28 @@ wide, and how deep the nesting went.
   than flowing under the label), a hairline separates the rows, and repo chips are square
   and bold against the branch chips' pills. Checked by rendering the real stylesheet in
   headless Chrome at 380px, where each row wraps to three lines and still reads correctly.
+- **Branch chips are sorted by name, and clicking one moves to that branch's chat.** The
+  order was newest session first, which moved a chip every time another branch wrote a
+  line. `groupByWorktree` now sorts on the label, case-insensitively and with digits
+  compared as numbers, and the selection a panel opens on is computed separately
+  (`defaultGroup`) so it is still the branch touched last rather than the first by name.
+
+  The click keeps its old meaning — scope the graph to that branch — and adds the reveal:
+  `preferredSession` picks the session still `live` or `running` in the group, or the newest
+  when none is, and the panel opens it through the same `claude-vscode.editor.open` call as
+  the `↗` button. It goes by session id on purpose. `worktree-sync` activates a tab by
+  matching its label, and that route has costs this one does not pay: Claude Code cuts a
+  label at 25 characters, pads it with spaces when two sessions share a title, regenerates
+  it mid-run, and falls back to `Claude Code`; and `workbench.action.openEditorAtIndex`
+  acts only on the active group, so the group has to be focused first and columns past the
+  eighth cannot be reached at all. Claude Code's own `createPanel` keys open panels by session id and needs
+  none of it. A chip covers several sessions where a node covers one, so the rule for which
+  session it means is stated rather than left to whichever was listed first.
+
+  The one difference from the button is that the chip is **quiet**. A missing command or a
+  session that ran outside this window makes the button warn and offer the right folder;
+  the same condition on a chip click only switches the graph, because a filter that raises
+  a dialog on every branch from another checkout would be unusable.
 - **The tab carries its own icon.** `WebviewPanel.iconPath` takes a `{light, dark}` pair of
   file URIs; left unset you get the editor's generic webview glyph, which is what every
   other untitled panel shows. The mark is the thing the tool draws — one node branching to
@@ -404,6 +431,25 @@ wide, and how deep the nesting went.
   ever `idle` — that status exists only on the synthetic forest root, which `layoutForest`
   filters out before rendering.
   An agent node's label is the `.meta.json` `description`, with `agentType` as its sublabel.
+- **A node names the model and effort it runs on**, in a pill on a third row. Both are read
+  from the newest `assistant` line of the node's **own** transcript (`latestRuntime`), which
+  is the only source present for every agent kind: the subagent `.meta.json` carries a
+  `model` in 51 of 299 files and mixes aliases with ids, the parent's `Agent` tool input
+  carries one in 130 of 441 spawns and never an effort, and an `api-request` line names the
+  model of a side request rather than of the session. The effort is taken from the same line
+  as the model and never from an earlier one, so a session that moved from a model that
+  records an effort to one that does not shows the model alone instead of a stale effort.
+  `<synthetic>` lines are skipped. A workflow agent with no transcript yet falls back to the
+  manifest's `model`; a workflow or phase node has neither and shows no pill.
+
+  The label is built by `modelLabel`: drop `claude-`, a trailing release date and a
+  `[1m]`-style suffix, capitalise the family and join the version digits with a dot, and
+  hand back any id that does not fit that shape unchanged rather than guess at it.
+
+  The row costs every node its height, pill or no pill. `tree().nodeSize` takes one size
+  for the whole layout, so `NODE_HEIGHT` went from 46 to 64 for all of them. The `↗` button
+  and the count badge stay anchored to the 46px text block (`TEXT_BLOCK_HEIGHT`) rather
+  than to the node's new bottom edge, which keeps the pill row clear of both.
 - **A session node carries the title on its editor tab**, not its UUID. Claude Code writes
   the tab title into the transcript itself: `{"type":"ai-title","aiTitle":…}` for the one
   the model generates, `{"type":"custom-title","customTitle":…}` for one renamed by hand.
@@ -432,7 +478,8 @@ wide, and how deep the nesting went.
   `Active` would open the chat on top of Agent Watch itself, so the preference is allowed
   to move — which is what asking for a tab means anyway.
 
-  Geometry: the button sits bottom-right, mirroring the expand badge top-right. It clears
+  Geometry: the button sits at the right end of the sublabel row, below the expand badge
+  top-right, and above the model pill's row. It clears
   the badge and the label row but does overlap the sublabel row, so `sublabelCapacity`
   takes it into account — the capacity helpers now take a `{ badge, open }` record and
   shorten a row only for the boxes that actually intersect it, which is asserted rather
@@ -454,9 +501,11 @@ wide, and how deep the nesting went.
   fraction is therefore computed against `max(row height, the height three nodes would
   take)`, so **three nodes is the most magnified anything ever gets** and shorter rows
   share that zoom rather than exceeding it. On a 1200×700 canvas every row of 1–3 lands at
-  1.37 (9%, 21%, 33% of the height), 4 at 1.01, and 6 or more are already past a third at
+  1.04 (10%, 21%, 33% of the height), and 4 or more are already past a third at
   100% and left alone. `fitToView` runs through the same function, so a lone session node
-  opens at 1.37× rather than marooned at 1× or blown up to 4×.
+  opens at 1.04× rather than blown up to 4×. Those figures were 1.37 for rows of 1–3 before
+  the model pill made every node 64px tall instead of 46px; a lone node is 67px on screen
+  now against 63px then, so the rule gives the same result from a smaller multiplier.
 - **Expanding a node frames what it just revealed**, rather than refitting the whole tree.
   Refitting was the obvious thing and the wrong one: the point of clicking expand is the
   children, and a refit answers by zooming *out* until they are too small to read. The new

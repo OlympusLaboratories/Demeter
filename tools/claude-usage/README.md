@@ -19,9 +19,35 @@ without starting one — see
 
 Each meter is a separate status bar item: a label, a bar, the percentage used,
 and how long until that window resets. The 5-hour session window and the 7-day
-window are shown by default; per-model weekly windows and extra-usage spend are
-available too. Set `claudeUsage.labelStyle` to `short` for `5h` / `7d` / `$` if
-you want the room back.
+window are shown by default. Set `claudeUsage.labelStyle` to `short` for
+`$` / `5h` / `7d` if you want the room back.
+
+The order is fixed: **Credit, Session, Weekly**, then any per-model window. Each
+meter owns a slot, so one that appears later — the session window coming back
+after a reset, the credit meter switching on — lands in its place rather than
+wherever it happened to be created.
+
+Two more meters show themselves when they matter, without being added to
+`claudeUsage.show`:
+
+```
+Credit ●●●●○○ 65%   Weekly ●●●●●● 100% 1d20h   Fable ●○○○○○ 12% 1d20h   ⟳ now
+```
+
+- **Credit** appears while a session or weekly limit is at 100% and extra usage
+  is switched on — the moment work starts drawing on usage credits. Its bar is
+  the share of your purchased credit already used, and hovering gives the
+  amounts: `65% ($34.94 left of $100.00)`. See
+  [Usage credits](#usage-credits).
+- **The model you are set to** gets its own weekly bar when the plan meters that
+  model separately. The extension reads `model` from Claude Code's
+  `settings.json` (`~/.claude/`, or `$CLAUDE_CONFIG_DIR`) on every poll and shows
+  the per-model window whose name it contains, so `fable` and
+  `claude-fable-5[1m]` both bring up **Fable**. A `/model` change made inside one
+  session is not written there and is not seen.
+
+Add `spend` or `scoped` to `claudeUsage.show` to keep the credit meter, or every
+per-model window, on screen all the time.
 
 The chip on the end says how old the reading is, and turns into a warning when
 something is wrong:
@@ -48,6 +74,42 @@ even on a stale reading, because reset times are absolute.
 Code CLI reads for `/usage`. The response's `limits` array is the source of
 truth (`session`, `weekly_all`, `weekly_scoped`); the older `five_hour` /
 `seven_day` fields are used as a fallback if `limits` ever disappears.
+
+## Usage credits
+
+The usage endpoint reports what extra usage has **spent** and nothing else: for
+prepaid credits its `spend.limit` is `null` and its `spend.percent` is a constant
+`0`, whatever the balance. Printing that percentage is how 11.60 used of 100.00
+came to read `0% ($11.60)`.
+
+The balance comes from a second request, the one Claude Code makes for
+`/usage-credits`:
+`GET https://api.anthropic.com/api/oauth/organizations/<org>/prepaid/credits`.
+Its `amount` is what is left and its `tranches` say what was granted, so the
+meter is `(granted - left) / granted`, counted over the tranches that still hold
+credit — a tranche spent to zero drops out, which keeps the bar honest after an
+auto-reload. The organization id comes from `GET /api/oauth/profile`, falling
+back to the `oauthAccount.organizationUuid` Claude Code keeps in `~/.claude.json`
+when the Claude Code login is the one in use. It is asked for once per access
+token.
+
+Both requests are made only when the usage response says extra usage is switched
+on, and they ride on the usage poll: same cadence, same shared cache, same single
+window fetching for all of them. Each gives up after 10 seconds, so a balance
+that will not load cannot hold up the usage reading it travels with.
+
+When the balance cannot be read — the request is refused, or the response carries
+no grant to measure against — the meter stops pretending to be a bar and shows
+the one figure it has:
+
+```
+Credit $65.06 spent
+```
+
+No bar and no percentage, because there is nothing to take a percentage of. The
+log (**Claude Usage: Show Details**) says why the balance was unavailable. A
+monthly spend limit, where the usage response does carry one, still renders as a
+bar against that limit.
 
 ## Signing in
 
@@ -157,7 +219,8 @@ share one reading through a small cache on disk:
 - Rate-limit backoff is shared too: one window's `429` parks all of them until
   the retry time, instead of each discovering the limit separately.
 
-Only percentages and reset times go in that file — never a token. Poll timers
+Only percentages, reset times and the credit amounts go in that file — never a
+token. Poll timers
 carry a small random jitter so windows opened together do not stay in lockstep.
 
 **Claude Usage: Refresh Now** always makes a real request, bypassing the cache,
@@ -172,12 +235,12 @@ except while a shared rate-limit backoff is in effect.
 | `claudeUsage.idlePollSeconds` | `600` | Slowest interval, used once readings go steady. Equal to `pollSeconds` disables easing off. |
 | `claudeUsage.steadyAfter` | `2` | Identical readings in a row before easing off starts. |
 | `claudeUsage.credentials` | `auto` | `auto`, `claudeCode`, or `browser`. |
-| `claudeUsage.show` | `["session","weekly"]` | Any of `session`, `weekly`, `scoped`, `spend`. |
+| `claudeUsage.show` | `["session","weekly"]` | Any of `session`, `weekly`, `scoped`, `spend`, shown at all times. The credit meter and the selected model's window also appear on their own. |
 | `claudeUsage.newChatButton` | `true` | Show the new-chat button to the left of the meters. |
 | `claudeUsage.newChatIcon` | `sparkle` | Codicon on that button, without the `$()` wrapper. |
 | `claudeUsage.historyButton` | `true` | Show the session-history button to the left of the new-chat button. |
 | `claudeUsage.historyIcon` | `list-unordered` | Codicon on that button, without the `$()` wrapper. |
-| `claudeUsage.labelStyle` | `long` | `long` gives `Session`/`Weekly`/`Credits`, `short` gives `5h`/`7d`/`$`. |
+| `claudeUsage.labelStyle` | `long` | `long` gives `Credit`/`Session`/`Weekly`, `short` gives `$`/`5h`/`7d`. |
 | `claudeUsage.age` | `always` | `always`, `whenStale`, or `never` for the age chip. |
 | `claudeUsage.barWidth` | `6` | Cells per bar; `0` drops the bar and keeps the percentage. |
 | `claudeUsage.barStyle` | `dots` | `dots` `●●○○`, `squares` `■■□□`, `bars` `▮▮▯▯`, `blocks` `██░░`, `shaded` `▰▰▱▱`, `line` `━━──`, `ascii` `##--`. |
@@ -290,10 +353,13 @@ an imperfect one.
 - **Claude Usage: Sign In With Browser**
 - **Claude Usage: Sign Out (Forget Browser Login)** — clears only this
   extension's tokens; Claude Code's login is untouched.
+- **Claude Usage: Log Out of Claude Code** — ends Claude Code's own login, for
+  switching accounts. It asks first, then runs Claude Code's own
+  `claude-vscode.logout` command. Also the **Log out** link in any meter's tooltip.
 - **Claude Usage: Show Details** — the output channel.
 
-Hovering a meter shows every window with its absolute reset time, which
-credential source is in use, and how old the reading is.
+Hovering a meter shows every window with its absolute reset time, the credit
+balance, which credential source is in use, and how old the reading is.
 
 ## Development
 

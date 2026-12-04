@@ -1,7 +1,15 @@
 import type { AgentNode } from './model';
 import { type ProjectDir, scanProjects, withinDays } from './discovery';
 import { type LoadedSession, loadSession, peekProjectPath } from './loader';
-import { type WorktreeGroup, GitFacts, groupByWorktree, partitionSessions, repoRootFor } from './repos';
+import {
+  type WorktreeGroup,
+  GitFacts,
+  defaultGroup,
+  groupByWorktree,
+  partitionSessions,
+  preferredSession,
+  repoRootFor,
+} from './repos';
 import { DEFAULT_AUTO_COLLAPSE, layoutForest } from './graphLayout';
 import { TranscriptCache } from './tail';
 import type { NodeDetail, RepoSummary, ViewState, WorktreeSummary } from './protocol';
@@ -162,7 +170,7 @@ export class Store {
     this.targets = [repo.project.dir, ...live.flatMap((entry) => entry.watchPaths)];
 
     if (!this.selectedWorktree || !this.groups.some((group) => group.key === this.selectedWorktree)) {
-      this.selectedWorktree = this.groups[0]?.key;
+      this.selectedWorktree = defaultGroup(this.groups)?.key;
     }
 
     const onScreen = new Map<string, AgentNode>();
@@ -243,6 +251,12 @@ export class Store {
     const node = this.nodesById.get(id);
     if (!node || node.kind !== 'session') return undefined;
     return { sessionId: node.id.slice('session:'.length), cwd: node.cwd };
+  }
+
+  worktreeTarget(key: string): { sessionId: string; cwd?: string } | undefined {
+    const group = this.groups.find((entry) => entry.key === key);
+    const session = group ? preferredSession(group) : undefined;
+    return session ? { sessionId: session.sessionId, cwd: session.cwd } : undefined;
   }
 
   detail(id: string): NodeDetail | undefined {

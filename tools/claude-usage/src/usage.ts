@@ -1,4 +1,4 @@
-import { Meter, MeterGroup, toSeverity } from './format';
+import { Meter, MeterGroup, formatMoney, orderMeters, toSeverity } from './format';
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 export const OAUTH_BETA = 'oauth-2025-04-20';
@@ -42,22 +42,6 @@ function scopeLabel(scope: unknown): string | undefined {
   return typeof name === 'string' && name.length > 0 ? name : undefined;
 }
 
-function formatMoney(entry: unknown): string | undefined {
-  const record = asRecord(entry);
-  const minor = record?.['amount_minor'];
-  if (typeof minor !== 'number') {
-    return undefined;
-  }
-  const exponent = typeof record?.['exponent'] === 'number' ? (record['exponent'] as number) : 2;
-  const currency = typeof record?.['currency'] === 'string' ? (record['currency'] as string) : 'USD';
-  const amount = minor / 10 ** exponent;
-  try {
-    return amount.toLocaleString(undefined, { style: 'currency', currency });
-  } catch {
-    return `${amount.toFixed(exponent)} ${currency}`;
-  }
-}
-
 function legacyMeter(
   raw: Record<string, unknown>,
   key: string,
@@ -89,21 +73,23 @@ function spendMeter(raw: Record<string, unknown>): Meter | undefined {
     return undefined;
   }
   const percent = asPercent(spend['percent']);
-  if (percent === undefined) {
-    return undefined;
-  }
   const used = formatMoney(spend['used']);
   const limit = formatMoney(spend['limit']);
-  return {
+  const base = {
     id: 'spend',
-    group: 'spend',
-    label: 'Credits',
+    group: 'spend' as const,
+    label: 'Credit',
     shortLabel: '$',
     title: 'Extra usage credits',
-    percent,
     severity: toSeverity(spend['severity']),
-    detail: used && limit ? `${used} of ${limit}` : used,
   };
+  if (percent !== undefined && limit !== undefined) {
+    return { ...base, percent, detail: used ? `${used} of ${limit}` : undefined };
+  }
+  if (used === undefined) {
+    return undefined;
+  }
+  return { ...base, percent: 0, valueText: `${used} spent` };
 }
 
 export function parseUsage(raw: unknown, fetchedAt: number): UsageSnapshot | undefined {
@@ -183,7 +169,7 @@ export function parseUsage(raw: unknown, fetchedAt: number): UsageSnapshot | und
   if (meters.length === 0) {
     return undefined;
   }
-  return { meters, fetchedAt };
+  return { meters: orderMeters(meters), fetchedAt };
 }
 
 function retryAfterMs(header: string | null): number | undefined {

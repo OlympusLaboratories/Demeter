@@ -14,6 +14,8 @@ export const LABEL_BASELINE = 19;
 export const SUBLABEL_BASELINE = 34;
 export const LABEL_FONT = 12;
 export const SUBLABEL_FONT = 10.5;
+export const TEXT_BLOCK_HEIGHT = 46;
+export const RUNTIME_FONT = 10;
 
 const BADGE_WIDTH = 30;
 const BADGE_HEIGHT = 16;
@@ -21,6 +23,9 @@ const BADGE_INSET = 4;
 const OPEN_WIDTH = 18;
 const OPEN_HEIGHT = 16;
 const TEXT_GAP = 6;
+const RUNTIME_HEIGHT = 15;
+const RUNTIME_Y = 43;
+const RUNTIME_PADDING = 7;
 const AVERAGE_ADVANCE = 0.55;
 
 export interface Chrome {
@@ -40,7 +45,7 @@ export function badgeBox(): Box {
 export function openBox(): Box {
   return {
     x: NODE_WIDTH - OPEN_WIDTH - BADGE_INSET,
-    y: NODE_HEIGHT - OPEN_HEIGHT - BADGE_INSET,
+    y: TEXT_BLOCK_HEIGHT - OPEN_HEIGHT - BADGE_INSET,
     width: OPEN_WIDTH,
     height: OPEN_HEIGHT,
   };
@@ -88,6 +93,42 @@ export function labelCapacity(chrome: Chrome | boolean): number {
 export function sublabelCapacity(chrome: Chrome | boolean): number {
   const resolved = typeof chrome === 'boolean' ? { badge: chrome } : chrome;
   return charsForWidth(limitFor(SUBLABEL_BASELINE, SUBLABEL_FONT, resolved) - TEXT_X, SUBLABEL_FONT);
+}
+
+const MODEL_SUFFIX = /\[[^\]]*\]$/;
+const MODEL_DATE = /^\d{8}$/;
+const MODEL_VERSION = /^\d{1,2}$/;
+
+export function modelLabel(model: string): string {
+  const tokens = model
+    .replace(MODEL_SUFFIX, '')
+    .split('-')
+    .filter((token) => token.length > 0 && token !== 'claude' && !MODEL_DATE.test(token));
+  const names = tokens.filter((token) => /^[a-z]+$/i.test(token));
+  const versions = tokens.filter((token) => MODEL_VERSION.test(token));
+  if (names.length === 0 || names.length + versions.length !== tokens.length) return model;
+  const name = names.map((token) => token.charAt(0).toUpperCase() + token.slice(1).toLowerCase()).join(' ');
+  return versions.length > 0 ? `${name} ${versions.join('.')}` : name;
+}
+
+export function runtimeLabel(model: string | undefined, effort: string | undefined): string | undefined {
+  if (!model) return undefined;
+  const name = modelLabel(model);
+  return effort ? `${name} · ${effort}` : name;
+}
+
+export function runtimeCapacity(): number {
+  return charsForWidth(NODE_WIDTH - GLYPH_X - BADGE_INSET - RUNTIME_PADDING * 2, RUNTIME_FONT);
+}
+
+export function runtimeBox(label: string): Box {
+  const shown = Math.min(label.length, runtimeCapacity());
+  return {
+    x: GLYPH_X,
+    y: RUNTIME_Y,
+    width: Math.ceil(shown * RUNTIME_FONT * AVERAGE_ADVANCE) + RUNTIME_PADDING * 2,
+    height: RUNTIME_HEIGHT,
+  };
 }
 
 export function nodeBounds(): Box {

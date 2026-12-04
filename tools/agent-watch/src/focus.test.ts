@@ -39,7 +39,7 @@ function layoutOf(rows: Array<{ id: string; x: number; y: number }>, edges: Arra
   };
 }
 
-const canvas = { width: 1000, height: 600 };
+const canvas = { width: 1000, height: 720 };
 
 describe('expansionBoxes', () => {
   it('spans the children row, and keeps a wider box that reaches back to the parent', () => {

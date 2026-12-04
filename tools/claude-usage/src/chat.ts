@@ -4,6 +4,8 @@ import { Logger } from './log';
 export const OPEN_CHAT_COMMAND = 'claude-vscode.editor.open';
 export const LOCK_GROUP_COMMAND = 'workbench.action.lockEditorGroup';
 export const SESSION_HISTORY_COMMAND = 'workbench.view.extension.claude-sessions-sidebar';
+export const LOGOUT_COMMAND = 'claude-vscode.logout';
+export const LOGOUT_CONFIRM = 'Log Out';
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -37,6 +39,36 @@ export async function openChatInLockedGroup(logger: Logger): Promise<void> {
     await vscode.commands.executeCommand(LOCK_GROUP_COMMAND);
   } catch (error) {
     logger.info(`Could not lock the group the chat opened in: ${reason(error)}`);
+  }
+}
+
+export async function logOutOfClaudeCode(logger: Logger): Promise<boolean> {
+  const available = new Set(await vscode.commands.getCommands(true));
+
+  if (!available.has(LOGOUT_COMMAND)) {
+    logger.info(`${LOGOUT_COMMAND} is not registered; this window has no Claude Code extension.`);
+    void vscode.window.showWarningMessage(
+      'The Claude Code extension is not available in this window, so there is no login to end.',
+    );
+    return false;
+  }
+
+  const confirmed = await vscode.window.showWarningMessage(
+    'Log out of Claude Code?',
+    { modal: true, detail: 'Every Claude Code session on this machine loses its login until you sign in again.' },
+    LOGOUT_CONFIRM,
+  );
+  if (confirmed !== LOGOUT_CONFIRM) {
+    return false;
+  }
+
+  try {
+    await vscode.commands.executeCommand(LOGOUT_COMMAND);
+    return true;
+  } catch (error) {
+    logger.info(`Logging out of Claude Code failed: ${reason(error)}`);
+    void vscode.window.showWarningMessage(`Could not log out of Claude Code: ${reason(error)}`);
+    return false;
   }
 }
 

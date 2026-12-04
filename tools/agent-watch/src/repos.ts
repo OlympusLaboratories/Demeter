@@ -88,11 +88,28 @@ export function groupByWorktree(sessions: LoadedSession[], knownRoots: string[])
   ordered.sort((left, right) => {
     if (left.key === 'main') return -1;
     if (right.key === 'main') return 1;
-    const leftNewest = left.sessions[0]?.mtimeMs ?? 0;
-    const rightNewest = right.sessions[0]?.mtimeMs ?? 0;
-    return rightNewest - leftNewest;
+    return (
+      left.label.localeCompare(right.label, 'en', { numeric: true, sensitivity: 'base' }) ||
+      left.key.localeCompare(right.key, 'en')
+    );
   });
   return ordered;
+}
+
+export function defaultGroup(groups: WorktreeGroup[]): WorktreeGroup | undefined {
+  let newest: WorktreeGroup | undefined;
+  for (const group of groups) {
+    if (group.key === 'main') return group;
+    if (!newest || (group.sessions[0]?.mtimeMs ?? 0) > (newest.sessions[0]?.mtimeMs ?? 0)) newest = group;
+  }
+  return newest;
+}
+
+export function preferredSession(group: WorktreeGroup): LoadedSession | undefined {
+  return (
+    group.sessions.find((session) => session.tree.status === 'live' || session.tree.status === 'running') ??
+    group.sessions[0]
+  );
 }
 
 async function git(cwd: string, args: string[]): Promise<string | undefined> {
