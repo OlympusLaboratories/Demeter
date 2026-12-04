@@ -130,6 +130,7 @@ afterEach(() => {
   delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
   delete process.env['CLAUDE_CONFIG_DIR'];
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('activate', () => {
@@ -695,6 +696,21 @@ describe('logging out of Claude Code', () => {
 
     expect(claudeCalls()).toEqual([status, `${claude} auth logout`, status]);
     expect(stub.state.infoMessages).toContain(verified);
+  });
+
+  it('runs claude without ANTHROPIC_API_KEY, keeping the rest of the environment', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-sentinel');
+    claudeReportsLoggedIn(true, false);
+
+    await logOut();
+
+    const envs = execFileMock.mock.calls.map(([, , options]) => (options as { env: NodeJS.ProcessEnv }).env);
+    expect(envs).toHaveLength(3);
+    for (const env of envs) {
+      expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
+      expect(env['CLAUDE_CONFIG_DIR']).toBe(cacheDir);
+    }
+    expect(process.env['ANTHROPIC_API_KEY']).toBe('test-sentinel');
   });
 
   it('still logs out when the Claude Code command fails', async () => {
