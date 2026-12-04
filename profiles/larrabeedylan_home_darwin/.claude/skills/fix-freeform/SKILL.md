@@ -74,7 +74,7 @@ Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved
 
 The plan gate, the implementation, the commit message and the description are each an item here. **Never tick in a batch at the end**: the page exists so somebody can refresh it mid-run, and a page caught up only at the finish is a page that was wrong for the whole run — measured on the run that built this feature, which left it reading `commit: in flight` while a review swarm was already going.
 
-**Two signals arrive after this publish and change what the page owes. Both re-seed it as an update against the recorded hash**, never as a second plain publish. A **branch-mode escalation** is the first — whether it fires at Step 2b or at Step 2e after work has started — and leaving it unrecorded leaves the checklist describing a `--branch default` run. The second is **`--iac`, which cannot be resolved here at all**: the Terraform detection is check 1 of Step 2b and this publish sits in front of it, so that check owns adding the flag and carries what to pass. A flag this step cannot know is a flag this step must not guess at.
+**Two signals arrive after this publish and change what the page owes. Both re-seed it as an update against the recorded hash**, never as a second plain publish. Each carries the ticks already earned and a recorded `plan_page`, as Step 2b check 1's recipe says. A **branch-mode escalation** is the first — whether it fires at Step 2b or at Step 2e after work has started — and leaving it unrecorded leaves the checklist describing a `--branch default` run. The second is **`--iac`, which cannot be resolved here at all**: the Terraform detection is check 1 of Step 2b and this publish sits in front of it, so that check owns adding the flag and carries what to pass. A flag this step cannot know is a flag this step must not guess at.
 
 **A second branch in the same session is a second run, and owes a checklist of its own — unless it is a planned member of a stack.** A stack is seeded as one page with `run-checklist.py template --stack '<member>|<member>'`, which declares a stage per member and records every member's branch in the session marker, so moving between them never holds a turn end. Everything below is for the unplanned case: a branch this run cut without a stage to put it in. That is not the re-seed above: the first page is still the record of the first branch's obligations, and its link is already in that change request's description. Seed a new items file for the new branch, publish it, and write to both pages from then on. The `Stop` hook holds the first turn end where the session stands on a branch that **no** tracked page claims, and says which of the two cases it is — so a fork is caught rather than left untracked, which is what happened the one time a run did this. Several pages in one session is not a fork and never holds: the session marker keeps a record per page, so every page's branch is compared and every page's staleness is counted on its own.
 
@@ -209,7 +209,7 @@ Escalate if the planned change will touch any `*.tf` or `*.tfvars` file, or if t
 ~/.claude/scripts/run-checklist.py tick <items>.json arm=done --publish --update <hash>
 ```
 
-**The second command is not optional.** `template` prints a fresh document, so the re-seed un-ticks everything already discharged — at this step that is `arm`, which is item 1 and the obligation these skills have already been caught skipping. Carry every tick already earned in the same command as the publish, and the `--update` keeps the link the user is holding.
+**The second command is not optional.** `template` prints a fresh document, so the re-seed un-ticks everything already discharged — at this step that is `arm`, which is item 1 and the obligation these skills have already been caught skipping. Carry every tick already earned in the same command as the publish, and the `--update` keeps the link the user is holding. **Carry `plan_page` across it too**: once a plan is published, read `run.plan_page` out of the items file before `template` overwrites it, and pass it back as `--run plan_page=<url>` in the same tick.
 
 **Pass `--iac` whatever `--merge` resolved to.** With `--merge` it seeds the `apply` item `autopilot` Step 8 discharges. Without it, it seeds none and instead corrects the hand-over item to say the plan is unapplied as well as unmerged, which is what a held infrastructure run really hands over. So there is no condition to read here: the flag describes the change, and `--merge` decides what the page does with it.
 
@@ -426,25 +426,33 @@ Carry Step 1b's findings with you — the restatement, anything the code already
 4. **Ask clarifying questions** — if the problem statement is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan.
 5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
 
-**Publish the plan first, so the gate can hand over a link to the whole thing.** Render the plan as a self-contained HTML page and publish it:
+**Publish the plan first, so the gate can hand over a link to the whole thing.** Render the plan as a self-contained HTML page, then publish it and record its URL on the run checklist in one command:
 
 ```bash
-~/.claude/scripts/publish-artifact.sh <plan>.html \
+URL=$(~/.claude/scripts/publish-artifact.sh <plan>.html \
   --purpose plan \
   --expires 7d \
   --title '<the change in a few words>' \
-  --description 'implementation plan'
+  --description 'implementation plan') \
+  && URL=$(printf '%s\n' "$URL" | tail -n 1) \
+  && echo "plan_page=$URL" \
+  && ~/.claude/scripts/run-checklist.py tick <items>.json \
+    'plan=in-flight:approval of the plan' --run plan_page="$URL" --publish
 ```
 
-It prints the URL. `--purpose plan` is the whole of the configuration: the script looks up `plan_folder` itself, omits the folder flag when that key is empty, and publishes the page **public**, so the person reading it needs no session. A page published privately is a 404 to everybody but an admin, which is the one reader this gate does not need to reach. **Never pass `--folder` with a name of your own**, since publishing refuses a folder that does not exist. Resolving all of it inside the script is deliberate: the conditional form this replaced, `${FOLDER:+--folder "$FOLDER"}`, splits into two arguments in bash and stays **one** in zsh, so it shipped `--folder PRtifacts/Plans` as a single fused argument and every publish failed on the shell these commands actually run in. `--expires 7d` is deliberate: a plan is worth reading while it is being approved and clutter a fortnight later.
+It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is the whole of the configuration: the script looks up `plan_folder` itself, omits the folder flag when that key is empty, and publishes the page **public**, so the person reading it needs no session. A page published privately is a 404 to everybody but an admin, which is the one reader this gate does not need to reach. **Never pass `--folder` with a name of your own**, since publishing refuses a folder that does not exist. Resolving all of it inside the script is deliberate: the conditional form this replaced, `${FOLDER:+--folder "$FOLDER"}`, splits into two arguments in bash and stays **one** in zsh, so it shipped `--folder PRtifacts/Plans` as a single fused argument and every publish failed on the shell these commands actually run in. `--expires 7d` is deliberate: a plan is worth reading while it is being approved and clutter a fortnight later.
 
-**Exit status 3 means this machine has no self-hosted store.** That is the ordinary answer on most of them and not a failure — publish the same HTML with the **Artifact** tool instead and use the link it returns. Any other non-zero status is a real failure: say what it printed in one line, then ask the question with no link. **Never hold the gate open waiting for a link.** A plan the user can only read in the terminal still gets approved; a question that never arrives strands the run.
+**The URL reaches the checklist the moment the page exists, not at approval.** The plan item links to it and reads `in-flight` while the question is open, so the page the user already holds opens the plan. `plan_page` is also how the URL reaches the pull request's description at `autopilot` Step 4b. The items file is the one piece of run state that survives both the hand-off and a pause, so recording it here is what stops the link depending on a context window that gets compacted — the same argument that put the run's obligations on a page in the first place.
+
+**A failed tick never re-runs the publish.** A `plan_page=` line with a non-zero exit status means the page is live and only the tick failed: run the tick again on its own, with that URL. Running the whole command again mints a second plan page.
+
+**Exit status 3 with no `plan_page=` line means this machine has no self-hosted store.** That is the ordinary answer on most of them and not a failure — publish the same HTML with the **Artifact** tool instead, use the link it returns, and record it with the tick from the command above, run on its own. That tick exits `3` too, so republish the checklist's `page=` file at its own URL with the same tool, as the run checklist's first publish describes. Any other non-zero status with no `plan_page=` line is a real failure: say what it printed in one line, then ask the question with no link. **Never hold the gate open waiting for a link.** A plan the user can only read in the terminal still gets approved; a question that never arrives strands the run.
 
 **Send the link as a message of its own, immediately before the question.** `AskUserQuestion` renders no links, so a URL inside the question text arrives as characters nobody can tap — on the phone screen this whole gate exists to serve. The chat message before it is clickable and is the last thing on screen when the question lands, so that is where the link goes, on a line of its own.
 
 **That message carries the URL and nothing else**, and "nothing else" is the load-bearing half. No plan, no summary of the plan, no restatement of the change, no account of what happens once it is approved, no closing offer. Each of those is prose the reader has to scroll past to reach the only actionable thing on the screen, and they do not read it — the page is where the plan is, which is why it was published. A bare label in front of the URL is the most that earns its place. This is also why the plan prose goes into the reply **ahead of** the publish rather than beside the link: the terminal copy still earns its keep as the fallback for a publish that fails, and in front of the publish it cannot wedge itself between the link and the question.
 
-**Publishing the plan and asking the question are one turn. Never end the turn between them.** This is the failure the whole gate is built to avoid, and it has happened: the plan was published, the link was posted, the turn ended, and the run sat waiting on an approval nobody had been asked for. Publishing feels like the deliverable, so the turn reads as finished — but a published plan is nothing except the thing a question is about. No tool call belongs between the publish and the `AskUserQuestion`, and nothing is worth one more exploratory check first.
+**Publishing the plan and asking the question are one turn. Never end the turn between them.** This is the failure the whole gate is built to avoid, and it has happened: the plan was published, the link was posted, the turn ended, and the run sat waiting on an approval nobody had been asked for. Publishing feels like the deliverable, so the turn reads as finished — but a published plan is nothing except the thing a question is about. No tool call belongs between the publish and the `AskUserQuestion` except the tick that records an Artifact-tool link and the checklist republish that follows it, and nothing is worth one more exploratory check first.
 
 The cost of ending that turn is paid entirely by the user, which is why it is so easy to miss. Step 0's ping normally means the session is armed by the time this gate is reached, so a turn that ends here does at least reach their phone — but it reaches it as a turn-end summary of a turn that published a plan, which is not a question and does not read as one, so nothing tells them an approval is owed. And on the run where Step 0's send failed, the gate question is the **only** event that notifies an unarmed session at all: skip it there and the run is silent with the plan ready — no notification, no question, and nothing on the user's phone to tap.
 
@@ -452,7 +460,22 @@ The cost of ending that turn is paid entirely by the user, which is why it is so
 
 **The question itself carries no plan.** One line naming the change, then `Approve` and `Change something`, and nothing else. The compressed per-file summary this replaced was written when the question text was the only copy that reached the phone; with a link one tap above it, that summary is a second and worse copy of the plan, and it fills the screen the question is read on. A question reading only "approve the plan?" would still strand the user, which is why the link is a hard requirement of this step rather than a nicety — and why a failed publish is reported in one line rather than waited on. `ExitPlanMode` was never an option here: the hook sends the fixed string `Waiting for plan approval.` for it and never the plan. State the branch mode in the plan: which branch the work will land on, and whether an escalation fired.
 
-While the question is open the plan item on the run checklist is `in-flight`, waiting on the user — which is the one state that makes a stalled gate visible on the page rather than only in the transcript. Once the user approves, tick it and **record the plan page's URL on the checklist in the same command**:
+While the question is open the plan item on the run checklist is `in-flight`, waiting on the user — which is the one state that makes a stalled gate visible on the page rather than only in the transcript.
+
+**A revision replaces the plan page and never publishes a second one.** The user holds the first link, and the checklist carries it. Read `run.plan_page` out of the items file rather than from context, since a compaction may have dropped it, and republish the revised HTML over it:
+
+```bash
+~/.claude/scripts/publish-artifact.sh <plan>.html \
+  --purpose plan \
+  --expires 7d \
+  --title '<the change in a few words>' \
+  --description 'implementation plan' \
+  --update <the last path segment of run.plan_page>
+```
+
+On the Artifact-tool path, update the artifact at `run.plan_page` with that tool's own update form, because a publish naming no existing artifact creates a new page. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, its `read` mode as `shared_live` when that is not `owner`, and its `title` as `artifact_title` when that mode is `public`. An empty `run.plan_page` means the first publish failed, so the revision runs the first command instead. Then send the link and ask again, in the same turn.
+
+Once the user approves, tick it, and pass the URL again as a backup for a first tick that never landed:
 
 ```bash
 ~/.claude/scripts/run-checklist.py tick <items>.json \
@@ -460,9 +483,9 @@ While the question is open the plan item on the run checklist is `in-flight`, wa
   --run plan_page=<the published plan url> --publish
 ```
 
-`plan_page` is how the URL reaches the pull request's description at `autopilot` Step 4b. The items file is the one piece of run state that survives both the hand-off and a pause, so recording it here is what stops the link depending on a context window that gets compacted — the same argument that put the run's obligations on a page in the first place. A run whose publish failed has no URL and records none: the field stays empty and Step 4b writes no line.
+A run whose publish failed has no URL and records none: the field stays empty and Step 4b writes no line.
 
-**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe and carry `plan=done` in the same command; if it does not, say so in one line and pass nothing.
+**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe and carry `plan=done` and `--run plan_page=<url>` in the same command; if it does not, say so in one line and pass nothing.
 
 Then send the approval to `implementer` with `SendMessage`.
 
