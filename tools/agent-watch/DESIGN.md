@@ -501,7 +501,9 @@ wide, and how deep the nesting went.
   directory from `workspaceFolders[0]`, not from the transcript, so resuming a session that
   ran in another repo would attach it to whatever this window has open — and agent-watch
   deliberately shows every repo on the machine. Those are refused with an offer to open the
-  right folder in a new window. One accepted side effect: any column other than
+  right folder in a new window. The guard stays a path test while the this-window filter
+  matches by git repo, so a session in a sibling worktree is shown but refused here: resume
+  attaches by folder, not by repo. One accepted side effect: any column other than
   `ViewColumn.Active` makes the extension set its own preferred location to `panel`, and
   `Active` would open the chat on top of Agent Watch itself, so the preference is allowed
   to move — which is what asking for a tab means anyway.
@@ -695,6 +697,16 @@ wide, and how deep the nesting went.
   anyway — `discover()` already resolves each project's path through `peekProjectPath`, so
   whether a repo belongs to this window is known for all of them at once, before any
   transcript is read.
+- **The this-window filter matches by git repo, with the folder path kept.** A path counts
+  when it is inside an open folder **or** when `git rev-parse --git-common-dir` puts it in the
+  same repo as one. A pure path test hid a worktree checked out *beside* the main checkout
+  (`~/app-feature` next to `~/app`), and hid main-checkout sessions from a window opened on a
+  worktree. The path test is kept rather than replaced, so a nested repo or submodule under
+  the open folder still shows, and a deleted directory or a non-git folder falls back to
+  exactly the old answer. The path test runs first, so a session inside the folder never
+  costs a git process; the rest go through `GitFacts.repoRootFor`, cached for the 5-minute
+  repo-shape TTL. One cost of that TTL: a removed sibling worktree can stay visible, filed
+  under `main`, for up to 5 minutes unless its branch was deleted too.
 - **A scope with nothing in it is hidden, and you are moved off it.** An empty chip is a
   click into a blank canvas. Worktree groups are built from sessions so they are non-empty
   by construction, but a *repo* can empty out under `hideDeletedWork` or the this-window
@@ -1000,7 +1012,8 @@ measure a **2.2% duty cycle**. `GitFacts` keeps that honest: branch and worktree
 expire after 15s, so a deleted branch leaves the UI within 15s, while whether a path is a
 git repo at all is cached for 5 minutes, since it effectively never changes. Measured over
 32s of polling, that is **9 git invocations total** — 5 one-off repo probes, then
-`worktree list` and `branch` twice each.
+`worktree list` and `branch` twice each. The this-window filter's repo lookup sits on the
+same 5-minute TTL and only runs for paths outside the open folder.
 
 ### The store never shows an empty world mid-reload
 

@@ -16,7 +16,7 @@ import type { NodeDetail, RepoSummary, ViewState, WorktreeSummary } from './prot
 import { FirstChildrenWatch } from './firstChildren';
 import { pruneInactive } from './activeOnly';
 import { pruneStale } from './staleness';
-import { isInAnyFolder } from './workspacePaths';
+import { isInWindow, isWithin } from './workspacePaths';
 
 export interface StoreSettings {
   projectsDir: string;
@@ -76,10 +76,11 @@ export class Store {
     const chosen = recent.length > 0 ? recent : projects.slice(0, 1);
 
     this.repos = [];
+    const hiding = this.hidingOtherWindows();
     for (const project of chosen) {
       const resolved = await peekProjectPath(project);
       if (this.settings.hideDeletedWork && !(resolved && (await this.git.isInsideWorkTree(resolved)))) continue;
-      if (this.hidingOtherWindows() && !isInAnyFolder(this.settings.workspaceFolders, resolved)) continue;
+      if (hiding && !(await this.inThisWindow(resolved))) continue;
       this.repos.push({ project, label: labelFor(resolved, project.slug), path: resolved });
     }
 
@@ -97,6 +98,10 @@ export class Store {
 
   private async matchRepo(preferredPath?: string): Promise<string | undefined> {
     if (!preferredPath) return undefined;
+    const own = this.repos
+      .filter((repo) => repo.path && isWithin(preferredPath, repo.path))
+      .sort((left, right) => (right.path?.length ?? 0) - (left.path?.length ?? 0))[0];
+    if (own) return own.project.slug;
     const root = (await repoRootFor(preferredPath)) ?? preferredPath;
     let best: RepoEntry | undefined;
     for (const repo of this.repos) {
@@ -139,9 +144,11 @@ export class Store {
     const { live: kept, removed } = this.settings.hideDeletedWork
       ? partitionSessions(sessions, { knownRoots: roots, branches })
       : { live: sessions, removed: [] };
-    const live = this.hidingOtherWindows()
-      ? kept.filter((entry) => isInAnyFolder(this.settings.workspaceFolders, entry.cwd))
-      : kept;
+    const live: LoadedSession[] = [];
+    const hiding = this.hidingOtherWindows();
+    for (const entry of kept) {
+      if (!hiding || (await this.inThisWindow(entry.cwd))) live.push(entry);
+    }
     const groups = groupByWorktree(live, roots);
     const nodesById = new Map<string, AgentNode>();
     for (const group of groups) {
@@ -216,6 +223,10 @@ export class Store {
 
   private hidingOtherWindows(): boolean {
     return this.onlyThisWindow && this.settings.workspaceFolders.length > 0;
+  }
+
+  private inThisWindow(dir: string | undefined): Promise<boolean> {
+    return isInWindow(this.settings.workspaceFolders, dir, (path) => this.git.repoRootFor(path));
   }
 
   setOnlyThisWindow(value: boolean): void {
