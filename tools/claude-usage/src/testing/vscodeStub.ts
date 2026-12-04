@@ -66,6 +66,7 @@ const DEFAULT_EXTERNAL_COMMANDS = [
   'claude-vscode.editor.open',
   'workbench.action.lockEditorGroup',
   'workbench.view.extension.claude-sessions-sidebar',
+  'claude-vscode.logout',
 ];
 
 export const state = {
@@ -78,6 +79,7 @@ export const state = {
   logLines: [] as string[],
   infoMessages: [] as string[],
   warningMessages: [] as string[],
+  warningAnswer: undefined as string | undefined,
   openedExternal: [] as string[],
   focused: true,
 };
@@ -121,7 +123,7 @@ export const window = {
   },
   showWarningMessage: (message: string) => {
     state.warningMessages.push(message);
-    return Promise.resolve(undefined);
+    return Promise.resolve(state.warningAnswer);
   },
   showErrorMessage: () => Promise.resolve(undefined),
   showInputBox: () => Promise.resolve(undefined),
@@ -198,6 +200,7 @@ export function resetState(): void {
   state.logLines = [];
   state.infoMessages = [];
   state.warningMessages = [];
+  state.warningAnswer = undefined;
   state.openedExternal = [];
   state.focused = true;
 }

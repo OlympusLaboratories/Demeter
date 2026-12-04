@@ -85,6 +85,7 @@ beforeEach(() => {
   cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-usage-ext-'));
   process.env['CLAUDE_USAGE_CACHE_DIR'] = cacheDir;
   process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'test-token';
+  process.env['CLAUDE_CONFIG_DIR'] = cacheDir;
   context = makeContext();
 });
 
@@ -95,6 +96,7 @@ afterEach(() => {
   fs.rmSync(cacheDir, { recursive: true, force: true });
   delete process.env['CLAUDE_USAGE_CACHE_DIR'];
   delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+  delete process.env['CLAUDE_CONFIG_DIR'];
   vi.unstubAllGlobals();
 });
 
@@ -348,6 +350,7 @@ describe('activate', () => {
     await settle();
 
     expect([...stub.state.commands.keys()].sort()).toEqual([
+      'claudeUsage.logoutClaudeCode',
       'claudeUsage.newChat',
       'claudeUsage.pickBarStyle',
       'claudeUsage.refresh',
@@ -497,6 +500,182 @@ describe('activate', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(stub.visibleItems()).toHaveLength(0);
+  });
+});
+
+function creditPayload(weeklyPercent: number) {
+  return {
+    limits: [
+      { kind: 'weekly_all', percent: weeklyPercent, severity: 'normal' },
+      {
+        kind: 'weekly_scoped',
+        percent: 12,
+        severity: 'normal',
+        scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+      },
+    ],
+    spend: { used: { amount_minor: 6506, currency: 'USD', exponent: 2 }, limit: null, percent: 0, enabled: true },
+  };
+}
+
+function routedFetch(usage: unknown, prepaid: { body: unknown; status?: number }) {
+  return vi.fn((url: string) => {
+    if (url.endsWith('/api/oauth/profile')) {
+      return Promise.resolve(jsonResponse({ organization: { uuid: 'org-1' } }));
+    }
+    if (url.includes('/prepaid/credits')) {
+      return Promise.resolve(jsonResponse(prepaid.body, prepaid.status ?? 200));
+    }
+    return Promise.resolve(jsonResponse(usage));
+  });
+}
+
+const balance = {
+  amount: 3494,
+  currency: 'USD',
+  tranches: [{ remaining_amount_minor_units: 3494, granted_amount_minor_units: 10000 }],
+};
+
+function leftToRight(): string[] {
+  return meterItems()
+    .sort((left, right) => right.priority - left.priority)
+    .map((item) => item.text);
+}
+
+describe('the credit bar', () => {
+  it('shows the share of purchased credit used, first, while a plan limit is spent', async () => {
+    const fetchMock = routedFetch(creditPayload(100), { body: balance });
+    vi.stubGlobal('fetch', fetchMock);
+    activate(context as never);
+    await settle();
+
+    const texts = leftToRight();
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toMatch(/^Credit [●○]{6} 65%$/);
+    expect(texts[1]).toMatch(/^Weekly [●○]{6} 100%$/);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toContain(
+      'https://api.anthropic.com/api/oauth/organizations/org-1/prepaid/credits',
+    );
+    const tooltip = (meterItems()[0]!.tooltip as stub.MarkdownString).value;
+    expect(tooltip).toContain('Extra usage credits: **65%** ($34.94 left of $100.00)');
+  });
+
+  it('shows the amount spent with no bar when the balance cannot be read', async () => {
+    vi.stubGlobal('fetch', routedFetch(creditPayload(100), { body: {}, status: 403 }));
+    activate(context as never);
+    await settle();
+
+    expect(leftToRight()[0]).toBe('Credit $65.06 spent');
+    expect(stub.state.logLines.join(' ')).toContain('Credit balance unavailable (HTTP 403)');
+  });
+
+  it('stays out of the status bar while the plan limits have room', async () => {
+    vi.stubGlobal('fetch', routedFetch(creditPayload(53), { body: balance }));
+    activate(context as never);
+    await settle();
+
+    expect(leftToRight()).toHaveLength(1);
+    expect(leftToRight()[0]).toMatch(/^Weekly /);
+    expect((meterItems()[0]!.tooltip as stub.MarkdownString).value).toContain('Extra usage credits: **65%**');
+  });
+
+  it('makes no balance request when extra usage is off', async () => {
+    const fetchMock = routedFetch(payload(), { body: balance });
+    vi.stubGlobal('fetch', fetchMock);
+    activate(context as never);
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the selected model', () => {
+  it('shows the weekly bar of the model Claude Code is set to, after Weekly', async () => {
+    fs.writeFileSync(path.join(cacheDir, 'settings.json'), JSON.stringify({ model: 'fable' }));
+    vi.stubGlobal('fetch', routedFetch(creditPayload(53), { body: balance }));
+    activate(context as never);
+    await settle();
+
+    const texts = leftToRight();
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toMatch(/^Weekly /);
+    expect(texts[1]).toMatch(/^Fable [●○]{6} 12%$/);
+  });
+
+  it('leaves another model out', async () => {
+    fs.writeFileSync(path.join(cacheDir, 'settings.json'), JSON.stringify({ model: 'sonnet' }));
+    vi.stubGlobal('fetch', routedFetch(creditPayload(53), { body: balance }));
+    activate(context as never);
+    await settle();
+
+    expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+  });
+});
+
+describe('bar order', () => {
+  it('keeps Session left of Weekly when Session first appears on a later reading', async () => {
+    const weeklyOnly = { limits: [{ kind: 'weekly_all', percent: 53, severity: 'normal' }] };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(weeklyOnly))
+      .mockResolvedValue(jsonResponse(payload()));
+    vi.stubGlobal('fetch', fetchMock);
+    activate(context as never);
+    await settle();
+    expect(leftToRight()).toHaveLength(1);
+
+    await stub.state.commands.get('claudeUsage.refresh')!();
+
+    const texts = leftToRight();
+    expect(texts[0]).toMatch(/^Session /);
+    expect(texts[1]).toMatch(/^Weekly /);
+  });
+});
+
+describe('logging out of Claude Code', () => {
+  it('runs the Claude Code logout once it is confirmed', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
+    stub.state.warningAnswer = 'Log Out';
+    activate(context as never);
+    await settle();
+
+    await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
+
+    expect(stub.state.warningMessages).toEqual(['Log out of Claude Code?']);
+    expect(stub.state.executedCommands).toEqual(['claude-vscode.logout']);
+  });
+
+  it('does nothing when the confirmation is dismissed', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
+    activate(context as never);
+    await settle();
+
+    await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
+
+    expect(stub.state.executedCommands).toEqual([]);
+  });
+
+  it('warns when Claude Code is not in this window', async () => {
+    stub.state.externalCommands = [];
+    stub.state.warningAnswer = 'Log Out';
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
+    activate(context as never);
+    await settle();
+
+    await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
+
+    expect(stub.state.executedCommands).toEqual([]);
+    expect(stub.state.warningMessages[0]).toContain('Claude Code extension is not available');
+  });
+
+  it('offers the logout from the tooltip', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
+    activate(context as never);
+    await settle();
+
+    expect((meterItems()[0]!.tooltip as stub.MarkdownString).value).toContain(
+      '[Log out](command:claudeUsage.logoutClaudeCode)',
+    );
   });
 });
 

@@ -329,3 +329,17 @@ describe('arriving at a tree with work in it', () => {
     expect(layout.nodes).toHaveLength(1);
   });
 });
+
+describe('the model a node runs on', () => {
+  it('reaches the webview with the node', () => {
+    const root: AgentNode = { ...node('root'), model: 'claude-fable-5-2', effort: 'high' };
+    const positioned = layoutTree(root).nodes[0];
+
+    expect(positioned?.model).toBe('claude-fable-5-2');
+    expect(positioned?.effort).toBe('high');
+  });
+
+  it('is absent for a node that never recorded one', () => {
+    expect(layoutTree(node('root')).nodes[0]?.model).toBeUndefined();
+  });
+});

@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { AuthManager, CredentialMode, ResolvedToken } from './auth';
-import { openChatInLockedGroup, openSessionHistory } from './chat';
+import { logOutOfClaudeCode, openChatInLockedGroup, openSessionHistory } from './chat';
+import { readSelectedModel } from './claudeModel';
+import { CreditsClient, withCredits } from './credits';
 import {
   AgeMode,
   BAR_STYLES,
@@ -10,13 +12,16 @@ import {
   MeterGroup,
   RenderOptions,
   Severity,
+  creditsPaying,
   formatAge,
-  formatPercent,
   formatRemaining,
   formatResetClock,
   freshness,
+  matchesModel,
   meterSeverity,
+  meterSlot,
   meterText,
+  meterValue,
   renderBar,
 } from './format';
 import { Logger } from './log';
@@ -24,7 +29,7 @@ import { backoffFrom, clockInterval, nextInterval, pollDelay, readingOf } from '
 import { CacheRecord, UsageCache } from './cache';
 import { UsageFailure, UsageSnapshot, fetchUsage } from './usage';
 
-const GROUP_ORDER: MeterGroup[] = ['session', 'weekly', 'scoped', 'spend'];
+const GROUP_ORDER: MeterGroup[] = ['spend', 'session', 'weekly', 'scoped'];
 const MIN_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
 const LOCK_STALE_MS = 60_000;
@@ -114,6 +119,8 @@ export class UsageController {
   private clockMs = 0;
   private updatedAt: number | undefined;
   private cacheWatch: { dispose(): void } | undefined;
+  private selectedModel: string | undefined;
+  private readonly credits = new CreditsClient();
 
   constructor(
     private readonly auth: AuthManager,
@@ -221,6 +228,7 @@ export class UsageController {
     }
     this.inFlight = true;
     try {
+      this.selectedModel = await readSelectedModel();
       const cached = await this.cache.read();
       if (cached && this.canReuse(cached, reason)) {
         this.adopt(cached);
@@ -236,17 +244,18 @@ export class UsageController {
         this.lastSource = token.source;
         const result = await fetchUsage(token.accessToken);
         if (result.ok) {
-          this.snapshot = result.snapshot;
+          const snapshot = await this.withBalance(result.snapshot, token);
+          this.snapshot = snapshot;
           this.notice = undefined;
           this.needsSignIn = false;
           this.setRetryUntil(undefined);
-          this.updatedAt = result.snapshot.fetchedAt;
-          const reading = readingOf(result.snapshot.meters);
+          this.updatedAt = snapshot.fetchedAt;
+          const reading = readingOf(snapshot.meters);
           this.unchanged = reading === this.lastReading ? this.unchanged + 1 : 0;
           this.lastReading = reading;
           this.logger.info(
-            `Usage refreshed via ${token.source} (${reason}): ${result.snapshot.meters
-              .map((meter) => `${meter.label} ${formatPercent(meter.percent)}`)
+            `Usage refreshed via ${token.source} (${reason}): ${snapshot.meters
+              .map((meter) => `${meter.label} ${meterValue(meter)}`)
               .join(', ')}`,
           );
         } else {
@@ -267,6 +276,18 @@ export class UsageController {
       this.render();
       this.schedule();
     }
+  }
+
+  private async withBalance(snapshot: UsageSnapshot, token: ResolvedToken): Promise<UsageSnapshot> {
+    if (!snapshot.meters.some((meter) => meter.group === 'spend')) {
+      return snapshot;
+    }
+    const balance = await this.credits.fetch(token.accessToken, token.source === 'claudeCode');
+    if (typeof balance === 'string') {
+      this.logger.info(`Credit balance unavailable (${balance}); showing the amount spent.`);
+      return snapshot;
+    }
+    return withCredits(snapshot, balance);
   }
 
   private canReuse(cached: CacheRecord, reason: string): boolean {
@@ -380,14 +401,21 @@ export class UsageController {
   }
 
   sampleMeterPercent(): number {
-    return this.snapshot?.meters[0]?.percent ?? 35;
+    return this.snapshot?.meters.find((meter) => meter.group !== 'spend')?.percent ?? 35;
   }
 
   private visibleMeters(): Meter[] {
     if (this.snapshot === undefined) {
       return [];
     }
-    return this.snapshot.meters.filter((meter) => this.settings.show.includes(meter.group));
+    const meters = this.snapshot.meters;
+    const paying = creditsPaying(meters, this.selectedModel);
+    return meters.filter(
+      (meter) =>
+        this.settings.show.includes(meter.group) ||
+        matchesModel(meter, this.selectedModel) ||
+        (meter.group === 'spend' && paying),
+    );
   }
 
   private render(): void {
@@ -405,11 +433,16 @@ export class UsageController {
     const meters = this.visibleMeters();
     const seen = new Set<string>();
 
-    meters.forEach((meter, index) => {
+    meters.forEach((meter) => {
       seen.add(meter.id);
+      const priority = this.settings.priority - meterSlot(meter, this.snapshot?.meters ?? meters);
       let item = this.items.get(meter.id);
+      if (item !== undefined && item.priority !== priority) {
+        item.dispose();
+        item = undefined;
+      }
       if (item === undefined) {
-        item = vscode.window.createStatusBarItem(this.settings.alignment, this.settings.priority - index);
+        item = vscode.window.createStatusBarItem(this.settings.alignment, priority);
         item.command = 'claudeUsage.refresh';
         this.items.set(meter.id, item);
       }
@@ -488,7 +521,7 @@ export class UsageController {
     if (this.snapshot) {
       md.appendMarkdown('**Claude usage**\n\n');
       for (const meter of this.snapshot.meters) {
-        md.appendMarkdown(`- ${meter.title}: **${formatPercent(meter.percent)}**`);
+        md.appendMarkdown(`- ${meter.title}: **${meterValue(meter)}**`);
         if (meter.detail) {
           md.appendMarkdown(` (${meter.detail})`);
         }
@@ -519,6 +552,7 @@ export class UsageController {
       md.appendMarkdown(' · [Sign in](command:claudeUsage.signIn)');
     }
     md.appendMarkdown(' · [Log](command:claudeUsage.showDetails)');
+    md.appendMarkdown(' · [Log out](command:claudeUsage.logoutClaudeCode)');
     return md;
   }
 
@@ -610,6 +644,11 @@ export function activate(context: vscode.ExtensionContext): void {
       await auth.signOut();
       await controller.refreshNow();
       void vscode.window.showInformationMessage('Claude Usage forgot its browser login.');
+    }),
+    vscode.commands.registerCommand('claudeUsage.logoutClaudeCode', async () => {
+      if (await logOutOfClaudeCode(logger)) {
+        await controller.refreshNow();
+      }
     }),
     vscode.commands.registerCommand('claudeUsage.showDetails', () => logger.show()),
     vscode.commands.registerCommand('claudeUsage.pickBarStyle', () => pickBarStyle(controller)),

@@ -55,6 +55,13 @@ A node's second line always reports its own **event count**, since the expand ba
 reports how many children it has; only a node with no events of its own (a workflow or a
 phase band) shows a child count instead.
 
+A node's third line is a pill naming **the model it runs on and its reasoning effort** —
+`Fable 5.2 · high`. Both come from the newest assistant turn in that agent's own transcript,
+so a subagent shows the model it was really given, not the one its parent runs. The effort
+half is left out where the transcript does not record one (Haiku 4.5 agents, and sessions
+older than Claude Code 2.1.276), and the pill is absent on a node with no transcript of its
+own — a workflow or a phase band — and on an agent that has not answered yet.
+
 **Status comes from each node's own transcript**, not from its parent. `●` green means the
 transcript was written within the last `liveWindowSeconds` — it is working right now. `◐`
 blue means launched and not yet returned but currently quiet — and an agent blocked on a
@@ -145,8 +152,8 @@ wheel zoom off and use the `+`/`−` buttons. The view refits itself whenever th
 shape changes, so switching from a large run to a single session does not leave you panning
 around an apparently blank canvas.
 
-**Every session node carries an `↗` button** in its bottom-right corner that opens that
-chat. If the session's tab is still open it is revealed rather than duplicated; if not, it
+**Every session node carries an `↗` button** at the right end of its second line that opens
+that chat. If the session's tab is still open it is revealed rather than duplicated; if not, it
 resumes from its transcript. A session that ran outside this window's workspace is refused
 rather than resumed — Claude Code would attach it to the folder this window has open, not
 the one it actually ran in — with an offer to open the right folder in a new window
@@ -170,6 +177,13 @@ chips' pills. Wrapping stays inside its own block, so the caption on the left al
 which kind you are looking at. The repo for the current
 workspace is preselected, but every repo on the machine is reachable — sessions that ran
 elsewhere are visible without reopening VS Code. Click any node for its full event stream.
+
+**Branch chips are sorted by name**, so a branch keeps its place while other branches come
+and go; the panel still opens on the branch that was touched last. **Clicking a branch chip
+also moves you to that branch's chat tab**: the session still working there, or the newest
+one when none is. It is the same reveal-or-resume the `↗` button does, with one difference —
+a branch whose session ran outside this window only switches the graph, with no warning,
+because the click was a request to look and not a request to resume.
 
 **Work you have cleaned up stays hidden.** Deleting a branch or removing a worktree is the
 clearest signal there is that you are done with it, but its transcripts live on for
@@ -206,7 +220,7 @@ week's work: 2,689 of 3,414 retained sessions on one machine are over a day old.
 it is yesterday, and `recentDays` is still there for when you want the week back.
 
 Depth runs left to right and siblings stack vertically, because swarms are wide and
-shallow: a real 96-agent run lays out 722px wide by 5936px tall, so breadth scrolls
+shallow: a real 96-agent run lays out 722px wide by 7664px tall, so breadth scrolls
 instead of overflowing.
 
 ## Settings

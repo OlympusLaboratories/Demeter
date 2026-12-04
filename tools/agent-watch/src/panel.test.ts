@@ -7,6 +7,7 @@ import { AgentWatchPanel } from './panel';
 import { Store } from './store';
 import {
   Uri as StubUri,
+  commandFailures,
   createdPanels,
   executedCommands,
   externalCommands,
@@ -331,6 +332,66 @@ describe('opening the source chat', () => {
 
     expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
     expect(stubWindow.warnings[0]).toContain(OPEN);
+  });
+});
+
+describe('clicking a branch', () => {
+  const OPEN = 'claude-vscode.editor.open';
+
+  async function clickFirstBranch(projects: string): Promise<void> {
+    const panel = AgentWatchPanel.show(context(), store(projects));
+    await panel.refresh();
+    const stub = createdPanels[0]!;
+    const state = states(stub).find((m) => m.type === 'state' && m.state.worktrees.length > 0);
+    const key = state?.type === 'state' ? state.state.worktrees[0]?.key : undefined;
+    expect(key).toBeDefined();
+    stub.webview.onDidReceiveMessage.fire({ type: 'selectWorktree', key: key! });
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  it('moves to the tab of the session on that branch', async () => {
+    const projects = await fixtureProjects();
+    externalCommands.push(OPEN);
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
+
+    await clickFirstBranch(projects);
+
+    const call = executedCommands.find((entry) => entry.command === OPEN);
+    expect(call?.args[0]).toBe(SESSION_ID);
+    expect(call?.args[1]).toBeUndefined();
+  });
+
+  it('only changes the graph, with no warning, for a session outside this window', async () => {
+    const projects = await fixtureProjects();
+    externalCommands.push(OPEN);
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/somewhere-else') }];
+
+    await clickFirstBranch(projects);
+
+    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
+    expect(stubWindow.warnings).toHaveLength(0);
+  });
+
+  it('survives Claude Code refusing to open the session', async () => {
+    const projects = await fixtureProjects();
+    externalCommands.push(OPEN);
+    commandFailures.set(OPEN, 'no such session');
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
+
+    await clickFirstBranch(projects);
+
+    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(true);
+    expect(stubWindow.warnings).toHaveLength(0);
+  });
+
+  it('only changes the graph, with no warning, when Claude Code is absent', async () => {
+    const projects = await fixtureProjects();
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
+
+    await clickFirstBranch(projects);
+
+    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
+    expect(stubWindow.warnings).toHaveLength(0);
   });
 });
 

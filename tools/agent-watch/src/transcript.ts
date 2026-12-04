@@ -21,7 +21,8 @@ export interface TranscriptLine {
   isMeta?: boolean;
   aiTitle?: string;
   customTitle?: string;
-  message?: { role?: string; content?: ContentBlock[] | string };
+  effort?: string;
+  message?: { role?: string; model?: string; content?: ContentBlock[] | string };
 }
 
 export type SpeakerRole = 'user' | 'assistant' | 'meta';
@@ -75,6 +76,25 @@ export function latestCwd(lines: TranscriptLine[]): string | undefined {
 
 export function latestBranch(lines: TranscriptLine[]): string | undefined {
   return lastDefined(lines, (line) => line.gitBranch);
+}
+
+export interface Runtime {
+  model?: string;
+  effort?: string;
+}
+
+const SYNTHETIC_MODEL = '<synthetic>';
+
+export function latestRuntime(lines: TranscriptLine[]): Runtime {
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    if (!line || line.type !== 'assistant') continue;
+    const model = line.message?.model;
+    if (typeof model !== 'string' || model.length === 0 || model === SYNTHETIC_MODEL) continue;
+    const effort = typeof line.effort === 'string' && line.effort.length > 0 ? line.effort : undefined;
+    return { model, effort };
+  }
+  return {};
 }
 
 export function sessionTitle(lines: TranscriptLine[]): string | undefined {

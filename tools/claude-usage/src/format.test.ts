@@ -7,8 +7,12 @@ import {
   formatAge,
   formatPercent,
   formatRemaining,
+  creditsPaying,
   freshness,
+  matchesModel,
+  meterSlot,
   meterText,
+  orderMeters,
   renderBar,
   worstSeverity,
 } from './format';
@@ -130,6 +134,85 @@ describe('meterText', () => {
 
   it('drops the bar at zero width', () => {
     expect(meterText(meter, { ...options, barWidth: 0, showReset: false }, 0)).toBe('Session 15%');
+  });
+});
+
+describe('a meter that carries an amount', () => {
+  const spent: Meter = {
+    ...meter,
+    id: 'spend',
+    group: 'spend',
+    label: 'Credit',
+    shortLabel: '$',
+    percent: 0,
+    valueText: '$11.60 spent',
+  };
+
+  it('renders the amount with no bar and no percentage', () => {
+    expect(meterText(spent, options, 0)).toBe('Credit $11.60 spent');
+    expect(meterText(spent, { ...options, labelStyle: 'short' }, 0)).toBe('$ $11.60 spent');
+  });
+});
+
+describe('orderMeters', () => {
+  const of = (id: string, group: Meter['group']): Meter => ({ ...meter, id, group, label: id });
+
+  it('puts credit first, then session, weekly and the per-model windows', () => {
+    const ordered = orderMeters([
+      of('scoped:Opus', 'scoped'),
+      of('weekly', 'weekly'),
+      of('spend', 'spend'),
+      of('session', 'session'),
+    ]);
+    expect(ordered.map((entry) => entry.id)).toEqual(['spend', 'session', 'weekly', 'scoped:Opus']);
+  });
+
+  it('gives every bar a slot that does not depend on which others are present', () => {
+    const all = [
+      of('spend', 'spend'),
+      of('session', 'session'),
+      of('weekly', 'weekly'),
+      of('scoped:Opus', 'scoped'),
+      of('scoped:Fable', 'scoped'),
+    ];
+    expect(all.map((entry) => meterSlot(entry, all))).toEqual([0, 1, 2, 3, 4]);
+    expect(meterSlot(all[2]!, [all[2]!])).toBe(2);
+  });
+});
+
+describe('matchesModel', () => {
+  const fable: Meter = { ...meter, id: 'scoped:Fable', group: 'scoped', label: 'Fable' };
+
+  it('matches an alias and a full model id', () => {
+    expect(matchesModel(fable, 'fable')).toBe(true);
+    expect(matchesModel(fable, 'claude-fable-5[1m]')).toBe(true);
+  });
+
+  it('matches nothing else', () => {
+    expect(matchesModel(fable, 'sonnet')).toBe(false);
+    expect(matchesModel(fable, undefined)).toBe(false);
+    expect(matchesModel({ ...meter, label: 'Fable' }, 'fable')).toBe(false);
+  });
+});
+
+describe('creditsPaying', () => {
+  const weekly = (percent: number): Meter => ({ ...meter, id: 'weekly', group: 'weekly', percent });
+  const fable = (percent: number): Meter => ({
+    ...meter,
+    id: 'scoped:Fable',
+    group: 'scoped',
+    label: 'Fable',
+    percent,
+  });
+
+  it('is true once a plan limit is spent', () => {
+    expect(creditsPaying([weekly(100)], undefined)).toBe(true);
+    expect(creditsPaying([weekly(99)], undefined)).toBe(false);
+  });
+
+  it('counts a per-model limit only for the selected model', () => {
+    expect(creditsPaying([weekly(40), fable(100)], 'fable')).toBe(true);
+    expect(creditsPaying([weekly(40), fable(100)], 'sonnet')).toBe(false);
   });
 });
 

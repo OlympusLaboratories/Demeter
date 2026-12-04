@@ -2,7 +2,7 @@ import { hierarchy, tree } from 'd3-hierarchy';
 import type { AgentNode, NodeKind, NodeStatus } from './model';
 
 export const NODE_WIDTH = 190;
-export const NODE_HEIGHT = 46;
+export const NODE_HEIGHT = 64;
 export const ROW_GAP = 16;
 const COLUMN_GAP = 76;
 
@@ -26,6 +26,8 @@ export interface PositionedNode {
   totalChildren: number;
   activity?: NodeStatus;
   waiting?: string;
+  model?: string;
+  effort?: string;
 }
 
 export interface PositionedEdge {
@@ -115,6 +117,8 @@ export function layoutTree(root: AgentNode, options: LayoutOptions = {}): GraphL
       totalChildren: flag?.node.children.length ?? node.data.children.length,
       activity: node.data.activity,
       waiting: node.data.waiting,
+      model: node.data.model,
+      effort: node.data.effort,
       hiddenChildren: flag?.hidden ?? 0,
       expanded: flag?.expanded ?? true,
       x: (node.y ?? 0) - minColumn,

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   GitFacts,
   type GitProbe,
+  defaultGroup,
   groupByWorktree,
   labelForWorktree,
   partitionSessions,
+  preferredSession,
   removalReasonFor,
   worktreeRootFor,
 } from './repos';
@@ -127,6 +129,59 @@ describe('groupByWorktree', () => {
   it('groups a session by its latest cwd, not the project directory it is filed under', () => {
     const groups = groupByWorktree([session('s1', '/repo/.claude/worktrees/dylan/PLAT-3138')], []);
     expect(groups[0]?.key).toBe('/repo/.claude/worktrees/dylan/PLAT-3138');
+  });
+});
+
+describe('branch order', () => {
+  const roots = ['/repo/.claude/worktrees/dylan/b', '/repo/.claude/worktrees/dylan/a', '/repo/.claude/worktrees/dylan/c'];
+  const sessions = [
+    session('newest', '/repo/.claude/worktrees/dylan/b', 'done', 300, 'dylan/PLAT-10'),
+    session('middle', '/repo/.claude/worktrees/dylan/a', 'done', 200, 'dylan/plat-9'),
+    session('oldest', '/repo/.claude/worktrees/dylan/c', 'done', 100, 'dylan/Alpha'),
+  ];
+
+  it('sorts the branches by name, not by which was touched last', () => {
+    const labels = groupByWorktree(sessions, roots).map((group) => group.label);
+    expect(labels).toEqual(['dylan/Alpha', 'dylan/plat-9', 'dylan/PLAT-10']);
+  });
+
+  it('keeps the unrooted group first', () => {
+    const groups = groupByWorktree([...sessions, session('loose', '/elsewhere', 'done', 1)], roots);
+    expect(groups[0]?.key).toBe('main');
+  });
+
+  it('still opens on the branch touched last', () => {
+    expect(defaultGroup(groupByWorktree(sessions, roots))?.label).toBe('dylan/PLAT-10');
+    expect(defaultGroup([])).toBeUndefined();
+  });
+
+  it('opens on the unrooted group when there is one', () => {
+    const groups = groupByWorktree([...sessions, session('loose', '/elsewhere', 'done', 1)], roots);
+    expect(defaultGroup(groups)?.key).toBe('main');
+  });
+});
+
+describe('preferredSession', () => {
+  it('picks a working session over a newer finished one', () => {
+    const [group] = groupByWorktree(
+      [
+        session('finished', '/repo/.claude/worktrees/dylan/a', 'done', 300),
+        session('working', '/repo/.claude/worktrees/dylan/a', 'running', 100),
+      ],
+      [],
+    );
+    expect(preferredSession(group!)?.sessionId).toBe('working');
+  });
+
+  it('picks the newest session when none is working', () => {
+    const [group] = groupByWorktree(
+      [
+        session('older', '/repo/.claude/worktrees/dylan/a', 'done', 100),
+        session('newer', '/repo/.claude/worktrees/dylan/a', 'done', 300),
+      ],
+      [],
+    );
+    expect(preferredSession(group!)?.sessionId).toBe('newer');
   });
 });
 
