@@ -1,8 +1,12 @@
+import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store, type StoreSettings } from './store';
+
+const run = promisify(execFile);
 
 const SESSION_ID = 'aaaaaaaa-1111-2222-3333-444444444444';
 
@@ -40,6 +44,27 @@ function settings(projects: string): StoreSettings {
     hideIdleHours: 0,
     workspaceFolders: ['/tmp/repo'],
   };
+}
+
+async function gitWorktreePair(): Promise<{ projects: string; main: string; sibling: string }> {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agent-watch-git-')));
+  temps.push(root);
+  const main = path.join(root, 'app');
+  const sibling = path.join(root, 'app-feature');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  await fs.mkdir(main);
+  await run('git', ['init', '-q'], { cwd: main, env });
+  await run('git', ['worktree', 'add', '-q', '--orphan', '-b', 'feature', sibling], { cwd: main, env });
+  return { projects: path.join(root, 'projects'), main, sibling };
+}
+
+async function sessionIn(projects: string, cwd: string, slug = '-app'): Promise<void> {
+  const dir = path.join(projects, slug);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(
+    path.join(dir, `${slug}-session.jsonl`),
+    `${JSON.stringify({ type: 'user', cwd, message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+  );
 }
 
 async function stale(...files: string[]): Promise<void> {
@@ -363,6 +388,43 @@ describe('Store', () => {
     expect(widened.onlyThisWindow).toBe(false);
     expect(widened.repos.map((entry) => entry.slug).sort()).toEqual(['-tmp-elsewhere', '-tmp-repo']);
     expect(widened.selectedRepo).toBe('-tmp-repo');
+  });
+
+  it('shows a session from a sibling worktree of the repo this window has open', async () => {
+    const { projects, main, sibling } = await gitWorktreePair();
+    await sessionIn(projects, sibling);
+    const store = new Store({ ...settings(projects), workspaceFolders: [main] });
+    await store.discover(main);
+    await store.loadSelected();
+    const view = store.view(false);
+
+    expect(view.repos.map((entry) => entry.slug)).toEqual(['-app']);
+    expect(view.graph.nodes.length).toBeGreaterThan(0);
+  });
+
+  it('shows main-checkout sessions when the window has a worktree open', async () => {
+    const { projects, main, sibling } = await gitWorktreePair();
+    await sessionIn(projects, main);
+    const store = new Store({ ...settings(projects), workspaceFolders: [sibling] });
+    await store.discover(sibling);
+    await store.loadSelected();
+    const view = store.view(false);
+
+    expect(view.repos.map((entry) => entry.slug)).toEqual(['-app']);
+    expect(view.graph.nodes.length).toBeGreaterThan(0);
+  });
+
+  it('selects the window worktree own project over the main checkout it shares a repo with', async () => {
+    const { projects, main, sibling } = await gitWorktreePair();
+    await sessionIn(projects, main, '-app');
+    await sessionIn(projects, sibling, '-app-feature');
+    const store = new Store({ ...settings(projects), workspaceFolders: [sibling] });
+    await store.discover(sibling);
+    await store.loadSelected();
+    const view = store.view(false);
+
+    expect(view.selectedRepo).toBe('-app-feature');
+    expect(view.repos.map((entry) => entry.slug)).toContain('-app');
   });
 
   it('leaves everything alone when the window has no folder open', async () => {
