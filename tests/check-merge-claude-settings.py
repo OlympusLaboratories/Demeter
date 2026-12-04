@@ -17,17 +17,27 @@ SCRIPT = os.path.join(REPO, "lib", "merge-claude-settings.py")
 RULES = """lib/merge-claude-settings.py merges Demeter's model keys into a
 settings.json another repository owns, which is the Pi's, owned by Gaia.
 
-It owns exactly model, advisorModel and env.CLAUDE_CODE_SUBAGENT_MODEL:
+It owns exactly model, advisorModel, env.CLAUDE_CODE_SUBAGENT_MODEL,
+env.CLAUDE_CODE_SUBAGENT_EFFORT, and modelSettings.<model>.effortLevel for
+claude-opus-5-5, claude-sonnet-5-5, claude-fable-5-2 and claude-haiku-5-5:
 
   a merge                  sets the owned keys and keeps every other key,
                            including other env entries
   a second run             prints unchanged and leaves the bytes alone
   a missing destination    is created with only the owned keys
   a key the source drops   is removed from the destination
+  modelSettings            sets effortLevel per owned model, and keeps every
+                           other field and every other model; a model outside
+                           the four is never copied from the source
+  an owned model the       loses only its effortLevel in the destination, and
+  source drops             an entry left empty is removed; so does every owned
+                           model when the source has no modelSettings
   the file mode            survives the rewrite
   invalid JSON             is refused with exit 1 and left untouched
   an env that is no object is refused with exit 1, in the source or the
                            destination, and the destination is left untouched
+  a modelSettings that is  is refused with exit 1 and left untouched
+  no object of objects
   non-ASCII text           is written as itself, not as escapes
   a concurrent writer      changing the file mid-merge makes the merge refuse,
                            keep that writer's bytes and leave no temp file
@@ -36,19 +46,22 @@ It owns exactly model, advisorModel and env.CLAUDE_CODE_SUBAGENT_MODEL:
 
 And the installer's source resolves: every profile that ships no
 settings.json and reaches skills/ through a symlink, which is the shape the
-installer merges into, leads to a profile whose settings.json carries all
-three owned keys. Finding no such profile is an error, so the check cannot
-pass vacuously."""
+installer merges into, leads to a profile whose settings.json carries every
+owned key, with at least one modelSettings effortLevel. Finding no such
+profile is an error, so the check cannot pass vacuously."""
 
 GAIA = {
     "permissions": {"defaultMode": "bypassPermissions"},
     "env": {"KEEP_ME": "1"},
+    "modelSettings": {"claude-opus-5-5": {"effortLevel": "low", "other": 1}, "gaia-model": {"effortLevel": "max"}},
     "hooks": {"PreToolUse": [{"matcher": "Artifact", "hooks": [{"type": "command", "command": "x"}]}]},
 }
 SOURCE = {
     "model": "sonnet",
     "advisorModel": "opus",
-    "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "NOT_OWNED": "x"},
+    "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "high", "NOT_OWNED": "x"},
+    "modelSettings": {"claude-opus-5-5": {"effortLevel": "high", "unowned": 2}, "claude-sonnet-5-5": {"effortLevel": "high"},
+                      "unlisted-model": {"effortLevel": "low"}},
     "theme": "dark",
 }
 
@@ -95,7 +108,13 @@ def main():
         check(failures, "merge exits 0", code == 0, out)
         check(failures, "owned keys set",
               merged.get("model") == "sonnet" and merged.get("advisorModel") == "opus"
-              and merged["env"].get("CLAUDE_CODE_SUBAGENT_MODEL") == "opus", json.dumps(merged))
+              and merged["env"].get("CLAUDE_CODE_SUBAGENT_MODEL") == "opus"
+              and merged["env"].get("CLAUDE_CODE_SUBAGENT_EFFORT") == "high", json.dumps(merged))
+        check(failures, "modelSettings effortLevel set, other fields and models kept",
+              merged["modelSettings"] == {
+                  "claude-opus-5-5": {"effortLevel": "high", "other": 1},
+                  "gaia-model": {"effortLevel": "max"},
+                  "claude-sonnet-5-5": {"effortLevel": "high"}}, json.dumps(merged))
         check(failures, "foreign keys kept",
               merged["permissions"] == GAIA["permissions"] and merged["hooks"] == GAIA["hooks"]
               and merged["env"].get("KEEP_ME") == "1", json.dumps(merged))
@@ -113,7 +132,9 @@ def main():
         check(failures, "missing destination created",
               code == 0 and json.loads(read(fresh)) == {
                   "model": "sonnet", "advisorModel": "opus",
-                  "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}}, out)
+                  "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", "CLAUDE_CODE_SUBAGENT_EFFORT": "high"},
+                  "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"},
+                                    "claude-sonnet-5-5": {"effortLevel": "high"}}}, out)
 
         bare = os.path.join(tmp, "bare.json")
         write(bare, {"cleanupPeriodDays": 1})
@@ -122,6 +143,18 @@ def main():
         check(failures, "dropped keys removed",
               code == 0 and "model" not in dropped and "advisorModel" not in dropped
               and dropped["env"] == {"KEEP_ME": "1"}, json.dumps(dropped))
+        check(failures, "no source modelSettings drops every owned effortLevel",
+              dropped["modelSettings"] == {
+                  "claude-opus-5-5": {"other": 1}, "gaia-model": {"effortLevel": "max"}}, json.dumps(dropped))
+
+        run(source, dest)
+        partial = os.path.join(tmp, "partial.json")
+        write(partial, {"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}})
+        code, out = run(partial, dest)
+        check(failures, "a model the source drops loses only its effortLevel",
+              code == 0 and json.loads(read(dest))["modelSettings"] == {
+                  "claude-opus-5-5": {"effortLevel": "high", "other": 1},
+                  "gaia-model": {"effortLevel": "max"}}, read(dest))
 
         lone = os.path.join(tmp, "lone.json")
         write(lone, {"model": "opus", "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "opus"}})
@@ -142,6 +175,12 @@ def main():
         code, out = run(odd_env, dest)
         check(failures, "source env that is no object refused",
               code == 1 and read(dest) == before, out)
+
+        odd_models = os.path.join(tmp, "odd_models.json")
+        write(odd_models, '{"modelSettings": {"m": "x"}}')
+        code, out = run(source, odd_models)
+        check(failures, "modelSettings that is no object of objects refused",
+              code == 1 and read(odd_models) == '{"modelSettings": {"m": "x"}}', out)
 
         wide = os.path.join(tmp, "wide.json")
         write(wide, {"name": "café ✓"})
@@ -189,7 +228,9 @@ def main():
             check(failures, "%s: installer source readable" % name, False, "%s: %s" % (resolved, exc))
         check(failures, "%s: installer source carries all owned keys" % name,
               "model" in home and "advisorModel" in home
-              and "CLAUDE_CODE_SUBAGENT_MODEL" in (home.get("env") or {}), resolved)
+              and "CLAUDE_CODE_SUBAGENT_MODEL" in (home.get("env") or {})
+              and "CLAUDE_CODE_SUBAGENT_EFFORT" in (home.get("env") or {})
+              and any("effortLevel" in v for v in (home.get("modelSettings") or {}).values()), resolved)
 
     if failures:
         print("FAILED: %d check(s)" % len(failures))

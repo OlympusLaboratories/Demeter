@@ -22,7 +22,23 @@ export interface TranscriptLine {
   aiTitle?: string;
   customTitle?: string;
   effort?: string;
-  message?: { role?: string; model?: string; content?: ContentBlock[] | string };
+  advisorModel?: string;
+  message?: {
+    id?: string;
+    role?: string;
+    model?: string;
+    content?: ContentBlock[] | string;
+    usage?: { iterations?: UsageIteration[] };
+  };
+}
+
+export interface UsageIteration {
+  type?: string;
+  model?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }
 
 export type SpeakerRole = 'user' | 'assistant' | 'meta';

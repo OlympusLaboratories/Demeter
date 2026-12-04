@@ -6,7 +6,9 @@ import sys
 import tempfile
 
 OWNED_TOP = ("model", "advisorModel")
-OWNED_ENV = ("CLAUDE_CODE_SUBAGENT_MODEL",)
+OWNED_ENV = ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_EFFORT")
+OWNED_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5")
+OWNED_MODEL_SETTING = "effortLevel"
 
 
 def read_json(path):
@@ -16,6 +18,9 @@ def read_json(path):
         raise ValueError("%s is not a JSON object" % path)
     if not isinstance(loaded.get("env", {}), dict):
         raise ValueError("%s has an env that is not a JSON object" % path)
+    model_settings = loaded.get("modelSettings", {})
+    if not isinstance(model_settings, dict) or not all(isinstance(v, dict) for v in model_settings.values()):
+        raise ValueError("%s has a modelSettings that is not an object of objects" % path)
     return loaded
 
 
@@ -37,6 +42,23 @@ def merged(source, dest):
         result["env"] = env
     else:
         result.pop("env", None)
+    model_settings = result.get("modelSettings") or {}
+    source_models = source.get("modelSettings") or {}
+    for model in OWNED_MODELS:
+        entry = source_models.get(model) or {}
+        settings = dict(model_settings.get(model) or {})
+        if OWNED_MODEL_SETTING in entry:
+            settings[OWNED_MODEL_SETTING] = entry[OWNED_MODEL_SETTING]
+        else:
+            settings.pop(OWNED_MODEL_SETTING, None)
+        if settings:
+            model_settings[model] = settings
+        else:
+            model_settings.pop(model, None)
+    if model_settings:
+        result["modelSettings"] = model_settings
+    else:
+        result.pop("modelSettings", None)
     return result
 
 
@@ -107,6 +129,8 @@ def main(argv):
         return 1
     owned = [k for k in OWNED_TOP if k in result]
     owned += ["env.%s" % k for k in OWNED_ENV if k in (result.get("env") or {})]
+    owned += ["modelSettings.%s.%s" % (m, OWNED_MODEL_SETTING) for m in OWNED_MODELS
+              if OWNED_MODEL_SETTING in (result.get("modelSettings") or {}).get(m, {})]
     print("set: %s" % (", ".join(owned) or "nothing (owned keys removed)"))
     return 0
 

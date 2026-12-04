@@ -128,6 +128,14 @@ Two things a spawned agent does not inherit, so put them in its prompt:
 Ask first only when the work is destructive, touches external state, or when the number of
 agents is itself the question.
 
+**Pass `model` on every ad-hoc spawn:** `haiku` for a lookup, `sonnet` for search, reading
+and mechanical edits, `opus` for judgement and implementation. Omit `effort`: `high` is
+already the default.
+
+**After each advisor call, restate its advice** in 2-4 lines, in a text message that begins
+exactly with `Advisor said:`. The advisor's reply reaches the client encrypted, so the user
+cannot read it, and `tools/agent-watch/` displays that line.
+
 ## Never invoke a directory-scoped copy of a skill this repo ships
 
 The harness registers a directory-scoped variant for every `.claude/skills/` tree it finds

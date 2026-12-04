@@ -550,7 +550,7 @@ ${CONTEXT}
 Before writing a word, decide the THROUGH-LINE: one sentence naming what this MR is about, the spine every part of the description serves. Your persona shapes it — the senior's spine is the risk, the skimmer's is the headline, the novice's is the concept you have to hold to follow the diff, the hawk's is the one thing that could only be said about this change.
 
 Return the complete description as markdown in \`description\` (no code fence around it), your one-sentence spine in \`throughLine\`, and two sentences in \`rationale\` on what your persona forced that a neutral writer would have missed.`,
-    { label: `draft:${p.key}`, phase: 'Draft', schema: DESC_SCHEMA }
+    { label: `draft:${p.key}`, phase: 'Draft', schema: DESC_SCHEMA, model: 'sonnet' }
   ).then((d) => (d ? { persona: p.key, ...d } : null))
 ))).filter(Boolean)
 
@@ -577,7 +577,7 @@ ${writeRule}
 ${draftBlock}
 
 ${CONTEXT}`,
-    { label: `cross:${p.key}`, phase: 'Cross-examine', schema: CRITIQUE_SCHEMA }
+    { label: `cross:${p.key}`, phase: 'Cross-examine', schema: CRITIQUE_SCHEMA, model: 'sonnet' }
   ).then((c) => (c ? { persona: p.key, ...c } : null))
 ))).filter(Boolean)
 
@@ -612,7 +612,7 @@ ${critiqueBlock || '(none — this is a single-draft run, so nothing has attacke
 ${CONTEXT}
 
 Return the merged description in \`description\`, a two-sentence \`rationale\`, and any tension you could not resolve in \`unresolved\`.`,
-  { label: 'editor:synthesize', phase: 'Synthesize', schema: DESC_SCHEMA }
+  { label: 'editor:synthesize', phase: 'Synthesize', schema: DESC_SCHEMA, model: 'opus' }
 )
 
 if (!current || !current.description) {
@@ -661,7 +661,7 @@ ${measure(current.description).overflows.length ? measure(current.description).o
 ${CONTEXT}
 
 Set \`verdict\` to "accept" if nothing in your veto list is triggered — accepting a text you merely would have written differently is the correct outcome. Otherwise "revise", with each blocking objection carrying an exact \`quote\`, a one-sentence \`problem\`, and a minimal \`fix\`. Use \`note\` for non-blocking preferences; they will be ignored, which is the point.`,
-      { label: `judge:r${round}:${p.key}`, phase: 'Debate', schema: JUDGE_SCHEMA }
+      { label: `judge:r${round}:${p.key}`, phase: 'Debate', schema: JUDGE_SCHEMA, model: 'sonnet' }
     ).then((v) => (v ? { persona: p.key, ...v } : null))
   ))).filter(Boolean)
 
@@ -718,7 +718,7 @@ ${current.description}
 ${CONTEXT}
 
 Rewrite minimally — do not restructure text nobody objected to, and do not "improve" while you are in there; churn loses the parts the cross-examination said to keep. Structure and reading order are NOT your job: a composing editor owns those in a later phase, so a flow objection is satisfied by fixing the content it names, not by reorganising. Carry \`throughLine\` forward unchanged unless an objection is specifically about the spine — if one is, say so in \`rationale\`. If two objections are genuinely irreconcilable, apply the tie-break rules and record the losing one in \`unresolved\` with one line on why it lost.`,
-    { label: `editor:r${round}`, phase: 'Debate', schema: DESC_SCHEMA }
+    { label: `editor:r${round}`, phase: 'Debate', schema: DESC_SCHEMA, model: 'opus' }
   )
 
   if (revised && revised.description) {
@@ -779,7 +779,7 @@ TEXT TO COMPOSE:
 ${current.description}
 
 ${CONTEXT}`,
-    { label: `compose:${composePasses}`, phase: 'Compose', schema: DESC_SCHEMA }
+    { label: `compose:${composePasses}`, phase: 'Compose', schema: DESC_SCHEMA, model: 'opus' }
   )
 
   if (!composed || !composed.description) {
@@ -820,7 +820,7 @@ AFTER COMPOSING (this is what ships — verify its claims):
 ${current.description}
 
 ${CONTEXT}`,
-  { label: 'fact-check', phase: 'Fact-check', schema: FACT_SCHEMA }
+  { label: 'fact-check', phase: 'Fact-check', schema: FACT_SCHEMA, model: 'opus' }
 )
 
 // A dead fact-checker must never present as a clean bill of health — that turns
@@ -854,7 +854,7 @@ CURRENT TEXT:
 ${current.description}
 
 ${CONTEXT}`,
-    { label: 'editor:fact-fix', phase: 'Fact-check', schema: DESC_SCHEMA }
+    { label: 'editor:fact-fix', phase: 'Fact-check', schema: DESC_SCHEMA, model: 'sonnet' }
   )
   if (corrected && corrected.description) {
     current = { ...current, description: corrected.description }

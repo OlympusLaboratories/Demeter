@@ -80,7 +80,7 @@ Assign each subtask a **short handle** for use in the chart — the numeric suff
 
 Ticket text tells you what someone *intended*. The code tells you what will actually collide. Skip this step only under `--shallow`.
 
-**Fan out.** Dispatch one `Explore` subagent per subtask (or per tight cluster of subtasks when there are more than ~12), in parallel batches — send multiple `Agent` calls in a single message so they run concurrently. Under `--no-fanout`, do the same investigation inline instead.
+**Fan out.** Dispatch one `Explore` subagent per subtask (or per tight cluster of subtasks when there are more than ~12), in parallel batches with `model: "sonnet"` — send multiple `Agent` calls in a single message so they run concurrently. Under `--no-fanout`, do the same investigation inline instead.
 
 Give each subagent this brief:
 

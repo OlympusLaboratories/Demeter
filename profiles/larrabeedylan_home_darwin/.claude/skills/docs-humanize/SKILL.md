@@ -464,7 +464,7 @@ ${writeRule}
 ${SOURCE_BLOCK}
 
 ${PURPOSE_BLOCK}`,
-    { label: 'inventory:ledger', phase: 'Inventory', schema: LEDGER_SCHEMA }
+    { label: 'inventory:ledger', phase: 'Inventory', schema: LEDGER_SCHEMA, model: 'opus' }
   ),
   () => agent(
     `You are diagnosing a document before it is rewritten. Do not rewrite anything.
@@ -482,7 +482,7 @@ ${writeRule}
 ${SOURCE_BLOCK}
 
 ${PURPOSE_BLOCK}`,
-    { label: 'inventory:diagnose', phase: 'Inventory', schema: AUDIT_SCHEMA }
+    { label: 'inventory:diagnose', phase: 'Inventory', schema: AUDIT_SCHEMA, model: 'sonnet' }
   ),
 ])
 
@@ -813,7 +813,7 @@ ${HOUSE}
 ${writeRule}
 
 ${COMMON}`,
-    { label: `shape:${p.key}`, phase: 'Shape', schema: SHAPE_SCHEMA }
+    { label: `shape:${p.key}`, phase: 'Shape', schema: SHAPE_SCHEMA, model: 'sonnet' }
   ).then((s) => (s ? { persona: p.key, ...s } : null))
 ))).filter(Boolean)
 
@@ -848,7 +848,7 @@ ${proposalBlock}
 ${COMMON}
 
 Return the settled \`preset\`, \`spine\`, \`outline\` and \`cut\`, with a two-sentence \`rationale\` naming what you chose against and why.`,
-  { label: 'editor:shape', phase: 'Shape', schema: SHAPE_SCHEMA }
+  { label: 'editor:shape', phase: 'Shape', schema: SHAPE_SCHEMA, model: 'opus' }
 )
 
 const settled = shape && shape.outline && shape.outline.length ? shape : proposals[0]
@@ -891,7 +891,7 @@ ${writeRule}
 ${COMMON}
 
 Return the finished document as markdown in \`doc\` (no code fence around it), the spine unchanged in \`spine\`, two sentences in \`rationale\` on what you had to cut to make it fit, and anything you could not resolve in \`unresolved\`.`,
-  { label: 'compose', phase: 'Compose', schema: DOC_SCHEMA }
+  { label: 'compose', phase: 'Compose', schema: DOC_SCHEMA, model: 'opus' }
 )
 
 if (!current || !current.doc) throw new Error('docs-humanize: the composing editor failed; no document to judge.')
@@ -970,7 +970,7 @@ ${writeRule}
 ${COMMON}
 
 Set \`verdict\` to "accept" if nothing in your veto list is triggered — accepting a document you merely would have written differently is the correct outcome, and the most common mistake here is blocking on taste. Otherwise "revise", with each blocking objection carrying an exact \`quote\`, a one-sentence \`problem\`, and a minimal \`fix\`. Use \`note\` for non-blocking preferences; they will be ignored, which is the point.`,
-      { label: `judge:r${round}:${p.key}`, phase: 'Judge', schema: JUDGE_SCHEMA }
+      { label: `judge:r${round}:${p.key}`, phase: 'Judge', schema: JUDGE_SCHEMA, model: 'sonnet' }
     ).then((v) => (v ? { persona: p.key, ...v } : null))
   ))).filter(Boolean)
 
@@ -1029,7 +1029,7 @@ CURRENT DOCUMENT:
 ${current.doc}
 
 ${COMMON}`,
-    { label: `editor:r${round}`, phase: 'Judge', schema: DOC_SCHEMA }
+    { label: `editor:r${round}`, phase: 'Judge', schema: DOC_SCHEMA, model: 'opus' }
   )
 
   if (revised && revised.doc) {
@@ -1068,7 +1068,7 @@ REWRITTEN DOCUMENT:
 ${current.doc}
 
 ${COMMON}`,
-  { label: 'audit:fidelity', phase: 'Audit', schema: COVERAGE_SCHEMA }
+  { label: 'audit:fidelity', phase: 'Audit', schema: COVERAGE_SCHEMA, model: 'opus' }
 )
 
 // A dead auditor must not present as a clean bill of health — that turns the
@@ -1096,7 +1096,7 @@ CURRENT DOCUMENT:
 ${current.doc}
 
 ${COMMON}`,
-    { label: 'editor:repair', phase: 'Audit', schema: DOC_SCHEMA }
+    { label: 'editor:repair', phase: 'Audit', schema: DOC_SCHEMA, model: 'sonnet' }
   )
   if (fixed && fixed.doc) current = { ...current, doc: fixed.doc }
 }

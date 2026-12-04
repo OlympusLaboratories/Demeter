@@ -1,3 +1,4 @@
+import { buildAdvisorNode } from './advisor';
 import type { ManifestAgent, WorkflowManifest } from './manifest';
 import { statusFromState } from './manifest';
 import { clip, formatAge, resultToText, summarizeToolUse } from './summarize';
@@ -16,7 +17,7 @@ import {
 } from './transcript';
 
 export type NodeStatus = 'live' | 'running' | 'done' | 'error' | 'idle';
-export type NodeKind = 'session' | 'agent' | 'workflow' | 'phase';
+export type NodeKind = 'session' | 'agent' | 'workflow' | 'phase' | 'advisor';
 
 export interface AgentEvent {
   kind: 'text' | 'thinking' | 'tool';
@@ -240,21 +241,24 @@ function subagentNode(
   const events = buildEvents(input.lines);
   const waiting = waitingLabel(events, liveness.nowMs);
   const label = input.meta.description ?? deriveLabel(input.lines) ?? input.agentId.slice(0, 8);
+  const id = `agent:${input.agentId}`;
+  const live = isLive(input.mtimeMs, liveness);
+  const advisor = buildAdvisorNode(id, input.lines, live);
   return {
-    id: `agent:${input.agentId}`,
+    id,
     kind: 'agent',
     label: clip(label, 48),
     sublabel: input.meta.agentType,
     status: errored
       ? 'error'
-      : isLive(input.mtimeMs, liveness)
+      : live
         ? 'live'
         : running || waiting !== undefined
           ? 'running'
           : 'done',
     waiting,
     events,
-    children: [],
+    children: advisor ? [advisor] : [],
     toolUseId: input.meta.toolUseId,
     spawnDepth: input.meta.spawnDepth,
     activityMs: input.mtimeMs,
@@ -316,15 +320,18 @@ export function buildSessionTree(input: SessionInput): AgentNode {
   const ageSeconds = (input.nowMs - input.mtimeMs) / 1000;
   const waiting = waitingLabel(events, input.nowMs);
   const branch = latestBranch(input.lines);
+  const id = `session:${input.sessionId}`;
+  const live = ageSeconds <= input.liveWindowSeconds;
+  const advisor = buildAdvisorNode(id, input.lines, live);
   const root: AgentNode = {
-    id: `session:${input.sessionId}`,
+    id,
     kind: 'session',
     label: clip(sessionTitle(input.lines) ?? input.sessionId.slice(0, 8), 48),
     sublabel: branch,
-    status: ageSeconds <= input.liveWindowSeconds ? 'live' : waiting !== undefined ? 'running' : 'done',
+    status: live ? 'live' : waiting !== undefined ? 'running' : 'done',
     waiting,
     events,
-    children: [],
+    children: advisor ? [advisor] : [],
     cwd: latestCwd(input.lines),
     branch,
     activityMs: input.mtimeMs,

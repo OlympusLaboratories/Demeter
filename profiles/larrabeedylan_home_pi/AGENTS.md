@@ -38,16 +38,23 @@ script, one owner per key — the same arrangement its other two setup scripts u
 `permissions.allow` is not merged either. These sessions run in `bypassPermissions`,
 where an allowlist is moot.
 
-Demeter owns three keys in that file and nothing else: `model`, `advisorModel` and
-`env.CLAUDE_CODE_SUBAGENT_MODEL`. `install.sh` merges them with
-`lib/merge-claude-settings.py`, reading the values from the home profile's
-`settings.json`, so phone sessions get the same model tiering as a laptop. The
-merge removes an owned key that the home profile drops, and refuses a file that
-is a symlink or is not valid JSON. Gaia's headless `claude -p` jobs pass
+Demeter owns these keys in that file and nothing else: `model`, `advisorModel`,
+`env.CLAUDE_CODE_SUBAGENT_MODEL`, `env.CLAUDE_CODE_SUBAGENT_EFFORT`, and
+`modelSettings.<model>.effortLevel` for `claude-opus-5-5`, `claude-sonnet-5-5`,
+`claude-fable-5-2` and `claude-haiku-5-5`. A new model needs adding to the list in
+the script.
+`install.sh` merges them with `lib/merge-claude-settings.py`, reading the values
+from the home profile's `settings.json`, so phone sessions get the same model
+tiering as a laptop. The merge removes an owned key that the home profile drops.
+It keeps every other field and every other model in `modelSettings`. It refuses
+a file that is a symlink or is not valid JSON. `modelSettings` needs Claude Code
+2.1.251 or later on the Pi. Gaia's headless `claude -p` jobs pass
 `--model default` and disable the advisor, so `model` and `advisorModel` do not
-reach them. `env.CLAUDE_CODE_SUBAGENT_MODEL` still does: a subagent one of those
-jobs starts runs on Opus. The nightly vault pass disallows `Task`, so it starts
-none.
+reach them. The two `env` keys still do: a subagent one of those jobs starts runs
+on Opus at `high` effort. `modelSettings` is keyed by the resolved model, so it
+reaches them too whenever `default` resolves to a listed model: those jobs then
+run at `high` effort instead of `medium`. The nightly vault pass disallows `Task`,
+so it starts none.
 
 ### No user-level `CLAUDE.md`
 

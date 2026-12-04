@@ -31,17 +31,17 @@ const scale = A.scale || 1
 const VOTES = scale >= 3 ? 5 : 3
 
 const DIMENSIONS = [
-  { key: 'correctness', prompt: 'Correctness bugs: logic errors, off-by-one, null/undefined deref, inverted or wrong conditionals, broken control flow, incorrect API/library usage, bad error handling, resource leaks.' },
-  { key: 'security',    prompt: 'Security issues: injection (SQL/shell/HTML), auth/authz gaps, unsafe deserialization, secrets committed to code, path traversal, SSRF, unsafe eval/exec, missing or wrong input validation, TOCTOU.' },
-  { key: 'concurrency', prompt: 'Concurrency & state hazards: data races, unsynchronized shared state, deadlocks, await/async mistakes, non-atomic read-modify-write, ordering assumptions.' },
-  { key: 'edge-cases',  prompt: 'Unhandled edge cases: empty/huge inputs, boundary values, error/exception paths, partial failure, timeouts/retries, unexpected types, unicode/encoding.' },
-  { key: 'regressions', prompt: 'Regressions & breaking changes: altered public behavior or contracts, removed handling, changed defaults, backward-incompatible signature or schema changes, migration hazards.' },
-  { key: 'tests',       prompt: 'Test gaps: new/changed logic with no coverage, assertions too weak to catch the real failure modes, tests that assert the wrong thing, missing negative/edge tests.' },
+  { key: 'correctness', model: 'opus', prompt: 'Correctness bugs: logic errors, off-by-one, null/undefined deref, inverted or wrong conditionals, broken control flow, incorrect API/library usage, bad error handling, resource leaks.' },
+  { key: 'security',    model: 'opus', prompt: 'Security issues: injection (SQL/shell/HTML), auth/authz gaps, unsafe deserialization, secrets committed to code, path traversal, SSRF, unsafe eval/exec, missing or wrong input validation, TOCTOU.' },
+  { key: 'concurrency', model: 'opus', prompt: 'Concurrency & state hazards: data races, unsynchronized shared state, deadlocks, await/async mistakes, non-atomic read-modify-write, ordering assumptions.' },
+  { key: 'edge-cases',  model: 'sonnet', prompt: 'Unhandled edge cases: empty/huge inputs, boundary values, error/exception paths, partial failure, timeouts/retries, unexpected types, unicode/encoding.' },
+  { key: 'regressions', model: 'opus', prompt: 'Regressions & breaking changes: altered public behavior or contracts, removed handling, changed defaults, backward-incompatible signature or schema changes, migration hazards.' },
+  { key: 'tests',       model: 'sonnet', prompt: 'Test gaps: new/changed logic with no coverage, assertions too weak to catch the real failure modes, tests that assert the wrong thing, missing negative/edge tests.' },
 ]
 // scale 3 adds extra depth on the two most defect-dense lenses
 if (scale >= 3) {
-  DIMENSIONS.push({ key: 'correctness-2', prompt: 'A second, independent correctness pass focused on data flow across function boundaries and integration points touched by the diff.' })
-  DIMENSIONS.push({ key: 'quality',       prompt: 'Maintainability defects that cause future bugs: duplicated logic that will drift, misleading names, dead code, needless complexity, swallowed errors.' })
+  DIMENSIONS.push({ key: 'correctness-2', model: 'opus', prompt: 'A second, independent correctness pass focused on data flow across function boundaries and integration points touched by the diff.' })
+  DIMENSIONS.push({ key: 'quality',       model: 'sonnet', prompt: 'Maintainability defects that cause future bugs: duplicated logic that will drift, misleading names, dead code, needless complexity, swallowed errors.' })
 }
 
 const FINDINGS_SCHEMA = {
@@ -144,7 +144,7 @@ const rank = (s) => (RANK[s] === undefined ? RANK.low : RANK[s])
 // Stage 1 — review through one lens
 const reviews = await parallel(DIMENSIONS.map((d) => () => agent(
   `You are one reviewer in an adversarial code-review swarm. Review the ${changeLabel} through the "${d.key}" lens ONLY.\n\nFocus: ${d.prompt}\n\nRules:\n- Report ONLY defects introduced or newly exposed by THIS diff — not pre-existing issues elsewhere.\n- Before asserting anything, use Read/Grep/Glob to inspect the surrounding code and confirm the code path really behaves as you claim.\n- Each finding needs: file, line (best estimate in the new file), severity, a one-sentence summary, and a concrete failure_scenario (specific inputs/state -> wrong output or crash).\n- Prefer a few high-confidence findings over many speculative ones. If you find nothing real, return an empty list.\n- Every finding must name a file that appears in the changed-files list below. Findings about any other file are discarded unread — returning none is a fine outcome, returning the wrong file's is not.\n${mutationRule}\n\n${context}`,
-  { label: `review:${d.key}`, phase: 'Review', schema: FINDINGS_SCHEMA }
+  { label: `review:${d.key}`, phase: 'Review', schema: FINDINGS_SCHEMA, model: d.model }
 )))
 
 // Out-of-scope findings are dropped BEFORE verification: a stray finding
@@ -188,7 +188,7 @@ const verified = await parallel(clusters.map((c) => () =>
   parallel(Array.from({ length: VOTES }, (_unused, i) => () =>
     agent(
       `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\nLocation: ${c.file}:${c.line}\nRaised by ${c.lenses.length} review lens(es): ${c.lenses.join(', ')}\n\n${c.claims.map((x, n) => `Claim ${n + 1} (${x.dimension}, severity ${x.severity}): ${x.summary}\nClaimed failure: ${x.failure_scenario}`).join('\n\n')}\n\nReturn one verdict per claim, each carrying that claim's number. These claims share a line and may be entirely unrelated defects: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}`,
-      { label: `verify:${c.file}:${c.line}`, phase: 'Verify', schema: VERDICT_SCHEMA }
+      { label: `verify:${c.file}:${c.line}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: rank(c.severity) <= RANK.high ? 'opus' : 'sonnet' }
     )
   )).then((votes) => {
     const clean = votes.filter(Boolean)
