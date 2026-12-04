@@ -410,7 +410,9 @@ install_mise_tools() {
   mise ls --current "${tools[@]}" 2>/dev/null | sed 's/^/  /' || true
 
   for tool in "${tools[@]}"; do
-    [[ "$tool" == "claude-code" ]] && offer_cask_removal claude-code claude-code
+    if [[ "$tool" == "claude-code" ]]; then
+      offer_cask_removal claude-code claude-code
+    fi
   done
 }
 
