@@ -119,6 +119,10 @@ What the trigger looks like, so it fires rather than being reasoned about: `inva
 
 **There is no `Stop` hook interlock behind this, deliberately.** The plan gate and the checklist gate work because a script writes a marker a hook can read. Nothing reachable from a hook observes a semantic authentication failure, so a marker here would be invented rather than derived, and the false confidence that buys is exactly what *cannot observe is not success* exists to prevent. This is a rule the run keeps, and the ping plus the question are what make keeping it visible.
 
+### Code fixes go to the implementer
+
+This session runs on Sonnet, so it writes no code itself. Every code fix goes to the fix skill's `implementer` agent with `SendMessage`, loaded with `ToolSearch` (`select:SendMessage`): Step 7's real failures, a conflict that needs a code decision, and the fixes `fix-feedback` makes in Step 6. If no `implementer` answers, spawn a fresh one as `fix-feedback` Step 7 describes, with the plan page URL and the diff. Read `git diff` when it returns. The commit, the push, every forge call and the re-auth gate stay here. When this skill already runs inside a subagent, or the `Agent` tool is unavailable, make the fix inline and say so in one line.
+
 ### The run checklist
 
 A run composes a dozen skills in a fixed order and has to remember, unprompted and across a context long enough to be compacted, everything it still owes. **This file is not that memory.** The arming instruction is in it twice — Step 0d and Important Rule 12 — and a real run skipped it anyway. A third sentence would not have helped; a thing the run reads and ticks does.
@@ -726,7 +730,7 @@ Read the actual log before classifying. Do not blind-retry — this is where aut
 
 | Class | Evidence | Action |
 |---|---|---|
-| **Real failure** | The error traces to code this branch changed; reproducible locally | Fix the cause, fold into the next push |
+| **Real failure** | The error traces to code this branch changed; reproducible locally | Have the implementer fix the cause, fold into the next push |
 | **Infrastructure flake** | Runner system failure, network or DNS error, image pull failure, 5xx from a dependency, timeout in a step unrelated to the change | Retry the job, keep watching |
 | **Flaky by design** | Fails intermittently regardless of this change; same job red on recent default-branch pipelines; passed on retry with no code change | Retry to unblock, record it for the user in the final report, and carry on |
 

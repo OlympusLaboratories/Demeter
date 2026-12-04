@@ -85,6 +85,16 @@ export function resultToText(content: unknown): string {
   return '';
 }
 
+function oneDecimal(value: number): string {
+  return value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '');
+}
+
+export function formatCount(value: number): string {
+  if (value < 1000) return String(value);
+  if (value < 1_000_000) return `${oneDecimal(value / 1000)}k`;
+  return `${oneDecimal(value / 1_000_000)}M`;
+}
+
 export function formatAge(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds}s`;

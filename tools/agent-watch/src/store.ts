@@ -178,7 +178,10 @@ export class Store {
     for (const session of shown?.sessions ?? []) index(session.tree, onScreen);
 
     const arrivals = this.firstChildren.claim(
-      [...onScreen.values()].map((node) => ({ id: node.id, childCount: node.children.length })),
+      [...onScreen.values()].map((node) => ({
+        id: node.id,
+        childCount: node.children.filter((child) => child.kind !== 'advisor').length,
+      })),
     );
     for (const id of arrivals) {
       const node = onScreen.get(id);

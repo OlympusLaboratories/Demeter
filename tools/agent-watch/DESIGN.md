@@ -85,6 +85,31 @@ every version, and a top-level `effort` (`high`, `medium`) beside `message` from
 Code 2.1.276 on. An API-error line carries the placeholder model `<synthetic>` and no
 effort, and a `claude-haiku-4-5` line carries a model and no effort key at all.
 
+### The advisor tool
+
+The advisor is a server tool, not a subagent, so it has no transcript or meta file. An
+`assistant` line carries a `server_tool_use` block named `advisor`, and a later line of the
+same message carries an `advisor_tool_result` whose `content.type` is `advisor_result`
+(plaintext `text`), `advisor_redacted_result` (`encrypted_content`) or
+`advisor_tool_result_error` (`error_code`). Tokens are the `advisor_message` entries in
+`message.usage.iterations`, matched by order to the calls in that message. `buildAdvisorNode`
+in `src/advisor.ts` turns these into one `advisor` child per consulting node. Three traps:
+
+- **One message is split over several lines, and each repeats the full usage.** Summing per
+  line multiplies the totals, so usage is read once per `message.id`.
+- **`api-request-blob` lines echo the same blocks.** Only `assistant` lines are read, and
+  calls are deduplicated by their `srvtoolu_` id.
+- **A call can be dropped without running.** It has no result and no `advisor_message`
+  usage, and the next user line follows it. It is left out. A call without a result is
+  pending only in the transcript's last message with no user line after it.
+
+`advisorModel` sits on every assistant line once the tool is available, so it is only a
+fallback for the pill, never a sign that a call happened. The child is left out of the
+first-children auto-expand in `store.ts`, so a finished agent stays collapsed after a
+consultation. Every advisor seen on this machine returned encrypted advice. The advisor's
+usage already sits on the line written before its call, which suggests the message is
+written only once the call has finished. If so, `running` never shows on real transcripts.
+
 ### Parent → child linkage
 
 This is the part that makes a tree view cheap. A subagent's `.meta.json` carries the

@@ -382,7 +382,8 @@ function renderGraph(state: ViewState): void {
     sub.setAttribute('x', String(TEXT_X));
     sub.setAttribute('y', String(SUBLABEL_BASELINE));
     const counts = countsLabel(node.eventCount, node.childCount);
-    const second = node.waiting ?? (node.sublabel ? `${node.sublabel} · ${counts}` : counts);
+    const withCounts = node.sublabel ? `${node.sublabel} · ${counts}` : counts;
+    const second = node.waiting ?? (node.kind === 'advisor' ? (node.sublabel ?? '') : withCounts);
     if (node.waiting) sub.classList.add('waiting');
     sub.textContent = truncate(second, sublabelCapacity(chrome));
     group.append(sub);
@@ -587,7 +588,11 @@ function renderEvent(
   if (event.kind === 'tool') {
     if (event.detail) panels.push({ label: 'arguments', body: event.detail });
     if (event.result) {
-      panels.push({ label: event.isError ? 'error output' : 'output', body: event.result });
+      panels.push({
+        label: event.isError ? 'error output' : 'output',
+        body: event.result,
+        openByDefault: event.name === 'advisor',
+      });
     }
   } else if (event.text) {
     const conversational = event.kind === 'thinking' || speaker !== 'meta';
