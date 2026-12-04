@@ -41,6 +41,7 @@ describe('isInWindow', () => {
     const repoOf = repos({ '/code/app': '/code/app' });
     expect(await isInWindow(['/code/app'], '/code/app-deleted', repoOf)).toBe(false);
     expect(await isInWindow(['/code/app'], '/code/app/.claude/worktrees/me/gone', repoOf)).toBe(true);
+    expect(repoOf.asked).toEqual(['/code/app-deleted']);
   });
 
   it('falls back to the folder path when the open folder is not a git repo', async () => {

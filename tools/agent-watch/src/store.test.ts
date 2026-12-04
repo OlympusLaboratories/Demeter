@@ -58,11 +58,11 @@ async function gitWorktreePair(): Promise<{ projects: string; main: string; sibl
   return { projects: path.join(root, 'projects'), main, sibling };
 }
 
-async function sessionIn(projects: string, cwd: string): Promise<void> {
-  const dir = path.join(projects, '-app');
+async function sessionIn(projects: string, cwd: string, slug = '-app'): Promise<void> {
+  const dir = path.join(projects, slug);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(
-    path.join(dir, 'ffffffff-0000-0000-0000-000000000006.jsonl'),
+    path.join(dir, `${slug}-session.jsonl`),
     `${JSON.stringify({ type: 'user', cwd, message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
   );
 }
@@ -412,6 +412,19 @@ describe('Store', () => {
 
     expect(view.repos.map((entry) => entry.slug)).toEqual(['-app']);
     expect(view.graph.nodes.length).toBeGreaterThan(0);
+  });
+
+  it('selects the window worktree own project over the main checkout it shares a repo with', async () => {
+    const { projects, main, sibling } = await gitWorktreePair();
+    await sessionIn(projects, main, '-app');
+    await sessionIn(projects, sibling, '-app-feature');
+    const store = new Store({ ...settings(projects), workspaceFolders: [sibling] });
+    await store.discover(sibling);
+    await store.loadSelected();
+    const view = store.view(false);
+
+    expect(view.selectedRepo).toBe('-app-feature');
+    expect(view.repos.map((entry) => entry.slug)).toContain('-app');
   });
 
   it('leaves everything alone when the window has no folder open', async () => {
