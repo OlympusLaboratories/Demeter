@@ -9,6 +9,8 @@
 
 set -eu
 
+unset ANTHROPIC_API_KEY
+
 editor_bin=
 case "${1:-}" in
     */native-binary/claude | */native-binary/claude.exe)
