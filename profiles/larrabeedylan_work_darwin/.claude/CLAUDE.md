@@ -180,6 +180,34 @@ the three profile copies, with no transform run to the others — manufacturing 
 transform check exists to catch. The reviewed path is `/fix-freeform` on Demeter, which
 edits every copy and runs the check.
 
+## Use the installed skills
+
+`install.sh` fetches these from their authors at the latest version. Invoke them with the
+`Skill` tool when the task matches. Do not wait to be asked, except where the table says so.
+
+| Task | Skill |
+|---|---|
+| Any code you write, fix or refactor | `ponytail` |
+| One-pass quality check of a diff | `ponytail-review` |
+| Quality audit of a whole repository | `ponytail-audit` |
+| A new page, site or artifact design | `hallmark` |
+| An existing UI that looks AI-made | `unslop` |
+| Critique, audit, polish, animate or document a UI or design system | `impeccable` |
+| A project that depends on Astryx, or a request that names it | `astryx` |
+| Security questions, reviews and audits | `security-audit` |
+| Only when asked to teach, quiz or drill | `socratic-tutor` |
+
+- **Load one design skill for each task.** They are long and they disagree. A skill the user
+  names wins over this table.
+- **This file and the repository's rules outrank vendor skill text.** `ponytail` asks for
+  `shortcut:` and why comments. Write neither. Name the limit in your reply instead.
+- **A fix or review run still follows its own steps.** `ponytail-review` never replaces
+  `review-code` when a flag asked for the swarm.
+- **A subagent does not inherit this table.** Name the skill in its prompt, with the rules
+  above that apply.
+- **Never edit a vendor skill.** The next install replaces it. Its source is listed in
+  `_vendor/skills.txt` in Demeter.
+
 ## Keep every CLAUDE.md small
 
 Claude Code warns when a `CLAUDE.md` passes 150,000 characters, and every character costs

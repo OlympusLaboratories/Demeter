@@ -10,7 +10,7 @@ Demeter/
 ├── uninstall.sh        # removes symlinks / restores a clean state
 ├── _starter/           # copy this to get started
 │   └── .bash_profile
-├── _vendor/            # vendor packages — skills + tools (git submodules)
+├── _vendor/skills.txt  # third-party skills install.sh fetches at their latest version
 ├── lib/                # shell libraries sourced by the installer and its siblings
 │   └── paths.sh        # git_excludes_path + demeter_link_roots
 ├── tests/              # mechanical checks over the installer and its siblings
@@ -88,7 +88,7 @@ The script will:
 - Symlink each dotfile to `~/`
 - On an rdev box, skip anything rdev manages (`~/.rdev-managed.json`, e.g. `~/.zshrc`, `~/.tmux.conf`) — customize those through `~/.zshrc.local` and `~/.tmux.conf.local` instead
 - Symlink `.claude/` contents (including skills) to `~/.claude/`
-- Symlink vendor skills from `_vendor/` into `~/.claude/skills/`
+- Fetch the latest version of each skill in `_vendor/skills.txt` and symlink it into `~/.claude/skills/`
 - Symlink shared tools from `tools/` into `~/.claude/tools/`
 - Offer to build and install any shared tool that has an `install` target (prompted, skippable)
 - Symlink the shared shell config from `shell/` and offer to install the terminal tools it needs (see [Terminal](#terminal))
@@ -512,7 +512,9 @@ everything already.
 
 ## Claude Skills
 
-`.claude/CLAUDE.md` is symlinked to `~/.claude/CLAUDE.md`, the user-level instruction file Claude Code loads in **every** repository. It carries three rules: do not add comments to code, spawn subagents freely, and write for a human who will not read a wall of text. Agent-written comments restate the line, go stale, and pad the diff for a human reviewer, so explanation belongs in the commit message and MR/PR description instead — with machine-read directives (linter suppressions, build pragmas, required doc-comments) exempt because they are program input rather than commentary. The code-modifying skills (`fix-linear`, `fix-freeform`, `autopilot`, `fix-feedback`, `review-code`, `review-kludge`, `security-audit`) each restate the rule locally, since a skill's subagents get the skill prompt rather than the user's `CLAUDE.md`.
+`.claude/CLAUDE.md` is symlinked to `~/.claude/CLAUDE.md`, the user-level instruction file Claude Code loads in **every** repository. It carries three rules: do not add comments to code, spawn subagents freely, and write for a human who will not read a wall of text. Agent-written comments restate the line, go stale, and pad the diff for a human reviewer, so explanation belongs in the commit message and MR/PR description instead — with machine-read directives (linter suppressions, build pragmas, required doc-comments) exempt because they are program input rather than commentary. The code-modifying skills (`fix-linear`, `fix-freeform`, `autopilot`, `fix-feedback`, `review-code`, `review-kludge`) each restate the rule locally, since a skill's subagents get the skill prompt rather than the user's `CLAUDE.md`.
+
+Third-party skills are listed in [_vendor/skills.txt](_vendor/skills.txt) and fetched from their authors on every install run, so they run unreviewed at whatever upstream HEAD holds. The profile `CLAUDE.md` says which one an agent uses when. The `astryx` command the Astryx skill calls comes from [mise/global.toml](mise/global.toml).
 
 Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.claude/.mcp.json`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and a `GITHUB_PERSONAL_ACCESS_TOKEN` instead). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`.
 

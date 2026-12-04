@@ -20,6 +20,8 @@ RESET='\033[0m'
 source "$REPO_DIR/vscode/lib.sh"
 # shellcheck source=lib/paths.sh
 source "$REPO_DIR/lib/paths.sh"
+# shellcheck source=lib/vendor.sh
+source "$REPO_DIR/lib/vendor.sh"
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -158,12 +160,6 @@ SKIP_LIST=(
   "tools:pi"
   "settings.json:pi"
   "CLAUDE.md:pi"
-)
-
-# Vendor packages whose skills should NOT be linked.
-# Use this for vendors that provide dev-only skills not relevant to your workflow.
-SKIP_VENDOR_SKILLS=(
-  # "some-vendor"   # example: don't link this vendor's skills
 )
 
 should_skip() {
@@ -477,14 +473,6 @@ main() {
   fi
   echo ""
 
-  # ── init submodules if needed ───────────────────────────────────────────────
-  # Never fatal: under set -e a failed fetch here would abort the whole run,
-  # which on an unattended timer turns a flaky network into "nothing installed".
-  if [[ -f "$REPO_DIR/.gitmodules" ]]; then
-    git -C "$REPO_DIR" submodule update --init --recursive 2>/dev/null ||
-      warn "Could not update submodules — vendor skills may be missing or stale."
-  fi
-
   local user_dir="$profile_dir"
   local home="$HOME"
 
@@ -706,27 +694,49 @@ main() {
     success "Installed: $claude_dst/.mcp.json"
   fi
 
-  # ── vendor skills (e.g. impeccable) ────────────────────────────────────────
-  local vendor_dir="$REPO_DIR/_vendor"
-  if [[ -d "$vendor_dir" ]]; then
-    for vendor in "$vendor_dir"/*/; do
-      local vendor_skills="$vendor.claude/skills"
-      [[ -d "$vendor_skills" ]] || continue
-      local vendor_name
-      vendor_name="$(basename "$vendor")"
-
-      # Check if this vendor's skills should be skipped
-      local skip_skills=false
-      for sv in "${SKIP_VENDOR_SKILLS[@]+"${SKIP_VENDOR_SKILLS[@]}"}"; do
-        [[ "$sv" == "$vendor_name" ]] && { skip_skills=true; break; }
-      done
-      if [[ "$skip_skills" == true ]]; then
-        info "Skipping skills for $vendor_name (in SKIP_VENDOR_SKILLS)"
-        continue
+  # ── vendor skills (_vendor/skills.txt) ─────────────────────────────────────
+  local vendor_manifest="$REPO_DIR/_vendor/skills.txt"
+  local vendor_cache="$REPO_DIR/_vendor/.cache"
+  if [[ -f "$vendor_manifest" ]]; then
+    bold "Fetching the latest vendor skills ..."
+    local url revs before after
+    while IFS= read -r url <&3; do
+      if revs="$(vendor_sync_repo "$vendor_manifest" "$vendor_cache" "$url")"; then
+        read -r before after <<<"$revs"
+        if [[ "$before" == "$after" ]]; then
+          success "Current: $url @ $after"
+        else
+          success "Updated: $url $before → $after"
+        fi
+      else
+        warn "Could not fetch $url — keeping the copy already fetched, if any."
       fi
+    done 3< <(vendor_repo_urls "$vendor_manifest")
 
-      bold "Linking vendor skills from $vendor_name ..."
-      link_directory_contents "$vendor_skills" "$claude_dst/skills" "$machine"
+    local name status src wanted=" "
+    mkdir -p "$claude_dst/skills"
+    while read -r name status src <&3; do
+      should_skip "$name" "$machine" && { warn "Skipping $name (machine=$machine)"; continue; }
+      case "$status" in
+        collides) warn "Skipping vendor skill $name — the profile ships a skill with that name." ;;
+        missing) warn "Vendor skill $name is not available — nothing linked." ;;
+        ready)
+          wanted+="$name "
+          if [[ -L "$claude_dst/skills/$name" && "$(readlink "$claude_dst/skills/$name")" == "$REPO_DIR/"* &&
+                "$(readlink "$claude_dst/skills/$name")" != "$src" ]]; then
+            rm -f "$claude_dst/skills/$name"
+          fi
+          link_file "$src" "$claude_dst/skills/$name"
+          ;;
+      esac
+    done 3< <(vendor_plan "$vendor_manifest" "$vendor_cache" "$profile_dir/.claude/skills")
+
+    local existing
+    for existing in "$claude_dst/skills"/*; do
+      [[ -L "$existing" && "$(readlink "$existing")" == "$vendor_cache/"* ]] || continue
+      [[ "$wanted" == *" $(basename "$existing") "* ]] && continue
+      warn "Removing vendor skill no longer installed: $existing"
+      rm -f "$existing"
     done
   fi
 
