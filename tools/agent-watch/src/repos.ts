@@ -151,9 +151,10 @@ export interface GitProbe {
   isInsideWorkTree(dir: string): Promise<boolean>;
   worktreeRoots(repoRoot: string): Promise<string[]>;
   branchNames(repoRoot: string): Promise<Set<string>>;
+  repoRootFor(dir: string): Promise<string | undefined>;
 }
 
-export const liveGit: GitProbe = { isInsideWorkTree, worktreeRoots, branchNames };
+export const liveGit: GitProbe = { isInsideWorkTree, worktreeRoots, branchNames, repoRootFor };
 
 export const GIT_FACT_TTL_MS = 15_000;
 export const REPO_SHAPE_TTL_MS = 300_000;
@@ -187,6 +188,10 @@ export class GitFacts {
 
   branchNames(repoRoot: string): Promise<Set<string>> {
     return this.remember(`branches:${repoRoot}`, () => this.probe.branchNames(repoRoot));
+  }
+
+  repoRootFor(dir: string): Promise<string | undefined> {
+    return this.remember(`repo:${dir}`, () => this.probe.repoRootFor(dir), this.shapeTtlMs);
   }
 
   private async remember<T>(key: string, compute: () => Promise<T>, ttlMs = this.ttlMs): Promise<T> {

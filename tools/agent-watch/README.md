@@ -116,7 +116,9 @@ keeps the **node you clicked** centred, so collapsing one agent inside a 90-sibl
 does not throw you to that row's start.
 
 The status row carries four toggles. **this repo** hides sessions that ran outside the
-repo this window has open — the ones whose `↗` would refuse to resume them here. It is
+git repo this window has open. Every worktree of that repo counts, including one that sits
+beside the open folder rather than inside it. Where git cannot answer — a deleted folder, a
+folder that is not a repo — the folder path decides instead. It is
 **on when the tab opens**, since the work this window can actually resume is almost always
 what you came for; switch it off to see every repo. A window with no folder open has
 nothing to scope to, so the filter sits inert there and the full list shows regardless.
@@ -165,7 +167,8 @@ that chat. If the session's tab is still open it is revealed rather than duplica
 resumes from its transcript. A session that ran outside this window's workspace is refused
 rather than resumed — Claude Code would attach it to the folder this window has open, not
 the one it actually ran in — with an offer to open the right folder in a new window
-instead.
+instead. That includes a session in another worktree of this repo: **this repo** shows it,
+but it still resumes only from its own folder.
 
 Each session node is named by the title on its Claude Code tab — the one the model wrote,
 or the one you typed over it — not by its UUID.

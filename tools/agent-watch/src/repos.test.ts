@@ -201,6 +201,10 @@ describe('GitFacts', () => {
         probe.calls += 1;
         return new Set(['main']);
       },
+      async repoRootFor(dir: string): Promise<string | undefined> {
+        probe.calls += 1;
+        return dir === '/gone' ? undefined : '/repo';
+      },
     };
     return probe;
   }
@@ -251,6 +255,23 @@ describe('GitFacts', () => {
     clock = 300_000;
     await facts.isInsideWorkTree('/repo');
     expect(probe.calls).toBe(4);
+  });
+
+  it('remembers which repo a path belongs to as long as whether it is a repo', async () => {
+    const probe = counting();
+    let clock = 0;
+    const facts = new GitFacts(probe, 15_000, () => clock, 300_000);
+
+    for (let tick = 0; tick < 8; tick += 1) {
+      expect(await facts.repoRootFor('/repo-sibling')).toBe('/repo');
+      expect(await facts.repoRootFor('/gone')).toBeUndefined();
+      clock += 20_000;
+    }
+    expect(probe.calls).toBe(2);
+
+    clock = 300_000;
+    await facts.repoRootFor('/repo-sibling');
+    expect(probe.calls).toBe(3);
   });
 
   it('keeps separate answers for separate repos, and forgets them on demand', async () => {
