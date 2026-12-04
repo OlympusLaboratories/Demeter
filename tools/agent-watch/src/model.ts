@@ -10,6 +10,7 @@ import {
   isAgentSpawn,
   latestBranch,
   latestCwd,
+  latestRuntime,
   sessionTitle,
   speakerOf,
 } from './transcript';
@@ -45,6 +46,8 @@ export interface AgentNode {
   branch?: string;
   waiting?: string;
   activityMs?: number;
+  model?: string;
+  effort?: string;
 }
 
 export function countNodes(node: AgentNode): number {
@@ -255,6 +258,7 @@ function subagentNode(
     toolUseId: input.meta.toolUseId,
     spawnDepth: input.meta.spawnDepth,
     activityMs: input.mtimeMs,
+    ...latestRuntime(input.lines),
   };
 }
 
@@ -324,6 +328,7 @@ export function buildSessionTree(input: SessionInput): AgentNode {
     cwd: latestCwd(input.lines),
     branch,
     activityMs: input.mtimeMs,
+    ...latestRuntime(input.lines),
   };
 
   const owners: Owner[] = [
@@ -378,6 +383,7 @@ function workflowAgentNode(
   const detail = node.status === 'running' || node.status === 'live' ? entry?.lastToolName : undefined;
   if (detail) node.sublabel = detail;
   else if (entry?.label) node.sublabel = undefined;
+  if (node.model === undefined && entry?.model) node.model = entry.model;
   return node;
 }
 

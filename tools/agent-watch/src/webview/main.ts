@@ -9,6 +9,9 @@ import {
   edgeClass,
   labelCapacity,
   openBox,
+  runtimeBox,
+  runtimeCapacity,
+  runtimeLabel,
   sublabelCapacity,
 } from '../nodeChrome';
 import type { GraphLayout } from '../graphLayout';
@@ -384,8 +387,31 @@ function renderGraph(state: ViewState): void {
     sub.textContent = truncate(second, sublabelCapacity(chrome));
     group.append(sub);
 
+    const runtime = runtimeLabel(node.model, node.effort);
+    if (runtime) {
+      const shown = truncate(runtime, runtimeCapacity());
+      const box = runtimeBox(shown);
+      const pill = svgEl('g');
+      pill.setAttribute('class', 'runtime');
+      pill.setAttribute('transform', `translate(${box.x},${box.y})`);
+
+      const plate = svgEl('rect');
+      plate.setAttribute('width', String(box.width));
+      plate.setAttribute('height', String(box.height));
+      plate.setAttribute('rx', String(box.height / 2));
+      pill.append(plate);
+
+      const text = svgEl('text');
+      text.setAttribute('x', String(box.width / 2));
+      text.setAttribute('y', String(box.height - 4));
+      text.setAttribute('text-anchor', 'middle');
+      text.textContent = shown;
+      pill.append(text);
+      group.append(pill);
+    }
+
     const title = svgEl('title');
-    title.textContent = [node.label, node.sublabel, node.waiting].filter(Boolean).join('\n');
+    title.textContent = [node.label, node.sublabel, node.waiting, runtime].filter(Boolean).join('\n');
     group.append(title);
 
     if (chrome.open) {

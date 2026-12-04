@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEvents,
   buildSessionTree,
+  buildWorkflowNode,
   propagateActivity,
   waitingOn,
   completedToolUseIds,
@@ -514,5 +515,65 @@ describe('an agent blocked on a tool', () => {
     });
 
     expect(node.status).toBe('live');
+  });
+});
+
+describe('the model and effort a node runs on', () => {
+  const base = {
+    sessionId: 'abcdef12-0000-0000-0000-000000000000',
+    mtimeMs: 1_000_000,
+    liveWindowSeconds: 60,
+    nowMs: 1_000_000,
+    workflows: [],
+  };
+
+  function turn(model: string, effort?: string): TranscriptLine {
+    return { type: 'assistant', effort, message: { role: 'assistant', model, content: [] } };
+  }
+
+  it('is read from the session transcript and from each subagent transcript', () => {
+    const tree = buildSessionTree({
+      ...base,
+      lines: [turn('claude-fable-5-2', 'high')],
+      subagents: [{ agentId: 'a1', meta: {}, lines: [turn('claude-haiku-4-5-20251001')] }],
+    });
+
+    expect(tree.model).toBe('claude-fable-5-2');
+    expect(tree.effort).toBe('high');
+    expect(tree.children[0]?.model).toBe('claude-haiku-4-5-20251001');
+    expect(tree.children[0]?.effort).toBeUndefined();
+  });
+
+  it('is absent before the first assistant turn', () => {
+    const tree = buildSessionTree({ ...base, lines: [], subagents: [] });
+    expect(tree.model).toBeUndefined();
+  });
+
+  it('falls back to the workflow manifest for an agent with no transcript yet', () => {
+    const manifest = {
+      runId: 'wf_test',
+      phases: [],
+      logs: [],
+      agents: new Map([
+        ['quiet', { agentId: 'quiet', model: 'claude-opus-5[1m]' }],
+        ['spoken', { agentId: 'spoken', model: 'claude-opus-5[1m]' }],
+      ]),
+    };
+    const workflow = buildWorkflowNode(
+      {
+        runId: 'wf_test',
+        journal: [],
+        agents: [
+          { agentId: 'quiet', meta: {}, lines: [] },
+          { agentId: 'spoken', meta: {}, lines: [turn('claude-sonnet-5-5', 'medium')] },
+        ],
+        manifest: manifest as never,
+      },
+      { liveWindowSeconds: 60, nowMs: 1_000_000 },
+    );
+
+    expect(workflow.children.map((child) => child.model)).toEqual(['claude-opus-5[1m]', 'claude-sonnet-5-5']);
+    expect(workflow.children[1]?.effort).toBe('medium');
+    expect(workflow.model).toBeUndefined();
   });
 });

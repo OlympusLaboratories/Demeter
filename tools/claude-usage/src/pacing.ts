@@ -20,7 +20,9 @@ export function readingOf(meters: Meter[] | undefined): string {
   if (meters === undefined) {
     return '';
   }
-  return meters.map((meter) => `${meter.id}:${meter.percent}`).join('|');
+  return meters
+    .map((meter) => `${meter.id}:${meter.percent}${meter.group === 'spend' ? `:${meter.valueText ?? meter.detail ?? ''}` : ''}`)
+    .join('|');
 }
 
 export function backoffFrom(retryUntil: number | undefined, now: number): number {

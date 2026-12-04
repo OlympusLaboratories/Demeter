@@ -12,6 +12,66 @@ export interface Meter {
   severity: Severity;
   resetsAt?: number;
   detail?: string;
+  valueText?: string;
+}
+
+const GROUP_RANK: Record<MeterGroup, number> = { spend: 0, session: 1, weekly: 2, scoped: 3 };
+
+export function groupRank(group: MeterGroup): number {
+  return GROUP_RANK[group] ?? GROUP_RANK.scoped;
+}
+
+export function orderMeters(meters: Meter[]): Meter[] {
+  return meters
+    .map((meter, index) => ({ meter, index }))
+    .sort((left, right) => groupRank(left.meter.group) - groupRank(right.meter.group) || left.index - right.index)
+    .map((entry) => entry.meter);
+}
+
+export function meterSlot(meter: Meter, meters: Meter[]): number {
+  if (meter.group !== 'scoped') {
+    return groupRank(meter.group);
+  }
+  const scoped = meters.filter((other) => other.group === 'scoped');
+  return GROUP_RANK.scoped + Math.max(0, scoped.findIndex((other) => other.id === meter.id));
+}
+
+export function matchesModel(meter: Meter, model: string | undefined): boolean {
+  if (meter.group !== 'scoped' || model === undefined || model.length === 0) {
+    return false;
+  }
+  return model.toLowerCase().includes(meter.label.toLowerCase());
+}
+
+export function creditsPaying(meters: Meter[], model: string | undefined): boolean {
+  return meters.some(
+    (meter) =>
+      meter.percent >= 100 &&
+      (meter.group === 'session' || meter.group === 'weekly' || matchesModel(meter, model)),
+  );
+}
+
+export function meterValue(meter: Meter): string {
+  return meter.valueText ?? formatPercent(meter.percent);
+}
+
+export function formatMoney(entry: unknown): string | undefined {
+  if (typeof entry !== 'object' || entry === null) {
+    return undefined;
+  }
+  const record = entry as Record<string, unknown>;
+  const minor = record['amount_minor'];
+  if (typeof minor !== 'number') {
+    return undefined;
+  }
+  const exponent = typeof record['exponent'] === 'number' ? (record['exponent'] as number) : 2;
+  const currency = typeof record['currency'] === 'string' ? (record['currency'] as string) : 'USD';
+  const amount = minor / 10 ** exponent;
+  try {
+    return amount.toLocaleString(undefined, { style: 'currency', currency });
+  } catch {
+    return `${amount.toFixed(exponent)} ${currency}`;
+  }
 }
 
 export type BarStyle = 'dots' | 'squares' | 'bars' | 'blocks' | 'shaded' | 'line' | 'ascii';
@@ -103,6 +163,10 @@ export function formatPercent(percent: number): string {
 
 export function meterText(meter: Meter, options: RenderOptions, now: number): string {
   const parts = [options.labelStyle === 'short' ? meter.shortLabel : meter.label];
+  if (meter.valueText !== undefined) {
+    parts.push(meter.valueText);
+    return parts.join(' ');
+  }
   const bar = renderBar(meter.percent, options.barWidth, options.barStyle);
   if (bar) {
     parts.push(bar);
@@ -115,6 +179,9 @@ export function meterText(meter: Meter, options: RenderOptions, now: number): st
 }
 
 export function meterSeverity(meter: Meter, options: RenderOptions): Severity {
+  if (meter.valueText !== undefined) {
+    return meter.severity;
+  }
   return escalate(meter.severity, meter.percent, options.warnAtPercent, options.criticalAtPercent);
 }
 

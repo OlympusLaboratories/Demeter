@@ -178,6 +178,7 @@ export class AgentWatchPanel {
         this.openNodeId = undefined;
         this.openDetailRevision = undefined;
         this.postState(false);
+        await this.revealSession(this.store.worktreeTarget(message.key), true);
         return;
       case 'selectNode': {
         const detail = this.store.detail(message.id);
@@ -215,11 +216,18 @@ export class AgentWatchPanel {
   }
 
   private async openSession(id: string): Promise<void> {
-    const target = this.store.sessionTarget(id);
+    await this.revealSession(this.store.sessionTarget(id), false);
+  }
+
+  private async revealSession(
+    target: { sessionId: string; cwd?: string } | undefined,
+    quiet: boolean,
+  ): Promise<void> {
     if (!target) return;
 
     const available = await vscode.commands.getCommands(true);
     if (!available.includes(OPEN_SESSION_COMMAND)) {
+      if (quiet) return;
       void vscode.window.showWarningMessage(
         `Cannot open the chat: the Claude Code extension did not register ${OPEN_SESSION_COMMAND}. Check that it is installed and enabled.`,
       );
@@ -228,6 +236,7 @@ export class AgentWatchPanel {
 
     const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
     if (!isInAnyFolder(folders, target.cwd)) {
+      if (quiet) return;
       const open = 'Open Folder in New Window';
       const where = target.cwd
         ? `That session ran in ${target.cwd}, outside this window.`
@@ -244,12 +253,16 @@ export class AgentWatchPanel {
       return;
     }
 
-    await vscode.commands.executeCommand(
-      OPEN_SESSION_COMMAND,
-      target.sessionId,
-      undefined,
-      vscode.ViewColumn.Beside,
-    );
+    try {
+      await vscode.commands.executeCommand(
+        OPEN_SESSION_COMMAND,
+        target.sessionId,
+        undefined,
+        vscode.ViewColumn.Beside,
+      );
+    } catch (error) {
+      if (!quiet) throw error;
+    }
   }
 
   private post(message: HostMessage): void {
@@ -395,6 +408,8 @@ svg { display: block; }
 .node .open-chat rect { fill: var(--vscode-badge-background); stroke: none; }
 .node .open-chat text { fill: var(--vscode-badge-foreground); font-size: 11px; }
 .node .open-chat:hover rect { fill: var(--vscode-button-background); }
+.node .runtime rect { fill: var(--vscode-editor-background); stroke: var(--vscode-panel-border); stroke-width: 1; stroke-dasharray: none; animation: none; rx: 8; }
+.node .runtime text { fill: var(--vscode-descriptionForeground); font-size: 10px; }
 .node .label { fill: var(--vscode-foreground); font-size: 12px; }
 .node .sublabel { fill: var(--vscode-descriptionForeground); font-size: 10.5px; }
 .node .sublabel.waiting { fill: var(--vscode-charts-blue); }

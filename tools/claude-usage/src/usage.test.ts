@@ -29,16 +29,33 @@ describe('parseUsage', () => {
   it('reads the session, weekly and per-model windows', () => {
     const snapshot = parseUsage(modern, 1_000)!;
     expect(snapshot.fetchedAt).toBe(1_000);
-    expect(snapshot.meters.map((meter) => meter.id)).toEqual(['session', 'weekly', 'scoped:Opus', 'spend']);
+    expect(snapshot.meters.map((meter) => meter.id)).toEqual(['spend', 'session', 'weekly', 'scoped:Opus']);
 
-    const session = snapshot.meters[0]!;
+    const session = snapshot.meters[1]!;
     expect(session.label).toBe('Session');
     expect(session.shortLabel).toBe('5h');
     expect(session.percent).toBe(15);
     expect(session.resetsAt).toBe(Date.parse('2026-09-23T05:00:00Z'));
 
-    expect(snapshot.meters[1]!.severity).toBe('warning');
-    expect(snapshot.meters[2]!.label).toBe('Opus');
+    expect(snapshot.meters[2]!.severity).toBe('warning');
+    expect(snapshot.meters[3]!.label).toBe('Opus');
+  });
+
+  it('puts credit first whatever order the limits arrive in', () => {
+    const snapshot = parseUsage({ ...modern, limits: [...modern.limits].reverse() }, 0)!;
+    expect(snapshot.meters.map((meter) => meter.group)).toEqual(['spend', 'session', 'weekly', 'scoped']);
+  });
+
+  it('reports the amount spent, and no percentage, when the response carries no limit', () => {
+    const prepaid = {
+      ...modern,
+      spend: { used: { amount_minor: 1160, currency: 'USD', exponent: 2 }, limit: null, percent: 0, enabled: true },
+    };
+    const spend = parseUsage(prepaid, 0)!.meters.find((meter) => meter.group === 'spend')!;
+    expect(spend.label).toBe('Credit');
+    expect(spend.valueText).toContain('11.60');
+    expect(spend.valueText).toContain('spent');
+    expect(spend.detail).toBeUndefined();
   });
 
   it('carries the spend meter with a human readable detail', () => {

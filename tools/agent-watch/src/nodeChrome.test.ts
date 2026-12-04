@@ -7,9 +7,13 @@ import {
   badgeBox,
   countsLabel,
   labelCapacity,
+  modelLabel,
   nodeBounds,
   openBox,
   overlaps,
+  runtimeBox,
+  runtimeCapacity,
+  runtimeLabel,
   sublabelCapacity,
   textRowBox,
 } from './nodeChrome';
@@ -87,5 +91,70 @@ describe('countsLabel', () => {
 
   it('counts one thing in the singular', () => {
     expect(countsLabel(1, 0)).toBe('1 event');
+  });
+});
+
+describe('modelLabel', () => {
+  it('turns a model id into a family and a version', () => {
+    expect(modelLabel('claude-fable-5-2')).toBe('Fable 5.2');
+    expect(modelLabel('claude-sonnet-5-5')).toBe('Sonnet 5.5');
+    expect(modelLabel('claude-opus-5')).toBe('Opus 5');
+  });
+
+  it('drops a release date and a context-window suffix', () => {
+    expect(modelLabel('claude-haiku-4-5-20251001')).toBe('Haiku 4.5');
+    expect(modelLabel('claude-opus-5[1m]')).toBe('Opus 5');
+  });
+
+  it('reads the older order with the version first', () => {
+    expect(modelLabel('claude-3-5-sonnet-20241022')).toBe('Sonnet 3.5');
+  });
+
+  it('names a bare alias', () => {
+    expect(modelLabel('fable')).toBe('Fable');
+  });
+
+  it('leaves an id it does not recognise alone', () => {
+    expect(modelLabel('gpt-4o')).toBe('gpt-4o');
+    expect(modelLabel('')).toBe('');
+  });
+});
+
+describe('runtimeLabel', () => {
+  it('joins the model and the effort with a middle dot', () => {
+    expect(runtimeLabel('claude-fable-5-2', 'high')).toBe('Fable 5.2 · high');
+  });
+
+  it('shows the model alone when no effort was recorded', () => {
+    expect(runtimeLabel('claude-haiku-4-5-20251001', undefined)).toBe('Haiku 4.5');
+  });
+
+  it('is nothing without a model', () => {
+    expect(runtimeLabel(undefined, 'high')).toBeUndefined();
+  });
+});
+
+describe('the runtime pill', () => {
+  const pill = runtimeBox('Sonnet 5.5 · medium');
+
+  it('sits on its own row, below the sublabel and the open button', () => {
+    expect(overlaps(pill, textRowBox(SUBLABEL_BASELINE, SUBLABEL_FONT))).toBe(false);
+    expect(overlaps(pill, textRowBox(LABEL_BASELINE, LABEL_FONT))).toBe(false);
+    expect(overlaps(pill, openBox())).toBe(false);
+    expect(overlaps(pill, badgeBox())).toBe(false);
+  });
+
+  it('stays inside the node however long the label is', () => {
+    const node = nodeBounds();
+    for (const label of ['Fable', 'Sonnet 5.5 · medium', 'x'.repeat(200)]) {
+      const box = runtimeBox(label);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(node.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(node.height);
+    }
+  });
+
+  it('has room for the longest label a current model produces', () => {
+    expect(runtimeCapacity()).toBeGreaterThanOrEqual('Sonnet 5.5 · medium'.length);
   });
 });
