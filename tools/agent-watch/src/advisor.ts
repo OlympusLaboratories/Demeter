@@ -58,6 +58,7 @@ function tokenSummary(usage: UsageIteration | undefined): string {
 export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], parentLive: boolean): AgentNode | undefined {
   const calls = new Map<string, Consultation>();
   const usageByMessage = new Map<string, UsageIteration[]>();
+  const withClientTools = new Set<string>();
   let advisorModel: string | undefined;
   let lastMessageId: string | undefined;
   let lastUserIndex = -1;
@@ -73,6 +74,7 @@ export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], pare
     if (messageId && iterations) usageByMessage.set(messageId, iterations);
 
     for (const block of blocksOf(line)) {
+      if (block.type === 'tool_use' && messageId) withClientTools.add(messageId);
       if (block.type === 'server_tool_use' && block.name === 'advisor' && block.id) {
         if (calls.has(block.id)) continue;
         const call: Consultation = { id: block.id, messageId, lineIndex: index, timestamp: line.timestamp };
@@ -102,7 +104,10 @@ export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], pare
   }
 
   const pending = (call: Consultation): boolean =>
-    call.result === undefined && call.messageId === lastMessageId && call.lineIndex > lastUserIndex;
+    call.result === undefined &&
+    call.messageId === lastMessageId &&
+    call.lineIndex > lastUserIndex &&
+    !withClientTools.has(call.messageId ?? '');
   const consulted = [...calls.values()].filter((call) => call.result !== undefined || pending(call));
   const last = consulted[consulted.length - 1];
   if (!last) return undefined;

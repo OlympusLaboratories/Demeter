@@ -40,7 +40,9 @@ where an allowlist is moot.
 
 Demeter owns these keys in that file and nothing else: `model`, `advisorModel`,
 `env.CLAUDE_CODE_SUBAGENT_MODEL`, `env.CLAUDE_CODE_SUBAGENT_EFFORT`, and
-`modelSettings.<model>.effortLevel` for each model the home profile lists.
+`modelSettings.<model>.effortLevel` for `claude-opus-5-5`, `claude-sonnet-5-5`,
+`claude-fable-5-2` and `claude-haiku-5-5`. A new model needs adding to the list in
+the script.
 `install.sh` merges them with `lib/merge-claude-settings.py`, reading the values
 from the home profile's `settings.json`, so phone sessions get the same model
 tiering as a laptop. The merge removes an owned key that the home profile drops.

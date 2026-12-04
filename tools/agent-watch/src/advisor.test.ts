@@ -3,7 +3,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildAdvisorNode } from './advisor';
-import { buildSessionTree, buildWorkflowNode } from './model';
+import { type AgentNode, buildSessionTree, buildWorkflowNode } from './model';
+import { DEFAULT_AUTO_COLLAPSE, isExpanded } from './graphLayout';
 import { parseManifest } from './manifest';
 import { pruneInactive } from './activeOnly';
 import { Store, type StoreSettings } from './store';
@@ -146,6 +147,24 @@ describe('buildAdvisorNode', () => {
     expect(node?.status).toBe('done');
   });
 
+  it('never shows a call that shares its turn with a client tool as running', () => {
+    const before = [...consultation('msg_0', 'srv_0'), userResult('t-srv_0')];
+    const midTool = [
+      ...before,
+      turn('msg_1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }], { iterations: [{ type: 'message' }] }),
+      turn('msg_1', [call('srv_dropped')], { iterations: [{ type: 'message' }] }),
+    ];
+    const afterTool = [...midTool, userResult('t1')];
+
+    expect(buildAdvisorNode('session:s', midTool.slice(before.length), true)).toBeUndefined();
+    for (const lines of [midTool, afterTool]) {
+      const node = buildAdvisorNode('session:s', lines, true);
+      expect(node?.status).toBe('done');
+      expect(node?.events).toHaveLength(1);
+      expect(node?.events[0]?.result).not.toBe('No result recorded.');
+    }
+  });
+
   it('marks the node failed when the last consultation errored', () => {
     const lines = [
       turn('msg_1', [call('srv_1')], { iterations: [{ type: 'message' }] }),
@@ -232,6 +251,25 @@ describe('advisor nodes in the tree', () => {
 
     expect(pruned.roots[0]?.children).toHaveLength(0);
     expect(pruned.hidden).toBe(1);
+  });
+});
+
+describe('advisor nodes in the layout', () => {
+  it('does not count the advisor toward the auto-collapse threshold', () => {
+    const leaf = (id: string, kind: AgentNode['kind'] = 'agent'): AgentNode => ({
+      id,
+      kind,
+      label: id,
+      status: 'done',
+      events: [],
+      children: [],
+    });
+    const agents = Array.from({ length: DEFAULT_AUTO_COLLAPSE }, (_unused, index) => leaf(`agent:${index}`));
+    const parent: AgentNode = { ...leaf('session:s', 'session'), children: [leaf('session:s/advisor', 'advisor'), ...agents] };
+    const crowded: AgentNode = { ...parent, children: [...parent.children, leaf('agent:extra')] };
+
+    expect(isExpanded(parent, 0)).toBe(true);
+    expect(isExpanded(crowded, 0)).toBe(false);
   });
 });
 

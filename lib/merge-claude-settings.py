@@ -7,6 +7,7 @@ import tempfile
 
 OWNED_TOP = ("model", "advisorModel")
 OWNED_ENV = ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_SUBAGENT_EFFORT")
+OWNED_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5")
 OWNED_MODEL_SETTING = "effortLevel"
 
 
@@ -42,7 +43,9 @@ def merged(source, dest):
     else:
         result.pop("env", None)
     model_settings = result.get("modelSettings") or {}
-    for model, entry in (source.get("modelSettings") or {}).items():
+    source_models = source.get("modelSettings") or {}
+    for model in OWNED_MODELS:
+        entry = source_models.get(model) or {}
         settings = dict(model_settings.get(model) or {})
         if OWNED_MODEL_SETTING in entry:
             settings[OWNED_MODEL_SETTING] = entry[OWNED_MODEL_SETTING]
@@ -126,7 +129,7 @@ def main(argv):
         return 1
     owned = [k for k in OWNED_TOP if k in result]
     owned += ["env.%s" % k for k in OWNED_ENV if k in (result.get("env") or {})]
-    owned += ["modelSettings.%s.%s" % (m, OWNED_MODEL_SETTING) for m in (source.get("modelSettings") or {})
+    owned += ["modelSettings.%s.%s" % (m, OWNED_MODEL_SETTING) for m in OWNED_MODELS
               if OWNED_MODEL_SETTING in (result.get("modelSettings") or {}).get(m, {})]
     print("set: %s" % (", ".join(owned) or "nothing (owned keys removed)"))
     return 0

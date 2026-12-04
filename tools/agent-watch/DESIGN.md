@@ -99,16 +99,19 @@ in `src/advisor.ts` turns these into one `advisor` child per consulting node. Th
   line multiplies the totals, so usage is read once per `message.id`.
 - **`api-request-blob` lines echo the same blocks.** Only `assistant` lines are read, and
   calls are deduplicated by their `srvtoolu_` id.
-- **A call can be dropped without running.** It has no result and no `advisor_message`
-  usage, and the next user line follows it. It is left out. A call without a result is
-  pending only in the transcript's last message with no user line after it.
+- **A call can be dropped without running.** When the same message also asks for a client
+  `tool_use`, the turn stops for that tool, the advisor never runs, and the call gets no
+  result and no `advisor_message` usage. Its line is written while the client tool still
+  runs, so it looks pending until the tool result lands. A call is therefore left out when
+  its message holds a client `tool_use`, or when a later message or user line exists. It is
+  pending only in the transcript's last message, with no user line after it and no client
+  `tool_use` in that message.
 
 `advisorModel` sits on every assistant line once the tool is available, so it is only a
 fallback for the pill, never a sign that a call happened. The child is left out of the
 first-children auto-expand in `store.ts`, so a finished agent stays collapsed after a
-consultation. Every advisor seen on this machine returned encrypted advice. The advisor's
-usage already sits on the line written before its call, which suggests the message is
-written only once the call has finished. If so, `running` never shows on real transcripts.
+consultation. Every advisor seen on this machine returned encrypted advice. No real
+transcript here has caught a call in flight, so `running` is covered by tests only.
 
 ### Parent → child linkage
 
