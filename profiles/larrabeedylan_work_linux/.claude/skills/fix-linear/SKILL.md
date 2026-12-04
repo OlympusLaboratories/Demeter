@@ -560,17 +560,16 @@ URL=$(~/.claude/scripts/publish-artifact.sh <plan>.html \
   && URL=$(printf '%s\n' "$URL" | tail -n 1) \
   && echo "plan_page=$URL" \
   && ~/.claude/scripts/run-checklist.py tick <items>.json \
-    'plan=in-flight:approval of the plan' --run plan_page="$URL" --publish \
-  || printf 'exit %s\n%s\n' "$?" "$URL"
+    'plan=in-flight:approval of the plan' --run plan_page="$URL" --publish
 ```
 
 It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is the whole of the configuration: the script looks up `plan_folder` itself, omits the folder flag when that key is empty, and publishes the page **public**, so the person reading it needs no session. A page published privately is a 404 to everybody but an admin, which is the one reader this gate does not need to reach. **Never pass `--folder` with a name of your own**, since publishing refuses a folder that does not exist. Resolving all of it inside the script is deliberate: the conditional form this replaced, `${FOLDER:+--folder "$FOLDER"}`, splits into two arguments in bash and stays **one** in zsh, so it shipped `--folder PRtifacts/Plans` as a single fused argument and every publish failed on the shell these commands actually run in. `--expires 7d` is deliberate: a plan is worth reading while it is being approved and clutter a fortnight later.
 
 **The URL reaches the checklist the moment the page exists, not at approval.** The plan item links to it and reads `in-flight` while the question is open, so the page the user already holds opens the plan. `plan_page` is also how the URL reaches the merge request's description at `autopilot` Step 4b. The items file is the one piece of run state that survives both the hand-off and a pause, so recording it here is what stops the link depending on a context window that gets compacted — the same argument that put the run's obligations on a page in the first place.
 
-**A failed tick never re-runs the publish.** A `plan_page=` line followed by `exit` means the page is live and only the tick failed: run the tick again on its own, with that URL. Running the whole command again mints a second plan page.
+**A failed tick never re-runs the publish.** A `plan_page=` line with a non-zero exit status means the page is live and only the tick failed: run the tick again on its own, with that URL. Running the whole command again mints a second plan page.
 
-**`exit 3` with no `plan_page=` line means this machine has no self-hosted store.** That is the ordinary answer on most of them and not a failure — publish the same HTML with the **Artifact** tool instead, use the link it returns, and record it with the tick from the command above, run on its own. That tick exits `3` too, so republish the checklist's `page=` file at its own URL with the same tool, as the run checklist's first publish describes. Any other `exit` with no `plan_page=` line is a real failure: say what it printed in one line, then ask the question with no link. **Never hold the gate open waiting for a link.** A plan the user can only read in the terminal still gets approved; a question that never arrives strands the run.
+**Exit status 3 with no `plan_page=` line means this machine has no self-hosted store.** That is the ordinary answer on most of them and not a failure — publish the same HTML with the **Artifact** tool instead, use the link it returns, and record it with the tick from the command above, run on its own. That tick exits `3` too, so republish the checklist's `page=` file at its own URL with the same tool, as the run checklist's first publish describes. Any other non-zero status with no `plan_page=` line is a real failure: say what it printed in one line, then ask the question with no link. **Never hold the gate open waiting for a link.** A plan the user can only read in the terminal still gets approved; a question that never arrives strands the run.
 
 **Send the link as a message of its own, immediately before the question.** `AskUserQuestion` renders no links, so a URL inside the question text arrives as characters nobody can tap — on the phone screen this whole gate exists to serve. The chat message before it is clickable and is the last thing on screen when the question lands, so that is where the link goes, on a line of its own.
 
@@ -597,7 +596,7 @@ While the question is open the plan item on the run checklist is `in-flight`, wa
   --update <the last path segment of run.plan_page>
 ```
 
-On the Artifact-tool path, update the artifact at `run.plan_page` with that tool's own update form, because a publish naming no existing artifact creates a new page. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, and its `read` mode as `shared_live` when that is not `owner`. An empty `run.plan_page` means the first publish failed, so the revision runs the first command instead. Then send the link and ask again, in the same turn.
+On the Artifact-tool path, update the artifact at `run.plan_page` with that tool's own update form, because a publish naming no existing artifact creates a new page. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, its `read` mode as `shared_live` when that is not `owner`, and its `title` as `artifact_title` when that mode is `public`. An empty `run.plan_page` means the first publish failed, so the revision runs the first command instead. Then send the link and ask again, in the same turn.
 
 Once the user approves, tick it, and pass the URL again as a backup for a first tick that never landed:
 
