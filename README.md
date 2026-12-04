@@ -917,6 +917,11 @@ flag before using it**, and launches normally if the installed build does not ac
 the flag is undocumented and its accepted values already changed between 2.1.250 and
 2.1.304.
 
+The wrapper also unsets `ANTHROPIC_API_KEY` before it launches Claude. If that key is set,
+Claude Code authenticates with it instead of the stored login and bills the pay-as-you-go
+account. The `claude()` function in the home profile's `.zshrc` does the same for the
+terminal.
+
 It is **enabled**, via `claudeCode.claudeProcessWrapper`. That setting is declared
 `"scope": "machine"` by the Claude Code extension, which is what makes this safe to commit:
 machine-scoped settings are never synced between machines, and over Remote-SSH they are

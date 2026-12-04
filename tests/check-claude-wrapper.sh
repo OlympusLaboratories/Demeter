@@ -14,6 +14,7 @@ that print their arguments, and asserts:
      it never reaches claude as a prompt
   2. AGENT_WATCH_CLAUDE_BIN still wins, and the editor's path is still taken off
   3. a first argument that is not a bundled binary path is passed through
+  4. ANTHROPIC_API_KEY never reaches claude, with or without the thinking flag
 RULES
 }
 
@@ -31,10 +32,11 @@ fake() {
   cat >"$1" <<FAKE
 #!/bin/sh
 if [ "\${1:-}" = --thinking-display ] && [ "\${2:-}" = __probe__ ]; then
-  echo "invalid value; expected summarized"
+  echo "invalid value; expected $3"
   exit 1
 fi
 printf '$2'
+[ -z "\${ANTHROPIC_API_KEY+set}" ] || printf ' API_KEY'
 printf ' [%s]' "\$@"
 printf '\n'
 FAKE
@@ -43,11 +45,13 @@ FAKE
 
 editor="$scratch/ext/resources/native-binary/claude"
 override="$scratch/override/claude"
-fake "$editor" editor
-fake "$override" override
+plain="$scratch/plain/claude"
+fake "$editor" editor summarized
+fake "$override" override summarized
+fake "$plain" plain disabled
 
 run() {
-  HOME="$scratch/home" PATH=/usr/bin:/bin sh "$WRAPPER" "$@"
+  HOME="$scratch/home" PATH=/usr/bin:/bin ANTHROPIC_API_KEY=test-sentinel sh "$WRAPPER" "$@"
 }
 
 FAIL=0
@@ -71,5 +75,9 @@ expect "override wins, editor binary still taken off" \
 expect "ordinary first argument passed through" \
   "$(AGENT_WATCH_CLAUDE_BIN="$override" run "$scratch/notes/claude" auth status)" \
   "override [--thinking-display] [summarized] [$scratch/notes/claude] [auth] [status]"
+
+expect "API key dropped without the thinking flag" \
+  "$(AGENT_WATCH_CLAUDE_BIN="$plain" run auth status)" \
+  "plain [auth] [status]"
 
 exit "$FAIL"

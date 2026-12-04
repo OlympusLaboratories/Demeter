@@ -357,7 +357,9 @@ an imperfect one.
   switching accounts. It asks first, then runs Claude Code's own
   `claude-vscode.logout` command. It then asks Claude Code's bundled binary for
   `claude auth status`, runs `claude auth logout` itself if a login remains, and
-  says whether the login is gone. Also the **Log out** link in any meter's tooltip.
+  says whether the login is gone. It runs both without `ANTHROPIC_API_KEY`, as the
+  editor wrapper does, so a key in the editor's environment does not count as a
+  login. Also the **Log out** link in any meter's tooltip.
 - **Claude Usage: Show Details** — the output channel.
 
 Hovering a meter shows every window with its absolute reset time, the credit

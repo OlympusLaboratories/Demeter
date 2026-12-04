@@ -88,7 +88,7 @@ export async function logOutOfClaudeCode(logger: Logger): Promise<boolean> {
     );
   } else if (status?.loggedIn) {
     void vscode.window.showWarningMessage(
-      `Claude Code is still logged in on this computer (${status.authMethod}). Logging out cannot remove a token or API key set in the environment.`,
+      `Claude Code is still logged in on this computer (${status.authMethod}). Logging out cannot remove a token set in the environment.`,
     );
   } else {
     void vscode.window.showWarningMessage(
@@ -118,8 +118,10 @@ function bundledClaude(): string | undefined {
 }
 
 function runClaude(binary: string, args: string[]): Promise<ClaudeRun> {
+  const env = { ...process.env };
+  delete env['ANTHROPIC_API_KEY'];
   return new Promise((resolve) => {
-    execFile(binary, args, { timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+    execFile(binary, args, { env, timeout: 60_000, maxBuffer: 1024 * 1024 }, (error, stdout) => {
       const code = (error as { code?: unknown } | null)?.code;
       resolve({
         ran: error === null || typeof code === 'number',
