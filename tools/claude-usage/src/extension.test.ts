@@ -1,13 +1,43 @@
+import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as stub from './testing/vscodeStub';
 import { AuthManager } from './auth';
 import { CacheRecord, UsageCache } from './cache';
 import { Logger } from './log';
 import { UsageController, activate } from './extension';
+
+vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
+
+type ExecCallback = (error: (Error & { code?: unknown }) | null, stdout: string, stderr: string) => void;
+const execFileMock = execFile as unknown as Mock<
+  (file: string, args: string[], options: unknown, callback: ExecCallback) => void
+>;
+
+function claudeCannotRun() {
+  execFileMock.mockImplementation((_file, _args, _options, callback) =>
+    callback(Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }), '', ''),
+  );
+}
+
+function claudeReportsLoggedIn(...answers: boolean[]) {
+  execFileMock.mockImplementation((_file, args, _options, callback) => {
+    if (args.join(' ') === 'auth logout') {
+      callback(null, '', '');
+      return;
+    }
+    const loggedIn = answers.shift() ?? false;
+    const stdout = JSON.stringify({ loggedIn, authMethod: loggedIn ? 'claude.ai' : 'none' });
+    callback(loggedIn ? null : Object.assign(new Error('exit 1'), { code: 1 }), stdout, '');
+  });
+}
+
+function claudeCalls(): string[] {
+  return execFileMock.mock.calls.map(([file, args]) => [file, ...args].join(' '));
+}
 
 function payload() {
   const soon = Date.now() + 80 * 60_000 + 30_000;
@@ -86,6 +116,8 @@ beforeEach(() => {
   process.env['CLAUDE_USAGE_CACHE_DIR'] = cacheDir;
   process.env['CLAUDE_CODE_OAUTH_TOKEN'] = 'test-token';
   process.env['CLAUDE_CONFIG_DIR'] = cacheDir;
+  execFileMock.mockReset();
+  claudeCannotRun();
   context = makeContext();
 });
 
@@ -633,16 +665,62 @@ describe('bar order', () => {
 });
 
 describe('logging out of Claude Code', () => {
-  it('runs the Claude Code logout once it is confirmed', async () => {
+  const claude = path.join('/nonexistent/anthropic.claude-code', 'resources', 'native-binary', 'claude');
+  const status = `${claude} auth status --json`;
+  const verified = 'Logged out of Claude Code. Checked: no login remains on this computer.';
+
+  async function logOut(): Promise<void> {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
     stub.state.warningAnswer = 'Log Out';
     activate(context as never);
     await settle();
-
     await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
+  }
+
+  it('runs the Claude Code logout once it is confirmed, then checks no login remains', async () => {
+    claudeReportsLoggedIn(false);
+
+    await logOut();
 
     expect(stub.state.warningMessages).toEqual(['Log out of Claude Code?']);
     expect(stub.state.executedCommands).toEqual(['claude-vscode.logout']);
+    expect(claudeCalls()).toEqual([status]);
+    expect(stub.state.infoMessages).toContain(verified);
+  });
+
+  it('runs claude auth logout itself when a login remains', async () => {
+    claudeReportsLoggedIn(true, false);
+
+    await logOut();
+
+    expect(claudeCalls()).toEqual([status, `${claude} auth logout`, status]);
+    expect(stub.state.infoMessages).toContain(verified);
+  });
+
+  it('still logs out when the Claude Code command fails', async () => {
+    stub.state.commandErrors['claude-vscode.logout'] = 'boom';
+    claudeReportsLoggedIn(true, false);
+
+    await logOut();
+
+    expect(claudeCalls()).toEqual([status, `${claude} auth logout`, status]);
+    expect(stub.state.infoMessages).toContain(verified);
+  });
+
+  it('names the login that survives', async () => {
+    claudeReportsLoggedIn(true, true);
+
+    await logOut();
+
+    expect(stub.state.warningMessages.at(-1)).toContain('still logged in on this computer (claude.ai)');
+    expect(stub.state.infoMessages).not.toContain(verified);
+  });
+
+  it('says the logout is unconfirmed when the binary cannot run', async () => {
+    await logOut();
+
+    expect(claudeCalls()).toEqual([status]);
+    expect(stub.state.warningMessages.at(-1)).toContain('Could not confirm the logout');
   });
 
   it('does nothing when the confirmation is dismissed', async () => {
@@ -653,6 +731,7 @@ describe('logging out of Claude Code', () => {
     await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
 
     expect(stub.state.executedCommands).toEqual([]);
+    expect(execFileMock).not.toHaveBeenCalled();
   });
 
   it('warns when Claude Code is not in this window', async () => {
@@ -665,6 +744,7 @@ describe('logging out of Claude Code', () => {
     await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
 
     expect(stub.state.executedCommands).toEqual([]);
+    expect(execFileMock).not.toHaveBeenCalled();
     expect(stub.state.warningMessages[0]).toContain('Claude Code extension is not available');
   });
 

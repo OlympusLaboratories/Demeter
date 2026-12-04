@@ -9,14 +9,29 @@
 
 set -eu
 
+editor_bin=
+case "${1:-}" in
+    */native-binary/claude | */native-binary/claude.exe)
+        if [ -x "$1" ]; then
+            editor_bin=$1
+            shift
+        fi
+        ;;
+esac
+
 find_claude() {
     if [ -n "${AGENT_WATCH_CLAUDE_BIN:-}" ] && [ -x "${AGENT_WATCH_CLAUDE_BIN}" ]; then
         printf '%s\n' "${AGENT_WATCH_CLAUDE_BIN}"
         return 0
     fi
 
-    # The editor normally launches the binary bundled with its own extension
-    # version; prefer the newest of those so the wrapper does not downgrade.
+    if [ -n "$editor_bin" ]; then
+        printf '%s\n' "$editor_bin"
+        return 0
+    fi
+
+    # Without a binary from the editor, prefer the newest bundled one so the
+    # wrapper does not downgrade.
     for candidate in $(ls -d "$HOME"/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude 2>/dev/null | sort -rV); do
         [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
     done
