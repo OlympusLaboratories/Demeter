@@ -15,6 +15,20 @@ Adding a link root to `install.sh` means adding it to `demeter_link_roots`.
 `tests/check-link-roots.sh` fails CI otherwise, which is the only guard that would have
 caught the bug this file exists because of.
 
+## `vendor.sh` and the third-party skills
+
+`_vendor/skills.txt` names each skill, its repository and its path. `vendor.sh` clones each
+repository at upstream HEAD into `_vendor/.cache/`, sparse and at depth 1, and replaces the
+cached copy only after every listed path holds a `SKILL.md`.
+
+These are not submodules for two measured reasons. `meta/astryx` checks out at about 700 MB
+for a 3 KB skill, and about 3 MB sparse. A submodule moved to upstream HEAD also leaves the
+clone dirty, which stops the Pi's fast-forward and escalates every fix run's branch mode.
+The pinned `impeccable` submodule had fallen 3,562 commits behind upstream.
+
+The cost is that upstream text and scripts reach every agent without review. The Pi runs the
+installer only when Demeter's `main` moves, so its copies are only as fresh as that.
+
 ## Why the resolvers were hoisted
 
 ### One owner per path family, and the uninstaller sweeps a declared list rather than guessing at trees

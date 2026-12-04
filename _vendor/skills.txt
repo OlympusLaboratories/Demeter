@@ -1,0 +1,10 @@
+# skill-name  repository  path-in-repository
+impeccable       https://github.com/pbakaus/impeccable.git            .claude/skills/impeccable
+hallmark         https://github.com/nutlope/hallmark.git              skills/hallmark
+unslop           https://github.com/heydamir/unslop.git               skills/unslop
+astryx           https://github.com/meta/astryx.git                   plugins/astryx/skills/astryx
+ponytail         https://github.com/dietrichgebert/ponytail.git       skills/ponytail
+ponytail-review  https://github.com/dietrichgebert/ponytail.git       skills/ponytail-review
+ponytail-audit   https://github.com/dietrichgebert/ponytail.git       skills/ponytail-audit
+security-audit   https://github.com/cloudflare/security-audit-skill.git  skills/security-audit
+socratic-tutor   https://github.com/janestreet/agent_skills.git       socratic-tutor

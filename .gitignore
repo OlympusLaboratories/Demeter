@@ -14,3 +14,7 @@ __pycache__/
 *.pyc
 *.bak*
 profiles/*/.claude/notify.json
+
+# Vendor skills are fetched by install.sh; only the manifest is tracked
+_vendor/*
+!_vendor/skills.txt
