@@ -22,9 +22,10 @@ Demeter/
       shell-checks.yml    # shellcheck + tests/run-all.sh, on every PR
   _starter/               # Template for new contributors — copy to get started
     .bash_profile
-  _vendor/                # Vendor packages (skills + tools) — linked/installed by installer
+  _vendor/skills.txt      # third-party skills the installer fetches into _vendor/.cache/
   lib/                    # Shell libraries sourced by the installer and its siblings
     paths.sh              # git_excludes_path + demeter_link_roots
+    vendor.sh             # fetches and plans the skills _vendor/skills.txt names
   tests/                  # Mechanical checks over the installer and its siblings
     run-all.sh            # the suite's only entry point; skips declared helpers; `rules`, `list`
     check-link-roots.sh   # every link_file dest is under a declared root; `rules` prints what it checks
@@ -45,6 +46,7 @@ Demeter/
     check-notify-body.py    # when a notification body earns a change-request link; `rules` prints it
     check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
     check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
+    check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
     check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns; `rules` prints it
     check-api-help-shape.py # each forge adapter's `help` output-shape column against an oracle table; `rules` prints it
     check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it
@@ -132,7 +134,7 @@ The installer does the following in order:
 
 1. Selects the profile to install — from the first CLI argument (a `profiles/` subdirectory name or a path), else auto if only one profile exists, else prompts. `install.sh --help` lists available profiles, and `-y`/`--yes` answers every prompt.
 2. Detects machine type — macOS = `mac`, a Raspberry Pi (`/etc/rpi-issue` present) = `pi`, any other Linux = `linux`. The Pi needs a type of its own rather than sharing `linux` with the rdev box: `SKIP_LIST` is keyed by machine, and the two need opposite treatment
-3. Initializes git submodules if `.gitmodules` exists
+3. Initializes no git submodules. The repo has none, and third-party skills are fetched at step 11
 4. Symlinks dotfiles from `profiles/<profile>/` to `~/` (skipping `.claude/`, and any path listed in `~/.rdev-managed.json` on an rdev box)
 5. Symlinks `shell/` config (`terminal.zsh` to `~/.config/zsh/`, `starship.toml`, `tmux.conf`) and offers to install any missing terminal tool or zsh plugin. Then symlinks `mise/global.toml` to `~/.config/mise/conf.d/demeter.toml`, then prompts to `mise install` and `mise upgrade` the tools it names, and only those, so the user's own global mise tools are never upgraded. mise reads every file in `conf.d` as global config, which leaves `~/.config/mise/config.toml` to the user. The file is not named `mise/config.toml` because mise loads that path as a project config inside the repo. When `claude-code` is a mise tool and the Homebrew `claude-code` cask is also installed, offers to uninstall the cask. Warns and continues when mise is absent. Runs on the Pi too, where nothing uses the mise binary yet: Gaia owns the PATH of the `jarvis` services
 6. Symlinks `.claude/` contents individually (skills linked per-directory into `~/.claude/skills/`)
@@ -140,7 +142,7 @@ The installer does the following in order:
 8. Seeds `~/.claude/notify.json` (mode 600) from the profile's `notify.json.example` when absent, probes `notify.py` under the same bare `PATH`, and names the fields still set to `REPLACE_ME`. Never overwrites a filled-in config
 9. Seeds `~/.claude/environment.json` from the profile's `environment.json.example` when absent, then runs `skill-env.sh check` and reports whether the forge API helper it resolves to is actually installed. Never overwrites an existing config, and a malformed one is a warning rather than a failure — the skills fall back to the defaults compiled into `skill-env.sh`
 10. Copies the staged MCP token file to `~/.claude/.mcp.json` at mode 600 when `~/.config/nvim/mcp.json` exists. That path is an allowlisted slot in rdev's persisted-files service — not an nvim integration — which restores the file from GCP at instance provision, so this step is the rename that puts the tokens where everything reads them. The copy is unconditional on purpose: the staged file is the source of truth, so a rotated token propagates on every run. A no-op on every machine without that path
-11. Symlinks vendor skills from `_vendor/*/` into `~/.claude/skills/`
+11. Fetches the latest commit of every repository in `_vendor/skills.txt` into the gitignored `_vendor/.cache/` (sparse, depth 1) and symlinks each listed skill into `~/.claude/skills/`. A failed fetch warns and keeps the previous copy. A skill the profile already ships is never replaced. Links to vendor skills no longer listed are removed
 12. Symlinks shared tools from `tools/*` into `~/.claude/tools/`
 13. Prompts to build and install shared tools exposing an `install` target in their Makefile. Runs through `mise exec` when the tool has a `.mise.toml`, so a pinned toolchain resolves in a non-interactive shell. Skipped without prompting when no editor CLI answers `--list-extensions`; otherwise the CLI it resolved is passed to `make install` as `CODE=`, since the Makefile's own `code` lookup fails outside the integrated terminal. Verifies afterwards that the tool's extension id is registered, since a build can succeed without the editor picking it up. Honours `SKIP_LIST` by tool directory name.
 14. Symlinks `vscode/settings.json` over VS Code's user settings, on every editor user directory that already exists
@@ -195,7 +197,7 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **One owner per path family**: `lib/paths.sh` and `vscode/lib.sh` own the resolvers, and a new `link_file` destination must fall under a root declared in `demeter_link_roots` or CI fails. → `lib/AGENTS.md`
 - **`comm` needs one case and one collation**: `vscode/sync-extensions.sh` lowercases both sides and pins `LC_ALL=C` on every `sort` and `comm`, because `comm` does not validate its input. → `vscode/AGENTS.md`
 - **A glob with no match is a filename**: guard every glob feeding `link_file` with `[[ -e "$src" ]] || continue`, or it creates a dangling symlink named after the pattern (e.g. `.*` in `~/.claude`). `link_directory_contents` skips `__pycache__` outright; never publish it into `~/.claude`
-- **Nothing in the installer may be fatal on an unattended run**: any step that can fail for a reason outside the repo (e.g. the submodule update under `set -e`) must warn, not abort, because the Pi's timer has no one watching it
+- **Nothing in the installer may be fatal on an unattended run**: any step that can fail for a reason outside the repo (e.g. the vendor skill fetch under `set -e`) must warn, not abort, because the Pi's timer has no one watching it
 - **Skills**: Each skill gets its own directory under `.claude/skills/` with a `SKILL.md` file
 - **An empty diagram is worse than no diagram**: `changes-diagram` guarantees a non-empty diff produces a non-empty chart, and records which mode it drew. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **The diagram's publish target is configuration**: a new external resource must clear the Artifact tool's CSP allowlist or it fails invisibly, a local file is a success, and the self-hosted branch goes through `publish-artifact.sh` rather than discovering a command at runtime. → `profiles/<p>/.claude/skills/AGENTS.md`
@@ -245,9 +247,9 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **The fence mask guarded the slice terminator and not the start anchor, so a fenced example failed a correct repo — and the repair landed in one of five copies**: every `tests/` checker carrying a `slice_at` copy must apply `fenced_mask` to the start-anchor search as well as the terminator search. A fix to one copy must reach all of them; one shared `slice_at` declared in `HELPERS` is owed its own ticket
 - **A classifier that cannot tell a planted tree from the repository was going to refuse a correct fixture, and the obvious fix would have taken the detector with it**: `check-discovery-owner.py` exempts a `profiles` path only when its base identifier is bound in that module from `tempfile.mkdtemp` or `TemporaryDirectory`; every `REPO`-rooted path stays reported. Never exempt whole files or stop resolving unknown bases. → `tests/check-discovery-owner.py rules`
 - **The scannable-output spec lives in two places on purpose, and they are not duplicates**: `.claude/CLAUDE.md` carries the compressed rules and `aidr` the procedure. Both require actions first, an unambiguous class per line, commands at the step that needs them, and **paths as markdown links, never backticked**. The spec may drop anything and add nothing, applies structure only where needed, never ends in a numbered menu of topics to expand on, and never claims ASD-STE100 compliance
-- **No comments in code**: `.claude/CLAUDE.md` forbids agent-written code comments globally. Any skill that writes or edits code must restate the rule in its own prompt — subagents spawned by a skill receive the skill's text, not the user's `CLAUDE.md`. The only sanctioned exception is `security-audit`'s PoC and verification tests, where the write-up is the deliverable
+- **No comments in code**: `.claude/CLAUDE.md` forbids agent-written code comments globally. Any skill that writes or edits code must restate the rule in its own prompt — subagents spawned by a skill receive the skill's text, not the user's `CLAUDE.md`.
 - **No skill edits itself**: no skill may edit its own `SKILL.md` (a symlink into this clone) or carry a `Self-Improvement` step. A run names a shortcoming to the user in one line with the suggested edit, and the change lands through `/fix-freeform` on Demeter, which edits every profile copy and runs the check
-- **Vendor packages**: Third-party skill sets go in `_vendor/<name>/` as git submodules
+- **Vendor skills**: a third-party skill is a row in `_vendor/skills.txt`, tracked at upstream HEAD and never a submodule or a copy. Never edit the fetched text. Add its routing line to every profile `.claude/CLAUDE.md`. → `lib/AGENTS.md`
 - **rdev bootstrap**: it clones **every** repo before setting any up, and runs each setup under `timeout` so a hung step fails one repo rather than the run. → `tools/AGENTS.md`
 - **Shared tools**: machine-independent projects live in `tools/<name>/`, and **nothing runnable ships in git** — a box that skipped installer step 13 has the id registered with no `dist/`. → `tools/AGENTS.md`
 - **The three editor extensions share one scaffold**: `tools/extension.mk` holds the body, so never copy build config between tools, and keep `outDir`/`rootDir` per-tool. → `tools/AGENTS.md`
