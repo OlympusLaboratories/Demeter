@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Third-party skills named in _vendor/skills.txt, fetched into a gitignored
-# cache. Sourced, never executed. Pure in the sense lib/AGENTS.md means: it
-# fetches and echoes, and never prints through the callers' helpers.
 
 if [[ -n "${__DEMETER_VENDOR_LIB:-}" ]]; then
   return 0
