@@ -909,8 +909,10 @@ recorded` rather than inventing content.
 
 `vscode/claude-wrapper.sh` launches Claude Code with `--thinking-display summarized`,
 which makes the API return a readable summary of the reasoning that then persists to the
-transcript and shows up in agent-watch. It resolves the binary the editor would have used
-(newest `anthropic.claude-code-*` extension bundle, else `claude` on PATH), **probes the
+transcript and shows up in agent-watch. It runs the binary the editor passes as its first
+argument, and takes that argument off before passing the rest through, so the path is never
+read as a prompt. Without one it falls back to the newest `anthropic.claude-code-*`
+extension bundle, else `claude` on PATH. It **probes the
 flag before using it**, and launches normally if the installed build does not accept it —
 the flag is undocumented and its accepted values already changed between 2.1.250 and
 2.1.304.

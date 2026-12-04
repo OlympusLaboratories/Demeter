@@ -48,6 +48,7 @@ Demeter/
     check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
     check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
     check-installer-mise.sh # the mise step under `set -e` must not abort the installer; `rules` prints it
+    check-claude-wrapper.sh # the editor wrapper takes the passed binary off argv, never as a prompt; `rules` prints it
     check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns; `rules` prints it
     check-api-help-shape.py # each forge adapter's `help` output-shape column against an oracle table; `rules` prints it
     check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it

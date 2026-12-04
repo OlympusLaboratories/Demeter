@@ -69,6 +69,8 @@ const DEFAULT_EXTERNAL_COMMANDS = [
   'claude-vscode.logout',
 ];
 
+const DEFAULT_CLAUDE_CODE_EXTENSION = { extensionPath: '/nonexistent/anthropic.claude-code' };
+
 export const state = {
   config: {} as Record<string, unknown>,
   statusItems: [] as StubStatusBarItem[],
@@ -82,6 +84,7 @@ export const state = {
   warningAnswer: undefined as string | undefined,
   openedExternal: [] as string[],
   focused: true,
+  claudeCodeExtension: { ...DEFAULT_CLAUDE_CODE_EXTENSION } as { extensionPath: string } | undefined,
 };
 
 export const onDidChangeWindowState = stubEvent<{ focused: boolean }>();
@@ -176,6 +179,10 @@ export const commands = {
     Promise.resolve([...state.externalCommands, ...state.commands.keys()]),
 };
 
+export const extensions = {
+  getExtension: (id: string) => (id === 'anthropic.claude-code' ? state.claudeCodeExtension : undefined),
+};
+
 export const env = {
   openExternal: (uri: { toString(): string }) => {
     state.openedExternal.push(uri.toString());
@@ -203,4 +210,5 @@ export function resetState(): void {
   state.warningAnswer = undefined;
   state.openedExternal = [];
   state.focused = true;
+  state.claudeCodeExtension = { ...DEFAULT_CLAUDE_CODE_EXTENSION };
 }
