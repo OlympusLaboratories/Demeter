@@ -43,7 +43,10 @@ CONTENT_LIMIT = re.compile(r"run's own paths", re.I)
 REFRESH = re.compile(r'git update-index --remove --again\b')
 REVERSED = re.compile(r'update-index\s+--again\s+--remove\b')
 OWNED = re.compile(r'git show --name-only --format= HEAD')
-STOP = re.compile(r'(?<!never )(?<!not )stops the run before the push', re.I)
+STOP = re.compile(r'both lists[^.]{0,60}`\?\?`[^.]{0,40}(?<!never )(?<!not )stops the run '
+                  r'before the push', re.I)
+PUSHED = re.compile(r'git branch -r --contains HEAD')
+NEVER_AMEND = re.compile(r'pushed commit is never amended', re.I)
 NOT_STATUS = re.compile(r'never[^.]{0,30}from[^.]{0,10}git status', re.I)
 UNREGISTERED = re.compile(r'forgotten registration[^.]{0,40}like a stray', re.I)
 SUBDIR = re.compile(r'only the paths under the working directory', re.I)
@@ -53,6 +56,14 @@ CHECKPOINT_SITE = ('autopilot', 'flag checkpoint',
                    re.compile(r'^### '))
 BRANCH_PATHS = re.compile(r'git diff --name-only \S*\.\.\.HEAD')
 BACK_TO_COMMIT = re.compile(r'back to Step 2', re.I)
+UNPUSHED_ONLY = re.compile(r'on a branch with no pushed commits of its own', re.I)
+
+COMMIT_MSG_SITE = ('commit-msg', 'Step 1c',
+                   re.compile(r'^### 1c\. Get the diff\s*$'),
+                   re.compile(r'^### '))
+STAGED_IS_CHANGE = re.compile(r'the staged diff is the change', re.I)
+NO_CHANGES = re.compile(r'Stage the paths you want described with `git add -- <paths>` first\.')
+OLD_NO_CHANGES = re.compile(r'Stage your changes with `git add` first')
 
 NOTHING_UNDER = re.compile(r'nothing under the repositor', re.I)
 MKTEMP = re.compile(r'mktemp -d')
@@ -217,8 +228,16 @@ where the path list comes from, and what stops the run
   BEFORE THE PUSH. that intersection is the exact shape of the defect -- a path
   the commit carries with content the commit left behind -- and an untracked
   stray can never be in it, so the stop cannot fold one into a commit. the pin
-  refuses `never stops` and `not stops` directly before the phrase, the
-  mirror-image wording.
+  requires `both lists` and the `??` exclusion in the SAME sentence as the
+  phrase, so "any dirty path stops the run before the push" fails: without the
+  intersection the stop fires on the user's own dirty files. it still refuses
+  `never stops` and `not stops` directly before the phrase, the mirror-image
+  wording.
+
+  the remedy asks before it amends. `git branch -r --contains HEAD` in the
+  FENCE says whether the commit is on a remote, and the slice says a pushed
+  commit is never amended, so a dirty path found after a push gets a
+  follow-up commit rather than rewritten history.
 
 what the flag-checkpoint slice owes, in autopilot in every profile
 
@@ -228,6 +247,20 @@ what the flag-checkpoint slice owes, in autopilot in every profile
   diffs every path the branch commits with a three-dot `...HEAD` in a fence,
   and sends a path in both back to Step 2. it is the one point every route
   crosses after the last fact-check and before anything external exists.
+
+  the three-dot diff names every path the branch commits, which is exactly the
+  unpushed commits' paths only on a branch with no pushed commits of its own.
+  a feature branch that is already pushed lists its pushed commits' paths too,
+  so that qualifier is pinned rather than left for a reader to infer.
+
+what the commit-msg slice owes, in every profile
+
+  `commit-msg` Step 1c reads the staged diff first, which is why a run staged
+  before generating the message. the slice says the staged diff is the change,
+  so a caller that registered its paths by name is told that is enough, and
+  its no-changes message names `git add -- <paths>`. the old message, "Stage
+  your changes with `git add` first", invited the early blanket add, so it may
+  not appear anywhere in the file.
 
 the two prose claims are pinned DIRECTIONALLY, not by their tokens
 
@@ -471,9 +504,19 @@ def check_commit_slice(problems, label, site, lines, start, stop, mask):
             f'set to intersect the tree read with')
     if not STOP.search(text):
         problems.append(
-            f'{label}: the {site} slice does not say a dirty path the commit touched '
-            f'stops the run before the push. a read that only reports lets a '
-            f'correction left unstaged go out with the push')
+            f'{label}: the {site} slice does not say, in one sentence, that a path in both '
+            f'lists with any status but `??` stops the run before the push. a stop without '
+            f'the intersection fires on the user\'s own dirty files, and one without the '
+            f'`??` exclusion invites folding a stray into the commit')
+    if not PUSHED.search(fences):
+        problems.append(
+            f'{label}: no fenced command in the {site} slice asks whether the commit is on '
+            f'a remote with `git branch -r --contains HEAD`, so the remedy amends without '
+            f'knowing whether the commit is already pushed')
+    if not NEVER_AMEND.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not say a pushed commit is never amended, so '
+            f'the remedy for a dirty path can rewrite history the remote already holds')
     if not UNREGISTERED.search(text):
         problems.append(
             f'{label}: the {site} slice does not state that a forgotten registration '
@@ -499,6 +542,29 @@ def check_checkpoint_slice(problems, label, site, lines, start, stop, mask):
         problems.append(
             f'{label}: the {site} slice does not send a dirty committed path back to '
             f'Step 2, so finding one before the push leads nowhere')
+    if not UNPUSHED_ONLY.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not limit "exactly the unpushed commits\' '
+            f'paths" to a branch with no pushed commits of its own. a feature branch that '
+            f'is already pushed lists its pushed commits\' paths too')
+
+
+def check_commit_msg_slice(problems, label, site, lines, start, stop, mask):
+    text = normalise('\n'.join(lines[start:stop]))
+
+    if not STAGED_IS_CHANGE.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not say the staged diff is the change, so a '
+            f'caller that registered its paths by name is not told that is enough')
+    if not NO_CHANGES.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not tell the user to stage the paths they '
+            f'want described with `git add -- <paths>`')
+    for i, line in enumerate(lines):
+        if OLD_NO_CHANGES.search(line):
+            problems.append(
+                f'{label}: line {i + 1} says "Stage your changes with `git add` first", '
+                f'the message that invited the early blanket add')
 
 
 def check_agent_slice(problems, label, site, lines, start, stop, mask):
@@ -556,8 +622,10 @@ def main():
 
     problems = []
     commit_checked = 0
-    agent_checked = 0
-    checkpoint_checked = 0
+    counts = {'base-check': 0, 'flag-checkpoint': 0, 'commit-msg': 0}
+    single_sites = ((AGENT_SITE, check_agent_slice, 'base-check'),
+                    (CHECKPOINT_SITE, check_checkpoint_slice, 'flag-checkpoint'),
+                    (COMMIT_MSG_SITE, check_commit_msg_slice, 'commit-msg'))
 
     for profile in profiles:
         for skill, site, start_re, stop_re in COMMIT_SITES:
@@ -572,28 +640,23 @@ def main():
             commit_checked += 1
             check_commit_slice(problems, label, site, lines, start, stop, mask)
 
-        skill = AGENT_SITE[0]
-        label = f'{profile}/{skill}'
-        lines = read_skill(problems, label, profile, skill)
-        if lines is None:
-            continue
-        for (_, site, start_re, stop_re), check in ((AGENT_SITE, check_agent_slice),
-                                                     (CHECKPOINT_SITE, check_checkpoint_slice)):
+        for (skill, site, start_re, stop_re), check, kind in single_sites:
+            label = f'{profile}/{skill}'
+            lines = read_skill(problems, label, profile, skill)
+            if lines is None:
+                continue
             found = slice_at(problems, label, site, lines, start_re, stop_re)
             if found is None:
                 continue
             start, stop, mask = found
-            if check is check_agent_slice:
-                agent_checked += 1
-            else:
-                checkpoint_checked += 1
+            counts[kind] += 1
             check(problems, label, site, lines, start, stop, mask)
 
-    if not commit_checked or not agent_checked or not checkpoint_checked:
+    if not commit_checked or not all(counts.values()):
+        tally = ', '.join(f'{n} {kind} slice(s)' for kind, n in counts.items())
         problems.append(
-            f'{commit_checked} commit slice(s), {agent_checked} base-check slice(s) and '
-            f'{checkpoint_checked} flag-checkpoint slice(s) were checked; all three must '
-            f'be non-zero or every assertion above passes while asserting nothing')
+            f'{commit_checked} commit slice(s), {tally} were checked; every count must be '
+            f'non-zero or every assertion above passes while asserting nothing')
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -601,8 +664,9 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {commit_checked} commit step(s), {agent_checked} base-check '
-          f'section(s) and {checkpoint_checked} flag checkpoint(s) across '
+    print(f'ok: {commit_checked} commit step(s), {counts["base-check"]} base-check '
+          f'section(s), {counts["flag-checkpoint"]} flag checkpoint(s) and '
+          f'{counts["commit-msg"]} commit-msg step(s) across '
           f'{len(profiles)} discovered profile(s): '
           f'{", ".join(profiles)}')
     return 0

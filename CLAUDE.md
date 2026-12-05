@@ -80,7 +80,7 @@ Demeter/
     check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
     check-claude-md-size.py # every auto-loaded CLAUDE.md stays under a 100k-char budget; `rules` prints it
     check-commit-signing-rule.py # the commit-signing prohibition in the commit steps; `rules` prints it
-    check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps and the flag checkpoint, and the stray-write read; `rules` prints it
+    check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps, the flag checkpoint and commit-msg Step 1c, and the stray-write read; `rules` prints it
   tools/                  # First-party projects shared by every profile
     claude-usage/         # VS Code extension, linked into ~/.claude/tools/
     worktree-sync/        # VS Code extension, linked into ~/.claude/tools/
