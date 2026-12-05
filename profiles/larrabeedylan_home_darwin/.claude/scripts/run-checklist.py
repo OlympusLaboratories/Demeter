@@ -1023,10 +1023,10 @@ def carry(fresh, old):
               len(items))
     items[at:at] = pending
 
-    present = [entry["id"] for entry in items]
+    position = {entry["id"]: index for index, entry in enumerate(items)}
     for entry in items:
         kept = [ident for ident in after_ids(entry)
-                if ident in present and present.index(ident) < present.index(entry["id"])]
+                if ident in position and position[ident] < position[entry["id"]]]
         for dropped in [ident for ident in after_ids(entry) if ident not in kept]:
             print("carry: %s no longer waits on %s, which this template does not "
                   "seed before it" % (entry["id"], dropped), file=sys.stderr)
