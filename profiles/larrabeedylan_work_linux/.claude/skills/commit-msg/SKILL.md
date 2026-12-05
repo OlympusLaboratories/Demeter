@@ -24,6 +24,8 @@ Get staged changes first:
 git diff --cached
 ```
 
+When something is staged, the staged diff is the change. A caller that registered its paths by name gets exactly those paths described, so nothing ever needs staging wholesale for this skill to see a change.
+
 If nothing is staged, fall back to unstaged changes:
 
 ```bash
@@ -36,7 +38,7 @@ If both are empty, check for untracked files:
 git status --porcelain
 ```
 
-If there are no changes at all, tell the user: "No changes detected. Stage your changes with `git add` first." and stop.
+If there are no changes at all, tell the user: "No changes detected. Stage the paths you want described with `git add -- <paths>` first." and stop.
 
 ### 1d. Get the diff stat
 
