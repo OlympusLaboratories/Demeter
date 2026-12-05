@@ -22,6 +22,11 @@ source "$REPO_DIR/vscode/lib.sh"
 source "$REPO_DIR/lib/paths.sh"
 # shellcheck source=lib/vendor.sh
 source "$REPO_DIR/lib/vendor.sh"
+# shellcheck source=lib/stale.sh
+source "$REPO_DIR/lib/stale.sh"
+
+STALE_LEFT=()
+INSTALL_FAILED=()
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -30,6 +35,18 @@ success() { echo -e "${GREEN}✓ ${*}${RESET}"; }
 warn()    { echo -e "${YELLOW}! ${*}${RESET}"; }
 error()   { echo -e "${RED}✗ ${*}${RESET}"; }
 bold()    { echo -e "${BOLD}${*}${RESET}"; }
+
+shell_command() {
+  local quoted
+  printf -v quoted '%q ' "$@"
+  echo "${quoted% }"
+}
+
+fail_step() {
+  error "$1"
+  INSTALL_FAILED+=("$1")
+  return 0
+}
 
 ask() {
   local prompt="$1" default="${2:-y}"
@@ -160,6 +177,7 @@ SKIP_LIST=(
   "tools:pi"
   "settings.json:pi"
   "CLAUDE.md:pi"
+  "stale-installs:pi"
 )
 
 should_skip() {
@@ -353,8 +371,7 @@ update_kept_extensions() {
   for ext in "$@"; do
     before="$(extension_version "$editor_bin" "$ext")"
     if ! install_extension "$editor_bin" "$ext"; then
-      warn "Failed to update $ext"
-      info "  Retry with: $(basename "$editor_bin") --install-extension $ext --force"
+      fail_step "Failed to update $ext. Retry with: $(shell_command "$(basename "$editor_bin")" --install-extension "$ext" --force)"
       continue
     fi
     after="$(extension_version "$editor_bin" "$ext")"
@@ -382,18 +399,120 @@ mise_config_tools() {
   ' "$1"
 }
 
-offer_cask_removal() {
-  local tool="$1" cask="$2"
-  command -v brew >/dev/null 2>&1 || return 0
-  brew list --cask "$cask" >/dev/null 2>&1 || return 0
-  mise where "$tool" >/dev/null 2>&1 || return 0
-  warn "The Homebrew cask $cask is installed as well as the mise copy of $tool."
-  info "  mise activate puts the mise copy first on PATH, so the cask only goes stale."
-  if ask "  Uninstall the $cask cask?"; then
-    brew uninstall --cask "$cask" || warn "brew uninstall --cask $cask reported an error"
-  else
-    info "  Kept. Remove it later with: brew uninstall --cask $cask"
+mise_copy_runs() {
+  local tool="$1" bin="" data shim
+  IFS= read -r bin < <(stale_tool_bins "$tool") || true
+  [[ -n "$bin" ]] || return 1
+  data="$(stale_mise_data "$tool")" || return 1
+  shim="$data/shims/$bin"
+  if [[ ! -x "$shim" ]]; then
+    shim="$(mise which "$bin" 2>/dev/null)" || return 1
   fi
+  run_with_timeout 30 env PATH=/usr/bin:/bin "$shim" --version >/dev/null 2>&1
+}
+
+remove_stale_copies() {
+  local machine="$1" tool="$2" line kind id version prefix path command
+  shift 2
+  local copies=() prunable=()
+  if ! stale_mise_version_dir "$tool" >/dev/null; then
+    warn "$tool has no mise copy, so other installs of it were not checked."
+    STALE_LEFT+=("$tool has no mise copy, so other installs of it were not checked")
+    return 0
+  fi
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && copies+=("$line")
+  done < <(stale_copies "$tool" "$@")
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && prunable+=("$line")
+  done < <(mise ls --prunable "$tool" 2>/dev/null | awk 'NF >= 2 { print $2 }')
+  [[ "${#copies[@]}" -gt 0 || "${#prunable[@]}" -gt 0 ]] || return 0
+
+  if should_skip "stale-installs" "$machine"; then
+    for line in ${copies[@]+"${copies[@]}"}; do
+      IFS=$'\t' read -r kind id version prefix path <<<"$line"
+      warn "Not removing $path ($id $version) on the $machine: Gaia owns the binary its services run."
+    done
+    [[ "${#prunable[@]}" -eq 0 ]] || warn "Not pruning old mise versions of $tool on the $machine: ${prunable[*]}"
+    return 0
+  fi
+
+  if ! mise_copy_runs "$tool"; then
+    warn "The mise copy of $tool does not run, so no other install of it is removed."
+    for line in ${copies[@]+"${copies[@]}"}; do
+      IFS=$'\t' read -r kind id version prefix path <<<"$line"
+      warn "  Kept $path ($id $version)"
+      STALE_LEFT+=("$path ($id $version) kept: the mise copy of $tool does not run")
+    done
+    if [[ "${#prunable[@]}" -gt 0 ]]; then
+      warn "  Kept old mise versions of $tool: ${prunable[*]}"
+      STALE_LEFT+=("old mise versions of $tool (${prunable[*]}) kept: the mise copy does not run")
+    fi
+    return 0
+  fi
+
+  for line in ${copies[@]+"${copies[@]}"}; do
+    IFS=$'\t' read -r kind id version prefix path <<<"$line"
+    if ! command="$(stale_remove_command "$kind" "$id" "$prefix" "$path")"; then
+      warn "$path shadows the mise copy of $tool, and its owner is unknown, so it is not removed."
+      STALE_LEFT+=("$path shadows the mise copy of $tool, and its owner is unknown, so it was not removed")
+      continue
+    fi
+    warn "$path is another install of $tool ($id $version), besides the mise copy."
+    if ! ask "  Uninstall it with: $command ?"; then
+      STALE_LEFT+=("$path ($id $version) kept. Remove it with: $command")
+      continue
+    fi
+    if eval "$command" && [[ ! -e "$path" && ! -L "$path" ]]; then
+      success "Removed $path ($id $version)"
+    else
+      fail_step "$path ($id $version) is still there after: $command"
+    fi
+  done
+
+  if [[ "${#prunable[@]}" -gt 0 ]]; then
+    warn "Old mise versions of $tool are still installed: ${prunable[*]}"
+    if ! ask "  Prune them with: mise prune --yes --tools $tool ?"; then
+      STALE_LEFT+=("old mise versions of $tool (${prunable[*]}) kept. Remove them with: $(shell_command mise prune --yes --tools "$tool")")
+    elif mise prune --yes --tools "$tool" && [[ -z "$(mise ls --prunable "$tool" 2>/dev/null)" ]]; then
+      success "Pruned old mise versions of $tool: ${prunable[*]}"
+    else
+      fail_step "Old mise versions of $tool (${prunable[*]}) are still there after: $(shell_command mise prune --yes --tools "$tool")"
+    fi
+  fi
+}
+
+check_stale_installs() {
+  local config="$1" machine="$2" tool dir
+  local tools=() dirs=()
+  while IFS= read -r tool; do
+    [[ -n "$tool" ]] && tools+=("$tool")
+  done < <(mise_config_tools "$config")
+  while IFS= read -r dir; do
+    dirs+=("$dir")
+  done < <(stale_search_dirs)
+  for tool in ${tools[@]+"${tools[@]}"}; do
+    remove_stale_copies "$machine" "$tool" "${dirs[@]}"
+  done
+}
+
+report_run() {
+  local line
+  if [[ "${#INSTALL_FAILED[@]}" -gt 0 ]]; then
+    echo ""
+    error "Failed:"
+    for line in "${INSTALL_FAILED[@]}"; do
+      error "  $line"
+    done
+  fi
+  if [[ "${#STALE_LEFT[@]}" -gt 0 ]]; then
+    echo ""
+    error "Not done — other installs of the mise tools:"
+    for line in "${STALE_LEFT[@]}"; do
+      error "  $line"
+    done
+  fi
+  [[ "${#INSTALL_FAILED[@]}" -eq 0 ]]
 }
 
 install_mise_tools() {
@@ -405,15 +524,9 @@ install_mise_tools() {
   [[ "${#tools[@]}" -gt 0 ]] || return 0
 
   info "Tools: ${tools[*]}"
-  mise install "${tools[@]}" || warn "mise install reported an error"
-  mise upgrade "${tools[@]}" || warn "mise upgrade reported an error"
+  mise install "${tools[@]}" || fail_step "mise install failed. Retry with: $(shell_command mise install "${tools[@]}")"
+  mise upgrade "${tools[@]}" || fail_step "mise upgrade failed. Retry with: $(shell_command mise upgrade "${tools[@]}")"
   mise ls --current "${tools[@]}" 2>/dev/null | sed 's/^/  /' || true
-
-  for tool in "${tools[@]}"; do
-    if [[ "$tool" == "claude-code" ]]; then
-      offer_cask_removal claude-code claude-code
-    fi
-  done
 }
 
 # ── main ──────────────────────────────────────────────────────────────────────
@@ -532,7 +645,8 @@ main() {
       printf '  %s\n' "${missing_shell[@]}"
       echo ""
       if ask "Install ${#missing_shell[@]} missing terminal tool(s)/plugin(s)?"; then
-        "$shell_dir/install-tools.sh"
+        "$shell_dir/install-tools.sh" ||
+          fail_step "Terminal tools or zsh plugins are still missing. Retry with: $(shell_command "$shell_dir/install-tools.sh")"
       else
         info "Skipped. Install later with: $shell_dir/install-tools.sh"
       fi
@@ -551,10 +665,15 @@ main() {
       warn "mise is not installed, so the tools in mise/global.toml are not installed."
       info "  Install it with: curl https://mise.run | sh"
       info "  Then re-run this installer."
+      STALE_LEFT+=("mise is not installed, so other installs of the mise tools were not checked")
     elif ask "Install and upgrade the mise tools in mise/global.toml?"; then
       install_mise_tools "$mise_src"
     else
       info "Skipped. Run later with: mise upgrade"
+    fi
+    if command -v mise >/dev/null 2>&1; then
+      bold "Checking for other installs of the mise tools ..."
+      check_stale_installs "$mise_src" "$machine"
     fi
     echo ""
   fi
@@ -615,7 +734,7 @@ main() {
         if merge_out="$(python3 "$REPO_DIR/lib/merge-claude-settings.py" "$model_source" "$claude_dst/settings.json" 2>&1)"; then
           success "  Model settings: $merge_out"
         else
-          warn "  Model settings not merged: $merge_out"
+          fail_step "Model settings not merged into $claude_dst/settings.json: $merge_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/merge-claude-settings.py" "$model_source" "$claude_dst/settings.json")"
         fi
       fi
     fi
@@ -629,10 +748,9 @@ main() {
     if backfill_out="$(env -i HOME="$HOME" PATH="/usr/bin:/bin" "$worktree_hook" --backfill 2>&1)"; then
       success "${backfill_out##*$'\n'}"
     else
-      warn "The session hook cannot run the way Claude Code spawns it."
+      fail_step "The session hook $worktree_hook cannot run with a bare PATH. Install a system python3, then re-run this installer."
       info "  Hooks get a bare PATH (/usr/bin:/bin), so a python3 from mise or a"
       info "  venv is never found and the hook fails silently on every session."
-      info "  Install a system python3, then re-run this installer."
       if backfill_out="$("$worktree_hook" --backfill 2>&1)"; then
         info "  Backfilled with your PATH for now: ${backfill_out##*$'\n'}"
       fi
@@ -650,9 +768,7 @@ main() {
       success "Created: $notify_config"
     fi
     if ! env -i HOME="$HOME" PATH="/usr/bin:/bin" "$notify_hook" --away status >/dev/null 2>&1; then
-      warn "The notify hook cannot run the way Claude Code spawns it."
-      info "  Hooks get a bare PATH (/usr/bin:/bin). Install a system python3,"
-      info "  then re-run this installer."
+      fail_step "The notify hook $notify_hook cannot run with a bare PATH. Install a system python3, then re-run this installer."
     elif unresolved="$(notify_unresolved "$notify_config")" && [[ -n "$unresolved" ]]; then
       info "Notifications are installed but dormant until you resolve:"
       info "  $notify_config"
@@ -721,7 +837,7 @@ main() {
       should_skip "$name" "$machine" && { warn "Skipping $name (machine=$machine)"; continue; }
       case "$status" in
         collides) warn "Skipping vendor skill $name — the profile ships a skill with that name." ;;
-        missing) warn "Vendor skill $name is not available — nothing linked." ;;
+        missing) fail_step "Vendor skill $name was not fetched and has no earlier copy, so nothing was linked. Check its row in _vendor/skills.txt, then re-run this installer." ;;
         ready)
           wanted+="$name "
           if [[ -L "$claude_dst/skills/$name" && "$(readlink "$claude_dst/skills/$name")" == "$REPO_DIR/"* &&
@@ -774,12 +890,9 @@ main() {
           local ext_id=""
           ext_id="$(tool_extension_id "$tools_dir/$tool_name")" || ext_id=""
           if ! run_tool_install "$tools_dir/$tool_name"; then
-            warn "Failed to install $tool_name"
-            info "  Retry with: make -C $tools_dir/$tool_name install CODE=$(editor_cli)"
+            fail_step "Failed to install $tool_name. Retry with: $(shell_command make -C "$tools_dir/$tool_name" install CODE="$(editor_cli)")"
           elif [[ -n "$ext_id" ]] && ! editor_has_extension "$ext_id"; then
-            warn "$tool_name built, but $ext_id is not registered with the editor."
-            info "  Installed via: $(editor_cli)"
-            info "  Retry with: make -C $tools_dir/$tool_name install CODE=$(editor_cli)"
+            fail_step "$tool_name built, but $ext_id is not registered with $(editor_cli). Retry with: $(shell_command make -C "$tools_dir/$tool_name" install CODE="$(editor_cli)")"
           else
             success "Installed $tool_name"
           fi
@@ -833,7 +946,7 @@ main() {
     local sweep_args=(--quiet)
     [[ "$ASSUME_YES" == true ]] && sweep_args+=(--yes)
     if ! "$stale_keys_sweep" "${sweep_args[@]}"; then
-      warn "Sweep failed — run vscode/strip-stale-peacock-keys.sh by hand."
+      fail_step "The workspace color sweep failed. Retry with: $(shell_command "$stale_keys_sweep")"
     fi
     echo ""
   fi
@@ -851,8 +964,7 @@ main() {
       if git_ignores_probe ".vscode/settings.json"; then
         success "Verified: git ignores .vscode/settings.json in every repo here."
       else
-        warn "git is not reading ${git_ignore_dst/#$home/\~}."
-        info "  Check: git config --global core.excludesFile"
+        fail_step "git is not reading ${git_ignore_dst/#$home/\~}. Check it with: git config --global core.excludesFile"
       fi
     fi
     echo ""
@@ -907,8 +1019,7 @@ main() {
               if install_extension "$editor_bin" "$wanted_ext"; then
                 success "Installed $wanted_ext"
               else
-                warn "Failed to install $wanted_ext"
-                info "  Retry with: $(basename "$editor_bin") --install-extension $wanted_ext"
+                fail_step "Failed to install $wanted_ext. Retry with: $(shell_command "$(basename "$editor_bin")" --install-extension "$wanted_ext")"
               fi
             done
             info "Reload VS Code (Developer: Reload Window) to pick them up."
@@ -999,6 +1110,12 @@ main() {
     if ! python3 "$transform_check" check --warn-only --quiet; then
       warn "Drift check failed to run. Try: python3 profiles/check-transform.py check"
     fi
+  fi
+
+  if ! report_run; then
+    echo ""
+    error "Finished, but ${#INSTALL_FAILED[@]} step(s) failed. Fix each one above, then re-run this installer."
+    exit 1
   fi
 
   echo ""

@@ -151,6 +151,7 @@ Usage: ${0##*/} [--check]
   Installs what shell/terminal.zsh needs and nothing it already has:
   starship, fzf, fd, bat, direnv, tmux, ripgrep, jq, and the three zsh
   plugins under \$DEMETER_ZSH_PLUGINS (default ~/.local/share/zsh).
+  Exits 1 when anything is still missing afterwards.
 
   --check   Print what is missing, one per line, and exit. Prints nothing
             on an rdev box, which ships all of it.
@@ -180,6 +181,7 @@ echo ""
 remaining="$( { missing_tools; missing_plugins; } | tr '\n' ' ')"
 if [[ -n "${remaining// /}" ]]; then
   warn "Still missing: $remaining"
+  exit 1
 else
   success "Everything terminal.zsh uses is installed."
 fi

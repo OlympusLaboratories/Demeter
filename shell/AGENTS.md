@@ -62,7 +62,8 @@ a half-configured machine it does exactly the missing part. Never replace these 
 prompt, no fzf means the builtin `^R`. That is deliberate but it also means a missing tool
 looks like nothing happened, so `install.sh` runs `install-tools.sh --check` and offers to
 install what is missing. The script is idempotent, skips anything already present, and exits
-immediately on an rdev box because the image ships all of it.
+immediately on an rdev box because the image ships all of it. It exits 1 when anything is still
+missing at the end, and `install.sh` records that as a failed step instead of aborting.
 
 Plugins are cloned to `~/.local/share/zsh/<name>` — **the same paths rdev uses**, which is
 what lets one code path serve both kinds of machine. Override with `$DEMETER_ZSH_PLUGINS`.

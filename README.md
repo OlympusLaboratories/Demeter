@@ -96,8 +96,10 @@ The script will:
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
 - Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`
+- Offer to remove other installs of those CLIs (an npm global, the Homebrew cask, Claude's own installers) once the mise copy runs, and list anything left at the end. Report-only on the Pi
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
+- Repeat every failed step in red at the end, with how to retry it, and exit 1. A failed step never stops the steps after it
 - Back up any existing real files before replacing them
 - Skip already-correct symlinks
 
@@ -503,7 +505,7 @@ lists what's absent before offering to install it:
 
 ```bash
 ./shell/install-tools.sh --check   # print what's missing, one per line
-./shell/install-tools.sh           # install it (brew, else apt, else direct download)
+./shell/install-tools.sh           # install it (brew, else apt, else direct download); exits 1 if anything is still missing
 ```
 
 Plugins are cloned to `~/.local/share/zsh/<name>` — the same paths rdev uses, so one code path
