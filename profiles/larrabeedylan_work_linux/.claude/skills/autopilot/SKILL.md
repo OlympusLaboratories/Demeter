@@ -456,23 +456,59 @@ Two things hold on every route:
 
 ## Step 2: Commit
 
-Invoke `commit-msg` with the `Skill` tool and commit with the message it produces. One commit for the implementation.
+Register the run's paths first, as the next paragraph says, because `commit-msg` reads the index. Then invoke `commit-msg` with the `Skill` tool and commit with the message it produces. One commit for the implementation.
 
-**Stage by name, immediately before the commit.** `git add -A` and `git add .` are forbidden, and so are `git add -u`, `git commit -a`, their long forms, and `git add -- .` — a blanket pathspec after the separator is the same sweep wearing the explicit form's clothes. Stage the paths this run changed, and nothing else:
+**Register by name, then refresh immediately before the commit.** `git add -A` and `git add .` are forbidden, and so are `git add -u`, `git commit -a`, their long forms, and `git add -- .` — a blanket pathspec after the separator is the same sweep wearing the explicit form's clothes. Register the paths this run changed, and nothing else, as soon as the implementer reports them — before `commit-msg`, which reads the index:
 
 ```bash
 git add -- <every path this run changed>
 ```
 
-**The forbidden shapes fail in opposite directions, which is why all four are named.** A run refused one reaches for the other. Measured in a planted repository whose tree held a modified tracked file, a new file the run had created, and an agent's stray `CLAUDE.md.entries`: `git add -A` staged **all three**, so whatever is sitting in the tree gets committed — and a subagent's working file is sitting in the tree, which an emphatic read-only prompt has twice out of twice failed to prevent. `git add .` is that same sweep scoped to the working directory, which from the repository root is the same thing. `git add -u` staged the modified file alone and **silently dropped the new file the run had created**, so the change ships incomplete and nothing says so; `git commit -a` applies that same rule at commit time. The explicit path list was the only one of the three forms measured that staged exactly the run's own paths, and it is the policy because it removes the mechanism rather than detecting it. **It bounds paths and not content**, which is the one thing it cannot do and the reason that wording is exact: an agent line appended to a file this run also changed is staged along with the run's own edit to it, and the read below reports nothing, so neither half of this control sees a stray write that lands inside a path already on the list. **Immediately before** carries as much of this as the paths do: an index staged earlier does not hold an edit made since, and the description's fact-check edits files by design.
+**The index is the run's record of its paths, and the content it holds goes stale.** Register a path changed after that right after the edit, never before it — a fact-check finding fixed in the file rather than cut from the text, or a fix made before the commit. Measured, `git add` on a path still equal to `HEAD` records nothing, so the refresh skipped the edit that followed. Take the paths from the implementer's report and your own edits, never from `git status`: that read names an agent's stray file too, and a list built from it stages the stray by name. The index survives a compacted context where your memory of the edits does not. Then refresh every registered path immediately before the commit:
 
-**Then read the tree after the commit, and report what it left behind.**
+```bash
+git update-index --remove --again
+```
+
+It re-stages each path whose index entry differs from `HEAD` with that path's current content, drops a registered file deleted since, and touches nothing else. **The flag order is load-bearing**: measured, `--again --remove` refreshed nothing and exited `0`. So did the right order run from a subdirectory, because it refreshes only the paths under the working directory: run it from the repository root. The refresh needs an index equal to `HEAD` when the run starts editing, which the clean tree read before the first edit guarantees, and every commit consumes it. An empty index here means nothing registered the run's paths, so register them now from the same two sources.
+
+**The forbidden shapes fail in opposite directions, which is why all four are named.** A run refused one reaches for the other. Measured in a planted repository whose tree held a modified tracked file, a new file the run had created, and an agent's stray `CLAUDE.md.entries`: `git add -A` staged **all three**, so whatever is sitting in the tree gets committed — and a subagent's working file is sitting in the tree, which an emphatic read-only prompt has twice out of twice failed to prevent. `git add .` is that same sweep scoped to the working directory, which from the repository root is the same thing. `git add -u` staged the modified file alone and **silently dropped the new file the run had created**, so the change ships incomplete and nothing says so; `git commit -a` applies that same rule at commit time. The explicit path list was the only one of the three forms measured that staged exactly the run's own paths, and it is the policy because it removes the mechanism rather than detecting it. **It bounds paths and not content**, which is the one thing it cannot do and the reason that wording is exact: an agent line appended to a file this run also changed is staged along with the run's own edit to it, and the read below reports nothing, so neither half of this control sees a stray write that lands inside a path already on the list. **Immediately before** carries as much of this as the paths do: an index staged earlier does not hold an edit made since. A fact-check correction was once left unstaged that way, and it surfaced only because a later base merge refused the dirty tree.
+
+**Then read the tree after the commit, against the paths the commit touched.**
 
 ```bash
 git status --porcelain --untracked-files=all
 ```
 
-Every path it names is one of two things, and neither is a thing to stage. The user's own uncommitted work stays exactly where it is — on this repository a symlinked editor settings file is dirty on an ordinary run, and it was never this run's to commit. Anything else is a path this run did not create: report it, with its contents when it is small, and never fold it into a commit. **This read is the half that works when an agent ignores its prompt**, which is the measured case rather than the hypothetical one, and `--untracked-files=all` is what makes it a report rather than a bare signal — it names each file inside a stray directory where the default collapses them to the directory's own name. Its two blind spots are written down so nobody has to rediscover them. A path an ignore rule hides is invisible to this read, and invisible to every staging command too, so it cannot reach a commit either. A stray write appended to a path this run changed is invisible in the other direction — it is staged with that path and this read prints nothing — so read the diff of what you staged when an agent has touched the tree, because no tree read afterwards can recover it.
+```bash
+git show --name-only --format= HEAD
+```
+
+**A path in both lists, with any status but `??`, stops the run before the push.** The commit carries that path and left part of its content behind, which is the exact shape of an edit made after staging. Read `git diff -- <path>` first. When the change is this run's own, register it, then ask whether the commit is already on a remote:
+
+```bash
+git add -- <path>
+```
+
+```bash
+git branch -r --contains HEAD
+```
+
+No output means the commit is on no remote, so amend it:
+
+```bash
+git commit --amend --no-edit
+```
+
+Any output means the commit is pushed, and a pushed commit is never amended. Make a follow-up commit instead, with a message from `commit-msg`:
+
+```bash
+git commit -m "<follow-up message>"
+```
+
+The signing rule below applies to both. Then read the tree again. When you cannot attribute the change to this run, leave it out of the commit and ask: `AskUserQuestion` naming the path and its diff, with a `question` ping. Folding in a stray and dropping a correction both ship something wrong, so the choice is the user's.
+
+**Every other path it names is reported, and none is a thing to stage.** Report a tracked path outside this commit on a line of its own. The user's own uncommitted work stays exactly where it is — on this repository a symlinked editor settings file is dirty on an ordinary run, and it was never this run's to commit. Anything else is a path this run did not create: report it, with its contents when it is small, and never fold it into a commit. **This read is the half that works when an agent ignores its prompt**, which is the measured case rather than the hypothetical one, and `--untracked-files=all` is what makes it a report rather than a bare signal — it names each file inside a stray directory where the default collapses them to the directory's own name. Its three blind spots are written down so nobody has to rediscover them. A path an ignore rule hides is invisible to this read, and invisible to every staging command too, so it cannot reach a commit either. A stray write appended to a path this run changed is invisible in the other direction — the refresh stages it with that path and this read prints nothing — so read the diff of what you staged when an agent has touched the tree, because no tree read afterwards can recover it. And a forgotten registration reads exactly like a stray: the run's own path is reported rather than committed, which is louder than a silent omission and still not mechanical.
 
 **Commit under the repository's own configuration, and never disable signing.** `git -c commit.gpgsign=false commit …` is forbidden, and so is `--no-gpg-sign`, overriding `gpg.format`, writing the repository's own config, and every other route to the same place. A run invented that flag at runtime with nothing asking for it, used it twice, recorded neither use, and gained nothing by it because signing was working on that machine. This is the *written down versus invented at runtime* line arriving on a security setting: a run that believes signing has to come off says so and asks, and never decides it alone.
 
@@ -520,6 +556,18 @@ Re-read the flags Step 0 resolved and assert, one at a time, that every flag whi
 An owed artefact must be an **open item on the run checklist**, which is what carries the promise past a compacted context window: the `Stop` gate holds the first turn end at which **nothing is in flight and items remain open**. Know that bound exactly rather than approximately, because it is narrower than it sounds: `standing()` reads an in-flight item as healthy whenever its `waiting_on` names nothing checkable, so a turn ending with the pipeline watcher armed and `review` never launched is **not** held, and the watcher's per-poll `reconcile` rewrites `stops` to `0`, so the three-stale-turn-ends path cannot accumulate behind it either. The one handle that *is* checkable is a workflow id: an item whose `waiting_on` reads `workflow <wf id>` and whose state file exists has lost its waker, so the `Stop` hook holds on it at every turn end — **even beside an item that is genuinely still in flight**, because the two answer different questions. A live sibling settles *will anything wake this run*; it says nothing about whether this obligation was dropped, and treating it as proof of health is how a dead swarm hid behind the pipeline item ticked next to it. The hold says nothing about an item waiting on a `Monitor`, which nothing can observe, nothing about prose that merely mentions a finished run, and nothing about an item that was never put in flight at all. What the gate does catch is the moment the obligation is genuinely abandoned — the watcher ticks its own items `done`, nothing is left in flight, and an owed artefact is still open. `review` is also one of the items `reconcile` deliberately leaves manual — there is no generic signal for *a swarm ran and its findings were worked* — so nothing is going to tick it on your behalf. A `skipped` tick against a flag the user set true is the defect this table exists to catch, and clearing it needs the user's word rather than yours; see Rule 7.
 
 Say the result in one line before pushing — *"description: inline, self fact-checked · review: owed at 5b · diagram: off"*. **`self fact-checked`, never `fact-checked`**, on the `--inline` path: `changes-description` draws that distinction deliberately, and a checkpoint whose whole purpose is stopping a flag's promise from being faked is the last place to write the stronger word. A due artefact that does not exist is not a thing to note and continue past. Go and produce it, then come back here.
+
+**The tree is part of this checkpoint, because Step 3 can write a description after the Step 2 commit.** A fact-check finding fixed in a file there is in no commit at all. Read the tree against every path this branch commits:
+
+```bash
+git status --porcelain --untracked-files=all
+```
+
+```bash
+git diff --name-only "$DEFAULT_REMOTE/<DEFAULT_BRANCH>"...HEAD
+```
+
+A path in both lists, with any status but `??`, goes back to Step 2 and its stop before anything is pushed. The three-dot form diffs from the merge base, so it names every path the branch commits. On a branch with no pushed commits of its own, those are exactly the paths the unpushed commits touch. A feature branch that is already pushed also lists the paths of its pushed commits, and Step 2's stop makes a follow-up commit there instead of an amend.
 
 ### 4a. `--branch default` — push, then verify, then the run is over
 
@@ -838,7 +886,7 @@ git merge-base HEAD "$DEFAULT_REMOTE/<DEFAULT_BRANCH>"
 git rev-list --count <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
 ```
 
-**Zero means nothing landed since this branch was cut.** Tick `basecheck=skipped:<reason>` and go on.
+**Zero means nothing landed since this branch was cut.** Tick `basecheck=skipped:<reason>` and go on. Where an earlier round already ticked it `done`, leave it `done`: zero then means nothing landed since that round.
 
 **Read the merge base in its own call and write the SHA into the next command as a literal.** This step is reached from inside a worktree on every `--branch new` run, which is this machine's default, and the one-line form — `git rev-list --count $(git merge-base …)..` — is refused there: *names git in a form too complex to verify that it stays inside the worktree*. Measured from inside one, against the live guard, which is also what settles the shape of the fix: two plain `git` lines in a single call **run**, so the newline is not what offends here. Do not read that as naming the substitution instead — a lone `DEFAULT_BRANCH=$(git …)` capture runs too, and so does the backtick form, so what is over the bar is the whole command's static complexity rather than any one shape. Do not read this as a reason to split every block that names `git`. Shell state does not survive between calls either — only the working directory does — so the SHA cannot be carried in a variable and has to be pasted in. `changes-description` Step 1a and `changes-branch` both already prescribe exactly this, which makes it the house form rather than a local workaround. The step that prescribes a command the guard refuses prescribes nothing, and at the merge boundary a run left to invent its own is improvising about whether the tree it is about to land on was ever tested.
 
@@ -875,9 +923,37 @@ git diff --name-only <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
 git diff --name-only <merge base>..HEAD
 ```
 
-A file in both lists is the same-file-distant-lines row. For the cross-file row, collect the symbols the sibling commits changed and grep this branch's touched files for references to them — that is the signal git has no way to produce.
+A file in both lists is the same-file-distant-lines row. For the cross-file row, collect the symbols the sibling commits changed and grep this branch's touched files for references to them — that is the signal git has no way to produce. Add `--diff-filter=A` to the same two diffs to list what each side adds.
 
-Third, hand **one** agent both diffs and one question: *does either change invalidate an assumption the other relies on?* It answers with a `file:line` or says plainly that it found nothing. **One agent, not a panel** — Rule 18 governs this, and a swarm per merge is exactly the over-correction that rule exists to name.
+**The sibling side is only the commits the count reports.** Read the merge base fresh every round, and never paste one from an earlier round. After an earlier round's merge, the merge base is the base tip that round covered, so the count, both diffs and the question below cover only what landed since. A pasted earlier SHA recounts commits already covered and pays an agent for them again.
+
+**Ask every later question against the merged tree, and merge only once the count above is read.** The two diffs say what each side changed; whether they interact is a question about the tree they make together, and reading the merged file answers it where comparing two diffs guesses. So merge the base in here — **this is step 3's merge, placed, and never a second one** — and never ahead of the count, because merging moves the merge-base and returns that count to zero with the work still owed, which is the hazard named above. On a zero count there is no sibling commit to merge and nothing to ask.
+
+**Then run the repository's own test command on the merged tree** — the one its CI runs, so every check CI runs is run here rather than left for an agent to remember. A red suite is a finding and takes the route below. **A suite that cannot run here is not green**, whatever stopped it: it earns no skip, and the agent spawns. This is the one credential failure that does not fire **The re-auth gate**, because the suite only earns a skip here and blocks nothing. Say in the report that it could not run, and why.
+
+Third, decide whether the semantic question needs an agent. **Prose is an allowlist**: a path is prose when it is a `README*` or `CHANGELOG*` file, an `AGENTS.md` or a `CLAUDE.md`, or anything under `docs/`. **Every other path is code**, a `SKILL.md` and every other markdown file included, because a skill file is instructions a run executes. Scripts, tests, hooks and configuration are code too.
+
+**Skip the agent only when all four hold:**
+
+- every path in both lists is prose, or no path is in both;
+- the symbol grep above found no reference;
+- no side adds a test, checker or CI file while the other side's commits touch any path outside the prose allowlist;
+- the suite is green on the merged tree.
+
+**No shared path does not earn the skip on its own.** That is the different-files row of the table, the one a changed signature and a new caller produce, and the symbol grep is what answers it. **The green suite is what makes a shared `CLAUDE.md` safe to skip**: checkers pin that kind of prose, and the suite runs them. Drop that condition and a prose-only overlap is evidence of nothing. Read the base tip the round covered, in its own call:
+
+```bash
+git rev-parse "$DEFAULT_REMOTE/<DEFAULT_BRANCH>"
+```
+
+Then record the skip with that SHA as a literal:
+
+```bash
+~/.claude/scripts/run-checklist.py tick <items>.json \
+  'basecheck=done:prose-only overlap, suite green, no agent; through <base tip sha>' --publish
+```
+
+Otherwise hand **one** agent both diffs and one question: *does either change invalidate an assumption the other relies on?* It answers with a `file:line` or says plainly that it found nothing. **One agent, not a panel** — Rule 18 governs this, and a swarm per merge is exactly the over-correction that rule exists to name. Record its answer the same way, as `basecheck=done:<verdict>; through <base tip sha>`.
 
 **That agent writes nothing under the repository, and the read when it returns is what makes that true.** Put it in the prompt: it creates, edits and deletes nothing under the repository, it copies anything it needs into a `mktemp -d` of its own, and it removes that directory before it finishes. Then read the tree yourself the moment it answers:
 
@@ -887,15 +963,13 @@ git status --porcelain --untracked-files=all
 
 **The prompt is the weaker half and the read is the stronger one, which is the opposite of how the two read on the page.** That clause was given to two agents at this very step — the second of them warned by name about the first's violation — and both wrote into the repository anyway. Both disclosed it, both cleaned up, and both reported a clean tree afterwards, so self-reporting is not the gap either: the writing had already happened and the verification was honest. A new path here is a finding to report rather than something to stage, and reporting it **here** is what makes it attributable, because the same file found three steps later belongs to nobody.
 
-**Ask it against the merged tree, and merge only once the count above is read.** The two diffs say what each side changed; whether they interact is a question about the tree they make together, and reading the merged file answers it where comparing two diffs guesses. So merge the base in here — **this is step 3's merge, placed, and never a second one** — and never ahead of the count, because merging moves the merge-base and returns that count to zero with the work still owed, which is the hazard named two paragraphs up. On a zero count there is no sibling commit to merge and nothing to ask.
-
 **The `file:line` it answers with has to name a line on this branch's side.** That is the line a reviewer would change, and it is the only line that can ever anchor. Measured in a planted repository: a line the base contributed appears **zero** times in the merge request's own diff both before the base merge and after it, because the merge moves the merge-base and leaves the sibling's lines standing on both sides of it, while this branch's own line appears in both. So an interaction locatable only in what the base contributed has no line to anchor to — that is a fact about the diff rather than about the push, and no ordering below repairs it.
 
 **Push that merge before routing the finding.** `fix-feedback` posts each one against the merge request's **pushed head** — its `create-diff-comment` sends that head's sha as the commit to anchor against, and the forge resolves the line inside that commit's diff — and that skill is forbidden from pushing by its own Rule 2, so the push is this step's or it is nobody's. Observed on OLY-307's run: the base merge sat local and unpushed when the finding was posted, the forge refused the line as unresolvable, and a finding whose whole subject was two edits meeting at one line degraded to a file-level note with the line it cited discarded. **No path gains a push by this**: only a non-zero count can produce a finding, step 3 pushes on that path anyway, and this is that same push taken before the routing instead of after it. A zero count produces no finding and still pushes nothing.
 
 **A finding with no line on this branch's side is file-level by construction, so ask for that and say which it was.** `create-diff-comment` takes `-` in place of the line for exactly this, and letting the line be rejected instead arrives at the same comment through a refusal while reporting a line the reader cannot use. `fix-feedback` Step 8 already requires every unanchored note to be named with its reason, and the two reasons are not equal: *the finding's subject is a line the base contributed* is the honest one, and *the branch was not pushed* is the one this step exists to stop producing.
 
-**Routing: a real finding is review feedback.** It goes to **Step 6 branch 1** through `fix-feedback`, never straight to a fix, because a change made here is a change nobody reviewed. **Where this run holds the merge queue, release it first** — a change request going back for a review round is not ready to merge, and holding its place would stop every ready one behind it. It re-joins at the back on the way through this step again. Nothing found is one line in the report, `basecheck=done`, and the run proceeds.
+**Routing: a real finding is review feedback.** It goes to **Step 6 branch 1** through `fix-feedback`, never straight to a fix, because a change made here is a change nobody reviewed. **Where this run holds the merge queue, release it first** — a change request going back for a review round is not ready to merge, and holding its place would stop every ready one behind it. It re-joins at the back on the way through this step again. Nothing found is one line in the report, `basecheck=done` with the base tip it covered, and the run proceeds.
 
 **This is a checklist item rather than a paragraph, and `tick` enforces it.** The arming instruction appeared in this file twice and a real run skipped it anyway; that is the whole reason the run checklist exists. So `run-checklist.py tick` refuses to put `apply`, `merge` or `ready` in flight or done while the paired `basecheck` is still pending, matched on the suffix so a stack's `merge@2` answers to `basecheck@2` and never to a sibling's. Both ways through fit in the same command as the tick they unblock. **`apply` is in that set because the apply is the landing** on an infrastructure change, at a step before the merge — a gate that caught only the merge would fire once the infrastructure had already moved.
 
@@ -984,7 +1058,7 @@ The property worth buying is the merge queue's: every change is built and tested
    **That item is the only way to say this, and it is why it exists.** Every other move leads to the same place: `merge=in-flight` is refused while `basecheck` is pending, `basecheck` is legitimately pending here because step 2's deciding read happens *under* a mutex this run does not yet hold, and a note on a `pending` item leaves the page reading `stalled` — an alarm on a run following this sequence exactly. So `claim` is deliberately outside the base-check gate, and ticking it in flight relaxes nothing: `merge`, `apply` and `ready` stay refused until `basecheck` clears. It is also outside `reconcile`'s derived items, because the queue is a ref none of its four sources reports — so the blocker a run writes here survives every poll instead of being replaced by *nothing; the gates are clear*.
 
    The item is seeded by `--claim`, which the fix skills pass when `merge_claim_label` is non-empty. **Where it is empty there is no item and nothing to tick**, which is the same answer as the empty-value bullet above: that forge serializes merges itself, so this whole sequence is skipped.
-2. **Account for what landed, now, under the mutex**, per the subsection above. That subsection runs early for a held run, which never reaches this sequence — on a merging run the read that counts is this one, because it is the only one nothing can land underneath. Tick `basecheck` from *this* read, and re-do it here even if the early read already answered.
+2. **Account for what landed, now, under the mutex**, per the subsection above. That subsection runs early for a held run, which never reaches this sequence — on a merging run the read that counts is this one, because it is the only one nothing can land underneath. Tick `basecheck` from *this* read. **Redo the read, and pay the agent only for commits no earlier round covered** — those after the `through <sha>` the `basecheck` note records. Read the merge base fresh, as the subsection requires: a queue re-entry that brings new commits then gates those commits alone through the third part, and one that re-reads the same pair counts zero. **A zero count here leaves a `done` item `done`** with its note, and never re-ticks it `skipped`, because that note is the record that the pair was covered.
 3. **Fetch the default branch, merge it into this branch, and push.** This is the step that makes the tested tree the landing tree. **Where step 2's count was zero, the tested tree already is the landing tree** — nothing has landed since this branch was cut, so the merge is already up to date, there is **nothing to push** and no pipeline to wait for. Say so in one line and continue at step 5. Zero is the ordinary reading on a repository with one run in flight rather than an exception, which is what makes this the path most runs take. **Step 4's verdict read is still owed**, and it says how it is discharged without a push. **Where step 2 produced a finding, that merge and its push have already happened** — the base check pushes before it routes, because `fix-feedback` anchors only to the pushed head. Re-read step 2's count on the way back rather than assuming: a base that moved again while the round was worked needs this step, and one that did not reads zero and takes the sentence above.
 4. **Re-read the verdict — and, where step 3 pushed, wait for that push's own pipeline to go green with it.** The two halves come apart, and only the wait is conditional. **The verdict read is owed on every path through this sequence**, a zero count included: a reviewer can report between step 2 and the merge whether or not anything was pushed, so where nothing was pushed it is discharged by a plain status call rather than by a pipeline wait. Never drop it along with the push, and never arm a `Monitor` on a pipeline no push started — the watcher answers from the original push's already-green checks, so it does not hang, it reports stale state and looks correct. **Where step 3 did push**, wait for that pipeline with a `Monitor` as at Step 5. The push you just made re-triggers the reviewer, so that wait has two exit conditions and the second is easy to lose: a green pipeline is not consent, and a blocking verdict arriving from this push is **routed by *A blocking verdict is a problem to clear* above**, whichever of its three cases applies. Do not name a destination here: a verdict that blocks on a finding goes to Step 6 branch 1, and one that assessed nothing at all — a skip, a budget abort, a reviewer that could not read the diff, all of which a merge commit can provoke — has no finding for `fix-feedback` to work with and takes the ladder instead. Either way the read that counts is the one taken **in this step**, after step 2 and in the last call before the merge; *Re-read the verdict here, as late as possible* above is not satisfied by having run earlier in the run.
 5. **Re-read the holding, then merge directly and immediately.** The re-read is what makes the hold real rather than assumed: this sequence has been waiting on a whole pipeline, which is long enough for another run to have pruned the holder ref as orphaned.
