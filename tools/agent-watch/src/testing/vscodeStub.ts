@@ -165,7 +165,11 @@ export const window = {
     createdPanels.push(panel);
     return panel;
   },
-  showErrorMessage: async () => undefined,
+  errors: [] as string[],
+  showErrorMessage: async (message: string) => {
+    window.errors.push(message);
+    return undefined;
+  },
   warnings: [] as string[],
   warningChoice: undefined as string | undefined,
   showWarningMessage: async (message: string, ...actions: string[]) => {
@@ -189,6 +193,7 @@ export function resetStub(): void {
   externalCommands.length = 0;
   executedCommands.length = 0;
   commandFailures.clear();
+  window.errors.length = 0;
   window.warnings.length = 0;
   window.warningChoice = undefined;
   workspace.workspaceFolders = undefined;

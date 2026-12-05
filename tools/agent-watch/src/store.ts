@@ -7,7 +7,6 @@ import {
   defaultGroup,
   groupByWorktree,
   partitionSessions,
-  preferredSession,
   repoRootFor,
 } from './repos';
 import { DEFAULT_AUTO_COLLAPSE, layoutForest, spawnedChildren } from './graphLayout';
@@ -144,12 +143,8 @@ export class Store {
     const { live: kept, removed } = this.settings.hideDeletedWork
       ? partitionSessions(sessions, { knownRoots: roots, branches })
       : { live: sessions, removed: [] };
-    const live: LoadedSession[] = [];
-    const hiding = this.hidingOtherWindows();
-    for (const entry of kept) {
-      if (!hiding || (await this.inThisWindow(entry.cwd))) live.push(entry);
-    }
-    const groups = groupByWorktree(live, roots);
+    const live = this.hidingOtherWindows() ? await this.inWindowOnly(kept) : kept;
+    const groups = groupByWorktree(live, roots, roots[0]);
     const nodesById = new Map<string, AgentNode>();
     for (const group of groups) {
       for (const session of group.sessions) index(session.tree, nodesById);
@@ -229,6 +224,17 @@ export class Store {
     return isInWindow(this.settings.workspaceFolders, dir, (path) => this.git.repoRootFor(path));
   }
 
+  private async inWindowOnly(sessions: LoadedSession[]): Promise<LoadedSession[]> {
+    const verdicts = new Map<string | undefined, Promise<boolean>>();
+    for (const { cwd } of sessions) {
+      if (!verdicts.has(cwd)) verdicts.set(cwd, this.inThisWindow(cwd));
+    }
+    const resolved = new Map(
+      await Promise.all([...verdicts].map(async ([cwd, verdict]) => [cwd, await verdict] as const)),
+    );
+    return sessions.filter((session) => resolved.get(session.cwd));
+  }
+
   setOnlyThisWindow(value: boolean): void {
     if (this.onlyThisWindow === value) return;
     this.onlyThisWindow = value;
@@ -262,12 +268,6 @@ export class Store {
     const node = this.nodesById.get(id);
     if (!node || node.kind !== 'session') return undefined;
     return { sessionId: node.id.slice('session:'.length), cwd: node.cwd };
-  }
-
-  worktreeTarget(key: string): { sessionId: string; cwd?: string } | undefined {
-    const group = this.groups.find((entry) => entry.key === key);
-    const session = group ? preferredSession(group) : undefined;
-    return session ? { sessionId: session.sessionId, cwd: session.cwd } : undefined;
   }
 
   detail(id: string): NodeDetail | undefined {

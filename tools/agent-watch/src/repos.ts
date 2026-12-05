@@ -66,10 +66,15 @@ export function partitionSessions(
   return { live, removed };
 }
 
-export function groupByWorktree(sessions: LoadedSession[], knownRoots: string[]): WorktreeGroup[] {
+export function groupByWorktree(
+  sessions: LoadedSession[],
+  knownRoots: string[],
+  mainRoot?: string,
+): WorktreeGroup[] {
   const groups = new Map<string, WorktreeGroup>();
   for (const session of sessions) {
-    const root = worktreeRootFor(session.cwd, knownRoots);
+    const found = worktreeRootFor(session.cwd, knownRoots);
+    const root = found === mainRoot ? undefined : found;
     const key = root ?? 'main';
     const label = session.branch && root ? session.branch : labelForWorktree(root);
     let group = groups.get(key);
@@ -103,13 +108,6 @@ export function defaultGroup(groups: WorktreeGroup[]): WorktreeGroup | undefined
     if (!newest || (group.sessions[0]?.mtimeMs ?? 0) > (newest.sessions[0]?.mtimeMs ?? 0)) newest = group;
   }
   return newest;
-}
-
-export function preferredSession(group: WorktreeGroup): LoadedSession | undefined {
-  return (
-    group.sessions.find((session) => session.tree.status === 'live' || session.tree.status === 'running') ??
-    group.sessions[0]
-  );
 }
 
 async function git(cwd: string, args: string[]): Promise<string | undefined> {

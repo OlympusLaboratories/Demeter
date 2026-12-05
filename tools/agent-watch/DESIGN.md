@@ -392,28 +392,25 @@ wide, and how deep the nesting went.
   than flowing under the label), a hairline separates the rows, and repo chips are square
   and bold against the branch chips' pills. Checked by rendering the real stylesheet in
   headless Chrome at 380px, where each row wraps to three lines and still reads correctly.
-- **Branch chips are sorted by name, and clicking one moves to that branch's chat.** The
+- **Branch chips are sorted by name, and clicking one only scopes the graph.** The
   order was newest session first, which moved a chip every time another branch wrote a
   line. `groupByWorktree` now sorts on the label, case-insensitively and with digits
   compared as numbers, and the selection a panel opens on is computed separately
   (`defaultGroup`) so it is still the branch touched last rather than the first by name.
 
-  The click keeps its old meaning — scope the graph to that branch — and adds the reveal:
-  `preferredSession` picks the session still `live` or `running` in the group, or the newest
-  when none is, and the panel opens it through the same `claude-vscode.editor.open` call as
-  the `↗` button. It goes by session id on purpose. `worktree-sync` activates a tab by
-  matching its label, and that route has costs this one does not pay: Claude Code cuts a
-  label at 25 characters, pads it with spaces when two sessions share a title, regenerates
-  it mid-run, and falls back to `Claude Code`; and `workbench.action.openEditorAtIndex`
-  acts only on the active group, so the group has to be focused first and columns past the
-  eighth cannot be reached at all. Claude Code's own `createPanel` keys open panels by session id and needs
-  none of it. A chip covers several sessions where a node covers one, so the rule for which
-  session it means is stated rather than left to whichever was listed first.
+  A chip click once also opened the branch's chat through the same
+  `claude-vscode.editor.open` call as the `↗` button. That was removed. The command gives
+  no way to tell whether a session's tab is already open, so a click could not reliably
+  switch to an existing tab rather than act on a new one. The `↗` button on a session node
+  stays the one explicit way to open a chat.
 
-  The one difference from the button is that the chip is **quiet**. A missing command or a
-  session that ran outside this window makes the button warn and offer the right folder;
-  the same condition on a chip click only switches the graph, because a filter that raises
-  a dialog on every branch from another checkout would be unusable.
+  The main checkout is one chip, keyed and labelled `main`. `groupByWorktree` takes the
+  first root `git worktree list` reports, which is always the main checkout, as `mainRoot`.
+  A session whose root is that path joins the same group as a session with no `cwd` or one
+  outside every known root. The project's own path cannot stand in for it: that is the
+  first `cwd` a transcript recorded, which can be a subdirectory or a sibling worktree. Before this the main checkout was
+  keyed by its path and labelled with its branch, so a repo with both kinds of session
+  showed two chips named `main`.
 - **The tab carries its own icon.** `WebviewPanel.iconPath` takes a `{light, dark}` pair of
   file URIs; left unset you get the editor's generic webview glyph, which is what every
   other untitled panel shows. The mark is the thing the tool draws — one node branching to
