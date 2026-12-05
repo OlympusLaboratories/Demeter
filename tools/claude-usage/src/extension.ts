@@ -212,6 +212,17 @@ export class UsageController {
     await this.poll('manual');
   }
 
+  async forgetReading(): Promise<void> {
+    this.snapshot = undefined;
+    this.notice = undefined;
+    this.setRetryUntil(undefined);
+    this.unchanged = 0;
+    this.lastReading = '';
+    this.updatedAt = undefined;
+    await this.publish();
+    this.render();
+  }
+
   onFocusChanged(focused: boolean): void {
     if (focused && this.settings.enabled) {
       void this.poll('focus');
@@ -647,6 +658,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('claudeUsage.logoutClaudeCode', async () => {
       if (await logOutOfClaudeCode(logger)) {
+        await controller.forgetReading();
         await controller.refreshNow();
       }
     }),
