@@ -6,7 +6,6 @@ import {
   groupByWorktree,
   labelForWorktree,
   partitionSessions,
-  preferredSession,
   removalReasonFor,
   worktreeRootFor,
 } from './repos';
@@ -161,27 +160,31 @@ describe('branch order', () => {
   });
 });
 
-describe('preferredSession', () => {
-  it('picks a working session over a newer finished one', () => {
-    const [group] = groupByWorktree(
+describe('the main checkout tab', () => {
+  const roots = ['/repo', '/repo/.claude/worktrees/dylan/a'];
+
+  it('shares one main tab with sessions outside every root', () => {
+    const groups = groupByWorktree(
       [
-        session('finished', '/repo/.claude/worktrees/dylan/a', 'done', 300),
-        session('working', '/repo/.claude/worktrees/dylan/a', 'running', 100),
+        session('checkout', '/repo/apps', 'done', 300, 'main'),
+        session('loose', '/elsewhere', 'done', 200),
+        { ...session('nowhere', '', 'done', 100), cwd: undefined },
+        session('worktree', '/repo/.claude/worktrees/dylan/a', 'done', 50, 'dylan/a'),
       ],
-      [],
+      roots,
+      '/repo',
     );
-    expect(preferredSession(group!)?.sessionId).toBe('working');
+
+    expect(groups.map((group) => [group.key, group.label])).toEqual([
+      ['main', 'main'],
+      ['/repo/.claude/worktrees/dylan/a', 'dylan/a'],
+    ]);
+    expect(groups[0]?.sessions.map((entry) => entry.sessionId)).toEqual(['checkout', 'loose', 'nowhere']);
   });
 
-  it('picks the newest session when none is working', () => {
-    const [group] = groupByWorktree(
-      [
-        session('older', '/repo/.claude/worktrees/dylan/a', 'done', 100),
-        session('newer', '/repo/.claude/worktrees/dylan/a', 'done', 300),
-      ],
-      [],
-    );
-    expect(preferredSession(group!)?.sessionId).toBe('newer');
+  it('labels the main checkout main even when it is on another branch', () => {
+    const groups = groupByWorktree([session('checkout', '/repo', 'done', 0, 'dylan/feature')], roots, '/repo');
+    expect(groups.map((group) => [group.key, group.label])).toEqual([['main', 'main']]);
   });
 });
 

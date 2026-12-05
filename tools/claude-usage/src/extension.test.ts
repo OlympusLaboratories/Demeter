@@ -764,6 +764,56 @@ describe('logging out of Claude Code', () => {
     expect(stub.state.warningMessages[0]).toContain('Claude Code extension is not available');
   });
 
+  function rateLimited() {
+    return {
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name.toLowerCase() === 'retry-after' ? '120' : null) },
+      json: () => Promise.resolve({}),
+      text: () => Promise.resolve(''),
+    };
+  }
+
+  async function backingOff(afterLogout: ReturnType<typeof jsonResponse>): Promise<void> {
+    vi.stubEnv('HOME', cacheDir);
+    claudeReportsLoggedIn(false);
+    stub.state.warningAnswer = 'Log Out';
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(payload()))
+        .mockResolvedValueOnce(rateLimited())
+        .mockResolvedValue(afterLogout),
+    );
+    activate(context as never);
+    await settle();
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(meterItems()).toHaveLength(2);
+  }
+
+  it('clears the bars and the shared reading when no login remains', async () => {
+    await backingOff(jsonResponse(payload()));
+    delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+    await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
+
+    expect(meterItems()).toHaveLength(0);
+    const record = JSON.parse(await fsp.readFile(path.join(cacheDir, 'usage.json'), 'utf8')) as CacheRecord;
+    expect(record.snapshot).toBeUndefined();
+  });
+
+  it('shows a fresh reading when a login still resolves', async () => {
+    const after = payload();
+    after.limits[0]!.percent = 41;
+    await backingOff(jsonResponse(after));
+    await stub.state.commands.get('claudeUsage.logoutClaudeCode')!();
+
+    const texts = meterItems().map((item) => item.text);
+    expect(texts).toHaveLength(2);
+    expect(texts.join(' ')).toContain('41%');
+    expect(texts.join(' ')).not.toContain('32%');
+  });
+
   it('offers the logout from the tooltip', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
     activate(context as never);
