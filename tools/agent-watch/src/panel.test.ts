@@ -7,6 +7,7 @@ import { AgentWatchPanel } from './panel';
 import { Store } from './store';
 import {
   Uri as StubUri,
+  commandFailures,
   createdPanels,
   executedCommands,
   externalCommands,
@@ -321,6 +322,30 @@ describe('opening the source chat', () => {
 
     expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
     expect(stubWindow.warnings[0]).toContain('/tmp/repo');
+  });
+
+  it('reports a failed open as one error instead of a rejected promise', async () => {
+    const projects = await fixtureProjects();
+    externalCommands.push(OPEN);
+    commandFailures.set(OPEN, 'no such session');
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+
+    try {
+      await openFirstSession(projects);
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+
+    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(true);
+    expect(rejections).toEqual([]);
+    expect(stubWindow.errors).toHaveLength(1);
+    expect(stubWindow.errors[0]).toContain('no such session');
   });
 
   it('says so plainly when Claude Code does not register the command', async () => {

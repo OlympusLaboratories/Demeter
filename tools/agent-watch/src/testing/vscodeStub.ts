@@ -56,6 +56,7 @@ export const workspace = {
 export const registeredCommands = new Map<string, (...args: unknown[]) => unknown>();
 export const externalCommands: string[] = [];
 export const executedCommands: { command: string; args: unknown[] }[] = [];
+export const commandFailures = new Map<string, string>();
 
 export const commands = {
   registerCommand(command: string, handler: (...args: unknown[]) => unknown) {
@@ -64,6 +65,8 @@ export const commands = {
   },
   executeCommand: async (command: string, ...args: unknown[]) => {
     executedCommands.push({ command, args });
+    const failure = commandFailures.get(command);
+    if (failure !== undefined) throw new Error(failure);
     return undefined;
   },
   getCommands: async () => [...registeredCommands.keys(), ...externalCommands],
@@ -162,7 +165,11 @@ export const window = {
     createdPanels.push(panel);
     return panel;
   },
-  showErrorMessage: async () => undefined,
+  errors: [] as string[],
+  showErrorMessage: async (message: string) => {
+    window.errors.push(message);
+    return undefined;
+  },
   warnings: [] as string[],
   warningChoice: undefined as string | undefined,
   showWarningMessage: async (message: string, ...actions: string[]) => {
@@ -185,6 +192,8 @@ export function resetStub(): void {
   statusBarItems.length = 0;
   externalCommands.length = 0;
   executedCommands.length = 0;
+  commandFailures.clear();
+  window.errors.length = 0;
   window.warnings.length = 0;
   window.warningChoice = undefined;
   workspace.workspaceFolders = undefined;

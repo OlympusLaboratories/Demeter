@@ -244,12 +244,18 @@ export class AgentWatchPanel {
       return;
     }
 
-    await vscode.commands.executeCommand(
-      OPEN_SESSION_COMMAND,
-      target.sessionId,
-      undefined,
-      vscode.ViewColumn.Beside,
-    );
+    try {
+      await vscode.commands.executeCommand(
+        OPEN_SESSION_COMMAND,
+        target.sessionId,
+        undefined,
+        vscode.ViewColumn.Beside,
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `Cannot open the chat: ${OPEN_SESSION_COMMAND} failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   private post(message: HostMessage): void {
