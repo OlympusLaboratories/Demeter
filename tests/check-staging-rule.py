@@ -40,6 +40,19 @@ OMITS = re.compile(r'silently drop', re.I)
 REPORTED = re.compile(r'never[^.]{0,30}fold[^.]{0,30}into a commit', re.I)
 BLIND = re.compile(r'ignore rule[^.]{0,120}invisible', re.I)
 CONTENT_LIMIT = re.compile(r"run's own paths", re.I)
+REFRESH = re.compile(r'git update-index --remove --again\b')
+REVERSED = re.compile(r'update-index\s+--again\s+--remove\b')
+OWNED = re.compile(r'git show --name-only --format= HEAD')
+STOP = re.compile(r'(?<!never )(?<!not )stops the run before the push', re.I)
+NOT_STATUS = re.compile(r'never[^.]{0,30}from[^.]{0,10}git status', re.I)
+UNREGISTERED = re.compile(r'forgotten registration[^.]{0,40}like a stray', re.I)
+SUBDIR = re.compile(r'only the paths under the working directory', re.I)
+
+CHECKPOINT_SITE = ('autopilot', 'flag checkpoint',
+                   re.compile(r'^### The flag checkpoint\b'),
+                   re.compile(r'^### '))
+BRANCH_PATHS = re.compile(r'git diff --name-only \S*\.\.\.HEAD')
+BACK_TO_COMMIT = re.compile(r'back to Step 2', re.I)
 
 NOTHING_UNDER = re.compile(r'nothing under the repositor', re.I)
 MKTEMP = re.compile(r'mktemp -d')
@@ -147,17 +160,18 @@ what the commit slice owes, in all three skills in every profile
   to.
 
   it carries the TIMING as well as the paths -- immediately before the commit.
-  an index staged earlier does not hold an edit made since, which is a sibling
-  defect with its own ticket; a staging command with no timing is one a run
-  issues early.
+  an index staged earlier does not hold an edit made since, which is how a
+  fact-check correction was left unstaged and surfaced only because a later
+  base merge refused the dirty tree; a staging command with no timing is one a
+  run issues early.
 
   it reads the tree AFTER the commit, with `status --porcelain` and
-  `--untracked-files=all` in the FENCE, and says a left-over path is REPORTED
-  rather than staged. that read is the half that works when the agent ignores
-  its prompt, which is the measured case. the flag is pinned because it is what
-  makes the read a report: measured, the default collapses a stray directory to
-  its own name and `=all` names each file inside it, which is what matters when
-  the question is whether an agent wrote a token into one.
+  `--untracked-files=all` in the FENCE, and says a left-over path outside the
+  commit is REPORTED rather than staged. that read is the half that works when
+  the agent ignores its prompt, which is the measured case. the flag is pinned
+  because it is what makes the read a report: measured, the default collapses a
+  stray directory to its own name and `=all` names each file inside it, which
+  is what matters when the question is whether an agent wrote a token into one.
 
   it says the explicit-path form stages the run's own PATHS rather than its own
   WORK, and that distinction is a measurement rather than pedantry: an agent
@@ -168,11 +182,52 @@ what the commit slice owes, in all three skills in every profile
   what stands in for that -- which is why the claim is asserted rather than
   left to a reader to notice.
 
-  it states BOTH blind spots. a path an ignore rule hides is invisible to the
-  read and to every staging command alike, so it cannot reach a commit either;
-  a stray write inside a run-changed path is invisible in the other direction,
-  staged with that path and reported by nothing. a limit written down is a
-  limit nobody has to rediscover.
+  it states ALL THREE blind spots. a path an ignore rule hides is invisible to
+  the read and to every staging command alike, so it cannot reach a commit
+  either; a stray write inside a run-changed path is invisible in the other
+  direction, staged with that path and reported by nothing; and a forgotten
+  registration reads like a stray, reported rather than committed. a limit
+  written down is a limit nobody has to rediscover.
+
+where the path list comes from, and what stops the run
+
+  the explicit-path form named no SOURCE for its paths. a run's memory of its
+  edits does not survive a compacted context, and `git status` names an
+  agent's stray file too, so a list built from it stages the stray by name
+  while reading as compliance. the slice therefore says the paths come from
+  the implementer's report and the run's own edits, NEVER from `git status`,
+  pinned in that order so "take them from git status" cannot pass.
+
+  the index is the record. the run registers its paths with `git add -- `
+  when the implementation ends and registers any later edit in the same turn,
+  and `git update-index --remove --again` in the FENCE refreshes every
+  registered path's content immediately before the commit. measured on git
+  2.54.0 in a planted repository: the refresh picked up an edit made after
+  staging, dropped a registered file deleted since, and touched neither a dirty
+  unregistered file nor an untracked stray. the FLAG ORDER is pinned and the
+  reverse order is forbidden in every fence: `--again --remove` refreshed
+  nothing and exited 0, and `--again` alone aborted on the deleted file, so the
+  commit went in with the stale content either way. the right order run from a
+  subdirectory also refreshed nothing and exited 0, because `--again` covers
+  only the paths under the working directory, so the slice says so and that
+  wording is pinned.
+
+  the post-commit read gained a second fenced command, `git show --name-only
+  --format= HEAD`, and the slice says a path in both lists STOPS THE RUN
+  BEFORE THE PUSH. that intersection is the exact shape of the defect -- a path
+  the commit carries with content the commit left behind -- and an untracked
+  stray can never be in it, so the stop cannot fold one into a commit. the pin
+  refuses `never stops` and `not stops` directly before the phrase, the
+  mirror-image wording.
+
+what the flag-checkpoint slice owes, in autopilot in every profile
+
+  Step 3 can write a description after the Step 2 commit, so a fact-check fix
+  made there is in no commit at all. the checkpoint before the push reads the
+  tree with `status --porcelain` and `--untracked-files=all` in a fence,
+  diffs every path the branch commits with a three-dot `...HEAD` in a fence,
+  and sends a path in both back to Step 2. it is the one point every route
+  crosses after the last fact-check and before anything external exists.
 
 the two prose claims are pinned DIRECTIONALLY, not by their tokens
 
@@ -387,6 +442,64 @@ def check_commit_slice(problems, label, site, lines, start, stop, mask):
             f'content. the honest wording is the only thing standing in for a mechanism '
             f'that cannot see this')
 
+    for i, line in enumerate(lines):
+        if mask[i] and REVERSED.search(line):
+            problems.append(
+                f'{label}: line {i + 1} runs update-index with --again before --remove. '
+                f'measured, that order refreshed nothing and exited 0, so the commit '
+                f'went in with the stale content the refresh exists to replace')
+    if not REFRESH.search(fences):
+        problems.append(
+            f'{label}: no fenced command in the {site} slice runs `git update-index '
+            f'--remove --again`, so nothing refreshes the registered paths before the '
+            f'commit and an edit made after staging is left out of it')
+    if not SUBDIR.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not say the refresh covers only the paths '
+            f'under the working directory. measured, run from a subdirectory it '
+            f'refreshed nothing and exited 0, the same silent failure as the reversed '
+            f'flag order')
+    if not NOT_STATUS.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not say the path list never comes from '
+            f'git status. that read names an agent\'s stray file too, so a list built '
+            f'from it stages the stray by name while reading as compliance')
+    if not OWNED.search(fences):
+        problems.append(
+            f'{label}: no fenced command in the {site} slice reads the paths the commit '
+            f'touched with `git show --name-only --format= HEAD`, so the stop has no '
+            f'set to intersect the tree read with')
+    if not STOP.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not say a dirty path the commit touched '
+            f'stops the run before the push. a read that only reports lets a '
+            f'correction left unstaged go out with the push')
+    if not UNREGISTERED.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not state that a forgotten registration '
+            f'reads like a stray, which is the limit of taking the path list from the '
+            f'index')
+
+
+def check_checkpoint_slice(problems, label, site, lines, start, stop, mask):
+    text = normalise('\n'.join(lines[start:stop]))
+    fences = fence_text(lines, start, stop, mask)
+
+    if not STATUS.search(fences) or not ALL_UNTRACKED.search(fences):
+        problems.append(
+            f'{label}: the {site} slice has no fenced `status --porcelain '
+            f'--untracked-files=all`, so the checkpoint before the push never reads '
+            f'the tree a Step 3 fact-check may have edited')
+    if not BRANCH_PATHS.search(fences):
+        problems.append(
+            f'{label}: the {site} slice has no fenced three-dot `git diff --name-only '
+            f'...HEAD`, so the checkpoint has no set of committed paths to intersect '
+            f'the tree read with')
+    if not BACK_TO_COMMIT.search(text):
+        problems.append(
+            f'{label}: the {site} slice does not send a dirty committed path back to '
+            f'Step 2, so finding one before the push leads nowhere')
+
 
 def check_agent_slice(problems, label, site, lines, start, stop, mask):
     text = normalise('\n'.join(lines[start:stop]))
@@ -444,6 +557,7 @@ def main():
     problems = []
     commit_checked = 0
     agent_checked = 0
+    checkpoint_checked = 0
 
     for profile in profiles:
         for skill, site, start_re, stop_re in COMMIT_SITES:
@@ -458,21 +572,28 @@ def main():
             commit_checked += 1
             check_commit_slice(problems, label, site, lines, start, stop, mask)
 
-        skill, site, start_re, stop_re = AGENT_SITE
+        skill = AGENT_SITE[0]
         label = f'{profile}/{skill}'
         lines = read_skill(problems, label, profile, skill)
-        if lines is not None:
+        if lines is None:
+            continue
+        for (_, site, start_re, stop_re), check in ((AGENT_SITE, check_agent_slice),
+                                                     (CHECKPOINT_SITE, check_checkpoint_slice)):
             found = slice_at(problems, label, site, lines, start_re, stop_re)
-            if found is not None:
-                start, stop, mask = found
+            if found is None:
+                continue
+            start, stop, mask = found
+            if check is check_agent_slice:
                 agent_checked += 1
-                check_agent_slice(problems, label, site, lines, start, stop, mask)
+            else:
+                checkpoint_checked += 1
+            check(problems, label, site, lines, start, stop, mask)
 
-    if not commit_checked or not agent_checked:
+    if not commit_checked or not agent_checked or not checkpoint_checked:
         problems.append(
-            f'{commit_checked} commit slice(s) and {agent_checked} base-check slice(s) '
-            f'were checked; both must be non-zero or every assertion above passes while '
-            f'asserting nothing')
+            f'{commit_checked} commit slice(s), {agent_checked} base-check slice(s) and '
+            f'{checkpoint_checked} flag-checkpoint slice(s) were checked; all three must '
+            f'be non-zero or every assertion above passes while asserting nothing')
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -480,8 +601,9 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {commit_checked} commit step(s) and {agent_checked} base-check '
-          f'section(s) across {len(profiles)} discovered profile(s): '
+    print(f'ok: {commit_checked} commit step(s), {agent_checked} base-check '
+          f'section(s) and {checkpoint_checked} flag checkpoint(s) across '
+          f'{len(profiles)} discovered profile(s): '
           f'{", ".join(profiles)}')
     return 0
 
