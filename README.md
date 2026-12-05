@@ -222,9 +222,10 @@ Two consequences of linking wholesale are worth knowing:
 - **VS Code writes through the symlink.** Changing the zoom level or picking a
   theme from the UI edits the repo file, and shows up as a tracked diff. Commit
   it or `git checkout` it, but don't be surprised by it.
-- **Machine-specific keys are shared.** `window.zoomLevel` and
-  `claudemeter.debugLogFile` are the two that genuinely differ per machine. They
-  are kept last in the file so they're easy to spot in a diff.
+- **Machine-specific keys are shared.** `claudemeter.debugLogFile` is the one
+  that genuinely differs per machine. It is kept last in the file so it's easy
+  to spot in a diff. `window.zoomLevel` is shared on purpose and pinned to `0`,
+  so every new window opens at the default zoom on every machine.
 
 Over Remote-SSH the theme comes from the **client** machine, so linking on a
 Linux dev box has no effect on how the editor looks — install on the laptop you
