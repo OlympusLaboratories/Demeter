@@ -24,7 +24,10 @@ LEDGER_DEPENDENT = ("merge", "ready")
 BASECHECK_ITEM = "basecheck"
 BASECHECK_DEPENDENT = ("apply", "merge", "ready")
 ITEM_FIELDS = ("id", "obligation", "skill", "target", "waiting_on", "state", "note",
-               "link", "stage", "blocker_from")
+               "link", "stage", "blocker_from", "actor", "after")
+ACTORS = ("", "user")
+USER = "user"
+SETTABLE_ITEM_FIELDS = ("actor", "after")
 RECONCILE_AUTHOR = "reconcile"
 BLOCKER_NONE = "nothing; the gates are clear"
 BLOCKER_CONFLICT = ("a conflict with the base to be resolved; nothing further will"
@@ -33,7 +36,7 @@ BLOCKER_BEHIND = ("the base to be merged in; the forge refuses the merge while t
                   " branch is behind it")
 BLOCKER_MERGEABILITY = ("the forge to finish computing mergeability; it cannot yet"
                         " say whether this conflicts")
-STAGE_FIELDS = ("id", "label", "branch", "change_request", "after")
+STAGE_FIELDS = ("id", "label", "branch", "change_request", "after", "slug", "path")
 RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "change_request",
               "url", "hash")
 
@@ -69,7 +72,7 @@ STATE_LABEL = {
 
 
 def item(ident, obligation, skill="", target="", waiting_on="", state="pending", note="",
-         link="", stage="", blocker_from=""):
+         link="", stage="", blocker_from="", actor="", after=""):
     return {
         "id": ident,
         "obligation": obligation,
@@ -81,16 +84,20 @@ def item(ident, obligation, skill="", target="", waiting_on="", state="pending",
         "link": link,
         "stage": stage,
         "blocker_from": blocker_from,
+        "actor": actor,
+        "after": after,
     }
 
 
-def stage(ident, label, branch="", change_request="", after=""):
+def stage(ident, label, branch="", change_request="", after="", slug="", path=""):
     return {
         "id": ident,
         "label": label,
         "branch": branch,
         "change_request": change_request,
         "after": after,
+        "slug": slug,
+        "path": path,
     }
 
 
@@ -101,6 +108,11 @@ def base_id(ident):
 def id_suffix(ident):
     head, sep, tail = ident.partition("@")
     return sep + tail if sep else ""
+
+
+def after_ids(entry):
+    return [part.strip() for part in (entry.get("after") or "").split(",")
+            if part.strip()]
 
 
 def request_items(options, branch, suffix, belongs_to):
@@ -204,6 +216,10 @@ def template(options):
             stages.append(stage(ident, label, here, "",
                                 "%d" % (index - 1) if index > 1 else ""))
             items.extend(request_items(options, here, "@" + ident, ident))
+            if options.merge and index > 1:
+                for entry in items:
+                    if entry["id"] == "merge@" + ident:
+                        entry["after"] = "merge@%d" % (index - 1)
             items.append(item("verify@" + ident, "Verify the change reached production",
                               "autopilot", "the deploy target", stage=ident))
 
@@ -311,6 +327,15 @@ def canonical(document, path):
         if clean["stage"] and clean["stage"] not in declared:
             raise ValueError("%s (%s) belongs to stage %s, which is not declared"
                              % (where, clean["id"], clean["stage"]))
+        if clean["actor"] not in ACTORS:
+            raise ValueError("%s (%s) has actor %r, not empty (the agent) or %s"
+                             % (where, clean["id"], clean["actor"], USER))
+        waits = after_ids(clean)
+        for earlier in waits:
+            if earlier == clean["id"] or earlier not in seen:
+                raise ValueError("%s (%s) comes after %s, which is not an earlier item"
+                                 % (where, clean["id"], earlier))
+        clean["after"] = ",".join(waits)
         items.append(clean)
 
     return {"run": run, "stages": stages, "items": items}
@@ -459,6 +484,8 @@ def mark_outstanding(document):
             "open": open_ids,
             "in_flight": [entry["id"] for entry in in_flight],
             "in_flight_on": flight_on,
+            "next": (next_up(items) or {}).get("id", ""),
+            "yours": [entry["id"] for entry in yours(items)],
         }
         if settled and before.get("held") is not None:
             pages[key]["held"] = before["held"]
@@ -591,6 +618,8 @@ def request_fact(url):
 
 def stage_row(owner, by_stage):
     facts = []
+    if owner.get("slug"):
+        facts.append("repo %s" % escape(owner["slug"]))
     if owner["branch"]:
         facts.append("branch <code>%s</code>" % escape(owner["branch"]))
     if owner["change_request"]:
@@ -605,6 +634,19 @@ def stage_row(owner, by_stage):
             '<span class="slabel">%s</span>'
             '<span class="smeta">%s</span></td></tr>'
             % (escape(owner["label"]), " · ".join(facts)))
+
+
+def next_html(items):
+    if not any(entry["state"] in OPEN_STATES for entry in items):
+        return ""
+    upcoming = next_up(items)
+    parts = ["Next for the agent: %s" % (escape(upcoming["obligation"]) if upcoming
+                                         else "nothing is ready")]
+    owed = yours(items)
+    if owed:
+        parts.append("Waiting on you: %s" % escape("; ".join(
+            entry["obligation"] for entry in owed)))
+    return '<p class="next">%s</p>' % " · ".join(parts)
 
 
 def render(document, stamp=None):
@@ -636,6 +678,7 @@ def render(document, stamp=None):
     if by_stage:
         facts.append("%d in the stack" % len(by_stage))
 
+    by_id = {entry["id"]: entry for entry in items}
     rows = []
     standing_stage = None
     for index, entry in enumerate(items, start=1):
@@ -645,8 +688,19 @@ def render(document, stamp=None):
             if owner:
                 rows.append(stage_row(owner, by_stage))
         waiting = escape(entry["waiting_on"])
+        blockers = [by_id[ident] for ident in after_ids(entry)
+                    if ident in by_id and by_id[ident]["state"] in OPEN_STATES]
+        if not waiting and entry["state"] == "pending" and blockers:
+            waiting = "after %s" % escape("; ".join(other["obligation"]
+                                                    for other in blockers))
         if not waiting:
             waiting = "<em>nothing</em>" if entry["state"] in OPEN_STATES else "—"
+        if entry.get("actor") == USER:
+            doer = "<strong>you</strong>"
+        elif entry["skill"]:
+            doer = "<code>%s</code>" % escape(entry["skill"])
+        else:
+            doer = "—"
         detail = escape(entry["note"]) if entry["note"] else ""
         obligation = escape(entry["obligation"])
         destination = item_link(entry, run, by_stage)
@@ -666,7 +720,7 @@ def render(document, stamp=None):
                 escape(STATE_LABEL[entry["state"]]),
                 obligation,
                 ('<span class="note">%s</span>' % detail) if detail else "",
-                ("<code>%s</code>" % escape(entry["skill"])) if entry["skill"] else "—",
+                doer,
                 escape(entry["target"]) if entry["target"] else "—",
                 waiting,
             )
@@ -680,6 +734,7 @@ def render(document, stamp=None):
                           "stalled": "Nothing armed",
                           "complete": "Complete"}[verdict],
         "sentence": escape(sentence),
+        "next": next_html(items),
         "tally": escape(tally),
         "stamp": escape(stamp),
         "at": "%d" % time.time(),
@@ -745,6 +800,7 @@ PAGE = """<!doctype html>
            padding: 13px 16px; margin: 18px 0 8px; }
   .state .head { font-weight: 680; font-size: 15.5px; }
   .state p { margin: 4px 0 0; font-size: 14px; }
+  .state p.next { font-weight: 600; }
   .state.stalled { background: var(--alarm-bg); border-color: var(--alarm-br); }
   .state.stalled .head { color: var(--alarm-fg); }
   .state.armed { background: var(--armed-bg); border-color: var(--armed-br); }
@@ -823,6 +879,7 @@ PAGE = """<!doctype html>
 <div class="state %(verdict)s">
   <div class="head">%(verdict_label)s</div>
   <p>%(sentence)s</p>
+  %(next)s
 </div>
 <p class="meta" id="stamp" data-at="%(at)s">%(tally)s · updated %(stamp)s</p>
 
@@ -916,8 +973,72 @@ def write(path, text):
         handle.write(text)
 
 
+def seedable_ids():
+    known = set()
+    for mode in ("new", "default"):
+        everything = argparse.Namespace(
+            title="", repo="", branch="", ticket="", request_name="", branch_mode=mode,
+            stack="", review=True, diagram=True, merge=True, iac=True, claim=True)
+        known.update(base_id(entry["id"]) for entry in template(everything)["items"])
+    return known
+
+
+def carry(fresh, old):
+    for field in RUN_FIELDS:
+        if not fresh["run"][field]:
+            fresh["run"][field] = old["run"][field]
+
+    stages = {entry["id"]: entry for entry in fresh["stages"]}
+    missing = [entry["id"] for entry in old["stages"] if entry["id"] not in stages]
+    if missing:
+        raise ValueError("the carried page declares stage %s and this template does "
+                         "not, so every item in it would be dropped; pass --stack with "
+                         "the same members" % ", ".join(missing))
+    for entry in old["stages"]:
+        for field in STAGE_FIELDS:
+            if entry[field]:
+                stages[entry["id"]][field] = entry[field]
+
+    seeded = seedable_ids()
+    items = fresh["items"]
+    by_id = {entry["id"]: entry for entry in items}
+    pending = []
+    for entry in old["items"]:
+        if entry["id"] in by_id:
+            target = by_id[entry["id"]]
+            for field in ("state", "note", "waiting_on", "blocker_from"):
+                target[field] = entry[field]
+            for field in ("link", "actor", "after"):
+                if entry[field]:
+                    target[field] = entry[field]
+            at = items.index(target)
+            items[at:at] = pending
+            pending = []
+        elif base_id(entry["id"]) not in seeded:
+            pending.append(dict(entry))
+        elif entry["state"] != "pending":
+            print("carry: dropped %s, which was %s, because this template does not "
+                  "seed it" % (entry["id"], entry["state"]), file=sys.stderr)
+    at = next((index for index, entry in enumerate(items) if entry["id"] == "close"),
+              len(items))
+    items[at:at] = pending
+
+    position = {entry["id"]: index for index, entry in enumerate(items)}
+    for entry in items:
+        kept = [ident for ident in after_ids(entry)
+                if ident in position and position[ident] < position[entry["id"]]]
+        for dropped in [ident for ident in after_ids(entry) if ident not in kept]:
+            print("carry: %s no longer waits on %s, which this template does not "
+                  "seed before it" % (entry["id"], dropped), file=sys.stderr)
+        entry["after"] = ",".join(kept)
+    return fresh
+
+
 def cmd_template(args):
-    sys.stdout.write(dump(canonical(template(args), "template")) + "\n")
+    document = template(args)
+    if args.carry:
+        document = carry(canonical(document, "template"), read_document(args.carry))
+    sys.stdout.write(dump(canonical(document, "template")) + "\n")
     return 0
 
 
@@ -1056,18 +1177,18 @@ PLAN_REFUSED = (
 )
 
 
-def plan_first(items):
+def plan_refusals(items):
     plan = [entry for entry in items if base_id(entry["id"]) == PLAN_ITEM]
     if not plan or any(entry["state"] in GATE_CLEARED for entry in plan):
-        return
+        return []
     started = [entry for entry in items
                if base_id(entry["id"]) in PLAN_DEPENDENT
                and entry["state"] in GATE_STARTED]
     if not started:
-        return
-    raise ValueError(PLAN_REFUSED % (
+        return []
+    return [([entry["id"] for entry in started], PLAN_REFUSED % (
         plan[0]["state"],
-        ", ".join("%s=%s" % (entry["id"], entry["state"]) for entry in started)))
+        ", ".join("%s=%s" % (entry["id"], entry["state"]) for entry in started)))]
 
 
 LEDGER_REFUSED = (
@@ -1079,8 +1200,9 @@ LEDGER_REFUSED = (
 )
 
 
-def ledger_first(items):
+def ledger_refusals(items):
     by_id = {entry["id"]: entry for entry in items}
+    found = []
     for entry in items:
         if base_id(entry["id"]) not in LEDGER_DEPENDENT:
             continue
@@ -1089,9 +1211,10 @@ def ledger_first(items):
         ledger = by_id.get(LEDGER_ITEM + id_suffix(entry["id"]))
         if ledger is None or ledger["state"] in GATE_CLEARED:
             continue
-        raise ValueError(LEDGER_REFUSED % (
+        found.append(([entry["id"]], LEDGER_REFUSED % (
             ledger["id"], "%s=%s" % (entry["id"], entry["state"]),
-            ledger["id"], ledger["id"]))
+            ledger["id"], ledger["id"])))
+    return found
 
 
 BASECHECK_REFUSED = (
@@ -1104,8 +1227,9 @@ BASECHECK_REFUSED = (
 )
 
 
-def basecheck_first(items):
+def basecheck_refusals(items):
     by_id = {entry["id"]: entry for entry in items}
+    found = []
     for entry in items:
         if base_id(entry["id"]) not in BASECHECK_DEPENDENT:
             continue
@@ -1114,9 +1238,74 @@ def basecheck_first(items):
         guard = by_id.get(BASECHECK_ITEM + id_suffix(entry["id"]))
         if guard is None or guard["state"] in GATE_CLEARED:
             continue
-        raise ValueError(BASECHECK_REFUSED % (
+        found.append(([entry["id"]], BASECHECK_REFUSED % (
             guard["id"], "%s=%s" % (entry["id"], entry["state"]),
-            guard["id"], guard["id"]))
+            guard["id"], guard["id"])))
+    return found
+
+
+SEQUENCE_REFUSED = (
+    "the run checklist orders %s after %s, so %s cannot be in flight or done"
+    " while %s still open. Finish it first, skip it with a reason if it is no"
+    " longer owed, or change the order with --run %s:after=<ids> if the"
+    " recorded order is wrong. Either can go in this same command."
+)
+
+
+def sequence_refusals(items):
+    by_id = {entry["id"]: entry for entry in items}
+    found = []
+    for entry in items:
+        if entry["state"] not in GATE_STARTED:
+            continue
+        open_ids = [ident for ident in after_ids(entry)
+                    if ident in by_id and by_id[ident]["state"] not in GATE_CLEARED]
+        if not open_ids:
+            continue
+        found.append(([entry["id"]], SEQUENCE_REFUSED % (
+            entry["id"], ", ".join(after_ids(entry)),
+            "%s=%s" % (entry["id"], entry["state"]),
+            " and ".join(open_ids) + (" is" if len(open_ids) == 1 else " are"),
+            entry["id"])))
+    return found
+
+
+def refusals(items):
+    return (plan_refusals(items) + ledger_refusals(items)
+            + basecheck_refusals(items) + sequence_refusals(items))
+
+
+def ready(items, entry):
+    if entry["state"] != "pending":
+        return False
+    entry["state"] = "in-flight"
+    try:
+        return not any(entry["id"] in ids for ids, _ in refusals(items))
+    finally:
+        entry["state"] = "pending"
+
+
+def next_up(items):
+    for entry in items:
+        if entry.get("actor") != USER and ready(items, entry):
+            return entry
+    return None
+
+
+def yours(items):
+    return [entry for entry in items if entry.get("actor") == USER
+            and (entry["state"] == "in-flight" or ready(items, entry))]
+
+
+def next_line(items):
+    upcoming = next_up(items)
+    said = ("next: %s (%s)" % (upcoming["id"], upcoming["obligation"]) if upcoming
+            else "next: nothing is ready for the agent")
+    owed = yours(items)
+    if owed:
+        said += " · waiting on you: %s" % "; ".join(
+            "%s (%s)" % (entry["id"], entry["obligation"]) for entry in owed)
+    return said
 
 
 def apply_ticks(document, ticks):
@@ -1146,9 +1335,9 @@ def apply_ticks(document, ticks):
             entry["blocker_from"] = ""
             if text:
                 entry["note"] = text
-    plan_first(document["items"])
-    ledger_first(document["items"])
-    basecheck_first(document["items"])
+    found = refusals(document["items"])
+    if found:
+        raise ValueError(found[0][1])
     return document
 
 
@@ -1376,7 +1565,8 @@ def cmd_reconcile(args):
             "merge_state": args.merge_state,
             "checks_total": args.checks_total,
         }
-    repo = args.repo or os.getcwd()
+    repo = args.repo or (os.path.expanduser(member["path"])
+                         if member and member.get("path") else os.getcwd())
     base = args.default_branch or default_branch(repo)
     body = None
     if args.body_file:
@@ -1395,6 +1585,7 @@ def cmd_reconcile(args):
         print("unchanged: %s" % sentence)
         return 0
     print("%s: %s (%s)" % (verdict, sentence, ", ".join(changed)))
+    print(next_line(document["items"]))
     if not args.publish:
         return 0
     return publish(document, args.items, args.update, args.out, args.stamp)
@@ -1411,8 +1602,15 @@ def apply_run_fields(document, assignments):
             ident, _, field = field.partition(":")
             ident, field = ident.strip(), field.strip()
             known = [entry["id"] for entry in document["stages"]]
+            items = [entry["id"] for entry in document["items"]]
+            if ident not in known and ident in items:
+                if field not in SETTABLE_ITEM_FIELDS:
+                    raise ValueError("no settable item field %r; an item takes %s"
+                                     % (field, ", ".join(SETTABLE_ITEM_FIELDS)))
+                document["items"][items.index(ident)][field] = value
+                continue
             if ident not in known:
-                raise ValueError("no stage %r; the page has %s"
+                raise ValueError("no stage or item %r; the page has stages %s"
                                  % (ident, ", ".join(known) or "none"))
             if field not in STAGE_FIELDS:
                 raise ValueError("no stage field %r; a stage has %s"
@@ -1435,6 +1633,57 @@ def cmd_tick(args):
     verdict, sentence, _ = standing(document["items"])
     mark_outstanding(document)
     print("%s: %s" % (verdict, sentence))
+    print(next_line(document["items"]))
+    if not args.publish:
+        return 0
+    return publish(document, args.items, args.update, args.out, args.stamp)
+
+
+ADD_REFUSED_ID = re.compile(r"[\s:=,]")
+
+
+def cmd_add(args):
+    document = read_document(args.items)
+    items = document["items"]
+    ident = args.id.strip()
+    known = [entry["id"] for entry in items]
+    stages = [entry["id"] for entry in document["stages"]]
+    if not ident or ADD_REFUSED_ID.search(ident):
+        raise ValueError("%r is not a usable id; an id carries no whitespace, "
+                         "':', '=' or ','" % args.id)
+    if ident in known:
+        raise ValueError("the page already has an item %r" % ident)
+    if ident in stages:
+        raise ValueError("%r is a stage id; --run %s:<field> would be ambiguous"
+                         % (ident, ident))
+    blocks = [part.strip() for part in args.blocks.split(",") if part.strip()]
+    for other in blocks + ([args.before] if args.before else []):
+        if other not in known:
+            raise ValueError("no item %r; the page has %s"
+                             % (other, ", ".join(known)))
+    if args.before:
+        at = known.index(args.before)
+    elif blocks:
+        at = min(known.index(other) for other in blocks)
+    elif "close" in known:
+        at = known.index("close")
+    else:
+        at = len(items)
+    belongs = args.stage
+    if not belongs and 0 < at < len(items) and items[at - 1]["stage"] == items[at]["stage"]:
+        belongs = items[at]["stage"]
+    items.insert(at, item(ident, args.obligation, args.skill, args.target,
+                          stage=belongs, actor=USER if args.actor == "user" else "",
+                          after=args.after))
+    for entry in items:
+        if entry["id"] in blocks:
+            entry["after"] = ",".join(after_ids(entry) + [ident])
+    document = canonical(document, args.items)
+    write(args.items, dump(document) + "\n")
+    verdict, sentence, _ = standing(document["items"])
+    mark_outstanding(document)
+    print("%s: %s" % (verdict, sentence))
+    print(next_line(document["items"]))
     if not args.publish:
         return 0
     return publish(document, args.items, args.update, args.out, args.stamp)
@@ -1464,6 +1713,7 @@ def cmd_arm(args):
     print("armed the gate on %s" % where)
     print("%s: %s" % (verdict, sentence))
     print("%d open: %s" % (len(open_ids), ", ".join(open_ids)))
+    print(next_line(document["items"]))
     return 0
 
 
@@ -1483,6 +1733,7 @@ run-checklist.py — the run's obligations as a page it can read back.
 
   template    print a seed document, shaped by the run's resolved flags
   tick        set item states and publish, in ONE command - the step-boundary call
+  add         put a step the template does not seed into the run's order
   render      write the page from a document
   publish     render, then publish or update through publish-artifact.sh;
               the first publish of a page opens it in the browser
@@ -1492,6 +1743,7 @@ run-checklist.py — the run's obligations as a page it can read back.
   rules       this
 
   tick items.json commit=done describe=in-flight:'the panel' --publish
+  add items.json grant 'Grant the deploy role' --actor user --blocks merge@2
 
 what it guarantees, and what each one is written against:
 
@@ -1924,6 +2176,64 @@ what it guarantees, and what each one is written against:
   the marker rather than a second one that can disagree with it. nothing else
   re-armed the gate except the next publish or tick, which is precisely the
   action a stalled run is failing to take
+
+  the page carries a whole cross-repo sequence, so the order does not live in
+  the agent's context. a run that spans several repositories, or waits on the
+  user part way, used to hold that order in prose and memory, and a compaction
+  or a pause dropped it
+
+  a stage names its own repository: slug is the forge's owner/name, which the
+  watcher takes before any change request exists, and path is the local main
+  checkout, written ~-relative because the page is public. the default branch
+  is not stored, since it is read from the path. reconcile --stage reads its
+  git facts from that path when --repo is not given, so a watcher armed from
+  outside every checkout still reads the right repository. claim, basecheck
+  and ledger were already one per stage, which is what a member in another
+  repository needs: its own merge queue and its own base
+
+  an item's after names the earlier items it waits for, and tick refuses to
+  put it in flight or done while any of them is still open. it must name an
+  EARLIER item, the stage after's rule, so a cycle cannot be written down. it
+  is a separate field from the stage's after on purpose: that one means
+  "merges after", and stack members are built in parallel, so reading it as
+  "cannot start until" would refuse every correct stack. like the other gates
+  it sits in apply_ticks, so reconcile is never wedged by it
+
+  a stack seeds merge@N after merge@N-1, which turns autopilot's "never merge a
+  member before its predecessor" from prose into a refusal. a member that
+  waits on a deploy rather than a merge says so with
+  --run merge@2:after=verify@1
+
+  an item's actor is empty for the agent or "user" for a step only the user
+  can take. the page shows "you" in place of the skill, so "waiting on me" is
+  visible from the page alone
+
+  "next" is the first item the agent owns that tick would accept in flight
+  right now, judged by the same refusals tick applies, so the page, the tick
+  output and the marker can never disagree with the gate. it is informational:
+  standing() and its three verdicts are unchanged, a document with user items
+  reads exactly as it would without them, and no hold is added. a user item
+  that is in flight, or pending with nothing ahead of it, is listed as waiting
+  on the user
+
+  add puts a step the template does not seed into the order: a user step, a
+  step in another repository, anything the plan found. it goes before
+  --before, else before the first item it --blocks, else before close, and
+  joins the stage it lands inside. --blocks writes the new id into those
+  items' after. an id that is a stage id, or carries whitespace, ':', '=' or
+  ',', is refused, because --run <id>:<field> and after could not tell it apart
+
+  template --carry <items> re-seeds without losing the sequence. a re-seed was
+  a fresh document, so the --iac and branch-mode escalations un-ticked
+  everything and dropped every added step unless the run carried them by
+  hand. --carry keeps the run fields the new flags leave empty, every stage
+  field, each shared item's state, note, blocker, link, actor and after, and
+  every item the template could never seed, placed where it stood. an item
+  the new flags no longer seed is dropped, which is what the flags mean, with
+  a line on stderr naming it when it had been started, and a dependency on it
+  is dropped with a line naming that too. a page whose stages the new template
+  does not declare is refused rather than carried: a re-seed that forgot
+  --stack would otherwise drop every member's items in silence
 """
 
 
@@ -1950,6 +2260,9 @@ def main():
     seed.add_argument("--claim", action="store_true",
                       help="this machine serializes merges with a forge label, so the "
                            "run owes the claim an item of its own")
+    seed.add_argument("--carry", default="",
+                      help="an existing items file whose run fields, stages, ticks and "
+                           "added items this re-seed keeps")
     seed.set_defaults(func=cmd_template)
 
     page = sub.add_parser("render", help="write the page from a document")
@@ -1979,14 +2292,38 @@ def main():
     mark.add_argument("tick", nargs="+", metavar="ID=STATE[:TEXT]",
                       help="TEXT is what it waits on for in-flight, else the note")
     mark.add_argument("--run", action="append", default=[], metavar="FIELD=VALUE",
-                      help="set a run field, e.g. --run change_request=<url>, or a "
-                           "stage's with --run 2:change_request=<url>")
+                      help="set a run field, e.g. --run change_request=<url>, a "
+                           "stage's with --run 2:change_request=<url>, or an item's "
+                           "after or actor with --run merge@2:after=verify@1")
     mark.add_argument("--publish", action="store_true",
                       help="also write the page, as an update against the recorded hash")
     mark.add_argument("--update", default="")
     mark.add_argument("--out", default="")
     mark.add_argument("--stamp", default=None)
     mark.set_defaults(func=cmd_tick)
+
+    grow = sub.add_parser(
+        "add", help="add a step the template does not seed, in the run's order")
+    grow.add_argument("items")
+    grow.add_argument("id")
+    grow.add_argument("obligation")
+    grow.add_argument("--actor", choices=("agent", "user"), default="agent",
+                      help="user for a step only the user can take")
+    grow.add_argument("--after", default="",
+                      help="comma-separated earlier item ids this step waits for")
+    grow.add_argument("--blocks", default="",
+                      help="comma-separated later item ids that wait for this step")
+    grow.add_argument("--before", default="",
+                      help="the item to insert ahead of (default: the first it "
+                           "blocks, else close)")
+    grow.add_argument("--stage", default="")
+    grow.add_argument("--skill", default="")
+    grow.add_argument("--target", default="")
+    grow.add_argument("--publish", action="store_true")
+    grow.add_argument("--update", default="")
+    grow.add_argument("--out", default="")
+    grow.add_argument("--stamp", default=None)
+    grow.set_defaults(func=cmd_add)
 
     sync = sub.add_parser(
         "reconcile",
@@ -2009,7 +2346,8 @@ def main():
     sync.add_argument("--body-file", dest="body_file", default="",
                       help="a file holding the change request body")
     sync.add_argument("--repo", default="",
-                      help="the repository to read git facts from (default: cwd)")
+                      help="the repository to read git facts from (default: the "
+                           "stage's path, else cwd)")
     sync.add_argument("--default-branch", dest="default_branch", default="")
     sync.add_argument("--publish", action="store_true")
     sync.add_argument("--update", default="")
