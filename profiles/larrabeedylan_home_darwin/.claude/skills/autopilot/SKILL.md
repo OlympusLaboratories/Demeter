@@ -885,7 +885,7 @@ Third, decide whether the semantic question needs an agent. **Prose is an allowl
 
 - every path in both lists is prose, or no path is in both;
 - the symbol grep above found no reference;
-- no side adds a test, checker or CI file while the other side's commits change code;
+- no side adds a test, checker or CI file while the other side's commits touch any path outside the prose allowlist;
 - the suite is green on the merged tree.
 
 **No shared path does not earn the skip on its own.** That is the different-files row of the table, the one a changed signature and a new caller produce, and the symbol grep is what answers it. **The green suite is what makes a shared `CLAUDE.md` safe to skip**: checkers pin that kind of prose, and the suite runs them. Drop that condition and a prose-only overlap is evidence of nothing. Read the base tip the round covered, in its own call:

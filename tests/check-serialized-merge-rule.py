@@ -103,8 +103,10 @@ what the base-check section owes, in every profile
   not earn the skip on its own, because that is the different-files row the
   step exists for and the symbol grep answers it; and the suite must be green
   on the merged tree, because checkers pin prose and the suite is what runs
-  them. a suite that cannot run is not green. a side adding a checker forces
-  the agent only when the other side changes code.
+  them. a suite that cannot run is not green. a side adding a test, checker or
+  CI file forces the agent only when the other side's commits touch any path
+  outside the prose allowlist - named that way rather than as "change code",
+  which left the reader to decide what code is.
 
   it scopes the sibling side to the commits the count reports, with the merge
   base read fresh, and records the base tip a round covered as "through <base
@@ -494,8 +496,11 @@ def check_base_section(problems, label, lines, start):
          'say an empty intersection does not earn the skip by itself. that is the '
          'different-files row the step exists for, and the symbol grep answers it')
     want(problems, label, 'base-check', section,
-         r"adds a test, checker or CI file while the other side's commits change code",
-         'force the agent when a side adds a checker and the other side changes code')
+         r"adds a test, checker or CI file while the other side's commits touch any "
+         r"path outside the prose allowlist",
+         'force the agent when a side adds a test, checker or CI file and the other '
+         "side's commits touch any path outside the prose allowlist. \"change code\" "
+         'left an agent to decide what code is, and the allowlist already answers it')
     want(problems, label, 'base-check', section,
          r'A suite that cannot run here is not green',
          'say a suite that cannot run is not green, so the skip is never earned by a '
