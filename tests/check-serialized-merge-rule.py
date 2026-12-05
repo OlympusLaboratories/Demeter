@@ -92,6 +92,33 @@ what the base-check section owes, in every profile
   swarms, and a panel per merge is the over-correction that rule exists to
   name - the ticket asked for one reader and the prose has to say one.
 
+  and it spawns that agent only when the overlap needs reading. measured on
+  one run: two agents, 340k subagent tokens, both "no interaction defect
+  found", while merge-tree, the watcher and the suite on the merged tree did
+  the real work - and the second round's only shared file was CLAUDE.md. so
+  the section must name prose as an ALLOWLIST and every other path as code,
+  SKILL.md included, because a default the other way lets a skill file pass
+  as documentation. it must skip only when all four conditions hold, and two
+  of them are the ones a later edit would drop: an empty intersection does
+  not earn the skip on its own, because that is the different-files row the
+  step exists for and the symbol grep answers it; and the suite must be green
+  on the merged tree, because checkers pin prose and the suite is what runs
+  them. a suite that cannot run is not green. a side adding a test, checker or
+  CI file forces the agent only when the other side's commits touch any path
+  outside the prose allowlist - named that way rather than as "change code",
+  which left the reader to decide what code is.
+
+  it scopes the sibling side to the commits the count reports, with the merge
+  base read fresh, and records the base tip a round covered as "through <base
+  tip sha>" on the basecheck note. a pasted earlier merge base recounts
+  commits already covered and pays an agent for them again.
+
+  and it names no repository-specific path. this step runs on every
+  repository autopilot drives, so it says "the repository's own test command"
+  and never tests/run-all.sh or profiles/check-transform.py. Demeter folds the
+  drift check into its suite through tests/check-profile-transform.sh
+  instead.
+
   it routes a finding through the review path rather than straight to a fix,
   because a change made at the merge boundary is a change nobody reviewed.
 
@@ -219,6 +246,12 @@ what the claim section owes, in every profile
 
   it says the release is safe to call twice, and is called on the way out of a
   failure as well as on success, or the next run waits on a mutex nobody holds.
+
+  it says step 2 redoes the READ and pays the agent only for commits no
+  earlier round covered, and that a zero count leaves a done basecheck done.
+  the sentence it replaced said to re-do the check even if the early read
+  already answered, which is how a run paid a fresh agent per queue re-entry,
+  so that sentence is refused outright.
 
   it says the merge is DIRECT where the mutex was taken. the infrastructure
   bullet above says "merge directly" for its own unrelated reason, so that
@@ -441,6 +474,53 @@ def check_base_section(problems, label, lines, start):
          'bound the reader to one agent, which Rule 18 requires')
     want(problems, label, 'base-check', section, r'Rule 18',
          'cite Rule 18 for that bound')
+    want(problems, label, 'base-check', section,
+         r'Prose is an allowlist\*\*.{0,200}`AGENTS\.md`.{0,40}`CLAUDE\.md`.{0,40}`docs/`',
+         'name prose as an allowlist of README, CHANGELOG, AGENTS.md, CLAUDE.md and '
+         'docs/. a default the other way lets any unlisted file pass as documentation')
+    want(problems, label, 'base-check', section,
+         r'Every other path is code\*\*, a `SKILL\.md`',
+         'say every other path is code, SKILL.md named first. a skill file is '
+         'instructions a run executes, and its .md suffix is what would pass it as prose')
+    want(problems, label, 'base-check', section,
+         r'Skip the agent only when all four hold',
+         'gate the agent on a stated set of conditions rather than spawning it '
+         'unconditionally, which cost two agents and 340k tokens on one run for '
+         'two "nothing found" answers')
+    want(problems, label, 'base-check', section,
+         r'the suite is green on the merged tree',
+         'make a green suite on the merged tree a condition of the skip. checkers pin '
+         'prose, so a prose-only overlap is evidence of nothing until the suite has run')
+    want(problems, label, 'base-check', section,
+         r'No shared path does not earn the skip on its own',
+         'say an empty intersection does not earn the skip by itself. that is the '
+         'different-files row the step exists for, and the symbol grep answers it')
+    want(problems, label, 'base-check', section,
+         r"adds a test, checker or CI file while the other side's commits touch any "
+         r"path outside the prose allowlist",
+         'force the agent when a side adds a test, checker or CI file and the other '
+         "side's commits touch any path outside the prose allowlist. \"change code\" "
+         'left an agent to decide what code is, and the allowlist already answers it')
+    want(problems, label, 'base-check', section,
+         r'A suite that cannot run here is not green',
+         'say a suite that cannot run is not green, so the skip is never earned by a '
+         'check that did not happen')
+    want(problems, label, 'base-check', section,
+         r'basecheck=done:prose-only overlap, suite green, no agent; through <base tip sha>',
+         'record a skipped agent with the base tip that round covered, which is what '
+         'lets a queue re-entry tell a covered pair from new commits')
+    want(problems, label, 'base-check', section,
+         r'basecheck=done:<verdict>; through <base tip sha>',
+         "record the agent's answer with the base tip it covered, in the same form")
+    want(problems, label, 'base-check', section,
+         r'never paste one from an earlier round',
+         'require the merge base to be read fresh every round. a pasted earlier SHA '
+         'recounts commits already covered and pays an agent for them again')
+    for path in ('tests/run-all.sh', 'profiles/check-transform.py'):
+        if path in section:
+            problems.append(f'{label}: the base-check section names {path}. this step '
+                            f'runs on every repository autopilot drives, so it names '
+                            f"the repository's own test command instead")
     want(problems, label, 'base-check', section, r'fix-feedback',
          'route a finding through the review path rather than straight to a fix')
     want(problems, label, 'base-check', section, r'Step 6',
@@ -633,6 +713,19 @@ def check_claim_section(problems, label, lines, start):
     want(problems, label, 'claim', section, r'nothing to push',
          'name the zero case in step 3 as "nothing to push" - "push" alone '
          'appears several times in this slice')
+    want(problems, label, 'claim', section,
+         r'pay the agent only for commits no earlier round covered',
+         'say step 2 redoes the read and pays the agent only for commits no earlier '
+         'round covered, so a queue re-entry over the same pair spawns nothing')
+    want(problems, label, 'claim', section,
+         r'leaves a `done` item `done`',
+         'say a zero count under the claim leaves a done basecheck done, keeping the '
+         'note that records which base tip was covered')
+    if re.search(r're-do it here even if the early read already answered',
+                 flat(section), re.I):
+        problems.append(f'{label}: step 2 still says to re-do the check even if the '
+                        f'early read already answered. that is how a run paid a fresh '
+                        f'agent per queue re-entry for the same pair of sides')
     want(problems, label, 'claim', section,
          r'verdict read is owed on every path',
          'say the verdict read is owed on every path through the sequence, a '
