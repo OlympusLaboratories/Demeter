@@ -153,7 +153,7 @@
     "github.copilot.chat.claudeAgent.allowAutoPermissions": true,
     "github.copilot.chat.claudeAgent.allowDangerouslySkipPermissions": true,
 
-    "window.zoomLevel": 4,
+    "window.zoomLevel": 0,
     "claudemeter.debugLogFile": "/Users/dylanlarrabee/Library/Application Support/claudemeter/debug.log",
     "chat.titleBar.signIn.enabled": false,
     "workbench.colorTheme": "Dark Horizon",
