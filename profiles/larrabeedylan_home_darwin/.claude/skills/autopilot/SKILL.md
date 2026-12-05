@@ -162,9 +162,13 @@ So the run keeps a checklist, and the checklist is a **published page**. `~/.cla
 - **the skill that discharges it**, by name — `changes-description`, `review-code`, `changes-diagram`, `fix-feedback`, `ping`;
 - **what it applies to** — which branch, which change request, which part of the diff;
 - **what it is waiting on** — a workflow run id, a `Monitor`, a scheduled wakeup, or a human;
+- **who takes it** — empty for you, or `user` for a step only the user can take, which the page shows as *you*;
+- **what it comes after** — the earlier item ids `tick` refuses to start it ahead of;
 - its state: `pending`, `in-flight`, `done`, or `skipped` with a reason.
 
 The template is seeded from the **resolved flags**, so the page can neither list a diagram this run will not draw nor omit a merge it will perform. **Arming is item 1.**
+
+**The page names the next item, so take it from there rather than from memory.** The page, every `tick` and the session marker name the next item you can start and what waits on the user. That line is informational: it adds no hold and changes no verdict. A run that spans several repositories, or waits on the user part way, carries the whole sequence on this one page. The fix skills' plan approval step declares it with `--stack`, a `slug` and `path` per stage, and `run-checklist.py add` for every step the template does not seed. A step found mid-run gets the same `add`.
 
 **Adopt the existing checklist; do not publish a second.** On a hand-off the fix skill published it and handed over the items file, its url and its hash — use them. The items file is the one to keep hold of: besides the obligations it carries `plan_page`, which Step 4b writes into the change request's description. On a direct invocation the fix skill called at Step 1 does the same. The one route with no checklist to adopt is a mid-run amendment arriving on work that was never a fix-skill run, and that is the only route that publishes one here.
 
@@ -1055,12 +1059,18 @@ dylan/PLAT-3535/03-delete-legacy-path
 
 A reader scanning the branch list must be able to tell these three belong together, and in what order, without opening any of them. Cross-link them in each description: what it depends on, and what depends on it.
 
-**Arm them in order, and as early as possible.** Record the intended order and each PR's dependencies in `~/.claude/autopilot/<run>/stack.json` so the sequence survives a session restart, and seed the run checklist with `--stack` so the user can see the same order — a stage per member carrying its branch, its pull request and which member it follows, with `reconcile --stage <id>` and the watcher's `--stage` writing each member's own items. Before that flag existed the order lived only in `stack.json`, which nothing published and nobody read, so the page described one member and said nothing about the rest. **That path is outside the repository on purpose:** the machine-wide ignore file covers only `**/.claude/settings.local.json`, so an in-repo `.claude/autopilot/` file shows up as untracked in `git status` and a run that stages broadly can commit it. It also sits beside the pause state, so a resumed run finds both kinds of run state in one place. Then:
+**Arm them in order, and as early as possible.** The run checklist is the record of the order: seed it with `--stack` — a stage per member carrying its branch, its pull request and which member it follows, with `reconcile --stage <id>` and the watcher's `--stage` writing each member's own items — and `tick` refuses `merge@N` while `merge@N-1` is open. Mirror the order and each PR's dependencies into `~/.claude/autopilot/<run>/stack.json` too, because `pause` reads it as a fallback, but **the page wins wherever the two disagree**. Before that flag existed the order lived only in `stack.json`, which nothing published and nobody read, so the page described one member and said nothing about the rest. **That path is outside the repository on purpose:** the machine-wide ignore file covers only `**/.claude/settings.local.json`, so an in-repo `.claude/autopilot/` file shows up as untracked in `git status` and a run that stages broadly can commit it. It also sits beside the pause state, so a resumed run finds both kinds of run state in one place. Then:
 
 - Only the head of the stack is eligible to merge. Take it through Steps 6–9 normally.
 - **A member joins the merge queue in its own turn, and never before its predecessor has merged.** One entry and one mutex per member, taken and released around that member's own merge, so the stack holds it for as long as it is landing something and no longer. A member waiting on its predecessor is **not** in the queue, for the same reason a change request under review is not: its place would block every ready change request behind it. Each member also answers to its own `basecheck`, because each lands on a different base — the one its predecessor just made.
 - For each successor, arm a watcher on its predecessor's merge state. When that fires: rebase the successor onto the updated target, let its pipeline re-run, and only then take it through the merge gate.
 - **Never arm auto-merge on a PR whose predecessor has not merged.** Auto-merge fires on the forge's conditions, which do not know about your ordering, so arming early merges things in the wrong order.
+
+**A member in another repository is a stage with its own `slug` and `path`, and three things above change for it.**
+
+- **It is cut from its own repository's default branch and is never rebased onto its predecessor.** There is no shared base to rebase onto. Its order is the `after` the page records — `merge@N-1` by default, or `--run merge@N:after=verify@N-1` when it needs the predecessor deployed rather than merged.
+- **Its claim and its base check are its own repository's.** `claim@N` and `basecheck@N` are already one per stage. Run `merge-claim.sh` from that stage's `path`, against that repository's remote, and count `basecheck@N` against that repository's default branch. Where that repository's forge serializes merges itself, tick `claim@N=skipped:<reason>`.
+- **Its watcher takes its own forge slug and path.** Pass that stage's `owner/name` and number, `--stage N`, and `--repo` set to its `path`. `reconcile --stage N` falls back to the stage's `path` when `--repo` is absent.
 
 The principle: a step is armed the instant its precondition is genuinely satisfied, and not one moment before. Waiting longer wastes the user's time; arming earlier breaks the ordering.
 

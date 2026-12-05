@@ -65,7 +65,7 @@ Produce one short block — this is the most useful thing the whole skill output
 - **Pipeline**: recorded state → actual state now.
 - **Threads**: which are new since the pause, which you had already replied to, which carry a fix that was committed but never pushed. The recorded author class matters here: a finding this run posted and never fixed is not new reviewer feedback, and treating it as such duplicates both the comment and the fix.
 - **Approvals**: who has approved now, and their class. Re-read them regardless of what was recorded.
-- **Git**: HEAD then → HEAD now. Whether the tree is still dirty in the same way.
+- **Git**: HEAD then → HEAD now. Whether the tree is still dirty in the same way. Do this for every repository the file records, each with `git -C <path>` and fetched first, because a member in another repository moves on its own.
 - **Infrastructure**: for every recorded planned directory, whether its apply marker is now present.
 
 - **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind.
@@ -109,14 +109,14 @@ Recompute the resumable prefix; do not trust any figure the state file carries.
 
 ## Step 7: Re-arm and Re-spawn
 
-- **Watchers**: re-arm from the recorded re-arm instructions, recomputing the condition. The thing each was waiting for may already have happened, in which case handle it instead of watching for it.
+- **Watchers**: re-arm from the recorded re-arm instructions, recomputing the condition. The thing each was waiting for may already have happened, in which case handle it instead of watching for it. **Re-arm one watcher per recorded line**, each with its own forge slug, `--stage` and `--repo`, because a sequence spanning several repositories watches each member in its own repository.
 - **Free-standing subagents**: re-spawn from their recorded prompts. They are stateless; the prompt is the whole state.
 - **Flags**: take them from the file as values. Do not re-read machine defaults — that silently reverts an amendment the user made mid-run.
 - **The merge queue**: where the run was in it and is still going to merge, re-join with `merge-claim.sh enqueue` — and **only once the run is ready to merge again**, which after a pause mid-review it is not. Re-joining puts it at the back, which is correct: a run that was parked has no claim on the place it held, and keeping that place is how a paused change request blocks every ready one. Tick the `claim` item with the new position.
 
 ## Step 8: Carry On
 
-Resume at the recorded `next_action`, with the Step 5 diff overriding it wherever the two disagree.
+Resume at the recorded `next_action`, with the Step 5 diff overriding it wherever the two disagree. **Where the run checklist names a next item, that wins over `next_action`**: the page was written at every step boundary and the state file only at the pause.
 
 **The recorded authority still stands.** A `--merge true` from before the pause still authorises the merge — the user chose that deliberately, and an unattended run that stops to re-ask has failed at being unattended. What does not carry over is the *evidence*: re-read the approvals, re-read the pipeline, and re-read the apply markers, then apply the ordinary gates to what you find. `require_human_approval` is unchanged by a pause, and so is every other gate.
 

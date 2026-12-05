@@ -50,8 +50,8 @@ If the run is still implementing — interrogating the request, planning, or mid
 
 Order matters: stop what spends tokens before writing the file, because writing it costs tokens too.
 
-1. **Stop every armed watcher.** Recording them is not enough — a `persistent: true` monitor will wake the paused session, spend the window you are protecting, and hand control to a step that starts work. Use `TaskStop` on each, and record **what to re-arm and why**, not merely that one existed.
-2. **Release the merge queue, if this run is in it.** A paused run is not about to merge, and its queue entry would hold up every change request behind it — the change request stays **open**, which is the one holder state no prune can clear on a signal rather than a guess, so nothing else would free it until the three-hour TTL expired. `merge-claim.sh release` drops the mutex if this run holds it and drops this run's entry, and releasing twice is safe, so call it whether or not you are sure. Record in the state file that the run **was** in the queue, because `/unpause` has to re-join rather than assume it still holds a place. **Where `merge_claim_label` is empty there is nothing to release** — that forge serializes merges itself.
+1. **Stop every armed watcher.** Recording them is not enough — a `persistent: true` monitor will wake the paused session, spend the window you are protecting, and hand control to a step that starts work. Use `TaskStop` on each, and record **what to re-arm and why**, not merely that one existed. **Record one re-arm line per watcher, and make it the whole command**: the forge `owner/name` and number, `--stage <id>`, `--repo <path>` and `--checklist <abs path>`. In a sequence spanning several repositories each member's watcher reads a different repository, so a line that leaves any of these out re-arms a watcher on the wrong one.
+2. **Release the merge queue, if this run is in it.** A paused run is not about to merge, and its queue entry would hold up every change request behind it — the change request stays **open**, which is the one holder state no prune can clear on a signal rather than a guess, so nothing else would free it until the three-hour TTL expired. `merge-claim.sh release` drops the mutex if this run holds it and drops this run's entry, and releasing twice is safe, so call it whether or not you are sure. Record in the state file that the run **was** in the queue, because `/unpause` has to re-join rather than assume it still holds a place. **A sequence spanning several repositories has a queue per repository**: release each member that is queued, running `merge-claim.sh` from that stage's `path` against that repository's remote, and record which members were queued. **Where `merge_claim_label` is empty there is nothing to release** — that forge serializes merges itself.
 3. **Stop in-flight Workflow swarms.** Every agent that already finished is in the run's journal on disk and replays for free later. Only the handful actually in flight is lost. Record, for each logical swarm, in this shape:
    - the **ordered list** of every `wf_` run id it has accumulated, oldest first. A resumed run writes only its *live* agents to its own journal, so resuming off the newest id alone throws away the first generation. The chain is what `/unpause` merges.
    - the base and head SHA the swarm was launched against, and the owning skill's script hash. A swarm's cache is keyed on each agent's whole prompt, and the diff is embedded in that prompt — so if the branch moved, the cache is void and `/unpause` needs to know that without discovering it by spending a fleet.
@@ -68,6 +68,8 @@ One file, written atomically (write a temp file, then rename), to:
 ~/.claude/pause-state/<repo>--<branch>.json
 ```
 
+`<repo>` and `<branch>` are the run's own — `run.repo` and `run.branch` on the checklist — even when the run spans several repositories. The other repositories are recorded inside the file, one record per stage, so there is still exactly one file to find.
+
 Outside every repository, deliberately. In-repo state is the wrong place — `git/ignore` covers only `**/.claude/settings.local.json`, so a file under a repo's `.claude/` shows up in `git status` and can be committed by accident.
 
 Create `~/.claude/pause-state/` if it does not exist.
@@ -76,6 +78,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 
 **Identity and position**
 - repo, repo root, **worktree path**, branch, run id, session id, timestamp, reason (`quota` / `manual`), and the quota snapshot at pause.
+- **One record per stage in another repository**: its `slug`, its `path`, its branch, its change request, and its worktree path while that worktree exists. The checklist carries the first four already. Copy them anyway, because the file has to stand alone.
 - Skill, step and round — `autopilot Step 6, round 2 of 3`.
 - **`next_action`**: the single next thing to do, written as an instruction, not a description. This is the item that earns its place; everything else supports it.
 - **`goal`**: what the run is trying to achieve, in the user's terms, plus the ticket id or problem statement.
@@ -96,9 +99,9 @@ Create `~/.claude/pause-state/` if it does not exist.
 **Swarms, subagents, watchers** — as gathered in Step 2.
 
 **Git state**
-- HEAD sha, clean or dirty, and `git status --porcelain` verbatim when dirty. Filter out `.claude/autopilot/**` — the stack file already lives there untracked and is noise in this diff, not a change the user made.
+- HEAD sha, clean or dirty, and `git status --porcelain` verbatim when dirty — **once per repository the run touches**, read with `git -C <path>` for each stage in another repository. A resume compares every one of them, not only the repository the session stands in. Filter out `.claude/autopilot/**` — older runs left the stack file there untracked, and it is noise in this diff, not a change the user made.
 
-**Stack** — when the run spans several change requests: the ordering, and which members have already merged. Without it, "never arm auto-merge on a change request whose predecessor has not merged" breaks on resume. Reconcile with the existing stack file rather than duplicating it.
+**Stack** — when the run spans several change requests: the ordering, and which members have already merged. Without it, "never arm auto-merge on a change request whose predecessor has not merged" breaks on resume. **Read both from the run checklist's stages and items**, which carry the order, each member's repository and each merge, and which win over `~/.claude/autopilot/<run>/stack.json` wherever the two disagree. Fall back to the stack file only when the page is unreachable.
 
 ## Step 4: Arm the Return, If It Should Be Armed
 

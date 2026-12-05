@@ -100,8 +100,9 @@ the stop count and the spent hold together when nothing changed.
 ## `--repo` exists because the watcher may not run in the checkout it watches
 
 `reconcile` derives `commit` and `implement` from the branch's own commits, and
-`run-checklist.py` resolves the repository as `args.repo or os.getcwd()`. This script passes
-no `--repo` of its own, so without the flag those two items are read out of **whatever
+`run-checklist.py` resolves the repository as `--repo`, else the `--stage`'s recorded `path`,
+else `os.getcwd()`. This script passes no `--repo` of its own, so without the flag, and
+without a stage that records its path, those two items are read out of **whatever
 directory the watcher happens to be standing in**.
 
 That is fine while the watcher runs inside the checkout, and it is wrong the moment it does

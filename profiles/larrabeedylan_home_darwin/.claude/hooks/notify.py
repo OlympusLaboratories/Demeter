@@ -1103,7 +1103,11 @@ GATE_HOLD = (
 
 CHECKLIST_STALE_STOPS = 3
 
-CHECKLIST_BEHIND = "The run checklist at %s still shows %s, and %s."
+CHECKLIST_BEHIND = "The run checklist at %s still shows %s, and %s.%s"
+
+CHECKLIST_NEXT = " The next item the agent can start is `%s`."
+
+CHECKLIST_YOURS = " Waiting on the user: %s."
 
 CHECKLIST_HOLD = (
     "Do not end this turn yet. %s"
@@ -1174,6 +1178,17 @@ def checklist_reason(page):
         return ("it has not been written since %d turns ended"
                 % CHECKLIST_STALE_STOPS)
     return ""
+
+
+def checklist_next(page):
+    said = ""
+    upcoming = str(page.get("next") or "").strip()
+    if upcoming:
+        said += CHECKLIST_NEXT % upcoming
+    owed = checklist_ids(page, "yours")
+    if owed:
+        said += CHECKLIST_YOURS % named_few(owed)
+    return said
 
 
 def named_few(ids, limit=6):
@@ -1337,7 +1352,8 @@ def checklist_gate(payload):
         % (len(behind), "" if len(behind) == 1 else "s"))
     return CHECKLIST_HOLD % " ".join(
         CHECKLIST_BEHIND % (checklist_where(page),
-                            named_few(checklist_ids(page, "open")), reason)
+                            named_few(checklist_ids(page, "open")), reason,
+                            checklist_next(page))
         for _, page, reason in behind)
 
 
@@ -1666,6 +1682,11 @@ def cmd_checklist_status(args):
         in_flight = checklist_ids(page, "in_flight")
         if in_flight:
             print("in flight: %s" % ", ".join(in_flight))
+        if page.get("next"):
+            print("next for the agent: %s" % page["next"])
+        owed = checklist_ids(page, "yours")
+        if owed:
+            print("waiting on the user: %s" % ", ".join(owed))
         finished = checklist_finished(page)
         if finished:
             print("but these have finished: %s" % finished)

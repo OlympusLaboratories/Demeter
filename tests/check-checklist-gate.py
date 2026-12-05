@@ -76,6 +76,11 @@ the run checklist gate, checked over every profile copy:
     a marker older than the TTL           is dropped, and does not block
     no marker at all                      never blocks
     the reason given                      names the open items and why it held
+    a marker recording next and yours     the reason names the next item the agent can
+                                          start and what waits on the user, and the
+                                          hold is no more likely - it is informational
+    a marker with neither                 the reason says nothing about either
+    --checklist-status                    reports next and what waits on the user
 
   notify.py re-judges the handles rather than trusting the verdict
     in flight on a finished workflow      blocks the Stop, naming handle and item
@@ -396,6 +401,31 @@ def check_hook(suite, profile, directory):
              bool(held) and "--checklist-clear --force" in held, held)
     suite.ok("%s: the hold names --checklist-status" % tag,
              bool(held) and "--checklist-status" in held, held)
+    suite.ok("%s: a marker with no next names none" % tag,
+             bool(held) and "next item" not in held and "Waiting on the user" not in held,
+             held)
+
+    put(sessions, marker(verdict="stalled", in_flight=[], next="implement@2",
+                         yours=["grant"]))
+    held = hook.checklist_gate(stop())
+    suite.ok("%s: the hold names the next item the agent can start" % tag,
+             bool(held) and "The next item the agent can start is `implement@2`" in held,
+             held)
+    suite.ok("%s: the hold names what waits on the user" % tag,
+             bool(held) and "Waiting on the user: grant." in held, held)
+
+    put(sessions, marker(stops=0, next="implement@2", yours=["grant"]))
+    suite.ok("%s: next adds no hold to an armed page" % tag,
+             hook.checklist_gate(stop()) is None)
+
+    put(sessions, marker(next="implement@2", yours=["grant"]))
+    status = io.StringIO()
+    with contextlib.redirect_stdout(status):
+        hook.cmd_checklist_status([SESSION])
+    suite.ok("%s: --checklist-status reports next" % tag,
+             "next for the agent: implement@2" in status.getvalue(), status.getvalue())
+    suite.ok("%s: --checklist-status reports what waits on the user" % tag,
+             "waiting on the user: grant" in status.getvalue(), status.getvalue())
 
 
 DEAD_HANDLE = "wf_deadbeef-111"
