@@ -57,11 +57,16 @@ stale_json_version() {
   echo "${version:-?}"
 }
 
+stale_inside_other_tool_install() {
+  [[ "$1" =~ /installs/([^/]+)/[^/]+/ ]] || return 1
+  [[ "${BASH_REMATCH[1]}" != node && "${BASH_REMATCH[1]}" != nodejs ]]
+}
+
 stale_classify() {
   local tool="$1" real="$2" home pkg prefix rest
   home="$(realpath "$HOME" 2>/dev/null || echo "$HOME")"
   pkg="$(stale_npm_package "$tool")"
-  if [[ "$real" =~ /installs/([^/]+)/[^/]+/ && "${BASH_REMATCH[1]}" != node && "${BASH_REMATCH[1]}" != nodejs ]]; then
+  if stale_inside_other_tool_install "$real"; then
     printf 'unknown\t-\t?\t-\n'
   elif [[ -n "$pkg" && "$real" == */lib/node_modules/"$pkg"/* ]]; then
     prefix="${real%%/lib/node_modules/"$pkg"/*}"
