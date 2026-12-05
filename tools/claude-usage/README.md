@@ -359,7 +359,9 @@ an imperfect one.
   `claude auth status`, runs `claude auth logout` itself if a login remains, and
   says whether the login is gone. It runs both without `ANTHROPIC_API_KEY`, as the
   editor wrapper does, so a key in the editor's environment does not count as a
-  login. Also the **Log out** link in any meter's tooltip.
+  login. It also clears the bars straight away, in every window, and they come back only
+  if a fresh reading still finds a login. Also the **Log out** link in any meter's
+  tooltip.
 - **Claude Usage: Show Details** — the output channel.
 
 Hovering a meter shows every window with its absolute reset time, the credit
