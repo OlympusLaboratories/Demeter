@@ -84,7 +84,7 @@ reason, along with the terminal-tool prompts it would raise.
 | `environment.json` | seeded from this profile's example when absent |
 | `notify.json` | seeded from this profile's example, mode 600, and **live immediately** — it references credentials this box already has |
 | `git/ignore` | linked, as on every machine |
-| `mise/global.toml` | linked into `~/.config/mise/conf.d/`, and its tools installed and upgraded when mise is present. `jarvis` has no interactive shell to run `mise activate`, so the Claude Code services keep the binary Gaia gives them until Gaia puts mise on their `PATH` |
+| `mise/global.toml` | linked into `~/.config/mise/conf.d/`, and its tools installed and upgraded when mise is present. `jarvis` has no interactive shell to run `mise activate`, so the Claude Code services keep the binary Gaia gives them until Gaia puts mise on their `PATH`. The installer only reports other installs of these tools here and never removes or prunes them. `notify.py` runs the mise shim first when it exists, so notification summaries and titles use the mise copy |
 
 A user-level skills directory is the **only** route in. `claude remote-control` is
 one server for one directory, and flags passed to it do not reach the sessions it
@@ -182,6 +182,10 @@ has to have been told.
 - The `pi` machine type and its `SKIP_LIST` entries are in `install.sh`. A new
   VS Code step added to the installer needs `should_skip "vscode"` or an entry of
   its own, or it will fire on a box with no editor.
+- A step that reaches the Pi and records `fail_step` there turns every timer run
+  red: the installer exits 1, and Gaia's sync script logs `finished with errors`
+  and exits 1 after it still merges the hook registrations. Only record a failure
+  the Pi can fix by running again or by a change in either repository.
 - The Pi side of this — the systemd timer that pulls Demeter and re-runs the
   installer, and the hook-registration merge — lives in Gaia under
   `bare-metal/piserver/bootstrap/demeter/`. Changing what this profile installs may

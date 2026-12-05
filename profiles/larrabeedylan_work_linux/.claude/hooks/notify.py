@@ -50,24 +50,24 @@ SUMMARY_GUARD = "NOTIFY_SUMMARIZING"
 SUMMARY_SETTINGS = os.path.join(STATE, "summarize-settings.json")
 SUMMARY_CWD = os.path.join(STATE, "summarize-cwd")
 CLI_CANDIDATES = (
+    "~/.local/share/mise/shims/claude",
     "~/.claude/local/claude",
     "~/.local/bin/claude",
     "/opt/homebrew/bin/claude",
     "/usr/local/bin/claude",
     "/usr/bin/claude",
     "~/.npm-global/bin/claude",
-    "~/.local/share/mise/shims/claude",
     "~/.volta/bin/claude",
     "~/.bun/bin/claude",
 )
 CLI_SEARCH_PATH = (
+    "~/.local/share/mise/shims",
     "~/.claude/local",
     "~/.local/bin",
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
     "~/.npm-global/bin",
-    "~/.local/share/mise/shims",
 )
 
 SUMMARY_PROMPT = (
