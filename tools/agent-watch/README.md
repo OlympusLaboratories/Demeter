@@ -163,8 +163,8 @@ shape changes, so switching from a large run to a single session does not leave 
 around an apparently blank canvas.
 
 **Every session node carries an `↗` button** at the right end of its second line that opens
-that chat. If the session's tab is still open it is revealed rather than duplicated; if not, it
-resumes from its transcript. A session that ran outside this window's workspace is refused
+that chat, resuming it from its transcript through Claude Code's open command. That command
+cannot report whether the session's tab is already open, so a second tab can appear. A session that ran outside this window's workspace is refused
 rather than resumed — Claude Code would attach it to the folder this window has open, not
 the one it actually ran in — with an offer to open the right folder in a new window
 instead. That includes a session in another worktree of this repo: **this repo** shows it,
@@ -191,10 +191,13 @@ elsewhere are visible without reopening VS Code. Click any node for its full eve
 
 **Branch chips are sorted by name**, so a branch keeps its place while other branches come
 and go; the panel still opens on the branch that was touched last. **Clicking a branch chip
-also moves you to that branch's chat tab**: the session still working there, or the newest
-one when none is. It is the same reveal-or-resume the `↗` button does, with one difference —
-a branch whose session ran outside this window only switches the graph, with no warning,
-because the click was a request to look and not a request to resume.
+only switches the graph** to that branch. It used to move you to the branch's chat tab as
+well, but Claude Code's open command gives no way to tell whether a chat's tab is already
+open, so switching to an existing tab could not be made reliable. To open a chat, use the
+`↗` button on its session node.
+
+All sessions in the main checkout share one **main** chip, whichever branch the checkout
+was on, together with any session that ran outside every known worktree.
 
 **Work you have cleaned up stays hidden.** Deleting a branch or removing a worktree is the
 clearest signal there is that you are done with it, but its transcripts live on for
