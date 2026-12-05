@@ -7,7 +7,6 @@ import { AgentWatchPanel } from './panel';
 import { Store } from './store';
 import {
   Uri as StubUri,
-  commandFailures,
   createdPanels,
   executedCommands,
   externalCommands,
@@ -349,38 +348,14 @@ describe('clicking a branch', () => {
     await new Promise((resolve) => setImmediate(resolve));
   }
 
-  it('moves to the tab of the session on that branch', async () => {
+  it('only changes the graph, even when the session could be opened here', async () => {
     const projects = await fixtureProjects();
     externalCommands.push(OPEN);
     stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
-
-    await clickFirstBranch(projects);
-
-    const call = executedCommands.find((entry) => entry.command === OPEN);
-    expect(call?.args[0]).toBe(SESSION_ID);
-    expect(call?.args[1]).toBeUndefined();
-  });
-
-  it('only changes the graph, with no warning, for a session outside this window', async () => {
-    const projects = await fixtureProjects();
-    externalCommands.push(OPEN);
-    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/somewhere-else') }];
 
     await clickFirstBranch(projects);
 
     expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
-    expect(stubWindow.warnings).toHaveLength(0);
-  });
-
-  it('survives Claude Code refusing to open the session', async () => {
-    const projects = await fixtureProjects();
-    externalCommands.push(OPEN);
-    commandFailures.set(OPEN, 'no such session');
-    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
-
-    await clickFirstBranch(projects);
-
-    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(true);
     expect(stubWindow.warnings).toHaveLength(0);
   });
 

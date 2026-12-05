@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Store, type StoreSettings } from './store';
 
 const run = promisify(execFile);
@@ -414,6 +414,31 @@ describe('Store', () => {
     expect(view.graph.nodes.length).toBeGreaterThan(0);
   });
 
+  it('names the main checkout main and a sibling worktree by its branch, wherever the project was started', async () => {
+    const { projects, main, sibling } = await gitWorktreePair();
+    const dir = path.join(projects, '-app');
+    await fs.mkdir(dir, { recursive: true });
+    const write = async (id: string, cwd: string, gitBranch: string, mtime: Date): Promise<void> => {
+      const file = path.join(dir, `${id}.jsonl`);
+      await fs.writeFile(
+        file,
+        `${JSON.stringify({ type: 'user', cwd, gitBranch, message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+      );
+      await fs.utimes(file, mtime, mtime);
+    };
+    await write('in-main', path.join(main, 'apps'), 'dylan/other', new Date(Date.now() - 1000));
+    await write('in-sibling', sibling, 'feature', new Date());
+
+    const store = new Store({ ...settings(projects), workspaceFolders: [main] });
+    await store.discover(main);
+    await store.loadSelected();
+
+    expect(store.view(false).worktrees.map((tree) => [tree.key, tree.label])).toEqual([
+      ['main', 'main'],
+      [sibling, 'feature'],
+    ]);
+  });
+
   it('selects the window worktree own project over the main checkout it shares a repo with', async () => {
     const { projects, main, sibling } = await gitWorktreePair();
     await sessionIn(projects, main, '-app');
@@ -425,6 +450,49 @@ describe('Store', () => {
 
     expect(view.selectedRepo).toBe('-app-feature');
     expect(view.repos.map((entry) => entry.slug)).toContain('-app');
+  });
+
+  it('asks once per working directory whether its sessions belong to this window', async () => {
+    const { projects, transcript } = await fixture();
+    const dir = path.join(projects, '-tmp-repo');
+    const sessions: [string, string][] = [
+      ['cccccccc-0000-0000-0000-000000000001', '/tmp/repo'],
+      ['cccccccc-0000-0000-0000-000000000002', '/tmp/elsewhere'],
+      ['cccccccc-0000-0000-0000-000000000003', '/tmp/repo/apps'],
+      ['cccccccc-0000-0000-0000-000000000004', '/tmp/elsewhere'],
+    ];
+    for (const [id, cwd] of sessions) {
+      await fs.writeFile(
+        path.join(dir, `${id}.jsonl`),
+        `${JSON.stringify({ type: 'user', cwd, message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+      );
+    }
+    const newest = new Date(Date.now() + 1000);
+    await fs.utimes(transcript, newest, newest);
+
+    const store = new Store(settings(projects));
+    await store.discover('/tmp/repo');
+    const asked = vi.spyOn(
+      Store.prototype as unknown as { inThisWindow(dir?: string): Promise<boolean> },
+      'inThisWindow',
+    );
+    try {
+      await store.loadSelected();
+      expect(asked.mock.calls.map(([cwd]) => cwd).sort()).toEqual(['/tmp/elsewhere', '/tmp/repo', '/tmp/repo/apps']);
+    } finally {
+      asked.mockRestore();
+    }
+
+    const shown = store
+      .view(false)
+      .graph.nodes.filter((node) => node.kind === 'session')
+      .map((node) => node.id)
+      .sort();
+    expect(shown).toEqual([
+      'session:aaaaaaaa-1111-2222-3333-444444444444',
+      'session:cccccccc-0000-0000-0000-000000000001',
+      'session:cccccccc-0000-0000-0000-000000000003',
+    ]);
   });
 
   it('leaves everything alone when the window has no folder open', async () => {
