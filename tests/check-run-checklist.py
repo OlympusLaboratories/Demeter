@@ -176,6 +176,37 @@ run-checklist.py, checked over every profile copy:
   publish                                     embeds the identity in the PAGE too
   items <page> then tick --publish             still sends --update, so recovery keeps
                                               the link the user already has
+  template --stack --merge                    seeds merge@2 after merge@1, and tick
+                                              refuses merge@2 while merge@1 is open
+  --run merge@2:after=                        clears the order in the same command
+  an after naming a later, unknown or the     exits non-zero - a cycle cannot be written
+  same item                                   down
+  an actor other than empty or user           exits non-zero
+  add <id> --actor user --blocks merge@2      lands just before merge@2, inside its
+                                              stage, and writes itself into merge@2's
+                                              after
+  add with a taken id, a stage id or a ':'    exits non-zero and writes nothing
+  add --before <id>                           lands just before that item
+  tick <item> while its after is open         exits non-zero, names the open item and
+                                              writes nothing; clearing it in the same
+                                              command exits 0
+  tick and add output                         a second line naming the next item the
+                                              agent can start and what waits on the user
+  the page                                    says "you" for a user item, shows the next
+                                              item, the open items a pending item is
+                                              after, and the stage's repository slug
+  standing() with a user item in flight       the same verdict and sentence as the same
+                                              document with no actor at all - next is
+                                              informational and adds no hold
+  the session marker                          records next and the user's open items
+  --run <stage>:slug / :path                  set the stage's repository
+  reconcile --stage with no --repo            reads git from the stage's path, not cwd
+  template --carry                            keeps ticks, run fields, stage fields,
+                                              added steps in place and their order
+  template --carry dropping a seeded item     drops a dependency on it, naming it on
+                                              stderr
+  template --carry without the page's stack   exits non-zero naming --stack, prints no
+                                              document and leaves the file untouched
 
 tick is the step-boundary command and it is tested hardest, because the failure it exists
 to prevent is the one that actually happened: the page on the run that built this went
@@ -940,6 +971,191 @@ def check_profile(suite, profile, work):
     check_tick(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
+    check_sequence(suite, tag, script, work)
+
+
+def sequence_items(path):
+    return {entry["id"]: entry for entry in json.loads(open(path).read())["items"]}
+
+
+def plant_repo(root):
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.path.join(root, ".absent"),
+               GIT_CONFIG_SYSTEM=os.path.join(root, ".absent"),
+               GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
+               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+    os.makedirs(root)
+    for args in (("init", "-q", "-b", "main"), ("commit", "-q", "--allow-empty", "-m", "a"),
+                 ("checkout", "-q", "-b", "member"),
+                 ("commit", "-q", "--allow-empty", "-m", "b")):
+        subprocess.run(["git", "-C", root] + list(args), env=env, check=True,
+                       capture_output=True)
+
+
+def check_sequence(suite, tag, script, work):
+    stacked = run(script, "template", "--branch", "dylan/seq", "--merge",
+                  "--stack", "add the api|use the api")
+    suite.exits("%s a merging stack seeds" % tag, 0, stacked)
+    path = write(os.path.join(work, "sequence.json"), stacked.stdout)
+    items = sequence_items(path)
+    suite.ok("%s merge@2 is seeded after merge@1" % tag,
+             items["merge@2"]["after"] == "merge@1" and items["merge@1"]["after"] == "",
+             items["merge@2"])
+    run(script, "tick", path, "arm=done", "plan=done", "ledger@2=done",
+        "basecheck@2=done")
+    held = run(script, "tick", path, "merge@2=in-flight:the queue")
+    suite.ok("%s merge@2 is refused while merge@1 is open" % tag,
+             held.returncode != 0 and "merge@1" in held.stderr, held.stderr)
+    suite.ok("%s the refusal writes nothing" % tag,
+             sequence_items(path)["merge@2"]["state"] == "pending")
+
+    for label, value in (("a later item", "close"), ("an unknown item", "nope"),
+                         ("the item itself", "merge@2")):
+        bad = run(script, "tick", path, "arm=done", "--run", "merge@2:after=" + value)
+        suite.ok("%s an after naming %s is refused" % (tag, label),
+                 bad.returncode != 0 and "not an earlier item" in bad.stderr, bad.stderr)
+    suite.ok("%s an actor other than user is refused" % tag,
+             run(script, "tick", path, "arm=done",
+                 "--run", "merge@2:actor=robot").returncode != 0)
+    suite.ok("%s a field --run cannot set on an item is refused" % tag,
+             run(script, "tick", path, "arm=done",
+                 "--run", "merge@2:skill=x").returncode != 0)
+
+    added = run(script, "add", path, "grant", "Grant the deploy role",
+                "--actor", "user", "--after", "verify@1", "--blocks", "merge@2")
+    suite.exits("%s add a user step that blocks merge@2" % tag, 0, added)
+    order = [entry["id"] for entry in json.loads(open(path).read())["items"]]
+    items = sequence_items(path)
+    suite.ok("%s the step lands just before what it blocks" % tag,
+             order.index("grant") == order.index("merge@2") - 1, order)
+    suite.ok("%s the step joins the stage it lands inside" % tag,
+             items["grant"]["stage"] == "2", items["grant"])
+    suite.ok("%s the step is the user's and keeps its after" % tag,
+             items["grant"]["actor"] == "user" and items["grant"]["after"] == "verify@1",
+             items["grant"])
+    suite.ok("%s --blocks writes the step into the blocked item's after" % tag,
+             items["merge@2"]["after"] == "merge@1,grant", items["merge@2"])
+    lines = added.stdout.splitlines() + ["", ""]
+    suite.ok("%s add prints the next item" % tag, lines[1].startswith("next: "),
+             added.stdout)
+
+    for label, ident in (("a taken id", "grant"), ("a stage id", "2"),
+                         ("an id with a colon", "a:b"), ("an id with a comma", "a,b")):
+        refused = run(script, "add", path, ident, "x")
+        suite.ok("%s add refuses %s" % (tag, label), refused.returncode != 0,
+                 refused.stdout)
+    suite.ok("%s a refused add writes nothing" % tag,
+             [entry["id"] for entry in json.loads(open(path).read())["items"]] == order)
+    run(script, "add", path, "docs", "Update the runbook", "--before", "close")
+    order = [entry["id"] for entry in json.loads(open(path).read())["items"]]
+    suite.ok("%s add --before lands just before that item" % tag,
+             order.index("docs") == order.index("close") - 1, order)
+
+    run(script, "tick", path, "ledger@1=done", "basecheck@1=done", "merge@1=done",
+        "verify@1=skipped:nothing deploys")
+    held = run(script, "tick", path, "merge@2=in-flight:the queue")
+    suite.ok("%s a user step still open holds what it blocks" % tag,
+             held.returncode != 0 and "grant" in held.stderr, held.stderr)
+    flight = run(script, "tick", path, "grant=in-flight:you to grant the role")
+    suite.exits("%s the user step goes in flight" % tag, 0, flight)
+    second = (flight.stdout.splitlines() + ["", ""])[1]
+    suite.ok("%s tick names the next item the agent can start" % tag,
+             second.startswith("next: implement@1 "), flight.stdout)
+    suite.ok("%s tick names what waits on the user" % tag,
+             "waiting on you: grant (Grant the deploy role)" in second, second)
+    suite.exits("%s clearing the step and the merge in one command exits 0" % tag, 0,
+                run(script, "tick", path, "grant=done", "merge@2=in-flight:the queue"))
+
+    run(script, "tick", path, "--run", "2:slug=owner/other",
+        "--run", "2:path=~/other", "grant=in-flight:you to grant the role",
+        "merge@2=pending")
+    page = os.path.join(work, "sequence.html")
+    run(script, "render", path, page, "--stamp", "S")
+    body = open(page, encoding="utf-8").read()
+    suite.ok("%s the page says you for a user step" % tag,
+             "<strong>you</strong>" in body)
+    suite.ok("%s the page shows the next item" % tag,
+             '<p class="next">Next for the agent: Implement the change' in body,
+             body[body.find('class="state'):][:400])
+    suite.ok("%s the page shows what waits on the user" % tag,
+             "Waiting on you: Grant the deploy role" in body)
+    suite.ok("%s the page names the stage's repository" % tag,
+             "repo owner/other" in body)
+    suite.ok("%s a pending item shows the open items it is after" % tag,
+             "after Grant the deploy role" in body)
+
+    marker = os.path.join(SANDBOX_HOME or "", ".claude", "notify-state", "sessions",
+                          SANDBOX_SESSION + ".json")
+    if SANDBOX_HOME and os.path.exists(marker):
+        pages = json.load(open(marker)).get("checklist_pending") or {}
+        record = pages.get("dylan/seq") or {}
+        suite.ok("%s the marker records next" % tag,
+                 record.get("next") == "implement@1", str(record))
+        suite.ok("%s the marker records the user's open items" % tag,
+                 record.get("yours") == ["grant"], str(record))
+    else:
+        suite.ok("%s the sandbox marker exists" % tag, False, marker)
+
+    plain = json.loads(open(path).read())
+    for entry in plain["items"]:
+        entry["actor"] = ""
+    plain_path = write(os.path.join(work, "sequence-plain.json"), json.dumps(plain))
+    with_user = run(script, "tick", path, "arm=pending")
+    without = run(script, "tick", plain_path, "arm=pending")
+    suite.ok("%s a user item changes no verdict or sentence" % tag,
+             with_user.stdout.splitlines()[:1] == without.stdout.splitlines()[:1]
+             and with_user.stdout.startswith("armed: "),
+             "%s\n%s" % (with_user.stdout, without.stdout))
+
+    repo = os.path.join(work, "member-repo")
+    plant_repo(repo)
+    run(script, "tick", path, "--run", "1:path=" + repo, "--run", "1:branch=member",
+        "arm=done")
+    synced = run(script, "reconcile", path, "--stage", "1", "--default-branch", "main",
+                 cwd=work)
+    suite.exits("%s reconcile --stage with no --repo exits 0" % tag, 0, synced)
+    suite.ok("%s it reads git from the stage's path" % tag,
+             sequence_items(path)["commit@1"]["state"] == "done", synced.stdout)
+
+    reseed = run(script, "template", "--branch", "dylan/seq", "--merge", "--iac",
+                 "--stack", "add the api|use the api", "--carry", path)
+    suite.exits("%s template --carry" % tag, 0, reseed)
+    if reseed.returncode == 0:
+        carried = json.loads(reseed.stdout)
+        by_id = {entry["id"]: entry for entry in carried["items"]}
+        order = [entry["id"] for entry in carried["items"]]
+        suite.ok("%s --carry keeps ticks" % tag,
+                 by_id["plan"]["state"] == "done" and by_id["merge@1"]["state"] == "done",
+                 by_id["plan"])
+        suite.ok("%s --carry keeps the new flags' items" % tag, "apply@2" in by_id, order)
+        suite.ok("%s --carry keeps an added step where it stood" % tag,
+                 order.index("grant") == order.index("merge@2") - 1
+                 and by_id["grant"]["state"] == "in-flight", order)
+        suite.ok("%s --carry keeps the order" % tag,
+                 by_id["merge@2"]["after"] == "merge@1,grant", by_id["merge@2"])
+        suite.ok("%s --carry keeps stage fields" % tag,
+                 carried["stages"][1]["slug"] == "owner/other"
+                 and carried["stages"][0]["path"] == repo, carried["stages"])
+
+    before = open(path).read()
+    stackless = run(script, "template", "--branch", "dylan/seq", "--merge", "--iac",
+                    "--carry", path)
+    suite.ok("%s --carry refuses a page whose stages the template does not declare"
+             % tag, stackless.returncode != 0 and "--stack" in stackless.stderr
+             and not stackless.stdout, stackless.stderr)
+    suite.ok("%s and leaves the carried file untouched" % tag,
+             open(path).read() == before)
+
+    run(script, "tick", path, "--run", "docs:after=merge@1", "arm=done")
+    dropped = run(script, "template", "--branch", "dylan/seq",
+                  "--stack", "add the api|use the api", "--carry", path)
+    suite.exits("%s --carry without --merge" % tag, 0, dropped)
+    kept = {entry["id"]: entry
+            for entry in json.loads(dropped.stdout or "{}").get("items", [])}
+    suite.ok("%s --carry drops an item the new flags no longer seed" % tag,
+             "merge@1" not in kept and "docs" in kept, sorted(kept))
+    suite.ok("%s a dependency on it is dropped and named" % tag,
+             "docs" in dropped.stderr and "merge@1" in dropped.stderr
+             and kept.get("docs", {}).get("after") == "", dropped.stderr)
 
 
 GATED = ("implement=in-flight:editing", "commit=done", "describe=done", "open=done")
@@ -1213,7 +1429,7 @@ def check_basecheck_first(suite, tag, script, work, seed_text, stack_text):
              member.stderr)
     suite.exits("%s one member's base check clears only that member" % tag, 0,
                 run(script, "tick", stacked, "basecheck@2=skipped:nothing landed",
-                    "merge@2=done"))
+                    "merge@2=done", "--run", "merge@2:after="))
     sibling = run(script, "tick", stacked, "merge@1=done")
     suite.ok("%s and never the sibling's" % tag,
              sibling.returncode != 0 and "basecheck@1" in sibling.stderr,
@@ -1264,7 +1480,8 @@ def check_ledger_first(suite, tag, script, work, seed_text, stack_text):
              member.returncode != 0 and "ledger@2" in member.stderr, member.stderr)
     suite.exits("%s one member's record clears only that member" % tag, 0,
                 run(script, "tick", stacked, "ledger@2=skipped:nothing recorded",
-                    "basecheck@2=skipped:nothing landed", "merge@2=done"))
+                    "basecheck@2=skipped:nothing landed", "merge@2=done",
+                    "--run", "merge@2:after="))
     sibling = run(script, "tick", stacked, "merge@1=done")
     suite.ok("%s and never the sibling's" % tag,
              sibling.returncode != 0 and "ledger@1" in sibling.stderr,

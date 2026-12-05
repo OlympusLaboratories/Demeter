@@ -76,7 +76,7 @@ The plan gate, the implementation, the commit message and the description are ea
 
 **Two signals arrive after this publish and change what the page owes. Both re-seed it as an update against the recorded hash**, never as a second plain publish. Each carries the ticks already earned and a recorded `plan_page`, as Step 2b check 1's recipe says. A **branch-mode escalation** is the first — whether it fires at Step 2b or at Step 2e after work has started — and leaving it unrecorded leaves the checklist describing a `--branch default` run. The second is **`--iac`, which cannot be resolved here at all**: the Terraform detection is check 1 of Step 2b and this publish sits in front of it, so that check owns adding the flag and carries what to pass. A flag this step cannot know is a flag this step must not guess at.
 
-**A second branch in the same session is a second run, and owes a checklist of its own — unless it is a planned member of a stack.** A stack is seeded as one page with `run-checklist.py template --stack '<member>|<member>'`, which declares a stage per member and records every member's branch in the session marker, so moving between them never holds a turn end. Everything below is for the unplanned case: a branch this run cut without a stage to put it in. That is not the re-seed above: the first page is still the record of the first branch's obligations, and its link is already in that change request's description. Seed a new items file for the new branch, publish it, and write to both pages from then on. The `Stop` hook holds the first turn end where the session stands on a branch that **no** tracked page claims, and says which of the two cases it is — so a fork is caught rather than left untracked, which is what happened the one time a run did this. Several pages in one session is not a fork and never holds: the session marker keeps a record per page, so every page's branch is compared and every page's staleness is counted on its own.
+**A second branch in the same session is a second run, and owes a checklist of its own — unless it is a planned member of a stack or of a cross-repo sequence.** Both are seeded as one page with `run-checklist.py template --stack '<member>|<member>'`, which declares a stage per member and records every member's branch in the session marker, so moving between them never holds a turn end. A member in another repository is a stage like any other, with its repository recorded on it, and the plan approval step says how. Everything below is for the unplanned case: a branch this run cut without a stage to put it in. That is not the re-seed above: the first page is still the record of the first branch's obligations, and its link is already in that change request's description. Seed a new items file for the new branch, publish it, and write to both pages from then on. The `Stop` hook holds the first turn end where the session stands on a branch that **no** tracked page claims, and says which of the two cases it is — so a fork is caught rather than left untracked, which is what happened the one time a run did this. Several pages in one session is not a fork and never holds: the session marker keeps a record per page, so every page's branch is compared and every page's staleness is counted on its own.
 
 ### Autopilot is on unless it is switched off
 
@@ -205,11 +205,13 @@ Escalate if the planned change will touch any `*.tf` or `*.tfvars` file, or if t
 **When this check answers yes, the page owes an apply obligation it could not have been seeded with.** `--iac` is unresolvable at Step 0 — *this* is the step that answers it — so re-seed the checklist here, with every flag Step 0's `template` command carried plus `--iac`, as an update against the recorded hash:
 
 ```bash
-~/.claude/scripts/run-checklist.py template <every flag Step 0 passed> --iac > <items>.json
-~/.claude/scripts/run-checklist.py tick <items>.json arm=done --publish --update <hash>
+~/.claude/scripts/run-checklist.py template <every flag the page was last seeded with> --iac \
+  --carry <items>.json > <items>.next.json
+mv <items>.next.json <items>.json
+~/.claude/scripts/run-checklist.py publish <items>.json --update <hash>
 ```
 
-**The second command is not optional.** `template` prints a fresh document, so the re-seed un-ticks everything already discharged — at this step that is `arm`, which is item 1 and the obligation these skills have already been caught skipping. Carry every tick already earned in the same command as the publish, and the `--update` keeps the link the user is holding. **Carry `plan_page` across it too**: once a plan is published, read `run.plan_page` out of the items file before `template` overwrites it, and pass it back as `--run plan_page=<url>` in the same tick.
+**`--carry` is not optional.** `template` prints a fresh document, so a re-seed without it un-ticks everything already discharged — `arm` first, which is item 1 and the obligation these skills have already been caught skipping — and drops `plan_page`, every stage's repository and every step `add` put on the page. `--carry` keeps all of them, and the `--update` keeps the link the user is holding. **Write to a second file and move it over**: a redirect onto the file `--carry` reads empties it before the script starts. **Pass `--stack` again if the page has stages**, with the same members: `--carry` refuses a page whose stages the new template does not declare, since every item in them would be dropped.
 
 **Pass `--iac` whatever `--merge` resolved to.** With `--merge` it seeds the `apply` item `autopilot` Step 8 discharges. Without it, it seeds none and instead corrects the hand-over item to say the plan is unapplied as well as unmerged, which is what a held infrastructure run really hands over. So there is no condition to read here: the flag describes the change, and `--merge` decides what the page does with it.
 
@@ -324,6 +326,8 @@ Tests and lint run correctly this way. **Type-checking does not** — the borrow
 **The Bash working directory persists between calls, and a bare `cd` will strand you.** After `cd apps/portal`, a later `cd apps/portal` fails and a relative `ln -s packages/…` lands in the wrong place. Either issue every path absolutely, or re-`cd` to the worktree root as its own command before any step whose relative paths matter. `pwd` when a relative path fails unexpectedly.
 
 **Work that spans two repos is still workable from one worktree-isolated session — use `git -C <abs path>`.** `cd ~/other-repo && git status` is refused ("changes directory to a location computed at runtime before running git"), but `git -C /Users/…/other-repo status` is accepted, and so is `git -C <repo> worktree add -b <branch> <path> origin/main`. Read/Edit/Write against absolute paths in the other repo are not blocked either. Ask the user early whether they want the second repo driven in the same session or left as a follow-up — it changes how much gets done here. **Give that repo Step 1b's freshness check before you read anything in it** — the same three commands under `git -C <abs path>`, fetch included, against that repo's own default branch. Nothing in this skill has fetched it, so a count taken without that fetch reads a ref exactly as stale as the checkout it is judging.
+
+**Once the second repo is in scope, it goes on the run checklist, not in your context.** The plan approval step declares it as a stage with its own `slug` and `path`, so a compaction, a pause or a fresh session reads the whole sequence off the page.
 
 **Two more shapes the isolation guard refuses.** A `for` loop over scenarios (`for m in a b c; do terraform … -var mode=$m; done`), and a compound `A; echo ---; B; echo ---; C` that merely *inspects* things outside the worktree. Neither touches git and neither writes outside, but the guard is static: any multi-command shape it cannot unroll gets refused. Issue them as separate plain calls — batch the independent ones into one message so they still run in parallel. Note `terraform -chdir=<abs path>` *is* accepted, which is how to drive a scratchpad harness without `cd`.
 
@@ -485,7 +489,28 @@ Once the user approves, tick it, and pass the URL again as a backup for a first 
 
 A run whose publish failed has no URL and records none: the field stays empty and Step 4b writes no line.
 
-**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe and carry `plan=done` and `--run plan_page=<url>` in the same command; if it does not, say so in one line and pass nothing.
+**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe once the approval tick has landed, and `--carry` keeps `plan=done` and `plan_page`; if it does not, say so in one line and pass nothing.
+
+**When the approved plan spans several repositories, or has a step only the user can take, put the whole sequence on the run checklist in the same batch as the approval tick.** The order has to survive a compaction, a pause and a fresh session, and the page is the only thing all three read. Seed a stage per change request, record each repository on its stage, and add every step the template does not seed. A stack's items carry an `@<stage>` suffix, so the re-seed moves `implement` to `implement@1`:
+
+```bash
+~/.claude/scripts/run-checklist.py template <every flag Step 0 passed> \
+  --stack '<first member>|<second member>' --carry <items>.json > <items>.next.json
+mv <items>.next.json <items>.json
+~/.claude/scripts/run-checklist.py tick <items>.json \
+  plan=done 'implement@1=in-flight:the approved plan' \
+  --run 2:slug=<owner/name> --run 2:path=<~/its main checkout> --publish --update <hash>
+~/.claude/scripts/run-checklist.py add <items>.json <id> '<what the user does>' \
+  --actor user --after <the item it follows> --blocks <the item it gates> \
+  --publish --update <hash>
+```
+
+- **A member in another repository is a stage with its own `slug` and `path`.** `slug` is the forge's `owner/name`, which the watcher needs before a change request exists. `path` is that repository's main checkout, written `~`-relative because the page is public. Its branch keeps the derived name, cut from that repository's own default branch.
+- **A step only the user can take is `add … --actor user`** — a grant, a console approval, a secret. A step you take that is not a change request, such as a backfill, is `add` without `--actor`.
+- **`--after` names what a step waits for, and `--blocks` names what waits for it.** `tick` refuses an item while anything it is after is open. A stack already seeds `merge@N` after `merge@N-1`; a member that waits on a deploy instead takes `--run merge@2:after=verify@1`.
+- **Take the next step from the page, not from memory.** The page and every `tick` name the next item you can start and what waits on the user.
+- **A user step goes `in-flight` when you ask for it**, with what they must do as what it waits on.
+- **A step found mid-run gets the same `add`.**
 
 Then send the approval to `implementer` with `SendMessage`.
 

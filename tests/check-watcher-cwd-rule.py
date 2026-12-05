@@ -109,8 +109,8 @@ slice discipline, inherited from check-swarm-opt-in-rule.py's shipped defects
 the --repo assertion, and why it is in this checker rather than a new one
 
 the cd prefix this checker exists to require is what BROKE the derivation it
-now also guards. run-checklist.py resolves `repo = args.repo or os.getcwd()`,
-and watch.sh called reconcile with no --repo -- so the cd pointed reconcile at
+now also guards. run-checklist.py resolved `repo = args.repo or os.getcwd()`
+(a stage's recorded path now sits between the two), and watch.sh called reconcile with no --repo -- so the cd pointed reconcile at
 /tmp, branch_commits() found no ref, and `commit` and `implement` stayed
 pending for a whole run while reconcile exited 0 printing `unchanged:`. found
 by the Step 9 base-check agent, then measured three ways: from the worktree
