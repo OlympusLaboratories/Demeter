@@ -80,6 +80,7 @@ Demeter/
     check-verdict-provenance-rule.py # a review's commit_sha is not the commit its verdict was on; `rules` prints it
     check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
     check-claude-md-size.py # every auto-loaded CLAUDE.md stays under a 100k-char budget; `rules` prints it
+    check-agents-md-size.py # every AGENTS.md under a 75k-char budget, every docs/rationale file under the Read limit; `rules` prints it
     check-commit-signing-rule.py # the commit-signing prohibition in the commit steps; `rules` prints it
     check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps, the flag checkpoint and commit-msg Step 1c, and the stray-write read; `rules` prints it
   tools/                  # First-party projects shared by every profile
@@ -127,13 +128,15 @@ Demeter/
 
 ## Context Discovery
 
-Before planning or making changes in a directory, **read the `README.md` and `AGENTS.md`** at the root of that directory (and any parent directories up to the repo root) if they exist. These files contain important context about the directory's purpose, conventions, constraints, and how components interact. This applies to research, planning, and implementation — not just code changes.
+Before planning or making changes in a directory, **read the `README.md` and `AGENTS.md`** at the root of that directory (and any parent directories up to the repo root) if they exist. Skip the repo root's own `README.md`: it is the human install guide, and this file summarises the installer. These files contain important context about the directory's purpose, conventions, constraints, and how components interact. This applies to research, planning, and implementation — not just code changes.
 **The rationale lives in those docs, not here.** This file carries the invariants; the
 reasoning behind each — the failure it was written against, the traps it leaves — lives in
 the doc that owns the code, named at the end of each Conventions bullet, and in
 [docs/conventions-rationale.md](docs/conventions-rationale.md): `lib/`, `git/`,
 `shell/`, `vscode/`, `profiles/`, `tools/` and its tools, and each profile's
-`.claude/skills/` and `.claude/hooks/`.
+`.claude/skills/` and `.claude/hooks/`. Each `AGENTS.md` keeps the rules and indexes its
+history in [docs/rationale/](docs/rationale/): read the indexed section before you change
+the mechanism it names.
 
 
 ## Install Script (`install.sh`)
