@@ -43,6 +43,12 @@ export function matchesModel(meter: Meter, model: string | undefined): boolean {
   return model.toLowerCase().includes(meter.label.toLowerCase());
 }
 
+export const ADVISOR_BAR_PERCENT = 50;
+
+export function advisorBarShown(meter: Meter | undefined, advisorModel: string | undefined): boolean {
+  return meter !== undefined && matchesModel(meter, advisorModel) && Math.round(meter.percent) >= ADVISOR_BAR_PERCENT;
+}
+
 export function creditsPaying(meters: Meter[], model: string | undefined): boolean {
   return meters.some(
     (meter) =>

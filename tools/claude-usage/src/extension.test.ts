@@ -536,13 +536,13 @@ describe('activate', () => {
   });
 });
 
-function creditPayload(weeklyPercent: number) {
+function creditPayload(weeklyPercent: number, fablePercent: number | null = 12) {
   return {
     limits: [
       { kind: 'weekly_all', percent: weeklyPercent, severity: 'normal' },
       {
         kind: 'weekly_scoped',
-        percent: 12,
+        percent: fablePercent,
         severity: 'normal',
         scope: { model: { id: null, display_name: 'Fable' }, surface: null },
       },
@@ -642,6 +642,53 @@ describe('the selected model', () => {
     await settle();
 
     expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+  });
+});
+
+describe('the advisor model', () => {
+  async function showWith(settings: object, fablePercent: number | null): Promise<void> {
+    fs.writeFileSync(path.join(cacheDir, 'settings.json'), JSON.stringify(settings));
+    vi.stubGlobal('fetch', routedFetch(creditPayload(53, fablePercent), { body: balance }));
+    activate(context as never);
+    await settle();
+  }
+
+  function hover(): string {
+    return (meterItems()[0]!.tooltip as stub.MarkdownString).value;
+  }
+
+  it('lists the advisor model in the hover but keeps its bar off below 50%', async () => {
+    await showWith({ advisorModel: 'fable' }, 12);
+
+    expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+    expect(hover()).toContain('Current week (Fable): **12%**');
+  });
+
+  it.each([50, 51])('shows the advisor model bar at %i%%', async (percent) => {
+    await showWith({ advisorModel: 'fable' }, percent);
+
+    const texts = leftToRight();
+    expect(texts).toHaveLength(2);
+    expect(texts[1]).toMatch(new RegExp(`^Fable [●○]{6} ${percent}%$`));
+  });
+
+  it.each([12, 50, 100])('shows no Fable bar at %i%% without an advisor model', async (percent) => {
+    await showWith({}, percent);
+
+    expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+  });
+
+  it('keeps the bar on below 50% when the advisor model is also the selected model', async () => {
+    await showWith({ model: 'fable', advisorModel: 'fable' }, 12);
+
+    expect(leftToRight()[1]).toMatch(/^Fable [●○]{6} 12%$/);
+  });
+
+  it('drops a window that reports no percent, without failing', async () => {
+    await showWith({ advisorModel: 'fable' }, null);
+
+    expect(leftToRight()).toHaveLength(1);
+    expect(hover()).not.toContain('Fable');
   });
 });
 

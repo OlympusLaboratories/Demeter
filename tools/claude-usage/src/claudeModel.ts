@@ -7,23 +7,39 @@ export function claudeSettingsPath(): string {
   return path.join(configDir && configDir.length > 0 ? configDir : path.join(os.homedir(), '.claude'), 'settings.json');
 }
 
-export function parseSelectedModel(text: string): string | undefined {
+function parseSetting(text: string, key: string): string | undefined {
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body !== 'object' || body === null) {
       return undefined;
     }
-    const model = (body as Record<string, unknown>)['model'];
-    return typeof model === 'string' && model.length > 0 ? model : undefined;
+    const value = (body as Record<string, unknown>)[key];
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
   } catch {
     return undefined;
   }
 }
 
-export async function readSelectedModel(file: string = claudeSettingsPath()): Promise<string | undefined> {
+async function readSetting(key: string, file: string): Promise<string | undefined> {
   try {
-    return parseSelectedModel(await fs.readFile(file, 'utf8'));
+    return parseSetting(await fs.readFile(file, 'utf8'), key);
   } catch {
     return undefined;
   }
+}
+
+export function parseSelectedModel(text: string): string | undefined {
+  return parseSetting(text, 'model');
+}
+
+export async function readSelectedModel(file: string = claudeSettingsPath()): Promise<string | undefined> {
+  return readSetting('model', file);
+}
+
+export function parseAdvisorModel(text: string): string | undefined {
+  return parseSetting(text, 'advisorModel');
+}
+
+export async function readAdvisorModel(file: string = claudeSettingsPath()): Promise<string | undefined> {
+  return readSetting('advisorModel', file);
 }

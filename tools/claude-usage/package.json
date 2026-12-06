@@ -108,7 +108,7 @@
             ]
           },
           "uniqueItems": true,
-          "description": "Which meters to show at all times: the 5-hour session window, the 7-day window, per-model 7-day windows, and extra-usage credit. Two appear without being listed: the credit meter while a plan limit is spent, and the 7-day window of the model Claude Code is set to."
+          "description": "Which meters to show at all times: the 5-hour session window, the 7-day window, per-model 7-day windows, and extra-usage credit. Three appear without being listed: the credit meter while a plan limit is spent, the 7-day window of the model Claude Code is set to, and the 7-day window of its advisor model once it reaches 50%."
         },
         "claudeUsage.newChatButton": {
           "type": "boolean",
