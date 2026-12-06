@@ -23,6 +23,7 @@ Flags override the heuristic and are the escape hatch when it guesses wrong:
 
 - `--base <ref>` — force Local mode against `<ref>`.
 - `--branch <ref>` — force Incoming mode on `<ref>`.
+- `--scale <1|2|3>` — force Step 2's scale. Strip it, with its value, before resolving the mode.
 
 Resolve the default branch first, one command per call, and **write the answer down**: every
 later command takes it as a literal in place of `<DEFAULT_BRANCH>`.
@@ -217,7 +218,7 @@ Size the swarm to the change so a one-line fix doesn't summon a fleet:
 | Medium | `2` | 3 |
 | Large / "be exhaustive" / user asks for thorough | `3` | 5 |
 
-If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size.
+If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size. A `--scale` from Step 0 outranks this table and that rule.
 
 When the swarm's setup cost exceeds the change — a one-file, few-dozen-line diff — say so and offer to read it yourself instead.
 
