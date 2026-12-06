@@ -1,11 +1,13 @@
 ---
 name: workflow-resume
-description: Bring a dead Workflow swarm back from its on-disk cache, re-running only the agents that never finished. Use when a review-code, changes-description, review-kludge or other Workflow run was cut off by a usage limit, a TaskStop, a crash or a closed session, and the user says resume the workflow, restart the swarm, pick up where it left off, don't re-run it from scratch, or invokes /workflow-resume. Also used by the resume skill to restore the swarms a paused run had in flight.
+description: Bring a dead Workflow swarm back from its on-disk cache, re-running only the agents that never finished. Use when a review-code, changes-description, review-kludge or other Workflow run was cut off by a usage limit, a TaskStop, a crash or a closed session, and the user says resume the workflow, restart the swarm, pick up where it left off, don't re-run it from scratch, or invokes /workflow-resume. Also used by the unpause skill to restore the swarms a paused run had in flight.
 ---
 
 # Workflow Resume — Restart a Killed Swarm from Cache
 
 A `Workflow`-based skill — `review-code`, `changes-description`, `review-kludge`, `docs-humanize` — launches from 4 agents to several dozen. When the run is cut off by a usage limit, a `TaskStop`, a crash or a closed session, **every agent that finished before the cut is still on disk.** This skill finds that run, says what it lost, and then either resumes it from cache or harvests what completed.
+
+The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md` and `docs/rationale/other-skills.md`; read them before changing a rule here.
 
 **The point is to not pay twice.** Restarting a swarm from scratch costs the full fleet again and throws away work that is sitting in a journal file. If re-running everything were acceptable, the user would have re-invoked the original skill. Treat a from-scratch re-run as a failure of this skill, not as a safe fallback.
 
@@ -93,11 +95,7 @@ Re-invoke the `Workflow` tool with:
   python3 ~/.claude/scripts/workflow-runs.py args <run_id>
   ```
 
-**Never pass a `scriptPath` that points at a Workflow snapshot, and this is the one rule here with scar tissue behind it.** A call that passed its script inline leaves a snapshot under `…/<session>/workflows/scripts/`, frozen at the moment it was taken. Resuming through that silently replays whatever version of the pipeline was current *then*, discarding any correction made to the skill since — while the run looks entirely normal. It has already happened in this repo once: a fixed skill was bypassed by a `scriptPath` pointing at the pre-fix snapshot **from the very run it was fixing**. `list` prints that path as `scriptPath`, which is there for the Step 4 diff and is never the path you resume with.
-
-The skill's own `workflow.js` is the opposite and is what you pass instead. It is the only copy of the script, it is the one under version control, and the tool re-reads it on every invocation — so the correction cannot be discarded, because there is no second copy holding the old version. `review-code` names this skill as the one sanctioned user of `resumeFromRunId` precisely because it pairs it with that live script.
-
-**The cache survives that, which is why both halves work.** `resumeFromRunId` keys each agent on its own `(prompt, opts)`. A skill-file edit that does not touch an agent's prompt leaves that agent's key intact and it still replays for free; only the agents whose prompts genuinely moved re-run — and those are exactly the ones the fix was for. So the cache is reused *and* the fix is not discarded.
+**Never pass a `scriptPath` that points at a Workflow snapshot.** `list` prints the snapshot path as `scriptPath` for the Step 4 diff only. A snapshot is frozen when it is taken, so resuming through it discards every fix made to the skill since. The live `workflow.js` is re-read on every invocation, and the cache still works with it: `resumeFromRunId` keys each agent on its own `(prompt, opts)`, so an agent whose prompt the fix did not touch replays for free, and only the agents whose prompts moved re-run.
 
 Two consequences follow:
 
@@ -114,11 +112,3 @@ Resuming restores the swarm; it does not finish the work the swarm was for. When
 
 State in one line what the resume actually cost: how many agents replayed from cache and how many ran. That number is the whole justification for this skill, and it is the thing the user wants to know.
 
-## Important Rules
-
-1. **Never re-run a swarm from scratch as a fallback.** If it cannot be resumed or harvested, say that and ask. A silent full-price re-run is the exact outcome this skill exists to prevent.
-2. **Never resume through a frozen copy of the script.** Pass the owning skill's live `workflow.js` — never the snapshot path `list` prints. Do not hand-edit `args`.
-3. **Never read a partial run as a complete one.** Name the missing agents and what they would have covered.
-4. **Never link over a real directory**, and never force a refused link.
-5. **Check `repoRoot` before resuming.** A run from another repository reviews the wrong diff and will look entirely plausible doing it.
-6. **Yield after launching.** It is a background workflow like any other.
