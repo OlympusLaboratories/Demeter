@@ -510,7 +510,8 @@ const descTree = A.repoRoot || 'the checkout under review'
 const writeRule = `THE TREE YOU ARE READING IS READ-ONLY:
 - Create, edit or delete NOTHING under ${descTree}. You are describing a change somebody has already made, so nothing in this task needs a write at all.
 - Several other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your edit mid-draft and describes it as part of the change, and your restore races theirs. ${descTree} must be byte-identical when you finish, with a clean \`git status\`.
-- Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to run a command against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.`
+- Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to run a command against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.
+- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
 
 const CONTEXT = `Default branch: ${A.defaultBranch}${scope}
 CONVERSATION DIGEST (what the author was doing and why — the diff cannot tell you this):
@@ -835,13 +836,27 @@ if (!fact) {
 
 const dropped = (fact && fact.dropped) || []
 
-if (factErrors.length || dropped.length) {
+const listFixes = (errs, drops) => `${errs.length ? `WRONG — correct each in place:\n${errs.map((e) => `- "${e.claim}" — ${e.problem} → ${e.correction}`).join('\n')}` : ''}
+${drops.length ? `\nMISSING — restore each, in the shortest form that carries the fact:\n${drops.map((d) => `- ${d.fact} (matters because: ${d.why_it_matters})`).join('\n')}` : ''}`
+
+let pendingErrors = factErrors
+let pendingDropped = dropped
+const recheck = { passes: 0, clean: true, outstanding: [] }
+let verified = false
+const describeOutstanding = () => [
+  ...pendingErrors.map((e) => `"${e.claim}" — ${e.problem}`),
+  ...pendingDropped.map((d) => `missing: ${d.fact}`),
+]
+
+if (pendingErrors.length || pendingDropped.length) {
   log(`changes-description: fact-checker flagged ${factErrors.length} wrong claim(s) and ${dropped.length} dropped fact(s); correcting`)
+}
+for (let pass = 1; pass <= 2 && (pendingErrors.length || pendingDropped.length); pass++) {
   const corrected = await agent(
     `You are the editor. Fix ONLY what is listed below, in place. Do not restyle anything else, and do not undo the composing editor's structure — it is what makes this readable.
 
-${factErrors.length ? `WRONG — correct each in place:\n${factErrors.map((e) => `- "${e.claim}" — ${e.problem} → ${e.correction}`).join('\n')}` : ''}
-${dropped.length ? `\nMISSING — restore each, in the shortest form that carries the fact:\n${dropped.map((d) => `- ${d.fact} (matters because: ${d.why_it_matters})`).join('\n')}\nYou are still bound by the budget, so pay for each restored fact by cutting something less load-bearing. Do not simply append.` : ''}
+${listFixes(pendingErrors, pendingDropped)}
+${pendingDropped.length ? 'You are still bound by the budget, so pay for each restored fact by cutting something less load-bearing. Do not simply append.' : ''}
 
 Limits:
 ${budgetText}
@@ -854,12 +869,50 @@ CURRENT TEXT:
 ${current.description}
 
 ${CONTEXT}`,
-    { label: 'editor:fact-fix', phase: 'Fact-check', schema: DESC_SCHEMA, model: 'sonnet' }
+    { label: pass === 1 ? 'editor:fact-fix' : `editor:fact-fix:${pass}`, phase: 'Fact-check', schema: DESC_SCHEMA, model: 'sonnet' }
   )
-  if (corrected && corrected.description) {
-    current = { ...current, description: corrected.description }
-    budget = measure(current.description)
+  if (!(corrected && corrected.description)) break
+  const beforeFix = current.description
+  current = { ...current, description: corrected.description }
+  budget = measure(current.description)
+
+  const check = await agent(
+    `You are re-checking one correction pass on a change description. An editor was handed the list below and told to fix exactly those items in place. You judge only that pass, and you have no opinion about length or tone.
+
+The pass is done when both of these hold:
+1. Every listed item is resolved in the AFTER text: each wrong claim is corrected or cut, and each missing fact is present in substance.
+2. The pass added no new claim that the diff, the conversation digest or the code contradicts or cannot support. Compare BEFORE with AFTER, and verify each sentence that changed with Read/Grep where the diff alone cannot settle it.
+
+Return in \`errors\` each listed wrong claim still wrong and each new unsupported claim, with a correction in the same plain language. Return in \`dropped\` each listed missing fact still absent. Set \`accurate\` true only when both lists are empty. Do not raise anything outside this pass: the rest of the text was checked before it.
+
+THE LIST THE EDITOR WAS GIVEN:
+${listFixes(pendingErrors, pendingDropped)}
+
+Rules:
+${writeRule}
+
+BEFORE THE PASS:
+${beforeFix}
+
+AFTER THE PASS:
+${current.description}
+
+${CONTEXT}`,
+    { label: `fact-recheck:${pass}`, phase: 'Fact-check', schema: FACT_SCHEMA, model: 'opus' }
+  )
+  recheck.passes = pass
+  if (!check) {
+    log('changes-description: the fact re-check agent failed — the correction pass is NOT verified')
+    break
   }
+  pendingErrors = check.errors || []
+  pendingDropped = check.dropped || []
+  verified = !pendingErrors.length && !pendingDropped.length
+}
+if (factErrors.length || dropped.length) {
+  recheck.outstanding = describeOutstanding()
+  recheck.clean = verified
+  if (!verified) log(`changes-description: ${recheck.outstanding.length} fact-check item(s) still open after ${recheck.passes} correction pass(es)`)
 }
 
 // The same number the budget was judged against — counting the headings here and not
@@ -881,6 +934,7 @@ return {
   factErrors,
   factChecked: factCheckOk,
   dropped,
+  recheck,
   budget,
   overBudget: budget.overflows,
   atCap: budget.atCap,
