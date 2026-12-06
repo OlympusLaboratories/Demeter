@@ -44,8 +44,13 @@ scratch directory, never the real ~/.claude.json:
   every outcome            leaves no lock directory and no temp file of ours
   the org it records for   is named in the output
 
-The hook and the seeder agree: notify.py's fable_consent_missing() is true
-before a seed and false after it, for every discovered hooks profile.
+The hook and the seeder agree, for every discovered hooks profile and for
+each planted shape: notify.py's fable_consent_missing() is true before a
+seed and false after it when consent is required with consentRound 3, with
+no consentRound, with the :2 forms, and with only an accountUuid (the acct:
+fallback). It is false before and after, and the seed leaves the bytes
+unchanged, when the flags need no consent, when Fable billing is off, and
+when the account carries no ids.
 
 And the installer wires it: install.sh runs the seeder behind
 should_skip "fable-consent" "$machine", sends a nonzero exit to fail_step
@@ -249,6 +254,18 @@ def cases(failures, seeder, root):
 
 
 def agreement(failures, seeder, root):
+    two = config()
+    two["cachedGrowthBookFeatures"].update({"tengu_hazy_horizon": True, "tengu_magical_clock": ["x"]})
+    shapes = (
+        ("consent required, round 3", config(), True),
+        ("consent required, no consent round",
+         config(lattice={"enabled": True, "overageConsentRequired": True}), True),
+        ("consent required, :2 forms", two, True),
+        ("no organization, acct: fallback", config(account={"accountUuid": ACCOUNT}), True),
+        ("flags need no consent", config(lattice={"enabled": True, "overageConsentRequired": False}), False),
+        ("Fable billing off", config(lattice={"enabled": False}), False),
+        ("no account ids", config(account={}), False),
+    )
     profiles = discover("hooks")
     check(failures, "a hooks profile is discovered", bool(profiles), vacuous("hooks"))
     for profile in profiles:
@@ -256,14 +273,18 @@ def agreement(failures, seeder, root):
         spec = importlib.util.spec_from_file_location("consent_" + profile, path)
         hook = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(hook)
-        directory = os.path.join(root, "agree-" + profile)
-        os.makedirs(directory)
-        target = plant(directory, config())
-        before = hook.fable_consent_missing(json.loads(text_of(target)))
-        seeder.seed(target)
-        after = hook.fable_consent_missing(json.loads(text_of(target)))
-        check(failures, "%s: notify.py sees consent missing before a seed and recorded after" % profile,
-              before is True and after is False, "before=%r after=%r" % (before, after))
+        for index, (shape, value, needed) in enumerate(shapes):
+            directory = os.path.join(root, "agree-%s-%d" % (profile, index))
+            os.makedirs(directory)
+            target = plant(directory, value)
+            planted = text_of(target)
+            before = hook.fable_consent_missing(json.loads(planted))
+            seeder.seed(target)
+            after = hook.fable_consent_missing(json.loads(text_of(target)))
+            check(failures, "%s, %s: notify.py sees missing=%s before a seed, missing=False after%s"
+                  % (profile, shape, needed, "" if needed else ", bytes unchanged"),
+                  before is needed and after is False and (needed or text_of(target) == planted),
+                  "before=%r after=%r changed=%r" % (before, after, text_of(target) != planted))
 
 
 def wiring(failures):
