@@ -366,8 +366,10 @@ Check at **step boundaries** — it is a local file read, so it is cheap enough 
 **The floor exists because the pause itself must stay affordable**, and that reasoning is window-agnostic: stopping the watchers and writing the state file costs the same whichever window is running out, and 10% of a weekly window comfortably covers it. If a limit genuinely runs out past the floor, the platform stops the run and that is the signal — pre-empting it beyond the floor is not this skill's job.
 
 **A `weekly`-group pause pings and stops; it never arms a return.** `pause` arms an automatic return only against a `session`-group window, because that one refills in hours. A weekly window can be six days from its reset — measured on this plan — so an armed return there is not a pause but an abandonment with a timer on it, and whether to park work that long is the user's call rather than this skill's. Say which window the pause was taken on, so the ping says whether anything is coming back. See that skill.
+<!-- profile-only: home -->
 
 **A pause leaves the merge queue, and this gate is what made that reachable.** While the gate read a meter this account does not have it never fired, so no budget pause ever happened and a parked run holding the mutex cost nothing. Now a run inside *Serialize the merge* can pause on `weekly`, and that sequence holds the mutex across the base check, the merge, the push and a whole pipeline. **`pause` Step 2 owns the release**, before the state file is written and guarded on `merge_claim_label` being set; do not restate the mechanism here, because a second copy of it is a second copy to get wrong.
+<!-- end profile-only -->
 
 ### Journal as you go, so the pause is affordable
 
@@ -749,8 +751,10 @@ A plan that would **destroy or recreate** anything is a Step 11 escalation whate
 On a held run go to **Step 8b** with the plan unapplied, and then to Step 9, which is where the run ends.
 
 In a stack, each member clears its own gate. A predecessor's review says nothing about this change.
+<!-- profile-only: home -->
 
 **Where `merge_claim_label` is set, join the merge queue and take the mutex before the apply rather than before the merge.** The apply is the landing of an infrastructure change, so a second run applying between this apply and this merge is the defect Step 9's mutex exists against, one layer down. Step 9's *Serialize the merge* subsection owns the sequence and the release; this step owes it only the earlier start.
+<!-- end profile-only -->
 
 ### Running the apply
 
@@ -816,8 +820,10 @@ git rev-list --count <merge base>..$DEFAULT_REMOTE/<DEFAULT_BRANCH>
 **Read the merge base in its own call and write the SHA into the next command as a literal.** This step is reached from inside a worktree on every `--branch new` run, which is this machine's default, and the one-line form — `git rev-list --count $(git merge-base …)..` — is refused there: *names git in a form too complex to verify that it stays inside the worktree*. Measured from inside one, against the live guard, which is also what settles the shape of the fix: two plain `git` lines in a single call **run**, so the newline is not what offends here. Do not read that as naming the substitution instead — a lone `DEFAULT_BRANCH=$(git …)` capture runs too, and so does the backtick form, so what is over the bar is the whole command's static complexity rather than any one shape. Do not read this as a reason to split every block that names `git`. Shell state does not survive between calls either — only the working directory does — so the SHA cannot be carried in a variable and has to be pasted in. `changes-description` Step 1a and `changes-branch` both already prescribe exactly this, which makes it the house form rather than a local workaround. The step that prescribes a command the guard refuses prescribes nothing, and at the merge boundary a run left to invent its own is improvising about whether the tree it is about to land on was ever tested.
 
 **Nothing derives this for you, and the reason is worth holding on to.** The count is observable, but what it *means* depends on when it was taken: a branch cut from a freshly fetched base reads zero at the start of every run, so a waiver recorded from an early reading is permanent — a skipped item is never revived — and false by the time the merge comes round. An unfetched ref reads zero whatever has landed, and merging the base in moves the merge-base and returns the count to zero with the work still owed. All of that was reproduced, which is why `basecheck` sits with `plan` and `review` among the items only the run can discharge, and why the reading that discharges it is the one taken under the claim rather than this one.
+<!-- profile-only: home -->
 
 **On a merging run this read is the early one, not the deciding one.** It runs here so a `--merge false` hand-over has an answer, because such a run never reaches the merge queue. A run that is going to merge takes the claim first and reads again underneath it — *Serialize the merge* step 2 — because only then can nothing land while you look.
+<!-- end profile-only -->
 
 **Non-zero is the number of sibling commits to account for**, and the work is three things in order.
 
@@ -894,7 +900,11 @@ git status --porcelain --untracked-files=all
 
 **A finding with no line on this branch's side is file-level by construction, so ask for that and say which it was.** `create-diff-comment` takes `-` in place of the line for exactly this, and letting the line be rejected instead arrives at the same comment through a refusal while reporting a line the reader cannot use. `fix-feedback` Step 8 already requires every unanchored note to be named with its reason, and the two reasons are not equal: *the finding's subject is a line the base contributed* is the honest one, and *the branch was not pushed* is the one this step exists to stop producing.
 
-**Routing: a real finding is review feedback.** It goes to **Step 6 branch 1** through `fix-feedback`, never straight to a fix, because a change made here is a change nobody reviewed. **Where this run holds the merge queue, release it first** — a change request going back for a review round is not ready to merge, and holding its place would stop every ready one behind it. It re-joins at the back on the way through this step again. Nothing found is one line in the report, `basecheck=done` with the base tip it covered, and the run proceeds.
+**Routing: a real finding is review feedback.** It goes to **Step 6 branch 1** through `fix-feedback`, never straight to a fix, because a change made here is a change nobody reviewed. Nothing found is one line in the report, `basecheck=done` with the base tip it covered, and the run proceeds.
+<!-- profile-only: home -->
+
+**Where this run holds the merge queue, release it first** — a change request going back for a review round is not ready to merge, and holding its place would stop every ready one behind it. It re-joins at the back on the way through this step again.
+<!-- end profile-only -->
 
 **This is a checklist item rather than a paragraph, and `tick` enforces it.** The arming instruction appeared in this file twice and a real run skipped it anyway; that is the whole reason the run checklist exists. So `run-checklist.py tick` refuses to put `apply`, `merge` or `ready` in flight or done while the paired `basecheck` is still pending, matched on the suffix so a stack's `merge@2` answers to `basecheck@2` and never to a sibling's. Both ways through fit in the same command as the tick they unblock. **`apply` is in that set because the apply is the landing** on an infrastructure change, at a step before the merge — a gate that caught only the merge would fire once the infrastructure had already moved.
 
@@ -944,6 +954,7 @@ Three hard limits on that ladder:
 - **Where the helper has no rung at all** — no re-run, no re-request, no dismissal — the capability is absent on this forge and *that* is the escalation. Say which subcommands you looked for, per the empty-value rule in Step 0.
 
 Record the clearing in the decision ledger either way: which rung worked, and the evidence the finding was wrong.
+<!-- profile-only: home -->
 
 ### Serialize the merge — one run lands at a time
 
@@ -1006,10 +1017,29 @@ Six things about the mutex, each of which has a way of being got wrong:
 - **On an infrastructure change the mutex wraps Step 8 as well.** Take it before the apply and hold it through the whole apply-then-merge sequence, because the apply is the landing and a second run applying in between is the same defect one layer down. Step 8's ordering is unchanged: the apply still goes first — and `basecheck` gates the apply as well as the merge, so step 2's read happens before it.
 - **A ref is invisible in the forge's own interface.** That is mostly a feature: it triggers no pipeline and clutters no change request. It does mean a wedged queue is diagnosed with `merge-claim.sh queue` rather than by looking at a label, so name that command when you report a wait or a prune.
 
+**Every call that changes the queue is followed by a write of the queue page.** The page is the only thing that shows the sequence, and it cannot see a ref change by itself: run `~/.claude/tools/merge-queue/queue.py publish <owner/repo>` after `enqueue`, after `acquire`, after step 3's push, after `release` and after a `prune`. It re-derives the whole page from the queue and the forge in one pass, so a stale read can never be carried forward, and it prints `unchanged: <url>` and publishes nothing when the snapshot has not moved. **It never mints a page**: the repository's own README names the page through a `**Merge queue:** <url>` line, and a repository with no such line is reported in one line and skipped. `queue.py rules` owns the mechanism and the status ladder.
+
+**Record the page on the run checklist the first time this run touches the queue**, in the same command as the `claim` tick, so the `claim` item links to it:
+
+```bash
+~/.claude/scripts/run-checklist.py tick <items>.json \
+  'claim=in-flight:2nd of 4 in the merge queue' \
+  --run queue_page=<the url queue.py printed> --publish
+```
+
+The link appears only once that field is set, which is what keeps it off the page of a run that never queued. **Put a `**Merge queue:** <url>` line in the change request's description only when the queue is genuinely relevant** — a depth greater than one, which `enqueue` reports — and place it by the rule in Step 8b: above the decision-record fold, which owns the last position.
+
+**Pass `--queue <the page url>` to the Step 5 watcher while this run holds the mutex.** Every poll then rewrites the page, which is the only thing that keeps the *rebased, CI re-running* state visible: the holder is inside a `Monitor` at that point and nothing else is running to write it.
+<!-- end profile-only -->
+
+### Merge it, once every gate is clear
+
 Check `require_human_approval` first. When it is true, a review bot's approval **is not sufficient** — wait for at least one human approver. The user driving this run counts as a human; other bots do not. This is the one gate autonomy never waives, and it is the reason this skill is safe to leave running.
 
 - **Infrastructure repos** (the Step 8 gate applied): merge **directly**. Never enable auto-merge here — auto-merge fires the instant the pipeline is green and can beat the apply, merging a plan that was never applied.
+<!-- profile-only: home -->
 - **Where the merge mutex was taken**: merge **directly** too, in step 5 above. Auto-merge is wrong here for the same reason by a different route — it fires on the forge's own schedule, which cannot be sequenced from outside, so the mutex could be released while the merge had not happened yet.
+<!-- end profile-only -->
 - **Everywhere else**: enable auto-merge (squash). This is what "as soon as possible but only as soon as appropriate" means in practice — the forge merges the moment its own conditions are met, with no polling and no race. Note what it needs before relying on it: the helper's own usage text requires auto-merge enabled on the repository **and** at least one required check or review on the base branch, so where either is absent this is not a path and the direct merge is.
 
 Then keep watching until the state is actually `merged`. Auto-merge can be cancelled by a failing pipeline or a new push, so arming it is not the same as it having happened.
@@ -1061,7 +1091,9 @@ A reader scanning the branch list must be able to tell these three belong togeth
 **Arm them in order, and as early as possible.** The run checklist is the record of the order: seed it with `--stack` — a stage per member carrying its branch, its pull request and which member it follows, with `reconcile --stage <id>` and the watcher's `--stage` writing each member's own items — and `tick` refuses `merge@N` while `merge@N-1` is open. Mirror the order and each PR's dependencies into `~/.claude/autopilot/<run>/stack.json` too, because `pause` reads it as a fallback, but **the page wins wherever the two disagree**. **That path is outside the repository on purpose:** the machine-wide ignore file does not cover it, so an in-repo `.claude/autopilot/` file shows up as untracked in `git status` and a run that stages broadly can commit it. It also sits beside the pause state, so a resumed run finds both kinds of run state in one place. Then:
 
 - Only the head of the stack is eligible to merge. Take it through Steps 6–9 normally.
+<!-- profile-only: home -->
 - **A member joins the merge queue in its own turn, and never before its predecessor has merged.** One entry and one mutex per member, taken and released around that member's own merge, so the stack holds it for as long as it is landing something and no longer. A member waiting on its predecessor is **not** in the queue, for the same reason a change request under review is not: its place would block every ready change request behind it. Each member also answers to its own `basecheck`, because each lands on a different base — the one its predecessor just made.
+<!-- end profile-only -->
 - For each successor, arm a watcher on its predecessor's merge state. When that fires: rebase the successor onto the updated target, let its pipeline re-run, and only then take it through the merge gate.
 - **Never arm auto-merge on a PR whose predecessor has not merged.** Auto-merge fires on the forge's conditions, which do not know about your ordering, so arming early merges things in the wrong order.
 

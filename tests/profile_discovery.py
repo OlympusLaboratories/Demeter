@@ -2,6 +2,7 @@
 """Resolve the real profiles under profiles/ by the capability a checker needs."""
 
 import os
+import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -9,6 +10,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAPABILITIES = ('skills', 'hooks', 'scripts', 'instructions', 'agents')
 
 FILES = {'instructions': 'CLAUDE.md', 'agents': os.path.join('skills', 'AGENTS.md')}
+
+CLAIM_LABEL = re.compile(r'\s*"merge_claim_label"\s*:')
 
 RULES = """profile_discovery.py - the one owner of "which profiles are real".
 
@@ -31,6 +34,24 @@ RULES = """profile_discovery.py - the one owner of "which profiles are real".
   names() returns every profile directory under profiles/, whatever it ships.
   That is the set no checker may write down, and it is what
   check-profile-literals.py greps for.
+
+  merge_claim_label(profile) returns that profile's own merge_claim_label
+  default, read out of its .claude/scripts/skill-env.sh, with the empty string
+  meaning the forge serializes merges itself and this profile owes no
+  merge-claim prose at all. It raises ValueError when the key is missing,
+  declared twice, or not a string literal, so a caller appends the message to
+  its own problems rather than dying: a key that cannot be read must not decide
+  which half of a gated assertion runs.
+
+  It lives here because three checkers need the same answer and
+  check-profile-literals.py forbids all of them from writing a profile name
+  down. check-serialized-merge-rule.py asserts that a labelled profile carries
+  the merge-claim section and that an unlabelled one carries none,
+  check-quota-gate-rule.py does the same for the release instruction in pause,
+  and check-merge-queue.py does it for the queue page. Three copies of the
+  parse is the drift the one-owner rule exists against, and the key is inside
+  a file check-transform.py exempts, so nothing else compares it across
+  profiles.
 
   `profile_discovery.py discover <capability>...` prints the same answer one
   name per line, which is how a SHELL checker reaches it. check-publish-artifact.sh
@@ -138,6 +159,29 @@ def discover(*capabilities):
     return found
 
 
+def merge_claim_label(profile):
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts',
+                        'skill-env.sh')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            lines = handle.read().split('\n')
+    except OSError as error:
+        raise ValueError('%s: cannot read its skill-env.sh: %s'
+                         % (profile, error))
+    declared = [line for line in lines if CLAIM_LABEL.match(line)]
+    if len(declared) != 1:
+        raise ValueError('%s: %d merge_claim_label defaults; expected exactly 1. '
+                         'this key is the seam the whole merge queue turns on, and '
+                         'check-transform.py exempts this file, so nothing else '
+                         'compares it across profiles' % (profile, len(declared)))
+    found = re.search(r':\s*"([^"]*)"', declared[0])
+    if found is None:
+        raise ValueError('%s: merge_claim_label is not a string literal, so the '
+                         'absent case cannot be expressed: %s'
+                         % (profile, declared[0].strip()))
+    return found.group(1).strip()
+
+
 def vacuous(*capabilities):
     return ('no profile under profiles/ ships its own %s, so every assertion '
             'would pass vacuously'
@@ -153,6 +197,14 @@ def report():
     every = names()
     print('  %-8s %d: %s' % ('names', len(every),
                              ', '.join(every) if every else '(none)'))
+    for name in discover('scripts'):
+        try:
+            label = merge_claim_label(name)
+        except ValueError as error:
+            shown = 'unreadable: %s' % error
+        else:
+            shown = repr(label) if label else "'' (no merge claim here)"
+        print('  %-8s %s: %s' % ('claim', name, shown))
 
 
 def main(argv):

@@ -37,6 +37,14 @@ profile_discovery.discover and .names, driven against planted trees:
                                             and capability-less ones included
   names()                                   no dotfile, no __pycache__, no
                                             loose file
+  merge_claim_label, a non-empty value       returned stripped
+  merge_claim_label, an empty value          '' - the absent case, not an error
+  merge_claim_label, no such key             raises
+  merge_claim_label, the key twice           raises
+  merge_claim_label, not a string literal    raises
+  merge_claim_label, no skill-env.sh         raises
+  merge_claim_label, the real repo           every scripts profile answers,
+                                            and at least one answers ''
   the real repo                             every discovered profile owns the
                                             capability it was discovered for
 
@@ -304,6 +312,61 @@ def check_names(suite):
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
+def label_file(root, profile, body):
+    base = os.path.join(root, "profiles", profile, ".claude", "scripts")
+    os.makedirs(base, exist_ok=True)
+    with open(os.path.join(base, "skill-env.sh"), "w") as handle:
+        handle.write(body)
+
+
+def raises(profile):
+    try:
+        profile_discovery.merge_claim_label(profile)
+    except ValueError as error:
+        return str(error)
+    return ""
+
+
+def check_label(suite):
+    root = tree()
+    try:
+        using(root)
+        label_file(root, "filled", '  "merge_claim_label": "merging" ,\n')
+        label_file(root, "empty", '    "merge_claim_label": "",\n')
+        label_file(root, "absent", '    "plan_folder": "x",\n')
+        label_file(root, "twice", '  "merge_claim_label": "a",\n'
+                                  '  "merge_claim_label": "b",\n')
+        label_file(root, "computed", '  "merge_claim_label": $SOMETHING,\n')
+        suite.ok("a non-empty label comes back stripped",
+                 profile_discovery.merge_claim_label("filled") == "merging",
+                 repr(profile_discovery.merge_claim_label("filled")))
+        suite.ok("an empty label is the absent case, not an error",
+                 profile_discovery.merge_claim_label("empty") == "")
+        for profile, want in (("absent", "0 merge_claim_label"),
+                              ("twice", "2 merge_claim_label"),
+                              ("computed", "not a string literal"),
+                              ("missing", "cannot read")):
+            message = raises(profile)
+            suite.ok("%s raises naming the cause" % profile, want in message,
+                     repr(message))
+            suite.ok("%s names the profile in the message" % profile,
+                     message.startswith(profile + ":"), repr(message))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    using(REPO)
+    answers = {}
+    for profile in profile_discovery.discover("scripts"):
+        message = raises(profile)
+        suite.ok("%s declares one readable merge_claim_label" % profile,
+                 message == "", message)
+        if not message:
+            answers[profile] = profile_discovery.merge_claim_label(profile)
+    suite.ok("the real repo has a profile with no merge claim",
+             "" in answers.values(), repr(answers))
+    suite.ok("the real repo has a profile with a merge claim",
+             any(answers.values()), repr(answers))
+
 
 def check_real_repo(suite):
     using(REPO)
@@ -337,6 +400,7 @@ def main():
         check_empty(suite)
         check_rejects(suite)
         check_names(suite)
+        check_label(suite)
         check_real_repo(suite)
     finally:
         profile_discovery.REPO = original

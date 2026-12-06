@@ -43,6 +43,9 @@ every 60 seconds is stopped by the harness for producing too many events.
 | `CHECKS none reported yet` | the head commit has no checks attached yet |
 | `CHECKS all n check(s) complete and green` | every check on this commit passed |
 | `CHECKS finished with failures: …` | every check finished and at least one did not pass |
+| `QUEUE <url>` | `--queue` is set and this poll rewrote the merge queue page |
+| `QUEUE no artifact store …` | `--queue` is set and this machine has no store; said once |
+| `QUEUE ERROR …` | the page could not be written, carrying the command's stderr |
 | `POLL ERROR …` | one poll failed, carrying the command's stderr |
 | `TERMINAL …` | merged, closed, the poll budget ran out, or the watch gave up |
 
@@ -58,6 +61,31 @@ that settling is not an exit. `MERGE ` is there for the same reason and was adde
 same change as the line itself — a new prefix the filter does not carry is a line the run
 is never woken by, which is a silent regression inside a fix for a silent failure.
 `tests/check-forge-watch.sh` reads the filter out of this file and requires all three.
+
+## `--queue` keeps one shared page current, and is deliberately outside the filter
+
+`--queue <page url>` makes every poll run `queue.py publish <owner>/<repo> --page <url>`,
+which rebuilds the repository's merge queue page from the claim refs. It is here rather
+than in the run that owns the change request because the queue is **shared**: a run holding
+the mutex learns nothing when the run behind it joins, and a page only its own run rewrites
+goes stale the moment a second run exists. A poll already happens every 60 seconds, so the
+freshest writer available is this one.
+
+The url is passed rather than resolved. `queue.py` can find the page from the repository's
+README, but that is an extra API call per poll for an answer that cannot change during the
+run, and the watcher is armed from outside every checkout, where nothing local knows it.
+
+`QUEUE ` is **not** in the suggested filter, for the same reason `CHECKLIST ` is not: the
+page is the deliverable, not the signal. Nothing the run must react to arrives on that
+line — the page carries its own 60-second poll, so a reader with it open sees the change
+without the session being woken. Waking a `Monitor` on it would spend a turn per queue
+movement in other people's runs.
+
+A page that cannot be written is reported and never fatal. `queue.py` exits `3` for "no
+artifact store on this machine", which is an ordinary answer: the line is said once and
+`--queue` is dropped for the rest of the watch, because the answer cannot change. Any other
+non-zero exit is a `QUEUE ERROR` line through `say_once`, so a store that is down for an
+hour does not emit sixty identical lines.
 
 ## Checks settling is not a terminal state
 

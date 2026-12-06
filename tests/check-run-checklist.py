@@ -164,6 +164,9 @@ run-checklist.py, checked over every profile copy:
   either field, however rendered              appears once in the facts, never
                                               duplicated by a shared helper
   tick --run plan_page=<url>                  sets it, and it survives the page
+  tick --run queue_page=<url>                 sets it, and it survives the page
+  a claim item, queue_page recorded           links to the merge queue page
+  a claim item, hostile queue_page            is not a link at all
   every render                                carries the updated-at stamp
   the page                                    loads nothing over the network
   publish, no store                           passes exit 3 through unchanged
@@ -774,12 +777,16 @@ def check_profile(suite, profile, work):
     plan_url = "https://plans.invalid/abc"
     request_url = "https://forge.invalid/acme/widgets/pull/7"
     other_url = "https://plans.invalid/zzz"
+    queue_url = "https://queues.invalid/qqq"
     linked = {"run": {"title": "t", "plan_page": plan_url,
+                      "queue_page": queue_url,
                       "change_request": request_url},
               "items": [{"id": "implement", "obligation": "Implement the change",
                          "state": "pending"},
                         {"id": "merge", "obligation": "Merge it", "state": "pending"},
                         {"id": "arm", "obligation": "Arm it", "state": "pending"},
+                        {"id": "claim", "obligation": "Join the queue",
+                         "state": "pending"},
                         {"id": "close", "obligation": "Close it", "state": "pending",
                          "link": other_url}]}
     out = os.path.join(work, "linked.html")
@@ -793,6 +800,8 @@ def check_profile(suite, profile, work):
              '<a href="%s">Implement the change</a>' % plan_url in rows, rows[:400])
     suite.ok("%s a request item links to the change request" % tag,
              '<a href="%s">Merge it</a>' % request_url in rows, rows[:400])
+    suite.ok("%s the claim item links to the merge queue page" % tag,
+             '<a href="%s">Join the queue</a>' % queue_url in rows, rows[:600])
     suite.ok("%s an item with no artefact is not a link" % tag,
              '<a href="%s">Arm it</a>' % plan_url not in rows
              and '<a href="%s">Arm it</a>' % request_url not in rows, rows[:400])
@@ -802,7 +811,8 @@ def check_profile(suite, profile, work):
              facts_block(rendered).count(plan_url) == 1, facts_block(rendered)[:160])
 
     linked["run"]["plan_page"] = "javascript:alert(1)"
-    linked["items"][3]["link"] = "javascript:alert(2)"
+    linked["run"]["queue_page"] = "javascript:alert(3)"
+    linked["items"][4]["link"] = "javascript:alert(2)"
     out = os.path.join(work, "linked-hostile.html")
     suite.exits("%s render a run with hostile page urls" % tag, 0,
                 run(script, "render",
@@ -812,6 +822,8 @@ def check_profile(suite, profile, work):
     rendered = open(out, encoding="utf-8").read()
     suite.ok("%s a hostile plan page never becomes an item link" % tag,
              'href="javascript:alert(1)"' not in rendered)
+    suite.ok("%s a hostile queue page never becomes an item link" % tag,
+             'href="javascript:alert(3)"' not in rendered)
     suite.ok("%s a hostile item link is refused too" % tag,
              'href="javascript:alert(2)"' not in rendered)
 
@@ -1565,6 +1577,13 @@ def check_tick(suite, tag, script, work, seed_text):
                  "--run", "change_request").returncode != 0)
 
     plan_url = "https://example.invalid/plan99"
+    queue_url = "https://queues.invalid/abc"
+    suite.exits("%s tick --run queue_page" % tag, 0,
+                run(script, "tick", path, "commit=done",
+                    "--run", "queue_page=%s" % queue_url))
+    suite.ok("%s tick --run sets queue_page" % tag,
+             json.loads(open(path).read())["run"]["queue_page"] == queue_url)
+
     suite.exits("%s tick --run plan_page" % tag, 0,
                 run(script, "tick", path, "commit=done",
                     "--run", "plan_page=%s" % plan_url))
@@ -1577,6 +1596,9 @@ def check_tick(suite, tag, script, work, seed_text):
     suite.exits("%s items with plan_page" % tag, 0, carried)
     suite.ok("%s plan_page survives the page" % tag,
              json.loads(carried.stdout)["run"]["plan_page"] == plan_url,
+             carried.stdout[:200])
+    suite.ok("%s queue_page survives the page" % tag,
+             json.loads(carried.stdout)["run"]["queue_page"] == queue_url,
              carried.stdout[:200])
 
     log = os.path.join(work, "tick-publisher-args.txt")
