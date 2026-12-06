@@ -145,8 +145,9 @@ Rules for that record: it is a log, not a defense. Do not justify the text and d
 Then, specifically:
 
 - **`audited` false** → print `fidelity audit did not complete — this rewrite is unverified against the source` on its own line and report no counts. This is the one result that should stop a write-back: say plainly that you would not paste it anywhere yet.
-- **`invented` non-empty** → say how many claims traced to nothing and were cut. This is the most useful number in the run, and a repeat offender means the purpose digest was thin.
-- **`missing` non-empty** → name the facts the rewrite lost and the auditor restored.
+- **`invented` non-empty** → say how many claims traced to nothing and were cut, leaving out any still listed in `recheck.outstanding`. This is the most useful number in the run, and a repeat offender means the purpose digest was thin.
+- **`missing` non-empty** → name the facts the rewrite lost and the auditor restored, leaving out any still listed in `recheck.outstanding`.
+- **`recheck.clean` false** → the repair pass was not verified clean. An independent checker re-read each repair and allowed one more pass. Print `recheck.outstanding` verbatim under `audit items still open:`, and say plainly that you would not paste the text anywhere yet.
 - **`unanimous` false** → say so and list `outstanding`.
 - **`repaired` true** → note that the last round's objections were applied but never re-judged.
 - **`judgesReported` under 5** → print `N of 5 judges reported` and never print "unanimous".
