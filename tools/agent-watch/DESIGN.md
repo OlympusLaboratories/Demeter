@@ -451,12 +451,24 @@ wide, and how deep the nesting went.
 - **Layout comes from `d3-hierarchy`** (`tree()`), bundled via npm — a pure function from
   node tree to coordinates, with no DOM dependency, so it unit-tests directly. Rendering
   is hand-written SVG; no charting framework, no CDN (CSP would block it anyway).
-- **Status is carried by the node itself** — border color plus a glyph, so it reads without
-  clicking: `●` live (animated ring), `◐` running, `✓` done, `✗` error. No visible node is
-  ever `idle` — that status exists only on the synthetic forest root, which `layoutForest`
-  filters out before rendering.
+- **Status is carried by the node itself** — border colour, a word and a drawn mark in the
+  card's top-right corner, so it reads without clicking and without relying on colour alone:
+  `live` is amber `WORKING` with an arc circling the mark every 1.3s, `running` is blue
+  `WAITING` with the same arc at 2.6s, `done` is a green `DONE` disc with a check, and
+  `error` is a red `FAILED` disc with an exclamation mark. The live card also takes an amber
+  border and a faint amber fill. No visible node is ever `idle` — that status exists only on
+  the synthetic forest root, which `layoutForest` filters out before rendering.
+
+  Live was green until the redesign modelled on agenttrail, which uses amber for the one
+  thing that is happening now. Green moved to `done`. The amber is `--vscode-charts-orange`
+  with a `#d18616` fallback, the only literal colour in the stylesheet. The status words are
+  drawn in a 55% mix of the status colour into `--vscode-foreground`, never in the raw chart
+  colour. A chart colour is tuned for marks, and raw orange on Light Modern's widget
+  background measures about 2.8:1. The mix lands near 4.9:1 there and near 7:1 on Dark
+  Modern. The marks themselves use the raw colour, where 3:1 for non-text applies.
   An agent node's label is the `.meta.json` `description`, with `agentType` as its sublabel.
-- **A node names the model and effort it runs on**, in a pill on a third row. Both are read
+- **A node names the model and effort it runs on**, in the monospace kicker on its top row,
+  after its kind (`AGENT · SONNET 5.5 · HIGH`). Both are read
   from the newest `assistant` line of the node's **own** transcript (`latestRuntime`), which
   is the only source present for every agent kind: the subagent `.meta.json` carries a
   `model` in 51 of 299 files and mixes aliases with ids, the parent's `Agent` tool input
@@ -465,16 +477,19 @@ wide, and how deep the nesting went.
   as the model and never from an earlier one, so a session that moved from a model that
   records an effort to one that does not shows the model alone instead of a stale effort.
   `<synthetic>` lines are skipped. A workflow agent with no transcript yet falls back to the
-  manifest's `model`; a workflow or phase node has neither and shows no pill.
+  manifest's `model`; a workflow or phase node has neither and its kicker names only its kind.
 
   The label is built by `modelLabel`: drop `claude-`, a trailing release date and a
   `[1m]`-style suffix, capitalise the family and join the version digits with a dot, and
   hand back any id that does not fit that shape unchanged rather than guess at it.
 
-  The row costs every node its height, pill or no pill. `tree().nodeSize` takes one size
-  for the whole layout, so `NODE_HEIGHT` went from 46 to 64 for all of them. The `↗` button
-  and the count badge stay anchored to the 46px text block (`TEXT_BLOCK_HEIGHT`) rather
-  than to the node's new bottom edge, which keeps the pill row clear of both.
+  The card is five rows: kicker with status word and mark, a 13px bold title, a meta line
+  (sublabel and counts, or what it is waiting on), a 3px bar for the share of children that
+  finished, and an action row with `SHOW CHILDREN · n` on the left and `↗` on the right.
+  `tree().nodeSize` takes one size for the whole layout, so every node is 256×96, up from
+  190×64, whether or not it has a bar or an action. The kicker's capacity is computed against
+  the width of its own status word, so a long runtime is clipped before it reaches `WORKING`.
+  `nodeChrome.test.ts` asserts that no two rows or controls overlap at the largest count.
 - **A session node carries the title on its editor tab**, not its UUID. Claude Code writes
   the tab title into the transcript itself: `{"type":"ai-title","aiTitle":…}` for the one
   the model generates, `{"type":"custom-title","customTitle":…}` for one renamed by hand.
@@ -505,12 +520,11 @@ wide, and how deep the nesting went.
   `Active` would open the chat on top of Agent Watch itself, so the preference is allowed
   to move — which is what asking for a tab means anyway.
 
-  Geometry: the button sits at the right end of the sublabel row, below the expand badge
-  top-right, and above the model pill's row. It clears
-  the badge and the label row but does overlap the sublabel row, so `sublabelCapacity`
-  takes it into account — the capacity helpers now take a `{ badge, open }` record and
-  shorten a row only for the boxes that actually intersect it, which is asserted rather
-  than assumed.
+  Geometry: the button sits at the right end of the action row, below the progress bar and
+  clear of `SHOW CHILDREN · n` at a three-digit count. The title and meta rows therefore run
+  the full card width whatever chrome a node carries, and only the kicker's capacity
+  depends on anything, namely the width of its status word. Every one of those boxes is
+  asserted clear of the others rather than assumed.
 - **Click a node → modal** with that agent's full event stream: tool calls, arguments,
   results, text output, and thinking summary when present. The modal is where "a lot of
   information" lives, keeping the graph itself scannable — which is the whole point of
@@ -527,12 +541,17 @@ wide, and how deep the nesting went.
   to a third of the viewport wants 5×, which is a single box filling the screen. The
   fraction is therefore computed against `max(row height, the height three nodes would
   take)`, so **three nodes is the most magnified anything ever gets** and shorter rows
-  share that zoom rather than exceeding it. On a 1200×700 canvas every row of 1–3 lands at
-  1.04 (10%, 21%, 33% of the height), and 4 or more are already past a third at
-  100% and left alone. `fitToView` runs through the same function, so a lone session node
-  opens at 1.04× rather than blown up to 4×. Those figures were 1.37 for rows of 1–3 before
-  the model pill made every node 64px tall instead of 46px; a lone node is 67px on screen
-  now against 63px then, so the rule gives the same result from a smaller multiplier.
+  share that zoom rather than exceeding it. Since the cards grew to 96px a three-node row is
+  320px tall, so the rule now magnifies only on a canvas taller than about 960px. On a
+  1200×700 canvas every row of 1–3 lands at 1.0, at 14%, 31% and 48% of the 670px left below
+  the floating toolbar. `fitToView` runs through the same function, so a lone session node
+  opens at 1.0×, 96px tall on screen. The figures before were 1.04 for rows of 1–3 with
+  64px nodes, a lone node then being 67px on screen, and 1.37 with 46px nodes before that.
+  The magnification tests in `focus.test.ts` run on a 1000×1200 canvas for this reason.
+
+  Every frame (`Fit`, expand and collapse framing, and the live card's fly-to) is computed
+  against the canvas minus the band the floating toolbar and live card cover
+  (`floatingInset` in `webview/main.ts`), so a fitted graph never starts under them.
 - **Expanding a node frames what it just revealed**, rather than refitting the whole tree.
   Refitting was the obvious thing and the wrong one: the point of clicking expand is the
   children, and a refit answers by zooming *out* until they are too small to read. The new
@@ -571,7 +590,9 @@ wide, and how deep the nesting went.
   `missing element`, the message handler died, and the panel sat on "Scanning…" forever.
   The text now lives in its own `#status-text` span and only that is replaced. The message
   handler also catches, writes the message into the status line and rethrows, so the next
-  such bug is visible instead of looking like a hang.
+  such bug is visible instead of looking like a hang. The zoom controls have since moved to
+  a toolbar floating over the canvas's top left. The header pill (`#pulse`) sits beside
+  `#status-text` rather than inside it, for the same reason. `panel.test.ts` asserts both.
 - **`Fit` uses a lower floor than the expand-framing.** 0.55 is a readability floor for a
   row you just opened; applied to the whole graph it means `Fit` provably does not fit —
   a wide deep tree is pinned at 0.55 and clipped off the right edge, and pressing `Fit`
@@ -579,7 +600,7 @@ wide, and how deep the nesting went.
   0.15 can hold it, and clamps there rather than shrinking a 96-agent run to an illegible
   smear. The two floors are different numbers because they answer different questions.
 - **`expand all` is a toggle, not a one-way door.** Opening 96 nodes and leaving the user
-  to close them one badge at a time would be worse than not having the button; it reads
+  to close them one action at a time would be worse than not having the button; it reads
   the current rendered state and closes everything when everything is already open.
 - **The this-window filter starts on.** Opening onto all 25 project dirs makes the common
   case — "what is running in the thing I have open" — a click away every single time, and
@@ -590,10 +611,10 @@ wide, and how deep the nesting went.
   explicitly instead of leaning on the default.
 - **`active only` filters the tree, not the node list, and a failure is not active work.** With a dozen
   sessions retained per repo, nearly everything on the canvas is finished work, and the one
-  thing you opened the panel for is a single green box among them. The filter drops any node
+  thing you opened the panel for is a single amber card among them. The filter drops any node
   with nothing `live` or `running` in it — which is a *subtree* question, not a node one, so
   it is answered by the `activity` field `propagateActivity` already computes: the same rule
-  that paints the path to a working agent green keeps that path on the canvas, and a node is
+  that paints the path to a working agent amber keeps that path on the canvas, and a node is
   kept whenever it is active itself or any descendant survived. **An `error` node is no
   exception, and it used to be.** It was kept whatever its activity, on the grounds that
   `propagateActivity` pointedly does not propagate failure upward, so a filter taking
@@ -607,7 +628,7 @@ wide, and how deep the nesting went.
   for them, so the strings needed no edit and the code was the outlier. Hiding one cannot
   bury live work either: the prune keeps any node whose children survived, and
   `propagateActivity` sets `activity` on an `error` node from its strongest descendant while
-  declining only to overwrite its `status`, so a `✗` with a running agent under it arrives
+  declining only to overwrite its `status`, so a `FAILED` node with a running agent under it arrives
   with its whole path. The one deliberate exception left is that the prune **copies** rather
   than mutating: `view()` runs on
   every 2s poll off the same loaded trees, so a mutating filter would progressively eat the
@@ -718,7 +739,7 @@ wide, and how deep the nesting went.
   blank canvas. Manual pan/zoom is preserved within a shape, and discarded when it changes.
 - **A node expands itself the first time it gains children, and only then.** Watching a
   swarm start means watching agents appear under a node you are already looking at, and
-  having to click the badge each time defeats the point. The rule has to be "gained
+  having to click `SHOW CHILDREN` each time defeats the point. The rule has to be "gained
   children while you were watching", not "has children" — `FirstChildrenWatch` therefore
   records every node id it has seen, and claims one only when a node it saw *without*
   children turns up *with* them. Seeding on the first pass is what keeps an
@@ -753,11 +774,11 @@ wide, and how deep the nesting went.
   the work — a journal `started` with no `result` never retires. Opening on
   `activity !== undefined` therefore sprang month-dead sessions fully open on arrival,
   the opposite of the request. `live` is the only status backed by evidence that something
-  is happening *now*, and it is the one the eye already reads as green.
+  is happening *now*, and it is the one drawn in amber, the colour reserved for work happening now.
 
   The fan-out cap still applies. Without it a 90-agent `Verify` band would open itself the
   moment one member wrote a line — exactly the flood collapsing-by-default exists to
-  prevent. The band stays shut, drawn green with its badge, so you can see where to click.
+  prevent. The band stays shut, drawn amber with its `SHOW CHILDREN` action, so you can see where to click.
   An explicit collapse outranks all of it, and the expansion is not sticky: when the work
   stops, the branch closes again.
 - **The graph opens collapsed, by depth.** Width was the wrong rule: with every layer under
@@ -766,14 +787,14 @@ wide, and how deep the nesting went.
   size. `initialDepth` (default 1) expands each session and one level below it; the same
   view now opens at **3 nodes, 456x108px**, at full zoom. The width rule still applies
   within an expanded level.
-- **Every node with children carries a count badge** (`▸90` / `▾90`) that expands or
-  collapses that branch in place. Clicking the badge toggles; clicking the node body opens
-  its detail. An explicit toggle always beats both default rules. The badge sits in the
-  top-right corner, clear of the sublabel row — it was first placed vertically centred,
-  where it sat directly on top of the second line of text. Its geometry and the resulting
-  text capacities live in `nodeChrome.ts` as pure functions, with a test asserting the
-  badge box does not intersect the sublabel row, so the overlap cannot silently return
-  when a font size or node dimension changes.
+- **Every node with children carries a `SHOW CHILDREN · 90` action** (`HIDE CHILDREN` once
+  open) that expands or collapses that branch in place, and a bar above it showing the share
+  of those children that have finished, counted over all of them whether shown or not.
+  Clicking the action toggles; clicking the card body opens its detail. An explicit toggle
+  always beats both default rules. It replaced a `▸90` count badge in the top-right corner,
+  which the status word and mark now occupy. Its geometry and every text capacity live in
+  `nodeChrome.ts` as pure functions, with tests asserting that no row or control intersects
+  another, so an overlap cannot silently return when a font size or node dimension changes.
 - **Zoom is proportional, not per-event.** The first implementation applied a fixed 1.12x
   per wheel event, which is fine for a mouse and violent on a trackpad, where one gesture
   fires dozens of events. It now exponentiates the real pixel delta (normalizing line and
@@ -801,7 +822,7 @@ wide, and how deep the nesting went.
   the true size. Which panels the reader opened and which they expanded both survive the
   live re-render, keyed by event index and panel label.
 - **Who said it is on the record.** A text event carries a `role`: your prompt renders as
-  **you** with an accent rule down its left edge, the agent's prose as **said**, and a line
+  **you** in a tinted block with a full outline, the agent's prose as **said**, and a line
   the harness injected (`isMeta` — skill preambles, local-command caveats, image markers)
   as **context**, expanded by neither default nor accident. Before this, every one of them
   read "said". Two traps live here: a prompt's `content` is frequently a bare **string**
@@ -817,7 +838,56 @@ wide, and how deep the nesting went.
   recent activity, live counts shown) and, under it, worktree tabs for the selected repo.
   The current workspace's repo is preselected but never limits what is reachable.
 - Theme-aware via `var(--vscode-*)` tokens throughout, including the SVG strokes and
-  fills. No hardcoded colors.
+  fills. The one literal is the `#d18616` fallback behind `--vscode-charts-orange`. Tints
+  and status text are `color-mix()` of two theme tokens, so they follow the theme too. The
+  `vscode-high-contrast` and `vscode-high-contrast-light` body classes drop the tints and
+  draw cards with `--vscode-contrastBorder`.
+- **The canvas is reconciled by id, never rebuilt, because a rebuild restarts every
+  animation on every poll.** `renderGraph` used to call `replaceChildren()` on each state
+  push, so nothing could move smoothly and a spinning ring would snap back to its start
+  every 2s. Now cards, edges and tethers live in maps keyed by node id, `from>to` and parent
+  id. `graphView.ts` turns a layout into plain view records with no DOM, and the webview
+  writes only the fields whose record changed (`changedKeys`). A heartbeat that changes
+  nothing therefore writes nothing. Two rules keep the ring's `CSSAnimation` alive, and a
+  headless Chrome probe confirmed the same animation object across heartbeats and a
+  re-layout:
+  - **A persisting element is never re-appended.** Moving a node in the DOM removes and
+    re-inserts it, which restarts its animations. Layers are fixed (tethers, edges, cards)
+    and only new elements are inserted.
+  - **The arc's `animation-delay` is written only on a status change**, as
+    `-(performance.now() % period)`, so every ring of one status turns in phase and a ring
+    that reappears joins the others instead of starting from zero.
+
+  Each card has an outer group whose CSS `transform` carries its position and transitions
+  over 520ms. An inner group carries the enter animation, because a keyframe on the outer
+  transform would override the position. A new card starts at its nearest ancestor's old
+  position and slides out. A removed card slides back into its nearest surviving ancestor
+  while fading, then is removed on a timer, since `transitionend` never fires under reduced
+  motion. A removed id that comes back before the timer is revived rather than duplicated.
+  Edges morph through the CSS `d` property: every edge is `M … C …`, so the command shapes
+  always match and Chromium interpolates them. A first paint, a scope change, reduced motion,
+  or more than `SNAP_THRESHOLD` (60) cards entering or leaving snap with transitions off.
+
+  Clicks are delegated, one listener on the card layer that looks the card up at click
+  time. Per-card closures read `expanded` from the render that created them, which was safe
+  only while every render rebuilt every card.
+
+  The camera moves by `style.transform` on `#viewport`. `Fit`, expand framing, the zoom
+  buttons and the live card's fly-to add a `glide` class (650ms) only when the target
+  differs from the current view. That matters because the heartbeat re-runs `fitToView`
+  every 2s while the view is unadjusted, and a class left on would make the next drag lag.
+  A mousedown or wheel during a glide first reads the computed matrix back into the view,
+  so a drag starts from where the camera visibly is. The dot grid is the canvas's CSS
+  background, moved in step with the viewport and glided with the same timing.
+- **The header and the canvas corners carry the live state.** The header pill reads
+  `Working · 7s ago` or `Watching · 3m ago`, timed from the newest `activityMs` on the
+  canvas and ticked every second. A card floating top right follows the `live` node with
+  the newest `activityMs`, and the deepest one on a tie. It shows that node's session, its
+  title, its latest tool call in monospace (`PositionedNode.tool`) and how long it has run,
+  timed from its first event (`startedMs`). Clicking it flies the camera to the card, which
+  flashes its border once. Zoom and `Fit` float top left, and key hints for click, drag
+  and scroll float bottom left. `graphLayout.ts` computes `tool`, `startedMs`, `activityMs`
+  and `finishedChildren`, so the store and protocol needed no new field.
 
 ### Agent status, derived
 
@@ -866,18 +936,19 @@ downgrade a `live` node to `running`, since the transcript is the more recent ev
 
 **Activity propagates up the tree, and the edges carry it.** A node whose own transcript is
 quiet but which has a working descendant is not done — it is waiting on that descendant,
-and a grey `✓` on it is a lie about the subtree beneath. `propagateActivity` therefore
+and a `DONE` on it is a lie about the subtree beneath. `propagateActivity` therefore
 raises a node to the strongest activity anywhere under it (`live` beats `running`), and
 each `PositionedEdge` records the status of the node it points *at*, so the whole path from
-a working leaf to its session root draws green and the rest of the tree stays grey.
+a working leaf to its session root draws amber, flowing where it is `live`, and the rest
+of the tree stays grey.
 
 Two things it deliberately does not do: `error` never propagates (one failed verify in
 ninety does not make the run failed), and an errored node is never painted over by live
 descendants — but it still *reports* their activity upward, so the path above it stays
-green rather than breaking at the failure. That report is kept on the node as `activity`,
+amber rather than breaking at the failure. That report is kept on the node as `activity`,
 separate from the status it displays, and the **edge** is drawn from `activity`, not from
-the target's own status. Drawn from the status instead, the chain renders green → grey →
-red → green around a failed node, which is exactly the broken path the feature exists to
+the target's own status. Drawn from the status instead, the chain renders amber → grey →
+red → amber around a failed node, which is exactly the broken path the feature exists to
 avoid.
 
 **A finished run must not keep claiming agents are running**, which propagation made

@@ -297,19 +297,37 @@ export class AgentWatchPanel {
   <div class="scope-row" id="repo-row"><span class="caption">repo</span><div class="chips" id="repos"></div></div>
   <div class="scope-row" id="branch-row"><span class="caption">branch</span><div class="chips" id="worktrees"></div></div>
   <div class="row status" id="status">
+    <span class="pill" id="pulse"><span class="halo"></span><span id="pulse-text">Watching</span></span>
     <span id="status-text"></span>
     <span class="spacer"></span>
     <button class="chip" id="only-window" type="button" title="Show only sessions that ran in the repo this window has open">this repo</button>
     <button class="chip" id="active-only" type="button" title="Show only sessions and agents that are live or running — failures stay visible">active only</button>
     <button class="chip" id="expand-all" type="button" title="Expand or collapse every branch">expand all</button>
-    <button class="chip" id="zoom-out" type="button">−</button>
-    <span id="zoom-level">100%</span>
-    <button class="chip" id="zoom-in" type="button">+</button>
-    <button class="chip" id="fit" type="button">Fit</button>
   </div>
 </header>
 <main>
   <div id="canvas"><svg id="graph" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <div id="toolbar" class="float" role="toolbar" aria-label="Zoom">
+    <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8"/></svg></button>
+    <span id="zoom-level">100%</span>
+    <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8M8 4v8"/></svg></button>
+    <span class="divider"></span>
+    <button id="fit" type="button" title="Fit the whole graph in view">Fit</button>
+  </div>
+  <button id="live-card" class="float gone" type="button">
+    <span class="lc-head">
+      <svg class="lc-mark" viewBox="-10 -10 20 20" aria-hidden="true"><circle class="track" r="7"/><circle class="arc" r="7"/><circle class="core" r="2.5"/></svg>
+      <span id="lc-session"></span>
+      <span id="lc-elapsed"></span>
+    </span>
+    <span id="lc-title"></span>
+    <span id="lc-tool"></span>
+  </button>
+  <div id="hints" class="float" aria-hidden="true">
+    <span><kbd>click</kbd>details</span>
+    <span><kbd>drag</kbd>pan</span>
+    <span><kbd>scroll</kbd>zoom</span>
+  </div>
   <div id="empty" class="hidden"></div>
 </main>
 <div id="overlay" class="hidden">
@@ -359,86 +377,185 @@ function createNonce(): string {
 
 function styles(): string {
   return `
-:root { color-scheme: light dark; }
-body { margin: 0; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); background: var(--vscode-editor-background); height: 100vh; display: flex; flex-direction: column; }
-header#scope { padding: 8px 12px 4px; border-bottom: 1px solid var(--vscode-panel-border); display: flex; flex-direction: column; gap: 5px; }
+:root {
+  color-scheme: light dark;
+  --aw-live: var(--vscode-charts-orange, #d18616);
+  --aw-run: var(--vscode-charts-blue);
+  --aw-done: var(--vscode-charts-green);
+  --aw-err: var(--vscode-errorForeground);
+  --aw-fg: var(--vscode-foreground);
+  --aw-dim: var(--vscode-descriptionForeground);
+  --aw-bg: var(--vscode-editor-background);
+  --aw-card: var(--vscode-editorWidget-background);
+  --aw-line: var(--vscode-editorWidget-border, var(--vscode-panel-border));
+  --aw-hover: var(--vscode-toolbar-hoverBackground);
+  --aw-mono: var(--vscode-editor-font-family, ui-monospace, monospace);
+  --aw-live-text: color-mix(in srgb, var(--aw-live) 55%, var(--aw-fg));
+  --aw-run-text: color-mix(in srgb, var(--aw-run) 55%, var(--aw-fg));
+  --aw-done-text: color-mix(in srgb, var(--aw-done) 55%, var(--aw-fg));
+  --aw-err-text: color-mix(in srgb, var(--aw-err) 55%, var(--aw-fg));
+  --aw-dim-strong: color-mix(in srgb, var(--aw-dim) 70%, var(--aw-fg));
+  --aw-grid: color-mix(in srgb, var(--aw-fg) 16%, transparent);
+  --aw-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --aw-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+body { margin: 0; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--aw-fg); background: var(--aw-bg); height: 100vh; display: flex; flex-direction: column; }
+::selection { background: var(--vscode-editor-selectionBackground); }
+button { font: inherit; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+header#scope { padding: 10px 14px 8px; border-bottom: 1px solid var(--aw-line); display: flex; flex-direction: column; gap: 7px; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .scope-row { display: grid; grid-template-columns: 3.6em 1fr; gap: 8px; align-items: start; }
 .scope-row.hidden { display: none; }
-.scope-row + .scope-row:not(.hidden) { border-top: 1px solid var(--vscode-panel-border); padding-top: 5px; }
-.scope-row .caption { font-size: 0.68em; text-transform: uppercase; letter-spacing: 0.08em; color: var(--vscode-descriptionForeground); text-align: right; padding-top: 5px; user-select: none; }
+.scope-row + .scope-row:not(.hidden) { border-top: 1px solid var(--aw-line); padding-top: 7px; }
+.scope-row .caption { font-family: var(--aw-mono); font-size: 0.72em; color: var(--aw-dim); text-align: right; padding-top: 5px; user-select: none; }
 .scope-row .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
-.chip { border: 1px solid var(--vscode-panel-border); background: transparent; color: var(--vscode-foreground); border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 0.85em; }
-.chip.selected { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
-.chip .live { color: var(--vscode-charts-green); margin-left: 4px; }
-.chip.repo { border-radius: 4px; font-weight: 600; }
-.chip.repo.home::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--vscode-focusBorder); margin-right: 6px; vertical-align: middle; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--aw-line); background: transparent; color: var(--aw-fg); border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 0.85em; line-height: 1.5; transition: background-color 250ms var(--aw-ease-out), border-color 250ms var(--aw-ease-out), color 250ms var(--aw-ease-out); }
+.chip:hover { background: var(--aw-hover); }
+.chip.selected, .row.status .chip.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
+.chip .live { display: inline-flex; align-items: center; gap: 4px; font-family: var(--aw-mono); font-size: 0.9em; font-variant-numeric: tabular-nums; color: var(--aw-live-text); }
+.chip.selected .live { color: inherit; }
+.chip .beat { width: 6px; height: 6px; border-radius: 50%; background: var(--aw-live); box-shadow: 0 0 0 2px color-mix(in srgb, var(--aw-live) 25%, transparent); }
+.chip.repo { border-radius: 6px; font-weight: 600; }
+.chip.repo.home::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--vscode-focusBorder); }
 .chip.repo.home.selected::before { background: var(--vscode-button-foreground); }
 .chip.worktree { border-radius: 999px; }
-.row.status { color: var(--vscode-descriptionForeground); font-size: 0.8em; gap: 10px; }
-.row.status .dot { color: var(--vscode-charts-green); }
-.row.status .chip.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
-.row.status .hidden-count { color: var(--vscode-descriptionForeground); border-bottom: 1px dotted currentColor; cursor: help; }
-main { flex: 1; position: relative; overflow: hidden; }
-#canvas { position: absolute; inset: 0; overflow: hidden; cursor: grab; user-select: none; -webkit-user-select: none; }
-#canvas.grabbing { cursor: grabbing; }
+.row.status { color: var(--aw-dim); font-size: 0.8em; gap: 10px; }
 .row.status .spacer { flex: 1; }
-.row.status #status-text { display: flex; gap: 10px; align-items: center; }
+.row.status #status-text { display: flex; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; }
+.row.status .hidden-count, .row.status .watched { color: var(--aw-dim); border-bottom: 1px dotted currentColor; cursor: help; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 2px 10px 2px 9px; border: 1px solid var(--aw-line); border-radius: 999px; color: var(--aw-fg); font-variant-numeric: tabular-nums; transition: border-color 700ms var(--aw-ease); }
+.pill .halo { width: 7px; height: 7px; border-radius: 50%; background: var(--aw-dim); box-shadow: 0 0 0 3px color-mix(in srgb, var(--aw-dim) 22%, transparent); transition: background-color 700ms var(--aw-ease), box-shadow 700ms var(--aw-ease); }
+.pill.working { border-color: color-mix(in srgb, var(--aw-live) 50%, var(--aw-line)); }
+.pill.working .halo { background: var(--aw-live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--aw-live) 28%, transparent); }
+main { flex: 1; position: relative; overflow: hidden; }
+#canvas { position: absolute; inset: 0; overflow: hidden; cursor: grab; user-select: none; -webkit-user-select: none; background-image: radial-gradient(circle at 1px 1px, var(--aw-grid) 1px, transparent 1.5px); }
+#canvas.grabbing { cursor: grabbing; }
+#canvas.glide { transition: background-position 650ms var(--aw-ease), background-size 650ms var(--aw-ease); }
 svg { display: block; }
-.node rect { fill: var(--vscode-editorWidget-background); stroke: var(--vscode-panel-border); stroke-width: 1.5; rx: 6; cursor: pointer; }
-.node.live rect { stroke: var(--vscode-charts-green); stroke-width: 2.5; animation: pulse 1.8s ease-in-out infinite; }
-@keyframes pulse { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .node.live rect { animation: none; } }
-.node.running rect { stroke: var(--vscode-charts-blue); stroke-width: 2.5; }
-.node.error rect { stroke: var(--vscode-errorForeground); stroke-width: 2.5; }
+#viewport { transform-origin: 0 0; }
+#viewport.glide { transition: transform 650ms var(--aw-ease); }
+.float { position: absolute; z-index: 2; background: color-mix(in srgb, var(--aw-card) 94%, transparent); border: 1px solid var(--aw-line); border-radius: 10px; box-shadow: 0 6px 20px -8px var(--vscode-widget-shadow, transparent); backdrop-filter: blur(8px); transition: opacity 300ms var(--aw-ease-out), transform 300ms var(--aw-ease-out), visibility 0s; }
+.float.gone { opacity: 0; transform: translateY(-6px); pointer-events: none; visibility: hidden; transition: opacity 250ms var(--aw-ease-out), transform 250ms var(--aw-ease-out), visibility 0s 250ms; }
+body.is-empty #hints, body.is-empty #toolbar { opacity: 0; pointer-events: none; }
+#toolbar { top: 12px; left: 12px; display: flex; align-items: center; gap: 2px; padding: 3px; }
+#toolbar button { height: 26px; min-width: 26px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 7px; background: transparent; color: var(--aw-fg); cursor: pointer; padding: 0 6px; transition: background-color 200ms var(--aw-ease-out); }
+#toolbar button:hover { background: var(--aw-hover); }
+#toolbar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#toolbar #fit { padding: 0 10px; font-size: 0.85em; }
+#zoom-level { min-width: 44px; text-align: center; font-family: var(--aw-mono); font-size: 0.78em; color: var(--aw-dim); font-variant-numeric: tabular-nums; }
+#toolbar .divider { width: 1px; height: 16px; background: var(--aw-line); margin: 0 4px; }
+#live-card { top: 12px; right: 12px; width: min(300px, calc(100% - 220px)); display: grid; gap: 3px; padding: 10px 12px 11px; text-align: left; color: var(--aw-fg); cursor: pointer; border-color: color-mix(in srgb, var(--aw-live) 55%, var(--aw-line)); }
+#live-card:hover { background: color-mix(in srgb, var(--aw-live) 6%, var(--aw-card)); }
+#live-card .lc-head { display: flex; align-items: center; gap: 8px; font-size: 0.78em; color: var(--aw-dim); min-width: 0; }
+#live-card .lc-mark { width: 16px; height: 16px; flex: none; color: var(--aw-live); overflow: visible; }
+#lc-session { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lc-elapsed { font-family: var(--aw-mono); font-variant-numeric: tabular-nums; color: var(--aw-live-text); }
+#lc-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lc-tool { font-family: var(--aw-mono); font-size: 0.8em; color: var(--aw-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hints { left: 12px; bottom: 12px; display: flex; gap: 12px; padding: 5px 10px; font-size: 0.76em; color: var(--aw-dim); pointer-events: none; }
+#hints span { display: inline-flex; align-items: center; gap: 5px; }
+#hints kbd { font-family: var(--aw-mono); font-size: 0.95em; padding: 0 5px; border: 1px solid var(--aw-line); border-radius: 4px; background: var(--aw-bg); color: var(--aw-fg); }
+.node { cursor: pointer; transition: transform 520ms var(--aw-ease-out); outline: none; }
+#graph.still .node, #graph.still path, #graph.still .fill { transition: none !important; }
+.node .card { transform-box: fill-box; transform-origin: left center; transition: opacity 280ms var(--aw-ease-out); }
+.node .card.enter { animation: reveal 520ms var(--aw-ease-out) both; }
+.node.leaving { pointer-events: none; }
+.node.leaving .card { opacity: 0; }
+.node .box { fill: var(--aw-card); stroke: var(--aw-line); stroke-width: 1; transition: fill 700ms var(--aw-ease), stroke 700ms var(--aw-ease), stroke-width 700ms var(--aw-ease); }
+.node:hover .box { fill: color-mix(in srgb, var(--aw-fg) 5%, var(--aw-card)); }
+.node:focus-visible .box { stroke: var(--vscode-focusBorder); stroke-width: 2; }
+.node.live .box { stroke: var(--aw-live); stroke-width: 1.5; fill: color-mix(in srgb, var(--aw-live) 8%, var(--aw-card)); }
+.node.running .box { stroke: color-mix(in srgb, var(--aw-run) 70%, var(--aw-line)); }
+.node.error .box { stroke: var(--aw-err); stroke-width: 1.5; }
+.node.beacon .box { animation: beacon 1500ms var(--aw-ease-out); }
 .node text { pointer-events: none; }
-.node.collapsed rect { stroke-dasharray: 5 3; }
-.node .badge { cursor: pointer; }
-.node .badge rect { fill: var(--vscode-badge-background); stroke: none; }
-.node .badge text { fill: var(--vscode-badge-foreground); font-size: 11px; }
-.node .badge:hover rect { fill: var(--vscode-button-background); }
-.node .open-chat { cursor: pointer; }
-.node .open-chat rect { fill: var(--vscode-badge-background); stroke: none; }
-.node .open-chat text { fill: var(--vscode-badge-foreground); font-size: 11px; }
-.node .open-chat:hover rect { fill: var(--vscode-button-background); }
-.node .runtime rect { fill: var(--vscode-editor-background); stroke: var(--vscode-panel-border); stroke-width: 1; stroke-dasharray: none; animation: none; rx: 8; }
-.node .runtime text { fill: var(--vscode-descriptionForeground); font-size: 10px; }
-.node .label { fill: var(--vscode-foreground); font-size: 12px; }
-.node .sublabel { fill: var(--vscode-descriptionForeground); font-size: 10.5px; }
-.node .sublabel.waiting { fill: var(--vscode-charts-blue); }
-.node .glyph { font-size: 12px; }
-.node.live .glyph { fill: var(--vscode-charts-green); }
-.node.running .glyph { fill: var(--vscode-charts-blue); }
-.node.done .glyph { fill: var(--vscode-descriptionForeground); }
-.node.error .glyph { fill: var(--vscode-errorForeground); }
-path.edge { fill: none; stroke: var(--vscode-panel-border); stroke-width: 1.5; }
-path.edge.live { stroke: var(--vscode-charts-green); stroke-width: 2.5; }
-path.edge.running { stroke: var(--vscode-charts-blue); stroke-width: 2.5; }
-#empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--vscode-descriptionForeground); text-align: center; padding: 24px; }
+.node .kicker { font-family: var(--aw-mono); font-size: 10px; fill: var(--aw-dim); }
+.node .word { font-family: var(--aw-mono); font-size: 10px; font-weight: 600; fill: var(--aw-dim); }
+.node.live .word { fill: var(--aw-live-text); }
+.node.running .word { fill: var(--aw-run-text); }
+.node.done .word { fill: var(--aw-done-text); }
+.node.error .word { fill: var(--aw-err-text); }
+.node.live .kicker, .node.live .meta { fill: var(--aw-dim-strong); }
+.node .title { font-size: 13px; font-weight: 600; fill: var(--aw-fg); }
+.node .meta { font-size: 11px; fill: var(--aw-dim); font-variant-numeric: tabular-nums; }
+.node .meta.waiting { fill: var(--aw-run-text); }
+.node .mark { color: var(--aw-dim); }
+.node.live .mark { color: var(--aw-live); }
+.node.running .mark { color: var(--aw-run); }
+.node.done .mark { color: var(--aw-done); }
+.node.error .mark { color: var(--aw-err); }
+.mark .track, .lc-mark .track { fill: none; stroke: currentColor; stroke-opacity: 0.22; stroke-width: 2; }
+.mark .arc, .lc-mark .arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 12 32; transform-box: fill-box; transform-origin: center; animation: spin 1300ms linear infinite; }
+.mark .core, .lc-mark .core { fill: currentColor; }
+.mark .disc { fill: currentColor; }
+.mark .glyph { fill: none; stroke: var(--aw-card); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mark .arc, .mark .disc, .mark .glyph { display: none; }
+.node.live .mark .arc, .node.running .mark .arc { display: inline; }
+.node.running .mark .arc { animation-duration: 2600ms; }
+.node.done .mark .disc, .node.error .mark .disc { display: inline; }
+.node.done .mark .track, .node.done .mark .core, .node.error .mark .track, .node.error .mark .core { display: none; }
+.node.done .mark .check, .node.error .mark .bang { display: inline; }
+.node.settled .mark .disc, .node.settled .mark .check { animation: pop 320ms var(--aw-ease-out); transform-box: fill-box; transform-origin: center; }
+.node .progress .rail { fill: color-mix(in srgb, var(--aw-fg) 12%, transparent); }
+.node .progress .fill { fill: var(--aw-done); transform-box: fill-box; transform-origin: left center; transition: transform 700ms var(--aw-ease); }
+.node .action, .node .open-chat { cursor: pointer; color: var(--aw-dim); outline: none; }
+.node .action .plate, .node .open-chat .plate { fill: transparent; transition: fill 200ms var(--aw-ease-out); }
+.node .action:hover .plate, .node .open-chat:hover .plate { fill: var(--aw-hover); }
+.node .action:focus-visible .plate, .node .open-chat:focus-visible .plate { stroke: var(--vscode-focusBorder); }
+.node .action:hover, .node .open-chat:hover { color: var(--aw-fg); }
+.node .action text { font-family: var(--aw-mono); font-size: 10px; font-weight: 500; fill: currentColor; }
+.node .action .chev { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform 300ms var(--aw-ease-out); transform-box: fill-box; transform-origin: center; }
+.node .action.expanded .chev { transform: rotate(90deg); }
+.node .open-chat path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.node .port { fill: var(--aw-bg); stroke: var(--aw-line); stroke-width: 1; }
+.node.live .port { stroke: var(--aw-live); }
+.node .off { display: none; }
+path.edge { fill: none; stroke: var(--aw-line); stroke-width: 1; vector-effect: non-scaling-stroke; transition: d 520ms var(--aw-ease-out), opacity 280ms var(--aw-ease-out), stroke 700ms var(--aw-ease); }
+path.edge.live { stroke: var(--aw-live); stroke-width: 1.5; stroke-dasharray: 5 8; animation: travel 1800ms linear infinite; }
+path.edge.running { stroke: var(--aw-run); stroke-width: 1.5; }
+path.tether { fill: none; stroke: var(--aw-dim); stroke-opacity: 0.7; stroke-width: 2; stroke-dasharray: 0 5; stroke-linecap: round; vector-effect: non-scaling-stroke; transition: d 520ms var(--aw-ease-out), opacity 280ms var(--aw-ease-out); }
+path.leaving { opacity: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes travel { to { stroke-dashoffset: -26; } }
+@keyframes reveal { from { opacity: 0; transform: scale(0.94); } }
+@keyframes pop { from { transform: scale(0.4); opacity: 0; } }
+@keyframes beacon { 0%, 35% { stroke-width: 4; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+#empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--aw-dim); text-align: center; padding: 24px; pointer-events: none; }
 .hidden { display: none !important; }
-#overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
-#modal { background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-panel-border); border-radius: 8px; width: min(820px, 92vw); max-height: 82vh; display: flex; flex-direction: column; position: relative; }
-#jump { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 5px 12px; border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
-#modal header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--vscode-panel-border); }
-#modal h2 { margin: 0; font-size: 1em; }
-#modal button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
-#modal-body { overflow: auto; padding: 10px 14px; }
+#overlay { position: absolute; inset: 0; background: color-mix(in srgb, var(--aw-bg) 55%, transparent); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; z-index: 10; animation: fade 200ms var(--aw-ease-out); }
+#modal { background: var(--aw-card); border: 1px solid var(--aw-line); border-radius: 12px; width: min(820px, 92vw); max-height: 82vh; display: flex; flex-direction: column; position: relative; box-shadow: 0 18px 48px -12px var(--vscode-widget-shadow, transparent); animation: rise 320ms var(--aw-ease-out); }
+#modal[data-status="live"] { border-color: color-mix(in srgb, var(--aw-live) 55%, var(--aw-line)); }
+#jump { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; padding: 5px 12px; border-radius: 999px; cursor: pointer; box-shadow: 0 4px 12px -4px var(--vscode-widget-shadow, transparent); }
+#modal header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--aw-line); }
+#modal h2 { margin: 0; font-size: 1em; font-weight: 600; }
+#modal button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+#modal-body { overflow: auto; padding: 8px 16px 14px; }
+#modal-body .none { color: var(--aw-dim); }
 #modal-body details { margin-top: 4px; }
 #modal-body summary { cursor: pointer; color: var(--vscode-textLink-foreground); font-size: 0.85em; }
 #modal-body details[open] summary { margin-bottom: 4px; }
-.event { border-bottom: 1px solid var(--vscode-panel-border); padding: 6px 0; }
+.event { border-bottom: 1px solid var(--aw-line); padding: 8px 0; }
 .event:last-child { border-bottom: none; }
 .event .head { display: flex; gap: 8px; align-items: baseline; }
-.event .tool { font-weight: 600; }
-.event .summary { color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
-.event .summary.muted { opacity: 0.6; font-style: italic; }
-.event pre { background: var(--vscode-textCodeBlock-background); padding: 6px 8px; border-radius: 4px; overflow-x: auto; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.event .tool { font-family: var(--aw-mono); font-size: 0.85em; font-weight: 600; }
+.event .summary { color: var(--aw-dim); overflow-wrap: anywhere; }
+.event .summary.muted { opacity: 0.7; font-style: italic; }
+.event pre { background: var(--vscode-textCodeBlock-background); padding: 8px 10px; border-radius: 6px; overflow-x: auto; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--aw-mono); font-size: 0.9em; }
 .event.thinking .summary { font-style: italic; }
-.event.user { border-left: 2px solid var(--vscode-textLink-foreground); padding-left: 8px; }
-.event.user .tool { color: var(--vscode-textLink-foreground); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.85em; }
-.event.meta .tool { color: var(--vscode-descriptionForeground); font-weight: 500; }
-.event button.more { margin-top: 4px; background: transparent; border: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground); border-radius: 4px; padding: 1px 8px; cursor: pointer; font-size: 0.85em; font-family: inherit; }
-.event button.more:hover { background: var(--vscode-toolbar-hoverBackground); }
-.event.err .tool { color: var(--vscode-errorForeground); }
+.event.user { background: color-mix(in srgb, var(--vscode-textLink-foreground) 7%, transparent); border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground) 22%, transparent); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+.event.user .tool { color: var(--vscode-textLink-foreground); }
+.event.meta .tool { color: var(--aw-dim); font-weight: 500; }
+.event button.more { margin-top: 4px; background: transparent; border: 1px solid var(--aw-line); color: var(--vscode-textLink-foreground); border-radius: 6px; padding: 1px 8px; cursor: pointer; font-size: 0.85em; font-family: inherit; }
+.event button.more:hover { background: var(--aw-hover); }
+.event.err .tool { color: var(--aw-err); }
+body.vscode-high-contrast .node .box, body.vscode-high-contrast-light .node .box { fill: var(--aw-bg); stroke: var(--vscode-contrastBorder, var(--aw-line)); }
+body.vscode-high-contrast .node.live .box, body.vscode-high-contrast-light .node.live .box { stroke: var(--vscode-contrastActiveBorder, var(--aw-live)); stroke-width: 2; }
+body.vscode-high-contrast .float, body.vscode-high-contrast-light .float { background: var(--aw-bg); border-color: var(--vscode-contrastBorder, var(--aw-line)); backdrop-filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
 `;
 }
