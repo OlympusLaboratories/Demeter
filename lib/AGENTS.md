@@ -26,8 +26,44 @@ for a 3 KB skill, and about 3 MB sparse. A submodule moved to upstream HEAD also
 clone dirty, which stops the Pi's fast-forward and escalates every fix run's branch mode.
 The pinned `impeccable` submodule had fallen 3,562 commits behind upstream.
 
-The cost is that upstream text and scripts reach every agent without review. The Pi runs the
-installer only when Demeter's `main` moves, so its copies are only as fresh as that.
+The cost is that upstream text and scripts reach every agent without review. The Pi's
+`demeter-sync` timer runs the installer every day at 04:30 Pacific, so its copies are at
+most a day behind upstream.
+
+## `seed-fable-consent.py` and the Fable usage consent
+
+Every shipped `settings.json` names `fable` as the advisor. Claude Code drops that advisor
+without a visible message until the Fable usage consent is recorded. The user grants that
+consent on every machine, so the installer records it the way Claude Code's own dialog
+does: `fableOverageConsentV2` keys in `~/.claude.json`, set to `true`. Each key is
+`<organizationUuid>` (else `acct:<accountUuid>`), bare and with `:r<consentRound>`. The
+`:2` forms are added only when the cached flags can make them apply.
+
+Rules for any change here:
+
+- **Write only when the cached flags ask.** `tengu_saffron_lattice` in
+  `cachedGrowthBookFeatures` must require consent. When this was written it did not on the
+  Mac or the Pi, so the step writes nothing there today.
+- **Never create `~/.claude.json`**, and never change a key that is already present,
+  whatever its value.
+- **Take Claude Code's own lock.** It is the `~/.claude.json.lock` directory, made with
+  `mkdir` the way proper-lockfile makes it. Claude Code treats one older than 10 s as stale.
+  The seed waits at most 5 s, re-reads the file under the lock, and writes a mode-600
+  temporary file beside it. It renames that file over the config only if the config did
+  not change meanwhile.
+- **Exit codes are the installer's contract.** `0` is recorded or nothing to do. `1` is a
+  refusal: a symlink, a non-regular file, malformed JSON or a consent field that is no
+  object, each left untouched. `2` is busy: the lock was held or the file changed. The
+  installer sends `1` and `2` to `fail_step` with the retry command.
+- **It runs on every machine**, work profiles included, because the user chose that.
+  `SKIP_LIST` has no default entry; `"fable-consent:<machine>"` opts a machine type out.
+- **Test only on planted files.** `tests/check-seed-fable-consent.py` never touches the real
+  `~/.claude.json`, and checks that `notify.py`'s `fable_consent_missing()` agrees with
+  the seed.
+
+Neither the seed nor the hook reads per-model overrides in the cached flags. Whether a
+running Claude Code process sees the seed before it restarts is unverified. Claude Code
+re-reads the file under its lock before each write, which is why the seed takes that lock.
 
 ## Why the resolvers were hoisted
 

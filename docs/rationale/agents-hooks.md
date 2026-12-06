@@ -202,3 +202,25 @@ it ignores `thread_ts`, so per-session threading needs a bot token with `chat:wr
 ### A hook that fails is invisible
 
 `notify.py` appends a line for every invocation including the silent ones (`skip: turn 11s < 60s`), to `~/.claude/notify-state/notify.log`, capped at 1 MB. Without it, a wrong gate and a broken token look identical from the outside. Every error path logs and exits 0, and the POST timeout (5s) sits well under the hook timeout (15s) so a dead transport costs a turn seconds rather than the full budget. A missing or `REPLACE_ME`-filled `~/.claude/notify.json` is a dormant no-op, never an error — the feature ships switched off and comes alive when a token lands
+
+### Claude Code drops an advisor it cannot use, and says so only in a debug log
+
+Every shipped `settings.json` moved `advisorModel` from `opus` to `fable`. Claude Code 2.1.337 decides per request whether the advisor can run, and drops it without a visible message in three cases: Fable usage needs a consent that is not recorded (`needs_consent`), usage credits are needed and are off (`needs_credits`), or the advisor ranks below the main model. The only trace is a debug-log line. The user's requirement was direct: a silent failure that leaves a session with no advisor is not acceptable, and the Pi's Remote Control sessions must behave the same as every other machine.
+
+The transcript is the observable. A main-thread assistant line carries a top-level `advisorModel` only when an advisor was attached, beside `entrypoint` and `version`. `advisor_gate()` reads the newest such line that is not a sidechain and not `<synthetic>`, and compares it with the `settings.json` beside the hook's real path. On the Pi that path resolves through the `hooks/` symlink into the home profile, which is also where `lib/merge-claude-settings.py` reads the `advisorModel` it merges into the Gaia-owned file. `tests/check-merge-claude-settings.py` asserts that every shipped `settings.json` names one advisor and that the merge lands it, so the Pi cannot drift from the other machines unnoticed.
+
+A session whose main model is the advisor's model is not an alert. Claude Code attaches no advisor that does not outrank the main model, so there a missing `advisorModel` is the design, not a failure.
+
+There are two causes. `drift` means `~/.claude/settings.json` says something other than the profile, so the remedy is to re-run the installer. `unattached` means the settings agree and the session still has no advisor. The remedy then reads `~/.claude.json` read-only: `cachedExtraUsageDisabledReason` set means credits are off, and the consent keys missing under the cached flags means the installer's seed has not run there. Otherwise the text names the installer first and the terminal consent dialog second.
+
+The alert goes out three ways because each covers a different reader:
+
+- **The hold** makes the next reply open with the notice, because the reply is what an interactive user reads, and a system message can scroll past. It fires once per session (`advisor_alerted`), never while `stop_hook_active`, and never when the session state cannot be written. A hold that repeats is a hang.
+- **The system message** carries the same line on every entrypoint.
+- **The push** goes through `handle()` as a pending `advisor_off` entry, in the same way as the stranded plan gate. `min_interval_seconds`, quiet hours and `events.failure` therefore still apply, and the entry stays until one send succeeds. It notifies unarmed, like a blocking question, because an away user has no other way to learn that every later session is running without an advisor. A per-machine stamp (`notify-state/advisor.json`) limits it to one push per cause per day, because every session on a broken machine would otherwise push the same news.
+
+An `sdk` entrypoint is never held. That covers headless `claude -p` jobs, where a hold adds a turn to output that a caller may parse, and the Pi's Remote Control service. Those sessions still get the system message and the push.
+
+No text points the user at the phone. An answer to the consent dialog given through Remote Control is recorded for that session only (`sessionOnly: true`), so it would clear the alert once and leave every later session without an advisor.
+
+What the gate cannot see: per-model overrides in the cached flags, the subscription type, the `:2` plan id, and the credits state Claude Code learns at run time. The route that runs `claude --model fable` in a terminal and answers the dialog there is unverified.

@@ -48,7 +48,12 @@ And the installer's source resolves: every profile that ships no
 settings.json and reaches skills/ through a symlink, which is the shape the
 installer merges into, leads to a profile whose settings.json carries every
 owned key, with at least one modelSettings effortLevel. Finding no such
-profile is an error, so the check cannot pass vacuously."""
+profile is an error, so the check cannot pass vacuously.
+
+And the advisor cannot drift between machines: every profile that ships a
+settings.json names the same non-empty advisorModel, and merging each
+merge-target profile's resolved source into a scratch destination lands
+exactly that value, so the Pi runs the advisor every other machine runs."""
 
 GAIA = {
     "permissions": {"defaultMode": "bypassPermissions"},
@@ -212,6 +217,19 @@ def main():
         code, out = run(source, link)
         check(failures, "symlink refused", code == 1 and os.path.islink(link) and read(dest) == before, out)
 
+    shipped = {}
+    for name in names():
+        path = os.path.join(REPO, "profiles", name, ".claude", "settings.json")
+        if os.path.isfile(path):
+            try:
+                shipped[name] = json.loads(read(path)).get("advisorModel")
+            except (OSError, ValueError, AttributeError):
+                shipped[name] = None
+    advisors = set(shipped.values())
+    advisor = advisors.pop() if len(advisors) == 1 else None
+    check(failures, "every shipped settings.json names one advisorModel",
+          bool(shipped) and bool(advisor), json.dumps(shipped))
+
     merged_into = [
         name for name in names()
         if os.path.islink(os.path.join(REPO, "profiles", name, ".claude", "skills"))
@@ -231,6 +249,13 @@ def main():
               and "CLAUDE_CODE_SUBAGENT_MODEL" in (home.get("env") or {})
               and "CLAUDE_CODE_SUBAGENT_EFFORT" in (home.get("env") or {})
               and any("effortLevel" in v for v in (home.get("modelSettings") or {}).values()), resolved)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "settings.json")
+            write(target, GAIA)
+            code, out = run(resolved, target)
+            landed = json.loads(read(target)).get("advisorModel") if code == 0 else None
+        check(failures, "%s: the merge lands the shipped advisorModel" % name,
+              bool(advisor) and landed == advisor, "%s -> %r, shipped %r" % (out, landed, advisor))
 
     if failures:
         print("FAILED: %d check(s)" % len(failures))

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -49,6 +50,17 @@ CONDENSE_LIMIT = 400
 SUMMARY_GUARD = "NOTIFY_SUMMARIZING"
 SUMMARY_SETTINGS = os.path.join(STATE, "summarize-settings.json")
 SUMMARY_CWD = os.path.join(STATE, "summarize-cwd")
+USER_SETTINGS = os.path.join(CLAUDE, "settings.json")
+CLAUDE_CONFIG = os.path.join(HOME, ".claude.json")
+PROFILE_SETTINGS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "settings.json")
+ADVISOR_STAMPS = os.path.join(STATE, "advisor.json")
+ADVISOR_PUSH_EVERY = 24 * 3600
+ADVISOR_DISABLERS = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", SUMMARY_GUARD)
+ADVISOR_HOLD = (
+    "The advisor is off in this session. Open your next reply with this line, word for"
+    " word, before anything else, so the user sees it and can fix it:\n\n%s"
+)
 CLI_CANDIDATES = (
     "~/.local/share/mise/shims/claude",
     "~/.claude/local/claude",
@@ -1403,6 +1415,138 @@ def plan_gate(payload):
     return GATE_HOLD % gate["url"]
 
 
+def advisor_setting(path):
+    settings = read_json(path, {})
+    return settings.get("advisorModel") if isinstance(settings, dict) else None
+
+
+def newest_reply(chunk):
+    newest = None
+    for line in chunk.splitlines():
+        if '"assistant"' not in line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("type") != "assistant":
+            continue
+        if record.get("isSidechain"):
+            continue
+        message = record.get("message")
+        model = message.get("model") if isinstance(message, dict) else None
+        if model and model != "<synthetic>":
+            newest = record
+    return newest
+
+
+def fable_consent_missing(config):
+    features = config.get("cachedGrowthBookFeatures")
+    lattice = features.get("tengu_saffron_lattice") if isinstance(features, dict) else None
+    if not isinstance(lattice, dict) or lattice.get("enabled") is False:
+        return False
+    if lattice.get("overageConsentRequired") is not True and "planLimitsEndDate" not in lattice:
+        return False
+    account = config.get("oauthAccount")
+    account = account if isinstance(account, dict) else {}
+    owner = account.get("organizationUuid") or (
+        "acct:%s" % account["accountUuid"] if account.get("accountUuid") else None)
+    if not owner:
+        return False
+    rounds = "" if lattice.get("consentRound") is None else ":r%s" % lattice["consentRound"]
+    granted = config.get("fableOverageConsentV2")
+    granted = granted if isinstance(granted, dict) else {}
+    return not any(granted.get(owner + tag + rounds) is True for tag in ("", ":2"))
+
+
+def advisor_remedy(host, intended):
+    config = read_json(CLAUDE_CONFIG, {})
+    config = config if isinstance(config, dict) else {}
+    reason = config.get("cachedExtraUsageDisabledReason")
+    if reason:
+        return ("Usage credits are off or used up (%s). Manage them at"
+                " https://claude.ai/settings/usage." % reason)
+    if fable_consent_missing(config):
+        return ("Fable usage consent is not recorded on %s. Re-run the Demeter installer"
+                " there." % host)
+    return ("Re-run the Demeter installer on %s. If the advisor stays off, run"
+            " `claude --model %s` in a terminal on %s, send one message and choose"
+            " Continue with usage credits." % (host, intended, host))
+
+
+def advisor_notice(cause, record, intended, live):
+    host = socket.gethostname().split(".")[0] or "this machine"
+    if cause == "drift":
+        return ("ADVISOR OFF on %s: this machine's settings say advisorModel=%s, and the"
+                " profile says %s. Re-run the Demeter installer on %s."
+                % (host, live or "nothing", intended, host))
+    return ("ADVISOR OFF on %s: no advisor on this session (Claude Code %s, main model"
+            " %s). %s" % (host, record.get("version") or "unknown",
+                          record["message"]["model"], advisor_remedy(host, intended)))
+
+
+def advisor_problem(payload):
+    if payload.get("agent_id") or payload.get("agent_type"):
+        return None, "skip: subagent"
+    if payload.get("stop_hook_active"):
+        return None, "skip: continuing from a hook block"
+    if any(os.environ.get(name) for name in ADVISOR_DISABLERS):
+        return None, "skip: the advisor is disabled in this process"
+    session_id = payload.get("session_id") or ""
+    if not session_id:
+        return None, "skip: no session id"
+    state = read_json(session_path(session_id), {})
+    if isinstance(state, dict) and state.get("advisor_alerted"):
+        return None, "skip: already alerted in this session"
+    intended = advisor_setting(PROFILE_SETTINGS)
+    if not intended:
+        return None, "skip: the profile sets no advisorModel"
+    record = scan_tail(payload.get("transcript_path"), newest_reply)
+    if record is None:
+        return None, "skip: no assistant reply yet"
+    entrypoint = str(record.get("entrypoint") or os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "")
+    live = advisor_setting(USER_SETTINGS)
+    if live != intended:
+        cause = "drift"
+    elif record.get("advisorModel"):
+        return None, "ok: %s" % record["advisorModel"]
+    elif intended.lower() in str(record["message"]["model"]).lower():
+        return None, "ok: the main model %s is the advisor" % record["message"]["model"]
+    else:
+        cause = "unattached"
+    return (session_id, cause, advisor_notice(cause, record, intended, live), entrypoint), None
+
+
+def advisor_gate(payload):
+    if payload.get("hook_event_name") != "Stop":
+        return None, None
+    found, skipped = advisor_problem(payload)
+    if not found:
+        log("advisor %s" % skipped)
+        return None, None
+    session_id, cause, notice, entrypoint = found
+    now = time.time()
+    stamps = read_json(ADVISOR_STAMPS, {})
+    last = stamps.get(cause) if isinstance(stamps, dict) else None
+    recent = isinstance(last, (int, float)) and now - last < ADVISOR_PUSH_EVERY
+    updates = {"advisor_alerted": now}
+    if not recent:
+        updates["advisor_off"] = {"cause": cause, "text": notice, "at": now}
+    if not merge_state(session_path(session_id), updates):
+        log("advisor off (%s), and the session state could not be written" % cause)
+        return None, None
+    log("advisor off (%s)%s" % (cause, "; already pushed within 24h" if recent else ""))
+    hold = None if entrypoint.startswith("sdk") else ADVISOR_HOLD % notice
+    return hold, notice
+
+
+def stamp_advisor(cause, now):
+    stamps = read_json(ADVISOR_STAMPS, {})
+    stamps = stamps if isinstance(stamps, dict) else {}
+    stamps[str(cause)] = now
+    write_json(ADVISOR_STAMPS, stamps)
+
+
 def handle(payload):
     if payload.get("agent_id") or payload.get("agent_type"):
         return "skip: subagent"
@@ -1411,6 +1555,14 @@ def handle(payload):
     if not kind:
         return "skip: unhandled %s/%s" % (
             payload.get("hook_event_name"), payload.get("notification_type"))
+
+    session_id = payload.get("session_id") or "unknown"
+    state = read_json(session_path(session_id), {}) or {}
+    advisor_off = state.get("advisor_off") if payload.get("hook_event_name") == "Stop" else None
+    if not isinstance(advisor_off, dict) or not advisor_off.get("text"):
+        advisor_off = None
+    if advisor_off:
+        kind, label = "failure", "advisor is off"
 
     config, problem = load_config()
     if not config:
@@ -1423,15 +1575,14 @@ def handle(payload):
         return "skip: quiet hours"
 
     _, away = away_until()
-    session_id = payload.get("session_id") or "unknown"
-    state = read_json(session_path(session_id), {}) or {}
 
     gate = state.get("gate_pending")
     if isinstance(gate, dict) and drop_expired_gate(session_path(session_id), gate):
         state.pop("gate_pending", None)
         gate = None
     gate_url = gate.get("url") if isinstance(gate, dict) else None
-    stranded_gate = bool(gate_url) and payload.get("hook_event_name") == "Stop"
+    stranded_gate = (bool(gate_url) and payload.get("hook_event_name") == "Stop"
+                     and not advisor_off)
     if stranded_gate:
         label = "published a plan and is waiting on you"
 
@@ -1439,7 +1590,7 @@ def handle(payload):
     if not away:
         armed, reason = armed_state(state)
         if (not armed and config["notify_when_blocked"]
-                and (kind in BLOCKING_KINDS or stranded_gate)):
+                and (kind in BLOCKING_KINDS or stranded_gate or advisor_off)):
             unarmed_blocking = True
         elif config["only_when_armed"]:
             if not armed:
@@ -1460,7 +1611,10 @@ def handle(payload):
     cwd = payload.get("cwd") or os.getcwd()
     repo = repo_label(cwd, config["host_label"])
     branch = branch_label(cwd)
-    body, how = shorten(body_for(kind, payload), kind, config)
+    if advisor_off:
+        body, how = advisor_off["text"], "advisor alert"
+    else:
+        body, how = shorten(body_for(kind, payload), kind, config)
     envelope = build_envelope(
         kind, "%s %s" % (repo, label), body, repo, branch, session_id,
         session_title(payload.get("transcript_path"), config, state),
@@ -1503,6 +1657,9 @@ def handle(payload):
         return "error: %s" % problem
 
     spent = ("gate_pending",) if (stranded_gate or kind == "question") else ()
+    if advisor_off:
+        spent += ("advisor_off",)
+        stamp_advisor(advisor_off.get("cause"), now)
     record_sent(session_id, state, now, kind=kind, thread=thread, drop=spent,
                 transport=config.get("transport"))
     if unarmed_blocking:
@@ -1975,7 +2132,13 @@ def main():
     if hold:
         print(json.dumps({"decision": "block", "reason": hold}))
         return 0
+    hold, notice = advisor_gate(payload)
+    if hold:
+        print(json.dumps({"decision": "block", "reason": hold, "systemMessage": notice}))
+        return 0
     log("%s %s" % (payload.get("hook_event_name"), handle(payload)))
+    if notice:
+        print(json.dumps({"systemMessage": notice}))
     return 0
 
 
