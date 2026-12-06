@@ -1,3 +1,4 @@
 [tools]
+node = "22"
 claude-code = "latest"
 "npm:@astryxdesign/cli" = "latest"

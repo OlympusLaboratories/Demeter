@@ -492,6 +492,7 @@ check_stale_installs() {
     dirs+=("$dir")
   done < <(stale_search_dirs)
   for tool in ${tools[@]+"${tools[@]}"}; do
+    [[ "$tool" == node ]] && continue
     remove_stale_copies "$machine" "$tool" "${dirs[@]}"
   done
 }
