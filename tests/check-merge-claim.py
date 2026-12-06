@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,33 @@ SCRIPT = os.path.join('.claude', 'scripts', 'merge-claim.sh')
 NS = 'merging'
 
 TTL = '10800'
+
+RACE_SHIM = """#!/bin/sh
+if [ "$1" = ls-remote ] && [ -f "$RACE_TRIGGER" ]; then
+    case "$3" in
+        refs/claims/*/holder)
+            rm -f "$RACE_TRIGGER"
+            "$REAL_GIT" push -q "$2" "$RACE_SHA:$RACE_ENTRY" "$RACE_SHA:$3" >/dev/null 2>&1
+            ;;
+    esac
+fi
+exec "$REAL_GIT" "$@"
+"""
+
+REREAD_FAIL_SHIM = """#!/bin/sh
+if [ "$1" = ls-remote ]; then
+    case "$3" in
+        refs/claims/*/q/*)
+            if [ -f "$FAIL_SEEN" ]; then
+                touch "$FAIL_FIRED"
+                exit 1
+            fi
+            touch "$FAIL_SEEN"
+            ;;
+    esac
+fi
+exec "$REAL_GIT" "$@"
+"""
 
 RULES = """check-merge-claim.py - the merge queue is ordered, and the mutex is atomic.
 
@@ -151,6 +179,29 @@ what it checks:
                                       between release's two pushes, which is why
                                       it needs no age gate - the invariant below
                                       is what makes that sound
+    a racing holder is not abandoned  the queue and the holder are two ls-remote
+                                      calls, so a run that enqueues and acquires
+                                      between them is a live holder missing from
+                                      the first snapshot. a git shim on PATH
+                                      lands exactly those two pushes at the
+                                      holder read, and prune must keep the holder
+                                      and queue must list it as holding rather
+                                      than abandoned. the shipped script before
+                                      the fix deleted it, so two merge sequences
+                                      interleaved. the queue is re-read after the
+                                      holder whenever the first read lacks it,
+                                      and only a holder absent from both reads is
+                                      abandoned
+    a failed re-read fails closed     a holder with no entry triggers that
+                                      re-read, and a git shim on PATH fails it
+                                      while letting the first queue read and the
+                                      holder read through. prune and queue must
+                                      exit non-zero and say the queue could not
+                                      be read, prune must leave the holder and
+                                      an aged entry in place, and nothing may
+                                      read as abandoned or pruned. falling back
+                                      to the first snapshot instead passed every
+                                      other case here - found by mutation
 
   the invariant, which three of those assertions exist to protect: a live holder
   always has its own queue entry. acquire refuses without one, release drops the
@@ -175,9 +226,9 @@ what it is written against:
 """
 
 
-def run(script, *args, cwd=None):
+def run(script, *args, cwd=None, env=None):
     proc = subprocess.run([script, *args], capture_output=True, text=True,
-                          cwd=cwd)
+                          cwd=cwd, env=env)
     rows, unparsed = [], 0
     for line in proc.stdout.splitlines():
         line = line.strip()
@@ -705,6 +756,104 @@ def check_prune_abandoned_holder(problems, label, script, base):
                         f'later merge')
 
 
+def check_prune_spares_racing_holder(problems, label, script, base):
+    shim = os.path.join(base, 'shim')
+    os.makedirs(shim)
+    with open(os.path.join(shim, 'git'), 'w', encoding='utf-8') as handle:
+        handle.write(RACE_SHIM)
+    os.chmod(os.path.join(shim, 'git'), 0o755)
+    for command in ('prune', 'queue'):
+        where = os.path.join(base, command)
+        os.makedirs(where)
+        origin, clones = plant(where)
+        sha = commit(clones['a'], command)
+        trigger = os.path.join(where, 'trigger')
+        open(trigger, 'w', encoding='utf-8').close()
+        entry = f'refs/claims/{NS}/q/{int(time.time())}-70'
+        env = dict(os.environ, PATH=shim + os.pathsep + os.environ.get('PATH', ''),
+                   REAL_GIT=shutil.which('git'), RACE_TRIGGER=trigger,
+                   RACE_SHA=sha, RACE_ENTRY=entry)
+        args = (command, origin, NS) + ((TTL,) if command == 'prune' else ())
+        code, rows, unparsed, _ = run(script, *args, cwd=clones['a'], env=env)
+        parsed(problems, label, f'{command} racing an acquire', code, rows,
+               unparsed, want_rows=command == 'queue')
+        if os.path.exists(trigger):
+            problems.append(f'{label}: {command} never read the holder through '
+                            f'the shim, so the racing-holder case proved '
+                            f'nothing')
+            continue
+        if code != 0:
+            problems.append(f'{label}: {command} exited {code} while a run '
+                            f'acquired between its two reads')
+        if holder_of(origin) != sha or entry not in refs(
+                origin, f'refs/claims/{NS}/q/*'):
+            problems.append(
+                f'{label}: {command} removed a live holder that enqueued and '
+                f'acquired between the queue read and the holder read. its '
+                f'entry is missing only from the stale snapshot, so deleting '
+                f'the mutex lets two merge sequences interleave: {rows}')
+        if command == 'prune' and any(r.get('abandoned_holder') for r in rows):
+            problems.append(f'{label}: prune called a live, first-in-line '
+                            f'holder abandoned: {rows}')
+        if command == 'queue':
+            mine = [r for r in rows if r.get('pr') == 70]
+            if any(r.get('abandoned') for r in rows) or not mine \
+                    or mine[0].get('holding') is not True:
+                problems.append(
+                    f'{label}: queue reported a live holder that acquired '
+                    f'between its two reads as abandoned rather than listing '
+                    f'it as holding, so the page and the pruner disagree: '
+                    f'{rows}')
+
+
+def check_reread_failure_fails_closed(problems, label, script, base):
+    shim = os.path.join(base, 'shim')
+    os.makedirs(shim)
+    with open(os.path.join(shim, 'git'), 'w', encoding='utf-8') as handle:
+        handle.write(REREAD_FAIL_SHIM)
+    os.chmod(os.path.join(shim, 'git'), 0o755)
+    for command in ('prune', 'queue'):
+        where = os.path.join(base, command)
+        os.makedirs(where)
+        origin, clones = plant(where)
+        aged = commit(clones['a'], 'aged')
+        held = commit(clones['a'], 'held')
+        entry = f'refs/claims/{NS}/q/{int(time.time()) - 20000}-90'
+        git('push', '-q', origin, f'{aged}:{entry}', cwd=clones['a'])
+        git('push', '-q', origin, f'{held}:refs/claims/{NS}/holder',
+            cwd=clones['a'])
+        fired = os.path.join(where, 'fired')
+        env = dict(os.environ, PATH=shim + os.pathsep + os.environ.get('PATH', ''),
+                   REAL_GIT=shutil.which('git'),
+                   FAIL_SEEN=os.path.join(where, 'seen'), FAIL_FIRED=fired)
+        args = (command, origin, NS) + ((TTL,) if command == 'prune' else ())
+        code, rows, unparsed, _ = run(script, *args, cwd=clones['a'], env=env)
+        parsed(problems, label, f'{command} with a failed re-read', code, rows,
+               unparsed)
+        if not os.path.exists(fired):
+            problems.append(f'{label}: {command} never re-read the queue through '
+                            f'the shim, so the failed re-read case proved '
+                            f'nothing')
+            continue
+        if code == 0:
+            problems.append(
+                f'{label}: {command} exited 0 when the queue re-read after the '
+                f'holder read failed, so it acted on the stale first snapshot - '
+                f'the one that cannot see a holder who acquired between the '
+                f'reads: {rows}')
+        if 'could not read the queue' not in str(rows):
+            problems.append(f'{label}: {command} did not say the queue could not '
+                            f'be read when its re-read failed: {rows}')
+        if any(r.get('abandoned_holder') or r.get('abandoned')
+               or r.get('pruned') for r in rows):
+            problems.append(f'{label}: {command} reported an abandoned holder or '
+                            f'a prune off a failed re-read: {rows}')
+        if holder_of(origin) != held or entry not in refs(
+                origin, f'refs/claims/{NS}/q/*'):
+            problems.append(f'{label}: {command} changed the remote after its '
+                            f'queue re-read failed')
+
+
 CASES = (
     check_arg_validation,
     check_unreadable_queue,
@@ -720,6 +869,8 @@ CASES = (
     check_prune_spares_live_holder,
     check_prune_dead_holder,
     check_prune_abandoned_holder,
+    check_prune_spares_racing_holder,
+    check_reread_failure_fails_closed,
 )
 
 
