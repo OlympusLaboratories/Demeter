@@ -1014,7 +1014,7 @@ The pass is done when both of these hold:
 1. Every listed item is resolved in the AFTER text: each invented claim is cut or replaced with what is actually unknown, each distortion carries its original meaning and hedge again, and each missing fact is present in substance.
 2. The pass added no new claim that traces to neither the ledger nor the purpose digest, and distorted no item it did not list. Compare BEFORE with AFTER.
 
-Return in \`invented\`, \`distorted\` and \`missing\` only what is still wrong after this pass, including anything the pass itself introduced, each with a quote and a correction in the document's plain language. Set \`verdict\` to "faithful" only when all three lists are empty. Do not raise anything outside this pass: the rest of the document was audited before it.
+Return in \`invented\`, \`distorted\` and \`missing\` only what is still wrong after this pass, including anything the pass itself introduced, each with a quote and a correction in the document's plain language. Set \`verdict\` to "faithful" only when all three lists are empty. Every sentence the pass changed is in scope: compare BEFORE with AFTER, and check each changed sentence and its immediate context, not only the listed items. Only text the pass left untouched is out of scope, because it was audited before.
 
 THE LIST THE EDITOR WAS GIVEN:
 ${listRepairs(pendingInvented, pendingDistorted, pendingMissing)}

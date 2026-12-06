@@ -883,7 +883,7 @@ The pass is done when both of these hold:
 1. Every listed item is resolved in the AFTER text: each wrong claim is corrected or cut, and each missing fact is present in substance.
 2. The pass added no new claim that the diff, the conversation digest or the code contradicts or cannot support. Compare BEFORE with AFTER, and verify each sentence that changed with Read/Grep where the diff alone cannot settle it.
 
-Return in \`errors\` each listed wrong claim still wrong and each new unsupported claim, with a correction in the same plain language. Return in \`dropped\` each listed missing fact still absent. Set \`accurate\` true only when both lists are empty. Do not raise anything outside this pass: the rest of the text was checked before it.
+Return in \`errors\` each listed wrong claim still wrong and each new unsupported claim, with a correction in the same plain language. Return in \`dropped\` each listed missing fact still absent. Set \`accurate\` true only when both lists are empty. Every sentence the pass changed is in scope: compare BEFORE with AFTER, and check each changed sentence and its immediate context, not only the listed items. Only text the pass left untouched is out of scope, because it was checked before.
 
 THE LIST THE EDITOR WAS GIVEN:
 ${listFixes(pendingErrors, pendingDropped)}
