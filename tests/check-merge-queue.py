@@ -271,6 +271,21 @@ what it checks
     TWO marker lines are refused. a README that cannot be read AT ALL is
     refused, which is not the same answer as a README naming no page.
 
+    a line inside a fenced code block is not a marker. each fenced case puts
+    a decoy with a DIFFERENT url in the fence and the real line outside it, so
+    a parser that hides the wrong line sends the wrong --update rather than
+    passing. the CommonMark rules each have a case a plain open/close toggle
+    gets wrong: a shorter run, a tilde run or a run with an info string inside
+    a backtick fence does not close it, a longer run does, a four-space indent
+    opens no fence, and triple backticks with more backticks after them are
+    inline code. an unclosed fence runs to the end of the file. a README whose
+    only marker is fenced exits 3, and two lines around a closed fence are
+    still refused.
+
+    register still refuses a fenced line that carries a url: a real line
+    pasted into a fence is still a page, and the store has no delete. a fenced
+    placeholder with no url does not block it.
+
     register reads the README FIRST: it refuses a repository that already names
     a page, and refuses a slug handed to it twice in one invocation. register is
     the only path that can create a page, so it is the only path that can
@@ -1050,6 +1065,34 @@ FORMS = (
     ("trailing full stop", "**Merge queue:** %s." % LINK, "zzz999"),
 )
 
+REAL = "**Merge queue:** %s" % LINK
+DECOY = "**Merge queue:** https://store.example/a/aaa111"
+
+FENCED = (
+    ("a backtick fence", "```\n%s\n```\n\n%s" % (DECOY, REAL), (0, "zzz999")),
+    ("a tilde fence", "~~~\n%s\n~~~\n\n%s" % (DECOY, REAL), (0, "zzz999")),
+    ("an info string on the opener", "```bash\n%s\n```\n\n%s" % (DECOY, REAL),
+     (0, "zzz999")),
+    ("a fence indented three spaces", "   ```\n%s\n   ```\n\n%s" % (DECOY, REAL),
+     (0, "zzz999")),
+    ("a four-space indent opens no fence", "    ```\n%s" % REAL, (0, "zzz999")),
+    ("a shorter run inside a longer fence",
+     "````\n```\n%s\n```\n````\n\n%s" % (DECOY, REAL), (0, "zzz999")),
+    ("a tilde run inside a backtick fence",
+     "```\n~~~\n%s\n```\n\n%s" % (DECOY, REAL), (0, "zzz999")),
+    ("an info string does not close a fence",
+     "```\n```bash\n%s\n```\n\n%s" % (DECOY, REAL), (0, "zzz999")),
+    ("a longer run closes a fence", "```\n%s\n`````\n\n%s" % (DECOY, REAL),
+     (0, "zzz999")),
+    ("inline backticks open no fence", "```x``` is code\n\n%s" % REAL,
+     (0, "zzz999")),
+    ("an unclosed fence runs to the end", "%s\n\n```\n%s" % (REAL, DECOY),
+     (0, "zzz999")),
+    ("only a fenced line names no page", "```\n%s\n```" % REAL, (3, None)),
+    ("two lines outside a closed fence",
+     "%s\n\n```\nexample\n```\n\n%s" % (REAL, DECOY), (1, None)),
+)
+
 
 def check_readme(problems, base, merge_claim):
     origin, work, shas = plant(base)
@@ -1106,6 +1149,27 @@ def check_readme(problems, base, merge_claim):
     else:
         checked += 1
 
+    for name, text, want in FENCED:
+        fixture(store, {"p1": request(1, shas[0], title="fenced %s" % name)})
+        readme(store, "# x\n\n%s\n" % text)
+        forget(store, "publish.argv")
+        shutil.rmtree(os.path.join(base, "cache"), ignore_errors=True)
+        done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
+                              capture_output=True, text=True, env=environment)
+        calls = argv_lines(store, "publish.argv")
+        sent = calls[0] if calls else []
+        got = (done.returncode,
+               sent[sent.index("--update") + 1] if "--update" in sent else None)
+        if got != want:
+            problems.append("readme %s: publish answered (exit, --update) %r, "
+                            "expected %r. a line inside a fenced code block "
+                            "documents the format and is not a page, and a fence "
+                            "parsed wrongly either refuses a README with one real "
+                            "line or hides that line: %s"
+                            % (name, got, want, done.stderr.strip()[:160]))
+        else:
+            checked += 1
+
     forget(store, "publish.argv")
     forget(store, "readme.json")
     done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
@@ -1130,6 +1194,31 @@ def check_readme(problems, base, merge_claim):
                         "SECOND one for a repository whose README already names "
                         "its first" % (done.returncode,
                                        len(argv_lines(store, "publish.argv"))))
+    else:
+        checked += 1
+
+    readme(store, "# x\n\n```\n%s\n```\n" % REAL)
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "register", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=environment)
+    if done.returncode == 0 or argv_lines(store, "publish.argv"):
+        problems.append("register over a fenced url: register exited %d and made "
+                        "%d publisher call(s). publish reads a fenced line as no "
+                        "page, but a real line pasted into a fence is still a "
+                        "page, and the store has no delete"
+                        % (done.returncode, len(argv_lines(store, "publish.argv"))))
+    else:
+        checked += 1
+
+    readme(store, "# x\n\n```\n**Merge queue:** <the url register printed>\n```\n")
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "register", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=environment)
+    if done.returncode != 0 or len(argv_lines(store, "publish.argv")) != 1:
+        problems.append("register beside a fenced placeholder: register exited %d "
+                        "and made %d publisher call(s), expected 0 and 1. a fenced "
+                        "line with no url documents the format and names no page"
+                        % (done.returncode, len(argv_lines(store, "publish.argv"))))
     else:
         checked += 1
 

@@ -31,6 +31,7 @@ EXPIRES = "never"
 PURPOSE = "queue"
 MARKER = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\*\*Merge queue:\*\*[ \t]+(\S.*?)[ \t]*$",
                     re.MULTILINE)
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 URL = re.compile(r"https?://[^\s<>()\[\]]+")
 TRAILING = ".,;:!?'\""
 SLUG = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -696,7 +697,23 @@ def hash_of(url):
     return clean_url(url).rstrip("/").rsplit("/", 1)[-1]
 
 
-def readme_page(slug):
+def unfenced(text):
+    kept = []
+    fence = ""
+    for line in text.split("\n"):
+        found = FENCE.match(line)
+        run, rest = found.groups() if found else ("", "")
+        if fence:
+            if run[:1] == fence[0] and len(run) >= len(fence) and not rest.strip():
+                fence = ""
+        elif run and not (run[0] == "`" and "`" in rest):
+            fence = run
+        else:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def readme_text(slug):
     owner, repo = slug.split("/", 1)
     try:
         done = subprocess.run([GH, "api", "repos/%s/%s/readme" % (owner, repo)],
@@ -714,13 +731,17 @@ def readme_page(slug):
         raise Unreadable("%s's README reply is not JSON" % slug)
     raw = body.get("content") or ""
     try:
-        text = base64.b64decode(raw).decode("utf-8", "replace")
+        return base64.b64decode(raw).decode("utf-8", "replace")
     except (ValueError, TypeError):
         raise Unreadable("%s's README content did not decode" % slug)
-    lines = MARKER.findall(text)
+
+
+def readme_page(slug, text):
+    lines = MARKER.findall(unfenced(text))
     if len(lines) > 1:
-        raise Unreadable("%s's README carries %d **Merge queue:** lines; refusing "
-                         "to guess which page is this repository's"
+        raise Unreadable("%s's README carries %d **Merge queue:** lines outside "
+                         "fenced code blocks; refusing to guess which page is "
+                         "this repository's"
                          % (slug, len(lines)))
     if not lines:
         return ""
@@ -788,14 +809,15 @@ def cmd_publish(args):
     page = clean_url(args.page)
     if not page:
         try:
-            page = readme_page(args.slug)
+            page = readme_page(args.slug, readme_text(args.slug))
         except Unreadable as error:
             print("QUEUE ERROR %s" % error, file=sys.stderr)
             return 1
     if not page:
-        print("no merge-queue page for %s: no `**Merge queue:** <url>` line in "
-              "its README, and publish never mints one. check that line's "
-              "spelling before concluding the page does not exist: minting a "
+        print("no merge-queue page for %s: no `**Merge queue:** <url>` line "
+              "outside a fenced code block in its README, and publish never "
+              "mints one. check that line's spelling, and that it is not inside "
+              "a fence, before concluding the page does not exist: minting a "
               "second page for a repository cannot be undone."
               % args.slug, file=sys.stderr)
         return ABSENT
@@ -837,7 +859,8 @@ def cmd_register(args):
             continue
         seen.add(slug)
         try:
-            standing = readme_page(slug)
+            text = readme_text(slug)
+            standing = readme_page(slug, text)
         except Unreadable as error:
             print("QUEUE ERROR %s cannot be registered because its README could "
                   "not be read, so whether it already has a page is unknown. the "
@@ -849,6 +872,14 @@ def cmd_register(args):
             print("%s already has a merge-queue page at %s; registering would "
                   "mint a second one and the store has no delete"
                   % (slug, standing), file=sys.stderr)
+            worst = worst or 1
+            continue
+        fenced = [line for line in MARKER.findall(text) if URL.search(line)]
+        if fenced:
+            print("%s's README carries a **Merge queue:** url inside a fenced code "
+                  "block: %s. if that is this repository's page, move the line out "
+                  "of the fence; registering would mint a second one and the store "
+                  "has no delete" % (slug, fenced[0][:120]), file=sys.stderr)
             worst = worst or 1
             continue
         try:
@@ -924,6 +955,16 @@ where the page's identity lives
   resolved. trailing punctuation is stripped from the url itself, so a sentence
   ending in a full stop cannot send `--update <hash>.`, which is not an
   artifact.
+
+  a line inside a fenced code block is not a marker: it is the format being
+  documented, and counting it refused every publish for a README that shows
+  the format beside its own line. fences follow CommonMark - ``` or ~~~, three
+  or more, indented at most three spaces, an info string on the opener only,
+  closed by a bare run of the same character at least as long, and an
+  unclosed fence runs to the end of the file. a README whose only marker is
+  fenced names no page, so publish exits 3. register still refuses a fenced
+  line that carries a url, because a real line pasted into a fence would
+  otherwise mint a second page.
 
 the status ladder, first match wins
 
