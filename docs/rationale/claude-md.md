@@ -7,7 +7,7 @@ Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUD
 | Heading now | Heading before |
 |---|---|
 | One script reaches the self-hosted artifact store | One script reaches the self-hosted artifact store, and five keys carry the machine difference |
-| No change is too small for a plan | The size of a change is not a reason to skip its plan, and the gate stopped being armed only by complying with it |
+| The plan gate holds until a plan exists or the user waives it | The size of a change is not a reason to skip its plan, and the gate stopped being armed only by complying with it |
 | Merges serialize on git refs, never a forge label | The merge claim was an eventually-consistent forge label, and five High tickets were one wrong primitive |
 | Every gating `template` flag has a caller | A `template` flag with no caller is a seeded item nothing can ever seed, and `--iac` was one for the whole of its life |
 | The base check skips its agent only on a proven prose-only overlap | The base check's agent was unconditional, so a prose-only overlap and a queue re-entry each paid for one |
@@ -40,6 +40,7 @@ Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUD
 | `freshen` never skips the sweep on a refused pull | A chain is a decision about what happens when a link fails, and `freshen` had made the wrong one |
 | Each pinned rc region has byte-identity and a named rule | The block was pinned in two pieces, and a byte-identity check cannot see an identical edit to every copy |
 | The pinned rc regions leave no gap | Four regions left a window between them covered by nothing, and the drift inside it had already happened |
+| Quota comes from the `claude-usage` cache, never the API, and a window meter's `group` gates the pause | Quota comes from the `claude-usage` cache, never the API; and The pause gate named its meter by id, and the id did not exist on this account, so it had never once fired |
 
 ## Root CLAUDE.md: bullets as they read before this change
 

@@ -49,7 +49,10 @@ def profile_agents(problems):
         problems.append(vacuous('agents'))
     for profile in profiles:
         yield os.path.join('profiles', profile, '.claude', FILES['agents'])
-    for profile in discover('hooks'):
+    hooks = discover('hooks')
+    if not hooks:
+        problems.append(vacuous('hooks'))
+    for profile in hooks:
         yield os.path.join('profiles', profile, '.claude', 'hooks', 'AGENTS.md')
 
 

@@ -16,7 +16,7 @@ Implement a change the user described in plain words, and — unless you are tol
 | `--quick-description [true\|false]` | `fix_quick_description` | `true` passes `--inline` to `changes-description`: **no workflow at all**, the description written in the same turn against that skill's template, measured word budget and fact-check. The run then goes straight on to the hand-off. `false` runs the full four-persona debate, which yields the turn until the swarm reports. |
 | `--diagram [true\|false]` | `fix_diagram` | Run `changes-diagram` and attach the published page to the pull request. |
 | `--review [true\|false]` | `fix_review` | Run the `review-code` adversarial swarm over this branch's diff, and feed its confirmed findings through `fix-feedback`. |
-| `--autopilot [true\|false]` | `fix_autopilot` | `true` hands the finished implementation to `autopilot`, which pushes, opens the pull request, works the review and merges. `false` stops at the commit message and the description, and nothing leaves this machine. |
+| `--autopilot [true\|false]` | `fix_autopilot` | `true` hands the finished implementation to `autopilot`, which pushes, opens the pull request, works the review and merges. `false` stops at the commit and the description, and nothing leaves this machine. |
 | `--merge [true\|false]` | `fix_merge` | `autopilot`'s flag, forwarded. `false` drives the run to a green pipeline, a clean review and a ready pull request, then stops without merging. |
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
 
@@ -84,7 +84,7 @@ When `fix_autopilot` resolves true, **the run ends at a pull request, not at a c
 
 **Autopilot automates the *tail* and closes none of the gates before it.** Keep restating the request, checking its claims against the code, and asking with `AskUserQuestion` when the answer changes the implementation. Autopilot decides alone only after the code is written.
 
-`--autopilot false` stops at a branch, a commit message and a description, and nothing leaves this machine.
+`--autopilot false` stops at a branch, a commit and a description, and nothing leaves this machine.
 
 ### `/autopilot` can amend the run at any point
 
@@ -523,7 +523,7 @@ It re-stages each path whose index entry differs from `HEAD` with that path's cu
 
 **The forbidden shapes fail in opposite directions, which is why all four are named.** A run refused one reaches for the other. Measured in a planted repository whose tree held a modified tracked file, a new file the run had created, and an agent's stray `CLAUDE.md.entries`: `git add -A` staged **all three**, so whatever is sitting in the tree gets committed — and a subagent's working file is sitting in the tree, which an emphatic read-only prompt has twice out of twice failed to prevent. `git add .` is that same sweep scoped to the working directory, which from the repository root is the same thing. `git add -u` staged the modified file alone and **silently dropped the new file the run had created**, so the change ships incomplete and nothing says so; `git commit -a` applies that same rule at commit time. The explicit path list was the only one of the three forms measured that staged exactly the run's own paths, and it is the policy because it removes the mechanism rather than detecting it. **It bounds paths and not content**, which is the one thing it cannot do and the reason that wording is exact: an agent line appended to a file this run also changed is staged along with the run's own edit to it, and the read below reports nothing, so neither half of this control sees a stray write that lands inside a path already on the list. **Immediately before** carries as much of this as the paths do: an index staged earlier does not hold an edit made since. A fact-check correction was once left unstaged that way, and it surfaced only because a later base merge refused the dirty tree.
 
-**Then read the tree after the commit, against the paths the commit touched.**
+**When this skill made the commit, then read the tree after the commit, against the paths the commit touched.** On an autopilot hand-off this skill made no commit: `HEAD` is still the upstream tip, so `git branch -r --contains HEAD` would print `origin/<default>` and send the run to a bogus follow-up commit. There `autopilot` Step 2 owns the same read.
 
 ```bash
 git status --porcelain --untracked-files=all
@@ -583,13 +583,13 @@ The signing rule below applies to both. Then read the tree again. When you canno
 
 ### 5d. Re-print the commit message, verbatim
 
-The description output is long, so by the time it finishes the commit message from 5a has scrolled far up the terminal. In the turn that presents the description, close by repeating it — unchanged from what `commit-msg` produced, no re-generation, no re-wording, no summary of it — in its own fenced block under a `Commit message` heading, so both blocks the user copies sit next to each other at the bottom. If the user corrected the commit message in between, repeat the corrected version.
+The description output is long, so by the time it finishes the commit message from 5a has scrolled far up the terminal. In the turn that presents the description, close by repeating it — unchanged from what `commit-msg` produced, no re-generation, no re-wording, no summary of it — in its own fenced block under a `Commit message` heading, so the commit message and the description sit next to each other at the bottom. If the user corrected the commit message in between, repeat the corrected version.
 
 ### 5e. Review swarm — `--review true`, on `--autopilot false` or `--branch default`
 
 **On an autopilot `--branch new` run this step is autopilot's, not yours**: it runs the swarm after the push, so `fix-feedback` has a pull request to post findings to. Run it here when `--autopilot false` has taken the tail away, or on `--branch default`, where there is never a pull request to post to.
 
-When both conditions hold, invoke the `review-code` skill using the `Skill` tool once the commit message has been re-printed. It prints only its run-ID block before yielding, so the two blocks the user copies stay within a screen of the prompt.
+When both conditions hold, invoke the `review-code` skill using the `Skill` tool once the commit message has been re-printed. It prints only its run-ID block before yielding, so the commit message and the description stay within a screen of the prompt.
 
 **Run it after the description, never at the same time.** A confirmed finding usually changes the code, which makes the description stale, and two swarms in flight together are not correctly sized.
 
@@ -599,7 +599,7 @@ Invoking it is the opt-in — `--review true` was the user asking for a swarm, a
 
 It launches as a background workflow and yields the turn with a `wf_…` run ID. Yield with it, present the findings when the completion notification arrives, and name `/fix-feedback` as the way to work through them. If the skill is not installed on this machine, say so in one line rather than hand-rolling a review.
 
-**On `--branch default` the findings land on code that is already on the default branch.** Say so when you present them: a confirmed finding is a follow-up commit rather than a comment on a pull request.
+**On `--branch default` the findings are about code bound for the default branch with no pull request.** On `--autopilot false` it is already committed there; on a hand-off `autopilot` Step 2 commits and pushes it. Say so when you present them: a confirmed finding is a further commit on the default branch rather than a comment on a pull request.
 
 ### 5f. Hand the run to `autopilot`, unless `--autopilot false` was passed
 

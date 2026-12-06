@@ -57,6 +57,8 @@ Four rules govern every amendment:
 | `--merge false` | before the merge | Hold. Do not arm auto-merge, and **disarm one that is already armed** — an armed auto-merge fires on green and will beat this instruction. Where the repository cannot arm auto-merge at all there is nothing to cancel and the run was going to merge directly (Step 9), so holding is simply not making that call. **On an infrastructure change it also holds the apply** — if the apply comment is not yet posted, do not post it, and if the apply has already run, say plainly what is applied and do not try to unwind it. After the merge has landed, say plainly that it is already merged and do not revert it. |
 | `--autopilot false` | any time | Stop the automation where it stands and report. Leave the branch, the merge request and the threads exactly as they are — **never delete a pushed branch or close a merge request** to honour this. It means *stop driving*, not *undo*. |
 
+**Refuse a late `--branch default` once a feature branch exists**, in one line: escalation is one-way within a run.
+
 **Every other flag arriving late has its row in `amend.md`, beside this file** (`~/.claude/skills/autopilot/amend.md`). Read it before acting on `--max-rounds`, `--diagram`, `--review`, `--quick-description`, `--branch` or `--autopilot true`.
 
 ### Asking mid-run
@@ -392,7 +394,7 @@ With no such gate open, there is no question. Apply Step 0c's table and move: pa
 
 **Engaging autopilot is the gesture that says the user is walking away, so nothing may reach Step 1 with their phone unarmed.** Usually it is already armed when this step runs — a fix skill arms at its own Step 0 — and this step's job is then to confirm that rather than to send again. Where it is not armed, this step is the last place it can be.
 
-Notifications are **opt-in per session** and the opt-in is a sent ping: `notify.py` writes `armed_at` only on a successful send, and until then it drops every turn-end and failure notification as `skip: session not armed`. Only a question or a permission prompt reaches the phone unarmed. So an autopilot run that only pings at Step 11 arms the session *after the run is over*, which is the one moment the arming is worth nothing.
+Notifications are **opt-in per session** and the opt-in is a sent ping: `notify.py` writes `armed_at` only on a successful send, and until then it drops the session's notifications as `skip: session not armed`. Only a question, a permission prompt and a turn end that leaves a published plan unasked reach the phone unarmed (`notify_when_blocked`), and away mode skips the arming check. So an autopilot run that only pings at Step 11 arms the session *after the run is over*, which is the one moment the arming is worth nothing.
 
 **So send one ping here, before Step 1**, via the `ping` skill with the `Skill` tool. Level `progress`: the work is starting and continues. The body says what is being taken over and where the run will stop, because that is the thing the user wants to confirm as they leave:
 
@@ -431,7 +433,7 @@ Two things hold on every route:
 
 ## Step 2: Commit
 
-Register the run's paths first, as the next paragraph says, because `commit-msg` reads the index. Then commit with the message the fix skill produced at its commit-message step. Invoke `commit-msg` with the `Skill` tool only when no message was handed over, which is the mid-run amendment on work that was never a fix-skill run. This step is the only commit on an autopilot run. One commit for the implementation.
+Register the run's paths first, as the next paragraph says, because `commit-msg` reads the index. Then commit with the message the fix skill produced at its commit-message step. Invoke `commit-msg` with the `Skill` tool only when no message was handed over, which is the mid-run amendment on work that was never a fix-skill run. This step is the only commit of the implementation; later review and CI fixes add follow-up commits.
 
 **Register by name, then refresh immediately before the commit.** `git add -A` and `git add .` are forbidden, and so are `git add -u`, `git commit -a`, their long forms, and `git add -- .` — a blanket pathspec after the separator is the same sweep wearing the explicit form's clothes. Register the paths this run changed, and nothing else, as soon as the implementer reports them — before `commit-msg`, which reads the index:
 
@@ -1214,7 +1216,7 @@ Stopping and asking are both reserved for this list. Everything else — surpris
 9. **No comments in the code.** Autonomy does not relax it.
 10. **An empty config value means the capability is absent, not that you should guess at it.** Never substitute a name you saw in an example for one the machine did not supply.
 11. **The merge is not the finish line, and "merged" is not "deployed".** Steps 0b and 10b own it. Unverified is a reportable outcome — **never** upgrade cannot-observe or timed-out into success.
-12. **Nothing reaches the first unattended step with the phone unarmed.** A ping is the only thing that writes `armed_at`, and until one lands every turn-end and failure notification is dropped. A fix skill arms at its own Step 0; on a direct invocation and on a mid-run amendment, Step 0d does.
+12. **Nothing reaches the first unattended step with the phone unarmed.** A ping is the only thing that writes `armed_at`, and until one lands every notification is dropped except a question, a permission prompt and a turn end that leaves a published plan unasked; away mode skips the check. A fix skill arms at its own Step 0; on a direct invocation and on a mid-run amendment, Step 0d does.
 13. **Pause on purpose; never run out mid-flight.** Read the quota from the `claude-usage` cache at step boundaries, never from the API, and pause at 90% of the tightest **window** meter the file carries. Journal the step, the next action and the ledger as you go, so the pause costs one write. **A window meter gates the run — one whose `group` is `session` or `weekly`, derived from the file rather than named here** — and `scoped:*` and `spend` are the user's to manage, never a reason to stop. **Never raise a question whose subject is a quota reading**, whichever meter it came from; that half is not negotiable and is the one this rule was written for, and Step 0c's *At a gate you are already stopped at* is its only carve-out. **Where the file carries no window meter, say so in one line and carry on ungated** — this rule named `session` alone until six runs found that this account's cache has no such meter, so the gate read nothing and silently passed on every check of every run.
 14. **Never hand the user a command you can run yourself.** Step 10c runs the deploy and Step 10d reclaims the checkout; the same goes for anything else in reach. A run that ends on a block of commands to paste has failed while looking finished.
 15. **A broken deploy is warned about, never fixed.** No rollback, no revert, no re-run of a deploy job, no touching the runtime. Gather the evidence, ping immediately, and stop (Step 10b).
