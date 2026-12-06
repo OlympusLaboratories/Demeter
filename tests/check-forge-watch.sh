@@ -28,7 +28,9 @@ forge-watch's terminal-state classification
     no --queue writes no page at all
     QUEUE is absent from the suggested filter in the README: the page carries
       its own poll, so waking the session on a queue movement in someone
-      else's run would spend a turn for nothing
+      else's run would spend a turn for nothing. the line is asserted to be
+      THERE before QUEUE is refuted in it, a reworded filter the grep no longer
+      finds leaving an empty string that any refutation passes over
   checks settling is reported, never terminal, while the request is still open
   the same conclusion on a new head is reported again
   so is a re-run that settles the same way on an unchanged head
@@ -673,6 +675,7 @@ out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 QUEUE_SCRIPT=/nonexistent \
 refute "no --queue means no page is written" "$out" "QUEUE"
 
 FILTER_LINE="$(grep -F 'grep -E --line-buffered' "$REPO/tools/forge-watch/README.md" | head -1)"
+check "the README still carries a suggested filter line" "$FILTER_LINE" "grep -E --line-buffered"
 refute "QUEUE is deliberately outside the suggested filter" "$FILTER_LINE" "QUEUE"
 
 QSRC="$(sed -n "/^QUERY='/p" "$WATCH")"

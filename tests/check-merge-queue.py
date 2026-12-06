@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import base64
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, merge_claim_label, vacuous
@@ -21,20 +23,24 @@ BLOCK = re.compile(r'<script type="application/json" id="merge-queue">(.*?)</scr
 
 CLAUSE = re.compile(r"merge-queue page|merge queue page|queue\.py", re.I)
 
+FENCE = re.compile(r"^\s*(?:```|~~~)")
 SECTION_OPEN = re.compile(r"^\s*<!--\s*profile-only:\s*(.+?)\s*-->\s*$")
 SECTION_CLOSE = re.compile(r"^\s*<!--\s*end profile-only\s*-->\s*$")
+
+HOSTILE = "fix <!--<script>alert(1)</script> parsing"
 
 PROSE = ("autopilot/SKILL.md", "pause/SKILL.md", "unpause/SKILL.md")
 
 STUB_GH = '''#!/usr/bin/env python3
 import json
 import os
+import re
 import sys
 
 store = os.environ["STUB_DIR"]
 args = sys.argv[1:]
 with open(os.path.join(store, "gh.argv"), "a", encoding="utf-8") as handle:
-    handle.write("\\u001f".join(args) + "\\n")
+    handle.write("\\u001f".join(a.replace("\\n", "\\\\n") for a in args) + "\\n")
 
 if args[:2] == ["api", "graphql"]:
     name = "graphql"
@@ -49,7 +55,20 @@ if not os.path.exists(body):
     sys.stderr.write("stub gh: no %s fixture\\n" % name)
     sys.exit(1)
 with open(body, encoding="utf-8") as handle:
-    sys.stdout.write(handle.read())
+    text = handle.read()
+
+if name == "graphql":
+    query = "".join(a for a in args if a.startswith("query="))
+    want = re.search(r"pullRequests\\(states:MERGED,first:(\\d+)", query)
+    if not want:
+        sys.stderr.write("stub gh: the query names no merged-request page size\\n")
+        sys.exit(9)
+    payload = json.loads(text)
+    page = payload["data"]["repository"].get("pullRequests") or {}
+    page["nodes"] = (page.get("nodes") or [])[:int(want.group(1))]
+    text = json.dumps(payload)
+
+sys.stdout.write(text)
 code = os.path.join(store, name + ".exit")
 if os.path.exists(code):
     with open(code, encoding="utf-8") as handle:
@@ -75,12 +94,31 @@ if os.path.exists(code):
         status = int(handle.read().strip() or "0")
     if status:
         sys.exit(status)
+echo_file = os.path.join(store, "publish.echo")
+if os.path.exists(echo_file):
+    with open(echo_file, encoding="utf-8") as handle:
+        print(handle.read().strip())
+    sys.exit(0)
 hash_file = os.path.join(store, "publish.hash")
 mark = "abc123"
 if os.path.exists(hash_file):
     with open(hash_file, encoding="utf-8") as handle:
         mark = handle.read().strip()
 print("https://store.example/a/%s" % mark)
+sys.exit(0)
+'''
+
+STUB_CLAIM = '''#!/usr/bin/env python3
+import os
+import sys
+import time
+
+if os.environ.get("GIT_TERMINAL_PROMPT") != "0":
+    sys.stderr.write("stub merge-claim: GIT_TERMINAL_PROMPT is %r\\n"
+                     % os.environ.get("GIT_TERMINAL_PROMPT"))
+    sys.exit(7)
+if os.environ.get("STUB_SLEEP"):
+    time.sleep(float(os.environ["STUB_SLEEP"]))
 sys.exit(0)
 '''
 
@@ -110,8 +148,27 @@ what it checks
 
   the status ladder, one case per rung, first match wins
 
-    abandoned unknown merged closed conflict failing blocked rebased merging
-    checking ready
+    abandoned unknown merged closed conflict failing blocked draft rebased
+    behind merging checking ready
+
+  checking has TWO cases, because the holder's is the one that exercises the
+  sha comparison behind `rebased`: a holder with pending checks AT ITS OWN
+  entry sha must read `checks running`, and dropping the comparison turned
+  that into `rebased, CI re-running` on a run waiting for its first pipeline.
+  merge-claim.sh emits full 40-character shas, so the comparison is live.
+
+  behind has a second case too: it is the HOLDER'S rung only. every waiting
+  entry goes BEHIND the moment the one ahead of it merges, so a rung reaching
+  the whole queue would paint it amber in the healthy state.
+
+  a partial reply is not an optimistic one
+
+    graphql nulls a nullable list element, and nulls the failing field while
+    leaving its alias a populated dict. so: a null commits node, a null
+    statusCheckRollup, a null check context, and an errors[].path reaching
+    INTO an alias are each driven. the last one is the sharp case - a holder
+    with no check data read `merging`, "holds the mutex and is landing now",
+    on a reply the forge never answered for.
 
   and three precedences asserted by setting BOTH halves at once:
 
@@ -138,16 +195,47 @@ what it checks
     renders the empty state. a renderer that confused them would publish "nobody
     is queued" over a real queue it could not see.
 
+  ONE batched graphql call per render
+
+    the stub records every gh argv, and the design's headline property is that
+    the forge is asked once however long the queue is. a per-entry call beside
+    the batched one is invisible to every other assertion here.
+
   the page
 
     exactly one merge-queue json block, and it parses
-    the script tags balance
+    the json block carries NO RAW `<`. counting <script> against </script> was
+      the wrong measurement: the title `fix <!--<script>alert(1)</script>` puts
+      the tokenizer into script-data-double-escaped state, where the page's own
+      </script> is text - so the real page counts 3 against 2 and is SAFE,
+      while a page that swallowed its own </body> and </html> can balance. a
+      merged request with such a title reaches the block through `landed` and
+      stays there. escaping `</` alone does not stop it; escaping `<` does
     it declares its OWN inline data:image/ icon, so publish-artifact.sh's
       per-purpose injection is a no-op for it
     the timer path does NOT reload on failure. the manual button does. a page
       that reloaded on a failed timer poll would be a reload loop against a
       store that had gone away, which is the one failure mode a self-refreshing
       page can turn into a denial of service against its own host
+    the catch body holds EXACTLY ONE location.reload(). a presence check passes
+      a second, unconditional one sitting above the guard, which is the reload
+      loop with the guard still in place
+    the recently-landed section: five entries, newest MERGE first, and only the
+      default branch's own merges. PullRequestOrderField has no MERGED_AT, so
+      UPDATED_AT order puts a request merged in January but commented since
+      ahead of one merged yesterday, and with no baseRefName filter a stack
+      member merged into another member's branch is listed under the default
+      branch's heading. the merge date is rendered, because nothing else on the
+      page could contradict either bug. the stub TRUNCATES the history to the
+      `first:N` the query asks for, so a query that fails to over-fetch cannot
+      be rescued by the fixture handing back rows it never requested
+    a null element in the merge history is skipped rather than dereferenced
+    a truncated check list says so. contexts are read 100 at a time, and check
+      101 cannot make an entry `failing`, so a silent cap reads as green
+    the facts line on a wedged queue: an unmatched holder ref has position 0,
+      so it is not "1 in the queue", and the holder line must not read "no
+      entry holds the mutex" - the mutex IS held, and it is blocking every
+      merge
 
   the store seam
 
@@ -157,11 +245,52 @@ what it checks
       the link the user pasted into a README cannot change
     an unchanged snapshot prints `unchanged: <url>` and calls the publisher NOT
       AT ALL, which is what makes a sixty-second watcher hook affordable
-    a failed publish does NOT write the cache, so the next call retries rather
-      than reporting the stale digest as current
+    suppression survives a store that CANONICALISES the url it echoes. the stub
+      echoes `<page>/` back, and the cache must still match: keyed on the
+      publisher's reply rather than the page asked for, a trailing slash, a
+      scheme rewrite or a redirect target silently and permanently retires
+      suppression, and a stub that echoes its input verbatim cannot tell
+    a failed publish does NOT write the cache: the cache FILE is read byte for
+      byte before and after, because inferring it from a later `unchanged:`
+      passes while the digest is written too early - the url recorded on a
+      failure is "" and never matches, so the retry happens for the wrong reason
     publish never mints: with no --page and a README naming none it exits 3 and
-      says to run register. minting there would give a repository a second page
-      while its README still pointed at the first
+      does NOT tell the operator to run register. minting there would give a
+      repository a second page while its README still pointed at the first, and
+      the likelier cause is the marker line's spelling
+
+  the README's marker line
+
+    seven forms resolve to one page: bare, an autolink <url> several editors
+    produce on their own, a `- ` list prefix, a markdown link either way round,
+    a trailing ` (public)`, and a trailing full stop. each must publish with
+    --update <the hash, clean>: a strict match answers a formatting choice with
+    exit 3 and a nudge toward the one irreversible outcome, and `<url>.` used to
+    match and send a hash with a full stop on it, which is not an artifact.
+
+    TWO marker lines are refused. a README that cannot be read AT ALL is
+    refused, which is not the same answer as a README naming no page.
+
+    register reads the README FIRST: it refuses a repository that already names
+    a page, and refuses a slug handed to it twice in one invocation. register is
+    the only path that can create a page, so it is the only path that can
+    create a second one, and nothing guarded it.
+
+  a broken install is not a forge with a queue of its own
+
+    an absent or non-executable skill-env.sh, and a publish-artifact.sh that
+    cannot be run, each exit 4. at 3 they are indistinguishable from an empty
+    merge_claim_label, and watch.sh answers 3 by dropping --queue for the rest
+    of the watch - two wrong diagnoses and no retry for a chmod. a publisher
+    that RUNS and exits 3 still passes through as 3.
+
+  every child process is bounded
+
+    merge-claim.sh is run with GIT_TERMINAL_PROMPT=0, and a stub that never
+    returns is cut off by QUEUE_TIMEOUT and read as an unreadable queue. both
+    are driven, because watch.sh calls publish inline in its poll loop with no
+    timeout of its own: one stalled child stops the watcher reporting anything,
+    and silence there cannot be told from still-running.
 
   the empty-value seam
 
@@ -251,8 +380,7 @@ def request(number, sha, **over):
         "isDraft": False,
         "commits": {"nodes": [{"commit": {
             "oid": sha,
-            "committedDate": "2026-12-01T00:00:00Z",
-            "statusCheckRollup": {"contexts": {"nodes": [
+            "statusCheckRollup": {"contexts": {"totalCount": 1, "nodes": [
                 {"__typename": "CheckRun", "name": "build",
                  "status": "COMPLETED", "conclusion": "SUCCESS"}]}},
         }}]},
@@ -262,15 +390,21 @@ def request(number, sha, **over):
 
 
 def pending_check():
-    return {"contexts": {"nodes": [
+    return {"contexts": {"totalCount": 1, "nodes": [
         {"__typename": "CheckRun", "name": "build",
          "status": "IN_PROGRESS", "conclusion": None}]}}
 
 
 def failed_check():
-    return {"contexts": {"nodes": [
+    return {"contexts": {"totalCount": 1, "nodes": [
         {"__typename": "CheckRun", "name": "build",
          "status": "COMPLETED", "conclusion": "FAILURE"}]}}
+
+
+def clipped_check():
+    return {"contexts": {"totalCount": 137, "nodes": [
+        {"__typename": "CheckRun", "name": "build",
+         "status": "COMPLETED", "conclusion": "SUCCESS"}]}}
 
 
 def with_checks(body, rollup):
@@ -278,13 +412,33 @@ def with_checks(body, rollup):
     return body
 
 
-def fixture(store, requests, errors=(), status=0, default="main"):
+def nulled(body, where):
+    commit = body["commits"]["nodes"][0]["commit"]
+    if where == "commits":
+        body["commits"]["nodes"] = [None]
+    elif where == "rollup":
+        commit["statusCheckRollup"] = None
+    else:
+        commit["statusCheckRollup"]["contexts"]["nodes"] = [None]
+    return body
+
+
+def landed(number, title, at, base="main"):
+    return {"number": number, "title": title,
+            "url": "https://forge.example/x/y/pull/%d" % number,
+            "mergedAt": at, "baseRefName": base}
+
+
+HISTORY = (
+    landed(7, "landed earlier", "2026-11-30T00:00:00Z"),
+)
+
+
+def fixture(store, requests, errors=(), status=0, default="main",
+            history=HISTORY):
     data = {
         "defaultBranchRef": {"name": default},
-        "pullRequests": {"nodes": [
-            {"number": 7, "title": "landed earlier",
-             "url": "https://forge.example/x/y/pull/7",
-             "mergedAt": "2026-11-30T00:00:00Z"}]},
+        "pullRequests": {"nodes": list(history)},
     }
     for alias, body in requests.items():
         data[alias] = body
@@ -297,6 +451,9 @@ def fixture(store, requests, errors=(), status=0, default="main"):
 
 def render(environment, base, slug, origin):
     out = os.path.join(base, "page.html")
+    if os.path.exists(out):
+        os.unlink(out)
+    forget(environment["STUB_DIR"], "gh.argv")
     done = subprocess.run([SCRIPT, "render", slug, "--remote", origin,
                            "--out", out], capture_output=True, text=True,
                           env=environment)
@@ -344,6 +501,18 @@ def forget(store, name):
         os.unlink(path)
 
 
+def one_batched_call(problems, label, store):
+    calls = argv_lines(store, "gh.argv")
+    graphql = [call for call in calls if call[:2] == ["api", "graphql"]]
+    if len(graphql) == 1:
+        return 1
+    problems.append("%s: the render made %d `gh api graphql` call(s); ONE batched "
+                    "call per render is the design's headline property and a "
+                    "per-entry call scales with the queue"
+                    % (label, len(graphql)))
+    return 0
+
+
 def check_ladder(problems, base, merge_claim):
     origin, work, shas = plant(base)
     store, environment = stubs(base)
@@ -368,51 +537,87 @@ def check_ladder(problems, base, merge_claim):
     other = shas[1]
     moved = "f" * 40
 
+    deep = ({"type": "SERVICE_UNAVAILABLE",
+             "path": ["repository", "p1", "commits", "nodes", 0, "commit",
+                      "statusCheckRollup"],
+             "message": "Something went wrong while executing your query."},)
+
     cases = (
-        ("ready", 2, {"p1": request(1, held), "p2": request(2, other)}, (), 0),
-        ("checking", 2,
+        ("ready", 2, "ready",
+         {"p1": request(1, held), "p2": request(2, other)}, (), 0),
+        ("checking", 2, "checking",
          {"p1": request(1, held),
           "p2": with_checks(request(2, other), pending_check())}, (), 0),
-        ("merging", 1, {"p1": request(1, held), "p2": request(2, other)}, (), 0),
-        ("rebased", 1,
+        ("merging", 1, "merging",
+         {"p1": request(1, held), "p2": request(2, other)}, (), 0),
+        ("checking holder", 1, "checking",
+         {"p1": with_checks(request(1, held), pending_check()),
+          "p2": request(2, other)}, (), 0),
+        ("rebased", 1, "rebased",
          {"p1": with_checks(request(1, moved), pending_check()),
           "p2": request(2, other)}, (), 0),
-        ("blocked", 2,
+        ("behind", 1, "behind",
+         {"p1": request(1, held, mergeStateStatus="BEHIND"),
+          "p2": request(2, other)}, (), 0),
+        ("behind is the holder's rung only", 2, "ready",
+         {"p1": request(1, held),
+          "p2": request(2, other, mergeStateStatus="BEHIND")}, (), 0),
+        ("draft", 2, "draft",
+         {"p1": request(1, held), "p2": request(2, other, isDraft=True)}, (), 0),
+        ("blocked", 2, "blocked",
          {"p1": request(1, held),
           "p2": request(2, other, reviewDecision="CHANGES_REQUESTED")}, (), 0),
-        ("failing", 2,
+        ("failing", 2, "failing",
          {"p1": request(1, held),
           "p2": with_checks(request(2, other), failed_check())}, (), 0),
-        ("conflict", 2,
+        ("conflict", 2, "conflict",
          {"p1": request(1, held),
           "p2": request(2, other, mergeable="CONFLICTING")}, (), 0),
-        ("closed", 2,
-         {"p1": request(1, held), "p2": request(2, other, state="CLOSED")}, (), 0),
-        ("merged", 2,
+        ("conflict from a DIRTY merge state", 2, "conflict",
+         {"p1": request(1, held),
+          "p2": request(2, other, mergeable="UNKNOWN",
+                        mergeStateStatus="DIRTY")}, (), 0),
+        ("closed", 2, "closed",
+         {"p1": request(1, held), "p2": request(2, other, state="CLOSED")},
+         (), 0),
+        ("merged", 2, "merged",
          {"p1": request(1, held), "p2": request(2, other, merged=True)}, (), 0),
-        ("unknown", 2,
+        ("unknown", 2, "unknown",
          {"p1": request(1, held), "p2": None},
          ({"type": "NOT_FOUND", "path": ["repository", "p2"],
            "message": "Could not resolve to a PullRequest with the number of 2."},),
          1),
+        ("a nulled commits node is not an answer", 2, "unknown",
+         {"p1": request(1, held), "p2": nulled(request(2, other), "commits")},
+         (), 0),
+        ("a nulled rollup is no checks", 2, "ready",
+         {"p1": request(1, held), "p2": nulled(request(2, other), "rollup")},
+         (), 0),
+        ("a nulled check context is skipped", 2, "ready",
+         {"p1": request(1, held), "p2": nulled(request(2, other), "contexts")},
+         (), 0),
+        ("an error reaching into an alias voids it", 1, "unknown",
+         {"p1": nulled(request(1, held), "rollup"), "p2": request(2, other)},
+         deep, 0),
     )
 
     checked = 0
-    for name, number, requests, errors, status in cases:
+    for name, number, want, requests, errors, status in cases:
         fixture(store, requests, errors, status)
         done, out = render(environment, base, "x/y", origin)
         if done.returncode != 0:
             problems.append("ladder %s: render exited %d: %s"
                             % (name, done.returncode, done.stderr.strip()[:200]))
             continue
+        checked += one_batched_call(problems, "ladder %s" % name, store)
         document, page = block_of(problems, "ladder %s" % name, out)
         if document is None:
             continue
         checked += 1
         got = status_of(document, number)
-        if got != name:
+        if got != want:
             problems.append("ladder %s: change request %d reads %r, expected %r"
-                            % (name, number, got, name))
+                            % (name, number, got, want))
         if name == "unknown" and status_of(document, 1) != "merging":
             problems.append("ladder unknown: the sibling alias lost its rung, so "
                             "the whole page was judged by gh's exit status")
@@ -429,6 +634,10 @@ def check_ladder(problems, base, merge_claim):
     for name, number, want, body in precedences:
         fixture(store, {"p1": request(1, held), "p2": body})
         done, out = render(environment, base, "x/y", origin)
+        if done.returncode != 0:
+            problems.append("precedence %s: render exited %d: %s"
+                            % (name, done.returncode, done.stderr.strip()[:200]))
+            continue
         document, page = block_of(problems, "precedence %s" % name, out)
         if document is None:
             continue
@@ -438,8 +647,24 @@ def check_ladder(problems, base, merge_claim):
             problems.append("precedence %s: reads %r, expected %r"
                             % (name, got, want))
 
-    fixture(store, {"p1": request(1, held), "p2": request(2, other)})
+    fixture(store,
+            {"p1": request(1, held),
+             "p2": with_checks(request(2, other, title=HOSTILE),
+                               clipped_check())},
+            history=(landed(9, "merged an hour ago", "2026-12-05T23:00:00Z"),
+                     landed(7, "merged long ago, commented since",
+                            "2026-01-02T00:00:00Z"),
+                     landed(8, "merged into a stack member",
+                            "2026-12-06T00:00:00Z", base="feature/one"),
+                     None,
+                     landed(6, "older", "2026-12-04T00:00:00Z"),
+                     landed(5, "older still", "2026-12-03T00:00:00Z"),
+                     landed(4, "older again", "2026-12-02T00:00:00Z"),
+                     landed(3, "oldest kept", "2026-12-01T00:00:00Z")))
     done, out = render(environment, base, "x/y", origin)
+    if done.returncode != 0:
+        problems.append("order: render exited %d: %s"
+                        % (done.returncode, done.stderr.strip()[:200]))
     document, page = block_of(problems, "order", out)
     if document is not None:
         checked += 1
@@ -452,14 +677,24 @@ def check_ladder(problems, base, merge_claim):
             problems.append("order: the page marks %r as holding, expected [1]"
                             % (holders,))
         checked += check_page(problems, "page", page)
+        checked += check_landed(problems, document, page)
+        checked += check_clipped(problems, document, page)
 
     subprocess.run([merge_claim, "release", origin, NAMESPACE, "2"],
                    capture_output=True, text=True, cwd=work)
     fixture(store, {"p1": request(1, held)})
     done, out = render(environment, base, "x/y", origin)
-    document, _ = block_of(problems, "abandoned", out)
-    if document is not None:
-        checked += 1
+    if done.returncode != 0:
+        problems.append("released: render exited %d after entry 2 left the "
+                        "queue: %s" % (done.returncode, done.stderr.strip()[:200]))
+    else:
+        document, _ = block_of(problems, "released", out)
+        if document is not None:
+            checked += 1
+            places = [(node["position"], node["pr"]) for node in document["nodes"]]
+            if places != [(1, 1)]:
+                problems.append("released: the page lists %r after entry 2 was "
+                                "released, expected [(1, 1)]" % (places,))
 
     subprocess.run([merge_claim, "release", origin, NAMESPACE, "1"],
                    capture_output=True, text=True, cwd=work)
@@ -467,13 +702,18 @@ def check_ladder(problems, base, merge_claim):
         "%s:refs/claims/%s/holder" % (held, NAMESPACE), cwd=work)
     fixture(store, {})
     done, out = render(environment, base, "x/y", origin)
-    document, _ = block_of(problems, "abandoned holder", out)
-    if document is not None:
-        checked += 1
-        states = [node["status"] for node in document["nodes"]]
-        if states != ["abandoned"]:
-            problems.append("abandoned holder: the page reads %r, expected "
-                            "['abandoned']" % (states,))
+    if done.returncode != 0:
+        problems.append("unmatched holder: render exited %d: %s"
+                        % (done.returncode, done.stderr.strip()[:200]))
+    else:
+        document, page = block_of(problems, "unmatched holder", out)
+        if document is not None:
+            checked += 1
+            states = [node["status"] for node in document["nodes"]]
+            if states != ["abandoned"]:
+                problems.append("unmatched holder: the page reads %r, expected "
+                                "['abandoned']" % (states,))
+            checked += check_wedged(problems, page)
 
     git("push", "-q", "origin", "--delete",
         "refs/claims/%s/holder" % NAMESPACE, cwd=work)
@@ -511,12 +751,18 @@ def check_ladder(problems, base, merge_claim):
 
 def check_page(problems, label, page):
     checked = 0
-    opens = len(re.findall(r"<script\b", page))
-    closes = len(re.findall(r"</script\s*>", page))
-    if opens != closes:
-        problems.append("%s: %d <script> against %d </script>; the page's own "
-                        "json block would swallow the rest of it"
-                        % (label, opens, closes))
+    found = BLOCK.findall(page)
+    if not found:
+        problems.append("%s: the page carries no merge-queue json block" % label)
+    elif "<" in found[0]:
+        raw = sorted({line.strip()[:80] for line in found[0].split("\n")
+                      if "<" in line})
+        problems.append("%s: the json block carries a raw `<`, so a title holding "
+                        "`<!--<script>` puts the tokenizer into "
+                        "script-data-double-escaped state and the page's own "
+                        "</script>, </body> and </html> become text - the refresh "
+                        "timer, the button and the freshness dock all die: %s"
+                        % (label, "; ".join(raw[:3])))
     else:
         checked += 1
     if not re.search(r'<link[^>]+rel="icon"[^>]+href="data:image/', page):
@@ -540,7 +786,98 @@ def check_page(problems, label, page):
                         % label)
     else:
         checked += 1
+    catch = re.search(r"\.catch\(function \(\) \{(.*?)\n\s*\}\);", page, re.DOTALL)
+    if not catch:
+        problems.append("%s: the refresh path declares no catch, so a failed "
+                        "fetch is an unhandled rejection" % label)
+    else:
+        reloads = len(re.findall(r"location\.reload\(", catch.group(1)))
+        if reloads != 1:
+            problems.append("%s: the catch body calls location.reload() %d "
+                            "time(s); exactly 1 is the manual-only path, and a "
+                            "second one above the guard is a reload loop against "
+                            "a store that has gone away" % (label, reloads))
+        else:
+            checked += 1
     return checked
+
+
+LANDED_SECTION = re.compile(r'<section class="landed">.*?</section>', re.DOTALL)
+
+
+def check_landed(problems, document, page):
+    checked = 0
+    order = [item["pr"] for item in document["landed"]]
+    if order != [9, 6, 5, 4, 3]:
+        problems.append("landed: the page lists %r. expected [9, 6, 5, 4, 3]: "
+                        "five, newest MERGE first, and only the default branch's "
+                        "own merges. #8 merged into a stack member's branch, and "
+                        "#7 merged in January with activity since - UPDATED_AT "
+                        "order alone puts #7 in and drops #3" % (order,))
+    else:
+        checked += 1
+    section = LANDED_SECTION.search(page)
+    if not section:
+        problems.append("landed: the page renders no recently-landed section at "
+                        "all, so a reader cannot see what the queue let through")
+        return checked
+    body = section.group(0)
+    missing = [pr for pr in (9, 6, 5, 4, 3) if "pull/%d" % pr not in body]
+    if missing:
+        problems.append("landed: the rendered section links none of %r, so the "
+                        "section the README promises is not on the page" % missing)
+    elif "pull/8" in body:
+        problems.append("landed: the rendered section links #8, which merged into "
+                        "a stack member's branch rather than the default one")
+    elif "2026-12-05" not in body:
+        problems.append("landed: the rendered section carries no merge date, so a "
+                        "reader cannot tell whether 'recently' is true")
+    else:
+        checked += 1
+    return checked
+
+
+def check_clipped(problems, document, page):
+    node = [item for item in document["nodes"] if item["pr"] == 2]
+    if not node or node[0].get("checks_total") != 137:
+        problems.append("clipped checks: the json block does not record how many "
+                        "checks the forge holds against how many it sent: %r"
+                        % (node[0] if node else None))
+        return 0
+    if "1 of 137 checks read" not in page:
+        problems.append("clipped checks: the page does not say the check list was "
+                        "truncated, so check 101 cannot make the entry fail and a "
+                        "silent cap reads as a clean pipeline")
+        return 0
+    return 1
+
+
+def check_wedged(problems, page):
+    facts = re.search(r'<p class="facts">(.*?)</p>', page, re.DOTALL)
+    if not facts:
+        problems.append("wedged: the page carries no facts line")
+        return 0
+    line = facts.group(1)
+    if "1 in the queue" in line:
+        problems.append("wedged: the facts line counts the unmatched holder as a "
+                        "queue entry (%r); its position is 0 and the queue is "
+                        "empty" % line.strip())
+        return 0
+    if "0 in the queue" not in line:
+        problems.append("wedged: the facts line does not count the queue as "
+                        "empty: %r" % line.strip())
+        return 0
+    for wrong in ("no entry holds the mutex", "nobody holds the mutex"):
+        if wrong in line:
+            problems.append("wedged: the facts line says %r while a holder ref is "
+                            "blocking every merge; a reader parses that as nobody "
+                            "holding it" % wrong)
+            return 0
+    if "holder" not in line or "holds the mutex" not in line:
+        problems.append("wedged: the facts line does not say the mutex is held: "
+                        "%r" % line.strip())
+        return 0
+    return 1
 
 
 def check_store(problems, base, merge_claim):
@@ -601,6 +938,16 @@ def check_store(problems, base, merge_claim):
     else:
         checked += 1
 
+    cache = os.path.join(base, "cache", urllib.parse.quote("x/y", safe="")
+                         + ".json")
+    before = read_bytes(cache)
+    if before is None:
+        problems.append("store: a successful publish wrote no cache entry at %s, "
+                        "so suppression can never fire and the watcher publishes "
+                        "every poll" % cache)
+    else:
+        checked += 1
+
     forget(store, "publish.argv")
     write(os.path.join(store, "publish.exit"), "1")
     fixture(store, {"p1": with_checks(request(1, shas[0]), pending_check())})
@@ -609,6 +956,13 @@ def check_store(problems, base, merge_claim):
                           env=environment)
     if done.returncode == 0:
         problems.append("store: a failed publish exited 0")
+    else:
+        checked += 1
+    if read_bytes(cache) != before:
+        problems.append("store: a failed publish rewrote the cache at %s, so the "
+                        "retry would report the unpublished snapshot as current. "
+                        "the digest is only the truth once the store has it"
+                        % cache)
     else:
         checked += 1
     forget(store, "publish.exit")
@@ -623,8 +977,7 @@ def check_store(problems, base, merge_claim):
         checked += 1
 
     forget(store, "publish.argv")
-    write(os.path.join(store, "readme.json"),
-          json.dumps({"content": ""}))
+    readme(store, "# x\n\nno link here\n")
     done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
                           capture_output=True, text=True, env=environment)
     if done.returncode != 3:
@@ -634,28 +987,269 @@ def check_store(problems, base, merge_claim):
     elif argv_lines(store, "publish.argv"):
         problems.append("store: publish minted a page for a repository whose "
                         "README names none")
+    elif "register" in done.stderr:
+        problems.append("store: the no-page message tells the operator to run "
+                        "register: %r. the likelier cause is the marker line's "
+                        "spelling, and register is the one irreversible answer"
+                        % done.stderr.strip()[:200])
     else:
         checked += 1
 
-    import base64 as b64
-    write(os.path.join(store, "readme.json"), json.dumps({
-        "content": b64.b64encode(
-            b"# x\n\n**Merge queue:** https://store.example/a/zzz999\n").decode()}))
+    shutil.rmtree(os.path.join(base, "cache"), ignore_errors=True)
+    write(os.path.join(store, "publish.echo"), page + "/")
+    fixture(store, {"p1": request(1, shas[0], title="canonicalised echo")})
+    first = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin,
+                            "--page", page], capture_output=True, text=True,
+                           env=environment)
     forget(store, "publish.argv")
-    write(os.path.join(store, "publish.hash"), "zzz999")
-    done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
-                          capture_output=True, text=True, env=environment)
-    calls = argv_lines(store, "publish.argv")
-    if done.returncode != 0 or not calls:
-        problems.append("store: publish did not resolve the page from the "
-                        "README: exit %d %s"
-                        % (done.returncode, done.stderr.strip()[:160]))
-    elif "--update" not in calls[0] or \
-            calls[0][calls[0].index("--update") + 1] != "zzz999":
-        problems.append("store: the README-resolved page did not become the "
-                        "--update hash: %r" % (calls[0],))
+    second = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin,
+                             "--page", page], capture_output=True, text=True,
+                            env=environment)
+    if first.returncode != 0 or second.returncode != 0:
+        problems.append("store: a store that echoes a canonicalised url broke "
+                        "publish outright: %d then %d"
+                        % (first.returncode, second.returncode))
+    elif not second.stdout.startswith("unchanged:") or \
+            argv_lines(store, "publish.argv"):
+        problems.append("store: the store echoed back `<page>/` and suppression "
+                        "stopped firing, so every poll publishes. the cache must "
+                        "be keyed on the page that was ASKED FOR - any "
+                        "canonicalisation by the store, a trailing slash, a "
+                        "scheme rewrite or a redirect target, otherwise retires "
+                        "the one property that makes a 60-second hook affordable")
     else:
         checked += 1
+    forget(store, "publish.echo")
+
+    return checked
+
+
+def read_bytes(path):
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def readme(store, text):
+    write(os.path.join(store, "readme.json"), json.dumps(
+        {"content": base64.b64encode(text.encode()).decode()}))
+
+
+LINK = "https://store.example/a/zzz999"
+
+FORMS = (
+    ("bare", "**Merge queue:** %s" % LINK, "zzz999"),
+    ("autolink", "**Merge queue:** <%s>" % LINK, "zzz999"),
+    ("list item", "- **Merge queue:** %s" % LINK, "zzz999"),
+    ("markdown link", "**Merge queue:** [the queue](%s)" % LINK, "zzz999"),
+    ("self-titled markdown link",
+     "**Merge queue:** [%s](%s)" % (LINK, LINK), "zzz999"),
+    ("trailing note", "**Merge queue:** %s (public)" % LINK, "zzz999"),
+    ("trailing full stop", "**Merge queue:** %s." % LINK, "zzz999"),
+)
+
+
+def check_readme(problems, base, merge_claim):
+    origin, work, shas = plant(base)
+    store, environment = stubs(base)
+    environment["MERGE_CLAIM"] = merge_claim
+    done = subprocess.run([merge_claim, "enqueue", origin, NAMESPACE, "1",
+                           shas[0]], capture_output=True, text=True, cwd=work)
+    if done.returncode != 0:
+        problems.append("readme: could not plant an entry: %s"
+                        % (done.stdout.strip() or done.stderr.strip()))
+        return 0
+    write(os.path.join(store, "publish.hash"), "zzz999")
+    checked = 0
+
+    for name, line, want in FORMS:
+        fixture(store, {"p1": request(1, shas[0], title="form %s" % name)})
+        readme(store, "# x\n\n%s\n\nmore prose\n" % line)
+        forget(store, "publish.argv")
+        shutil.rmtree(os.path.join(base, "cache"), ignore_errors=True)
+        done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
+                              capture_output=True, text=True, env=environment)
+        calls = argv_lines(store, "publish.argv")
+        if done.returncode != 0 or not calls:
+            problems.append("readme %s: publish exited %d and made %d publisher "
+                            "call(s) on a line a person would write without "
+                            "thinking: %s. exit 3 here routes the operator into "
+                            "minting a second page, which cannot be undone"
+                            % (name, done.returncode, len(calls),
+                               done.stderr.strip()[:160]))
+            continue
+        sent = calls[0]
+        if "--update" not in sent or sent[sent.index("--update") + 1] != want:
+            problems.append("readme %s: the resolved page sent --update %r, "
+                            "expected %r - a hash with punctuation on it is not "
+                            "an artifact"
+                            % (name, sent[sent.index("--update") + 1]
+                               if "--update" in sent else None, want))
+        else:
+            checked += 1
+
+    fixture(store, {"p1": request(1, shas[0])})
+    readme(store, "# x\n\n**Merge queue:** %s\n\n**Merge queue:** %s\n"
+                  % (LINK, "https://store.example/a/aaa111"))
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=environment)
+    if done.returncode != 1 or argv_lines(store, "publish.argv"):
+        problems.append("readme two markers: publish exited %d and made %d "
+                        "publisher call(s). two marker lines must be refused "
+                        "rather than resolved by taking the first: nothing "
+                        "reconciles two pages and the store has no delete"
+                        % (done.returncode, len(argv_lines(store,
+                                                           "publish.argv"))))
+    else:
+        checked += 1
+
+    forget(store, "publish.argv")
+    forget(store, "readme.json")
+    done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=environment)
+    if done.returncode != 1 or argv_lines(store, "publish.argv"):
+        problems.append("readme unreadable: a README that could not be read at "
+                        "all exited %d and made %d publisher call(s), expected 1 "
+                        "and 0. an unreadable README is not a README naming no "
+                        "page" % (done.returncode,
+                                  len(argv_lines(store, "publish.argv"))))
+    else:
+        checked += 1
+
+    readme(store, "# x\n\n**Merge queue:** %s\n" % LINK)
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "register", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=environment)
+    if done.returncode == 0 or argv_lines(store, "publish.argv"):
+        problems.append("register over a live page: register exited %d and made "
+                        "%d publisher call(s). register is the only path that can "
+                        "create a page, so it is the only path that can create a "
+                        "SECOND one for a repository whose README already names "
+                        "its first" % (done.returncode,
+                                       len(argv_lines(store, "publish.argv"))))
+    else:
+        checked += 1
+
+    readme(store, "# x\n\nno link here\n")
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "register", "x/y", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=environment)
+    calls = argv_lines(store, "publish.argv")
+    if len(calls) != 1:
+        problems.append("register twice in one run: the same slug named twice "
+                        "made %d publisher call(s), expected 1. the store has no "
+                        "delete, so the second page is permanent" % len(calls))
+    else:
+        checked += 1
+
+    return checked
+
+
+def check_broken(problems, base, merge_claim):
+    origin, work, shas = plant(base)
+    store, environment = stubs(base)
+    environment["MERGE_CLAIM"] = merge_claim
+    fixture(store, {})
+    readme(store, "# x\n\n**Merge queue:** %s\n" % LINK)
+    checked = 0
+
+    broken = dict(environment, SKILL_ENV=os.path.join(base, "no-such-env.sh"))
+    done = subprocess.run([SCRIPT, "render", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=broken)
+    if done.returncode != 4:
+        problems.append("broken install: an absent skill-env.sh exited %d, "
+                        "expected 4. at 3 it is indistinguishable from a forge "
+                        "that serializes merges itself, and watch.sh answers 3 by "
+                        "retiring the page for the rest of the watch"
+                        % done.returncode)
+    elif "merge_claim_label is empty" in done.stderr:
+        problems.append("broken install: an absent skill-env.sh is reported with "
+                        "the empty-label message, which says this forge "
+                        "serializes merges itself: %r"
+                        % done.stderr.strip()[:200])
+    elif "no-such-env.sh" not in done.stderr:
+        problems.append("broken install: the refusal does not name the script it "
+                        "could not run: %r" % done.stderr.strip()[:200])
+    else:
+        checked += 1
+
+    dull = os.path.join(store, "not-executable.sh")
+    write(dull, STUB_ENV)
+    os.chmod(dull, 0o644)
+    done = subprocess.run([SCRIPT, "render", "x/y", "--remote", origin],
+                          capture_output=True, text=True,
+                          env=dict(environment, SKILL_ENV=dull))
+    if done.returncode != 4:
+        problems.append("broken install: a non-executable skill-env.sh exited "
+                        "%d, expected 4" % done.returncode)
+    else:
+        checked += 1
+
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin,
+                           "--page", LINK], capture_output=True, text=True,
+                          env=dict(environment, PUBLISH_ARTIFACT=os.path.join(
+                              base, "no-such-publisher.sh")))
+    if done.returncode != 4:
+        problems.append("broken install: an absent publish-artifact.sh exited "
+                        "%d, expected 4. a publisher that RUNS and exits 3 is "
+                        "'no store here'; one that cannot be run at all is this "
+                        "machine's install" % done.returncode)
+    else:
+        checked += 1
+
+    write(os.path.join(store, "publish.exit"), "3")
+    forget(store, "publish.argv")
+    done = subprocess.run([SCRIPT, "publish", "x/y", "--remote", origin,
+                           "--page", LINK], capture_output=True, text=True,
+                          env=environment)
+    if done.returncode != 3:
+        problems.append("broken install: a publisher that ran and exited 3 was "
+                        "reported as %d; 'no artifact store on this machine' is "
+                        "an ordinary answer and must stay 3" % done.returncode)
+    else:
+        checked += 1
+    forget(store, "publish.exit")
+
+    claim = os.path.join(store, "stub-merge-claim.sh")
+    write(claim, STUB_CLAIM, True)
+    quiet = dict(environment, MERGE_CLAIM=claim, GIT_TERMINAL_PROMPT="1")
+    done = subprocess.run([SCRIPT, "render", "x/y", "--remote", origin],
+                          capture_output=True, text=True, env=quiet)
+    if done.returncode != 0:
+        problems.append("terminal prompt: merge-claim.sh saw %s rather than "
+                        "GIT_TERMINAL_PROMPT=0. it shells out to git ls-remote, "
+                        "where a credential helper with no token waits on a "
+                        "prompt forever and nothing above it has a timeout"
+                        % (done.stderr.strip()[:160] or "exit %d"
+                           % done.returncode))
+    else:
+        checked += 1
+
+    slow = dict(quiet, STUB_SLEEP="30", QUEUE_TIMEOUT="1")
+    try:
+        done = subprocess.run([SCRIPT, "render", "x/y", "--remote", origin],
+                              capture_output=True, text=True, env=slow,
+                              timeout=20)
+    except subprocess.TimeoutExpired:
+        problems.append("timeout: a merge-claim.sh that never returns was not "
+                        "cut off by QUEUE_TIMEOUT. watch.sh calls publish inline "
+                        "in its poll loop with no timeout of its own, so one "
+                        "stalled child stops it reporting anything - and silence "
+                        "here cannot be told from still-running")
+    else:
+        if done.returncode != 1:
+            problems.append("timeout: a stalled merge-claim.sh exited %d, "
+                            "expected 1 - an unreadable queue, not a traceback "
+                            "and not a page" % done.returncode)
+        elif "QUEUE ERROR" not in done.stderr:
+            problems.append("timeout: the refusal does not name itself QUEUE "
+                            "ERROR: %r" % done.stderr.strip()[:160])
+        else:
+            checked += 1
 
     return checked
 
@@ -685,10 +1279,25 @@ def check_absent(problems, base, merge_claim):
     return checked
 
 
+def fenced_mask(lines):
+    mask = [False] * len(lines)
+    inside = False
+    for index, line in enumerate(lines):
+        if FENCE.match(line):
+            mask[index] = True
+            inside = not inside
+            continue
+        mask[index] = inside
+    return mask
+
+
 def marked_spans(lines):
+    mask = fenced_mask(lines)
     spans = []
     start = None
     for index, line in enumerate(lines):
+        if mask[index]:
+            continue
         if SECTION_OPEN.match(line):
             start = index
         elif SECTION_CLOSE.match(line) and start is not None:
@@ -788,6 +1397,8 @@ def main():
         try:
             for name, stage in (("ladder", check_ladder),
                                 ("store", check_store),
+                                ("readme", check_readme),
+                                ("broken", check_broken),
                                 ("absent", check_absent)):
                 room = os.path.join(base, name)
                 os.makedirs(room, exist_ok=True)

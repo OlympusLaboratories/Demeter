@@ -225,6 +225,11 @@ repository when a fenced block quoted an anchor. an unterminated slice is an
 error rather than a fallback to end of file.
 
 zero discovered profiles is an error: that is the one state in which every
+assertion above would pass vacuously. a profile shipping skills but missing
+one of the three files is reported against that profile and the loop carries
+on, rather than raising out of main() where every sibling reports a named
+failure.
+
 the one assertion that is not owed by every profile
 
   the sentence saying a pause leaves the merge queue is owed only where
@@ -237,10 +242,12 @@ the one assertion that is not owed by every profile
   discovery filter names scripts as well as skills - the seam this checker now
   reads lives in scripts/skill-env.sh.
 
-assertion above would pass vacuously. a profile shipping skills but missing
-one of the three files is reported against that profile and the loop carries
-on, rather than raising out of main() where every sibling reports a named
-failure.
+  zero LABELLED profiles is an error too, and it is a different state from zero
+  discovered ones: the profile list stays full, so the guard above does not
+  fire, every profile takes the refusal branch, and the half that asserts the
+  sentence is PRESENT is never reached. a seam that stopped answering would read
+  as a clean run with "owed by (none)" in its own ok line. the sibling
+  check-merge-queue.py already guards this; the asymmetry was the defect.
 
 out of scope, deliberately
 
@@ -570,6 +577,12 @@ def main():
         ok = check_unpause(problems, profile) and ok
         if ok:
             checked += 1
+
+    if not claiming:
+        problems.append('no discovered profile carries a non-empty '
+                        'merge_claim_label, so the merge-queue sentence is '
+                        'refused everywhere and nothing asserted that it is '
+                        'present in the copy that owes it')
 
     if problems:
         print(f'{len(problems)} problem(s):')

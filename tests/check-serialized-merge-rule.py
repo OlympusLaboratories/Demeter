@@ -22,11 +22,11 @@ CAPTURE = re.compile(r'\$\(\s*git\b|`\s*git\b')
 SUBCOMMAND = 'the merge-claim helper'
 
 CLAIMING = (
-    (re.compile(r'refs/claims'), 'the claim ref namespace'),
-    (re.compile(r'merge mutex|merge queue|merge train'), 'the merge queue'),
-    (re.compile(r'\bmutex\b'), 'the merge mutex'),
-    (re.compile(r'merge-claim\.sh'), SUBCOMMAND),
-    (re.compile(r'merge-queue/queue\.py|queue_page'), 'the queue page'),
+    (re.compile(r'refs/claims', re.I), 'the claim ref namespace'),
+    (re.compile(r'merge mutex|merge queue|merge train|merge claim', re.I), 'the merge queue'),
+    (re.compile(r'\bmutex\b', re.I), 'the merge mutex'),
+    (re.compile(r'merge-claim\.sh', re.I), SUBCOMMAND),
+    (re.compile(r'merge-queue/queue\.py|queue_page', re.I), 'the queue page'),
 )
 
 ESCAPED = re.compile(r'forge serializes merges itself')
@@ -349,6 +349,18 @@ what a profile that takes no claims owes instead
   and so must every mention of the ref namespace, the queue, a merge-claim
   subcommand and the queue page.
 
+  the sweep reads FENCED lines as well as prose, which is the opposite policy
+  to the slice boundaries above and deliberate. a mask is right for a PRESENCE
+  slice, where a fenced quotation of an anchor is a false second anchor; it is
+  wrong for an ABSENCE sweep, where a fenced recipe is the strongest form of
+  the thing that must not be there. a reader on a forge with merge trains who
+  finds a pasteable `merge-claim.sh acquire` block runs it, and the surrounding
+  prose it was quoted from is beside the point. measured: with the mask in
+  place a fence planted in a work copy holding that command and a push to
+  refs/claims survived the whole sweep. check-merge-queue.py's check_prose
+  masks nothing and caught a queue.py line in exactly such a fence, so the
+  asymmetry between the siblings was this file's defect rather than its policy.
+
   the absence is checked in autopilot AND in its two siblings, pause and
   unpause, because the defect that made this necessary was in unpause. the
   bullet voiding a resumed run's base check justified itself with "under a mutex
@@ -358,12 +370,30 @@ what a profile that takes no claims owes instead
   read autopilot could not see it.
 
   "mutex" is matched BARE and "holder" and "claim" are not, and that split is
-  measured rather than judged: across the six work copies "mutex" occurs zero
-  times, "holder" once in an unrelated sentence about usage.lock's dead holder,
-  and "claim" twelve times as the run checklist's own claim@N item. the defect
-  said "under a mutex this run released", which the merge-queue pattern misses
-  because it requires the word merge beside it - found by a mutation that
-  restored the old bullet and saw only one of the two assertions fire.
+  measured rather than judged. the measurement is a whole-word, CASE-INSENSITIVE
+  count over the six work copies - autopilot, pause and unpause in each profile
+  with no label - and it reads: "mutex" zero times, "holder" twice, in one
+  sentence about usage.lock's dead holder that both copies carry, and "claim"
+  thirty times, among them ordinary English ("an answer is a claim"), the
+  --claim flag and the run checklist's own claim@N item. the defect said "under a
+  mutex this run released", which the merge-queue pattern misses because it
+  requires the word merge beside it - found by a mutation that restored the old
+  bullet and saw only one of the two assertions fire.
+
+  every CLAIMING pattern carries re.I, and the count above is the reason the
+  split survives it: each of the three words scores the same either way, so
+  matching "mutex" bare costs nothing extra while "holder" and "claim" stay as
+  unusable as they were. ESCAPED is deliberately left case-sensitive, that one
+  being an ALLOWANCE rather than a prohibition, and re.I on an allowance widens
+  what gets through. case was the larger hole. the patterns shipped
+  case-sensitive, so a capitalised mention - "Merge queue claims must be
+  released before parking the run.", or the defect's own phrase with one capital
+  letter, "under a Mutex this run released" - walked through every assertion
+  here, and sentence-initial is the normal shape for the prose this sweep exists
+  to refuse. found by a mutation that appended that first sentence to a work
+  copy and watched the tree stay green. this is also the limit of what the count
+  can say: it measures the words these patterns were given, so a mention that
+  uses none of them is outside the sweep rather than absent from the copies.
 
   and a step-and-item reference is refused outright in a profile with no label,
   which is the NARROW form of "no reference may resolve only into wrapped text".
@@ -432,6 +462,16 @@ why a separate checker at all
   owning skills without scripts and then die on a path that is not there. zero
   discovered profiles is an error, that being the state in which every
   assertion above would pass vacuously.
+
+  zero LABELLED profiles is an error for the same reason, and it is the state a
+  broken seam actually produces: the profile list stays full, so the count above
+  is not zero, every profile takes the absence branch, and the whole presence
+  half - the base-check section, the claim section, the merge bullet, the order
+  check - is simply never reached. on this tree it fails anyway, because the home
+  copy's own prose then trips the absence sweep, but that is the sweep catching
+  it rather than this checker noticing it ran half of itself, and the indirect
+  signal names the wrong property. check-merge-queue.py already carries this
+  guard; the asymmetry was the defect.
 """
 
 
@@ -547,7 +587,8 @@ def check_base_section(problems, label, lines, start):
          'say outright that the item is not derived. the first draft derived it from '
          'a local commit count, which reads zero on every freshly cut branch, so the '
          'watcher first poll recorded a permanent waiver and the gate was inert')
-    want(problems, label, 'base-check', section, r'under the claim',
+    want(problems, label, 'base-check', section,
+         r'reads again underneath it|reads again under the claim',
          'say that a merging run reads again under the claim, since this early read '
          'runs before the claim is held and can be overtaken')
     for row, what in ((r'^\|\s*Same file, 33 lines apart\s*\|', 'same-file-distant-lines'),
@@ -854,7 +895,6 @@ def check_merge_bullet(problems, label, lines):
 
 
 def check_no_claim(problems, label, lines):
-    masked = fenced_mask(lines)
     heads = [i for i, line in enumerate(lines) if CLAIM_START.match(line)]
     if heads:
         problems.append(
@@ -863,8 +903,6 @@ def check_no_claim(problems, label, lines):
             f'line(s) {", ".join(str(i + 1) for i in heads)} - two mechanisms for '
             f'one property')
     for index, line in enumerate(lines):
-        if masked[index]:
-            continue
         for pattern, what in CLAIMING:
             if not pattern.search(line):
                 continue
@@ -978,6 +1016,12 @@ def main():
         checked += check_claim_section(problems, label, lines, claim_at)
         checked += check_merge_bullet(problems, label, lines)
         check_order(problems, label, lines, base_at, claim_at)
+
+    if not claiming:
+        problems.append('no discovered profile carries a non-empty '
+                        'merge_claim_label, so every assertion about the '
+                        'base-check and claim sections is the empty case and '
+                        'only the absence half ran')
 
     if problems:
         print(f'{len(problems)} problem(s):')
