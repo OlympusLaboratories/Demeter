@@ -27,3 +27,24 @@ export async function readSelectedModel(file: string = claudeSettingsPath()): Pr
     return undefined;
   }
 }
+
+export function parseAdvisorModel(text: string): string | undefined {
+  try {
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== 'object' || body === null) {
+      return undefined;
+    }
+    const model = (body as Record<string, unknown>)['advisorModel'];
+    return typeof model === 'string' && model.length > 0 ? model : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readAdvisorModel(file: string = claudeSettingsPath()): Promise<string | undefined> {
+  try {
+    return parseAdvisorModel(await fs.readFile(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}

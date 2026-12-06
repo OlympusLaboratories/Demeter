@@ -3,6 +3,7 @@ import {
   BAR_STYLES,
   Meter,
   RenderOptions,
+  advisorBarShown,
   escalate,
   formatAge,
   formatPercent,
@@ -192,6 +193,35 @@ describe('matchesModel', () => {
     expect(matchesModel(fable, 'sonnet')).toBe(false);
     expect(matchesModel(fable, undefined)).toBe(false);
     expect(matchesModel({ ...meter, label: 'Fable' }, 'fable')).toBe(false);
+  });
+});
+
+describe('advisorBarShown', () => {
+  const fable = (percent: number): Meter => ({ ...meter, id: 'scoped:Fable', group: 'scoped', label: 'Fable', percent });
+
+  it('shows the advisor model bar from 50% up', () => {
+    expect(advisorBarShown(fable(49), 'fable')).toBe(false);
+    expect(advisorBarShown(fable(50), 'fable')).toBe(true);
+    expect(advisorBarShown(fable(51), 'fable')).toBe(true);
+  });
+
+  it('decides on the rounded percent the bar displays', () => {
+    expect(advisorBarShown(fable(49.4), 'fable')).toBe(false);
+    expect(advisorBarShown(fable(49.5), 'fable')).toBe(true);
+  });
+
+  it('matches an alias and a full model id, in any case', () => {
+    expect(advisorBarShown(fable(60), 'claude-fable-5-2')).toBe(true);
+    expect(advisorBarShown(fable(60), 'FABLE')).toBe(true);
+    expect(advisorBarShown({ ...fable(60), label: 'fable' }, 'Claude-Fable-5-2')).toBe(true);
+  });
+
+  it('shows nothing without a meter, an advisor model or a per-model window', () => {
+    expect(advisorBarShown(undefined, 'fable')).toBe(false);
+    expect(advisorBarShown(fable(90), undefined)).toBe(false);
+    expect(advisorBarShown(fable(90), '')).toBe(false);
+    expect(advisorBarShown(fable(90), 'sonnet')).toBe(false);
+    expect(advisorBarShown({ ...meter, label: 'Fable', percent: 90 }, 'fable')).toBe(false);
   });
 });
 
