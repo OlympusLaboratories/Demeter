@@ -248,7 +248,9 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and 
 
 No feature branch, no worktree, and **no merge request**. This is an unusual shape for a ticket — a ticket exists because somebody wrote the work down, which usually means somebody expects to review it — so say in one line that there will be nothing to review before carrying on. Then confirm you are actually on the default branch:
 
-## fix-linear: 2f. Offer to install dependencies
+## fix-linear: 2f. Install dependencies
+
+**The install is never a question.** An autopilot run once stopped for an hour on "Run `pnpm install` in it?". The install is confined to the worktree, deleting the worktree undoes it, and lint, tests and type-check all need it, so no answer except yes was ever useful. The same holds in `fix-freeform` Step 2d and `fix-feedback` Step 2c item 6, and with autopilot on or off. A dead credential still goes to the re-auth gate, because only the user can renew it. `tests/check-dependency-install-rule.py` pins the three passages.
 
 **The symlink is required, not merely convenient, when the session is worktree-isolated.** A one-shot invocation of the binary by its absolute path in the main checkout — `mise exec -- /Users/…/gridmatic-dev/packages/<pkg>/ts/node_modules/.bin/openapi-typescript …` — is refused by the isolation guard ("too complex to verify that it stays inside the worktree"), and so is any command combining `cd`, a pipe, and an outside path. Create the symlink inside the worktree, invoke the binary through the *relative* `./node_modules/.bin/…` path, then delete it. The inner symlinks in a pnpm tree are relative to their real location, so they still resolve to the main checkout's store — this works.
 
