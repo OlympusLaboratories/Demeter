@@ -241,8 +241,7 @@ export class UsageController {
     }
     this.inFlight = true;
     try {
-      this.selectedModel = await readSelectedModel();
-      this.advisorModel = await readAdvisorModel();
+      [this.selectedModel, this.advisorModel] = await Promise.all([readSelectedModel(), readAdvisorModel()]);
       const cached = await this.cache.read();
       if (cached && this.canReuse(cached, reason)) {
         this.adopt(cached);
