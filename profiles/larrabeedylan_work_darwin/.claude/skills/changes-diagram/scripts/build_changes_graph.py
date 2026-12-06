@@ -687,7 +687,7 @@ def python_edges(path, text, index):
 def build_index(repo, paths):
     go_dirs: dict[str, set[str]] = {}
     tf_dirs: dict[str, set[str]] = {}
-    for path in paths:
+    for path in sorted(paths):
         directory = posixpath.dirname(path) or "."
         if path.endswith(".go"):
             go_dirs.setdefault(directory, set()).add(path)
@@ -769,7 +769,7 @@ def file_graph(repo, base, files):
         for side, text in zip(("old", "new"), texts):
             if not text:
                 continue
-            for target in extract(path, text, index):
+            for target in sorted(extract(path, text, index)):
                 if target == path or target not in nodes:
                     continue
                 e = edges.setdefault(

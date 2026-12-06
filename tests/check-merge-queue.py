@@ -1388,6 +1388,7 @@ def main():
         candidate = os.path.join(REPO, "profiles", profile, ".claude", CLAIM)
         if os.access(candidate, os.X_OK):
             merge_claim = candidate
+            os.environ["PAGE_KIT"] = os.path.dirname(candidate)
             break
     if not merge_claim:
         problems.append("no discovered profile ships an executable %s, so the "

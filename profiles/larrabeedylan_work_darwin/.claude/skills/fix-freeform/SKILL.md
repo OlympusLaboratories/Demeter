@@ -359,7 +359,7 @@ So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and p
 
 - The worktree's absolute path, and the problem statement with Step 1b's findings.
 - Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
-- It explores, then returns the plan and any open questions as text. It never publishes, asks the user, ticks the checklist or pings.
+- It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with any open questions in its `questions` field. It never publishes, asks the user, ticks the checklist or pings.
 - It makes no git write: no commit, push, stage, stash or checkout.
 - It writes no code comments, by the rule in Step 4, and it invokes the `ponytail` skill.
 - It reads Steps 3 and 4 of `~/.claude/skills/fix-freeform/SKILL.md` and follows their exploration and implementation rules. The spawn, publish, gate and task-list instructions in them are this session's, never its own.
@@ -379,9 +379,15 @@ Carry Step 1b's findings with you — the restatement, anything the code already
 2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order.
 3. **Confirm the branch mode still holds.** If exploration shows the change reaches a `*.tf` file, or any other Step 2b condition, say so in the plan and escalate before implementing (Step 2e).
 4. **Ask clarifying questions** — if the problem statement is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan.
-5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
+5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish: the output of `~/.claude/scripts/render-plan.py <plan>.json --text`, unchanged. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
 
-**Publish the plan first, so the gate can hand over a link to the whole thing.** Render the plan as a self-contained HTML page, then publish it and record its URL on the run checklist in one command:
+**Publish the plan first, so the gate can hand over a link to the whole thing.** Save the implementer's JSON as `<plan>.json` in the scratch directory, and render the page with the script, never by hand:
+
+```bash
+~/.claude/scripts/render-plan.py <plan>.json <plan>.html
+```
+
+The same JSON renders the same page on every run and every machine, with the sections in one fixed order. A plan the schema refuses exits `2` and names each field at fault: send those lines to the implementer, and render its corrected JSON. Never shorten or reword a refused value yourself. Then publish the page and record its URL on the run checklist in one command:
 
 ```bash
 URL=$(~/.claude/scripts/publish-artifact.sh <plan>.html \
@@ -411,7 +417,7 @@ It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is
 
 **The question itself carries no plan.** One line naming the change, then `Approve` and `Change something`, and nothing else. State the branch mode in the plan: which branch the work will land on, and whether an escalation fired.
 
-**A revision replaces the plan page and never publishes a second one.** The user holds the first link, and the checklist carries it. Read `run.plan_page` out of the items file rather than from context, since a compaction may have dropped it, and republish the revised HTML over it:
+**A revision replaces the plan page and never publishes a second one.** The user holds the first link, and the checklist carries it. Read `run.plan_page` out of the items file rather than from context, since a compaction may have dropped it, render the implementer's revised JSON with `render-plan.py` again, and republish that page over it:
 
 ```bash
 ~/.claude/scripts/publish-artifact.sh <plan>.html \

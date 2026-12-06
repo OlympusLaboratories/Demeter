@@ -653,6 +653,15 @@ def check_profile(suite, profile, work):
              "env(safe-area-inset-bottom" in body)
     suite.ok("%s the page carries a machine-readable stamp to age" % tag,
              'id="stamp" data-at="' in body)
+    pinned = os.path.join(work, "pinned.html")
+    suite.exits("%s render --at" % tag, 0, run(script, "render", seed, pinned,
+                                               "--at", "1765000000"))
+    pinned_body = open(pinned, encoding="utf-8").read()
+    suite.ok("%s --at fixes the instant the page ages from" % tag,
+             'id="stamp" data-at="1765000000"' in pinned_body)
+    suite.ok("%s --at with no --stamp stamps that instant in UTC" % tag,
+             '<time datetime="2025-12-06T05:46:40Z" data-local>2025-12-06 05:46 UTC</time>'
+             in pinned_body, pinned_body[pinned_body.find('id="stamp"'):][:200])
     suite.ok("%s refreshing swaps rather than reloads" % tag,
              "fetch(location.href" in body and "DOMParser" in body)
     suite.ok("%s a failed refresh falls back to a reload" % tag,

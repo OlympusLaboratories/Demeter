@@ -22,8 +22,8 @@ Exit `3` means either that this machine's `merge_claim_label` is empty, so its f
 serializes merges itself, or that the repository has no page yet. Both are ordinary
 answers. Exit `1` is a queue or forge that could not be read.
 
-Exit **`4`** is a broken install: `skill-env.sh` or `publish-artifact.sh` missing,
-unreadable or unrunnable. It has a code of its own because `watch.sh` treats `3` as
+Exit **`4`** is a broken install: `skill-env.sh`, `publish-artifact.sh` or `pagekit.py`
+missing, unreadable or unrunnable. It has a code of its own because `watch.sh` treats `3` as
 "this machine has no artifact store", says so once and drops `--queue` for the rest of
 the watch. A non-executable script answered at `3` therefore retired the page
 permanently, and reported a forge with merge trains of its own as the reason. Every
@@ -121,6 +121,21 @@ cache miss costs one redundant publish, never a wrong page.
 anything last looked at it. A queue a watcher polls every minute can read "3h ago", and
 that is correct. The footer says so, because a stamp a reader takes for a liveness signal
 is worse than no stamp.
+
+The page therefore carries no relative time of its own. Every stamp is written in UTC
+with its epoch in a `data-at` or `data-age` attribute, and the page's script computes
+"3h ago" in the reader's browser. An age written at render time made two renders of one
+unchanged queue differ, so the digest above never matched; `render --at` pins the
+instant for a test.
+
+## The look comes from the shared page kit
+
+`queue.py` draws no style of its own. Its colours, type, bar and refresh control come
+from `pagekit.py`, the one design system every published page uses. The kit ships in
+each profile's `.claude/scripts/`, which the installer links into `~/.claude/scripts/`,
+and `queue.py` imports it from there. Set `PAGE_KIT` to a directory holding
+`pagekit.py` to use another copy, as the tests do. With no kit, every command that
+renders exits `4` and names the missing file.
 
 ## Statuses come from the forge, and `merged` comes from its merge history
 
