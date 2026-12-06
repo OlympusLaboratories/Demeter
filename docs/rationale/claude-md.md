@@ -70,5 +70,5 @@ The quota rule was stated in three bullets and is now one. Four bullets pointed 
 
 The reason is that the fan-out is observable here. `tools/agent-watch/` renders every
 subagent as a live node under the session that spawned it, with the path from a working
-agent back to its session drawn in green, so a swarm is something to watch rather than
+agent back to its session drawn in amber, so a swarm is something to watch rather than
 something opaque. Exploring sequentially to avoid spawning buys nothing in exchange.
