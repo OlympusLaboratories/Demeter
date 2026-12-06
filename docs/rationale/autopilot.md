@@ -74,6 +74,26 @@ That is not a hypothetical. A run reported a merge request as `MERGEABLE/CLEAN`,
 
 The reason it is written down is that it was once load-bearing and silently unsatisfiable: the watcher used to treat every check going green as a terminal state, so on an open merge request it exited the moment CI passed. A review round is *expected* to push again, which means `green → push → green` is the designed happy path and the watch was guaranteed to be gone before the second push — while branch 1 above ended "then return to the watcher" and nothing anywhere re-armed one. A run spent an hour that way: approved, conflicted, and watched by nothing.
 
+## Step 6: the oversize skip
+
+The forge's reviewer reads a change under a diff budget. When a change passes it, the reviewer skips files or cuts them short, says it cannot assess the change, and reports no finding. Moving a large file or refactoring the prose of a skill across three profiles does this every time.
+
+**What the skill did with it.** Step 9's third case told the run to work the ladder anyway: re-run the check, re-run the workflow, re-request the review, then dismiss. Every rung bought the same skip again. Across ten pull requests on this repository there were 28 skip reviews: 10 first runs, 9 after a push, and 9 repeats on a commit the reviewer had already skipped. The ladder caused those 9 repeats. Pull requests 143, 145, 146 and 151 each collected four or five.
+
+**What the reviewer does, read from its own source.** It sets the `ai-review: skipped` label and fails the `ai-review` check (FAILURE on every head of pull requests 146 and 151). It also posts a blocking review and then dismisses that review itself. The note may only blame a cause the driver reports, so all 28 skip reviews name the files it could not see, and all 28 cite a budget, a size or a change too large. The marker key it writes differs on almost every skip, which is why detection reads the body and never one string.
+
+**Why the push runs are not suppressed here.** The reviewer offers no opt-out:
+
+- Its trigger table reviews a non-draft change request labelled `skipped` on every event.
+- An `in-progress` label is a lock that the next run takes over.
+- Removing a status label forces a review.
+
+Converting to draft does stop the job. The workflow's `if:` and the driver both skip a draft. But a draft cannot merge, and marking it ready fires `ready_for_review`, so the reviewer runs again before every merge. On the measured history that adds 10 runs to save 9. A label gate in the workflow's `if:` would work, but only in a repository that carries it, and the label would be one more per-repository value. The skill therefore stops every re-trigger it owns, and the fix for push runs belongs in the reviewer.
+
+**Why the replacement is one swarm and not two.** The user asked for a medium review swarm in place of the skipped review. A run whose Step 5b swarm already read the diff has that review, so it launches nothing. `--scale 2` is the medium row of `review-code`'s table. In `workflow.js` it runs the same six lenses and three votes as scale 1, and an oversize diff would otherwise size itself to scale 3. An explicit `--review false` still declines the swarm, per Rule 7.
+
+**What stays.** `require_human_approval` is not waived (Rule 3). The run checklist still counts the failed review job, so `pipeline` reads one failed check until the merge settles it.
+
 ## Step 8: the reversal on --merge false
 
 **This reverses what this step used to say**, so the old reasoning is recorded rather than deleted: the gate was held to be the review rather than the merge, so the apply went ahead once the review passed and only the merge waited for a human. That was right about ordering and was answering a question nobody asked. The flag is not a claim about where the apply sits in the sequence — it is the user withholding consent to land the change at all, and on an infrastructure change the apply is where landing happens.

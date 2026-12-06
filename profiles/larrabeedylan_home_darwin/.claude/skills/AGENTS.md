@@ -87,7 +87,9 @@ rather than reimplementing them: the fix skill, then `commit-msg`,
   modifier on a fix skill, not a peer: every decision a parameter expresses was already
   made there, `--branch` included. `--review` therefore takes whatever the fix skill resolved, whose
   default comes from `skill-env.sh`, and being unattended is not a reason to spend a fleet the user
-  declined. A `--branch default` run pushes the default branch and ends — Steps 5–10 have
+  declined. The one exception is a forge reviewer that declined the change as too large to
+  read: `autopilot` Step 6 replaces it with one `review-code --scale 2` swarm on the user's
+  standing instruction, unless `--review false` was set explicitly. A `--branch default` run pushes the default branch and ends — Steps 5–10 have
   no change request to drive — which is safe to honour because `fix-freeform`'s own Step 2b
   has already forced a feature branch for Terraform, a protected default branch, or a dirty
   tree.
@@ -169,6 +171,7 @@ The reasoning and the incidents behind the rules here are in [agents-skills-1.md
 - **A blocking review verdict is a problem to clear, not a reason to stop**: before changing how `autopilot` clears a blocking review verdict, read [A blocking verdict is cleared, not escalated, and a button press is not a hand-off](../../../../docs/rationale/agents-skills-1.md#a-blocking-verdict-is-cleared-not-escalated-and-a-button-press-is-not-a-hand-off).
 - **`review_decision` lives in the status call, never the thread list**: before changing where a run reads the review decision, read [The blocking verdict is not in the thread list, and the thread list looks fine without it](../../../../docs/rationale/agents-skills-1.md#the-blocking-verdict-is-not-in-the-thread-list-and-the-thread-list-looks-fine-without-it).
 - **A review's `commit_sha` is not the commit the verdict was given on**: before changing how a run decides a verdict applies to the head, read [A review's commit is not the commit it was given on, and the check conclusion is what answers that](../../../../docs/rationale/agents-skills-1.md#a-reviews-commit-is-not-the-commit-it-was-given-on-and-the-check-conclusion-is-what-answers-that).
+- **A reviewer that could not see the change is replaced, never re-run**: before changing how `autopilot` handles a review its reviewer declined for size, read [Step 6: the oversize skip](../../../../docs/rationale/autopilot.md#step-6-the-oversize-skip).
 - **Two reviews, and the swarm is the one with a filter**: before changing `review-code`'s skeptic stage, read [Two reviews, and the swarm is the one with a filter](../../../../docs/rationale/agents-skills-1.md#two-reviews-and-the-swarm-is-the-one-with-a-filter).
 - **One defect, several lenses, one panel — the collapse runs before the verify for a reason**: before changing `review-code`'s collapse step, read [One defect, several lenses, one panel — the collapse runs before the verify for a reason](../../../../docs/rationale/agents-skills-1.md#one-defect-several-lenses-one-panel--the-collapse-runs-before-the-verify-for-a-reason).
 - **Agent count is the swarm's cost, and a fix list is re-checked**: before changing a swarm's verify stage, a fix pass, or the implementer's tiering, read [Agent count is the swarm's cost, and a fix list is re-checked](../../../../docs/rationale/swarm-skills.md#agent-count-is-the-swarms-cost-and-a-fix-list-is-re-checked).
