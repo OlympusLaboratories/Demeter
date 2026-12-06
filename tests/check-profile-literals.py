@@ -77,7 +77,7 @@ what it deliberately does not do:
   not scoped at all.
 
   a declared exemption is the cost of that simplicity, and it is the pattern
-  this repo already uses for TRANSFORM_EXEMPT, PRESENCE_EXEMPT, INLINE_ONLY and
+  this repo already uses for TRANSFORM_EXEMPT, PRESENCE_EXEMPT and
   run-all.sh's HELPERS: a new one is a one-line edit that has to state a
   reason, which is a reviewable event rather than a silent drift.
 

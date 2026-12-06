@@ -7,6 +7,8 @@ description: Suspend a complex run — swarms, watchers, subagents and all — s
 
 Park a complex run at a safe point and write down enough that a **different session, hours later, with no transcript**, can pick it up. The companion skill is `/unpause`.
 
+The history behind its rules is in Demeter's `docs/rationale/other-skills.md`; read it before changing a rule here.
+
 **The state file has to stand alone.** That is the whole design constraint. By the time anyone resumes, the context may have been compacted or the session closed, so anything that exists only in the conversation is lost. If a fact matters to finishing the work, it goes in the file as text — not as a path to somewhere else, and not as a hint to be reconstructed.
 
 **Pause must be affordable at the moment it is needed.** The usual reason to pause is a nearly-empty quota window, so a pause that composes twelve sections of fresh prose will not finish, and a truncated state file is worse than no pause at all — it reads as resumable and is not. The run therefore **maintains its state continuously** (see *Keeping the journal*), and this skill's job is mostly to flush, stop things cleanly, and write one file.
@@ -70,7 +72,7 @@ One file, written atomically (write a temp file, then rename), to:
 
 `<repo>` and `<branch>` are the run's own — `run.repo` and `run.branch` on the checklist — even when the run spans several repositories. The other repositories are recorded inside the file, one record per stage, so there is still exactly one file to find.
 
-Outside every repository, deliberately. In-repo state is the wrong place — `git/ignore` covers only `**/.claude/settings.local.json`, so a file under a repo's `.claude/` shows up in `git status` and can be committed by accident.
+Outside every repository, deliberately. A file under a repo's `.claude/` shows up in `git status` and can be committed by accident.
 
 Create `~/.claude/pause-state/` if it does not exist.
 
@@ -107,7 +109,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 
 Only for a **`session`-group** window. That one refills in hours, so a return armed against it brings the run back the same day.
 
-**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there — the defect `autopilot` Step 0c carried for six filings.
+**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there.
 
 Launch a detached background poll — not a `Monitor`, whose deadline is capped at 30 minutes and would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. A detached background command keeps running across turns and re-invokes the session once, when it exits.
 
@@ -137,12 +139,4 @@ A run that journals as it goes can pause with one atomic write. A run that does 
 ## Important Rules
 
 1. **A truncated state file is worse than none.** Write identity, `next_action` and the ledger first; enrich only if budget remains. Write by temp-file-and-rename so a partial write never replaces a good file.
-2. **Stop watchers and swarms; do not merely list them.** An armed monitor un-pauses the pause.
-3. **Never park in a "never park" state**, and never park during implementation — stop and ping instead.
-4. **Inline anything that lives in the scratchpad.** It is session-scoped and gets reaped — the decision ledger and the run checklist's items both.
-5. **Record the checklist's update hash, not just its url.** The url says where the page is; the hash is the only way to write to it again.
-6. **Never record `cleanPrefix`** as authoritative, and never record Workflow agent prompts.
-7. **Disarm auto-merge before pausing.** It fires on green whether or not you are there.
-8. **Never discard or stash the user's uncommitted work** to make the tree tidy for a pause. Record it instead.
-9. **The ping leads with the hazard**, if there is one.
-10. **Release the merge queue before parking.** A parked run holding a place blocks every change request behind it, and its own change request stays open, which is the one state a prune cannot clear on a signal. Releasing twice is safe.
+2. **Never discard or stash the user's uncommitted work** to make the tree tidy for a pause. Record it instead.

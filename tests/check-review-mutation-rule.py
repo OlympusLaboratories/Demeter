@@ -107,16 +107,10 @@ what it checks, and what each one is written against:
   "NOTHING under undefined" - which reads as a prohibition to a pattern looking
   only for a non-space character, and as nothing at all to an agent
 
-  the carrier differs per skill and the driver branches on the extension.
-  review-code and changes-description ship an extracted workflow.js;
-  review-kludge's and docs-humanize's scripts are inline in SKILL.md and are the
-  two entries in check-workflow-scripts.py's INLINE_ONLY, so each is extracted by
-  its OWN backtick count on check-kludge-synthesis.py's precedent, which fails
-  loudly on a missing or unclosed fence rather than parsing an empty string. both
-  fence with FOUR backticks today, so nothing yet depends on the count being read
-  per carrier - it is read that way so that neither file's fence is pinned by this
-  driver, a skill legitimately changing its own count being an editing decision
-  rather than a regression
+  every carrier is an extracted workflow.js, read whole. review-kludge's and
+  docs-humanize's scripts were inline in SKILL.md, extracted here by their own
+  backtick count, until the instruction audit moved them beside the other two;
+  the markdown branch went with them, because no carrier is left for it
 
   review-kludge GAINED a repoRoot arg so its clause could name a tree. it passed
   scopeDescription and per-area path strings and nothing else, both free text the
@@ -221,7 +215,7 @@ SKILLS = (
     },
     {
         'skill': 'review-kludge',
-        'artefact': os.path.join('.claude', 'skills', 'review-kludge', 'SKILL.md'),
+        'artefact': os.path.join('.claude', 'skills', 'review-kludge', 'workflow.js'),
         'stages': (
             ('analyze:', 'area analyst'),
             ('synthesize-patterns', 'pattern synthesizer'),
@@ -239,7 +233,7 @@ SKILLS = (
     },
     {
         'skill': 'docs-humanize',
-        'artefact': os.path.join('.claude', 'skills', 'docs-humanize', 'SKILL.md'),
+        'artefact': os.path.join('.claude', 'skills', 'docs-humanize', 'workflow.js'),
         'stages': (
             ('inventory:ledger', 'fact-ledger archivist'),
             ('inventory:diagnose', 'document diagnostician'),
@@ -267,17 +261,7 @@ const plan = JSON.parse(process.argv[2])
 
 const out = (payload) => { console.log(JSON.stringify(payload)); process.exit(0) }
 
-const src = fs.readFileSync(plan.artefact, 'utf8')
-let js = src
-if (plan.artefact.endsWith('.md')) {
-  const open = src.match(/^(`{3,})js$/m)
-  if (!open) out({ error: 'no js fence in the markdown carrier' })
-  const ticks = open[1]
-  const from = src.indexOf('\n', open.index) + 1
-  const to = src.indexOf('\n' + ticks + '\n', from)
-  if (to < 0) out({ error: 'unclosed js fence in the markdown carrier' })
-  js = src.slice(from, to)
-}
+const js = fs.readFileSync(plan.artefact, 'utf8')
 
 const desc = () => ({
   description: 'a description of the change',

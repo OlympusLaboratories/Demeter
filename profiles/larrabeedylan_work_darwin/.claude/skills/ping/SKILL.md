@@ -55,9 +55,9 @@ The body is **one to three sentences, and never more than 75 words**. That is a 
 
 Take the context from the session, never from imagination. If the work cannot be described in 75 words, that is a signal the line is too vague, not that the budget is too small. Only the first ~140 characters reach a lock screen, so put the answer first and the detail second.
 
-**A change request gets its full URL, never just its number, and Step 3 fetches it for you.** `notify.py --ping` resolves this session's change request from its own transcript and appends it **only when the body actually names one** — so a line about a change request carries its link whether or not you remembered it, and a line about anything else is left alone. Three things narrow which URL wins, because a transcript routinely names several: the change request opened from this session's **current branch** is preferred, a URL carrying the session's own `owner/repo` is the fallback, and one the transcript shows as **closed or merged** is never offered as if it were open. A body already carrying a change-request URL is left untouched; a body carrying some *other* link — a published page, a doc — still gets the change request's, which it did not before. Write it into the body yourself when you know it; the append is the backstop, not the plan. `PR #10` is unopenable from a lock screen; the URL is the only thing on that screen the user can act on. The same goes for a ticket, a pipeline or a published artifact — if the message names a thing that lives behind a link, the link goes in the body. Markdown link syntax is pointless here, so write the bare URL. A file path is the exception: it opens nothing on a phone, so name it without one.
+**A change request gets its full URL, never just its number.** Write it into the body yourself when you know it. As a backstop, `notify.py --ping` appends this session's change request when the body names one and carries no change-request URL, preferring the current branch's and never offering a closed or merged one. `PR #10` is unopenable from a lock screen. The same goes for a ticket, a pipeline or a published artifact: if the message names a thing behind a link, the bare URL goes in the body. A file path is the exception: it opens nothing on a phone, so name it without one.
 
-**A change request's link goes out when the request is created, not when a turn happens to mention it.** The append above decides *whether* a body carries the URL; the caller decides *when* that body is sent, and leaving it to the next convenient turn was wrong. A long unattended run's turn-end notifications carry a model's summary of the turn, and the link is appended only to a summary that named a change request — so a run that opened one and went straight on to watching CI told the user nothing about it, and the first link they received was in the closing ping, after the merge had already landed. Any skill that creates a change request therefore sends a `progress` ping in the same tool-call batch as the call that created it, with the URL in the body. `autopilot` does that at its Step 4b. The link is the one part of an unattended run the user can act on while acting still changes anything.
+**A change request's link goes out when the request is created, not when a turn happens to mention it.** A skill that creates a change request sends a `progress` ping in the same tool-call batch, with the URL in the body; `autopilot` does that at its Step 4b.
 
 **Never paste your chat response into the body.** A turn's closing message is written for someone reading a terminal with the diff in front of them — it has headings, tables, file links and backticks, none of which survive a notification, and it is routinely twenty times the budget. Write the line from scratch, for someone holding a phone who cannot see any of that.
 
@@ -107,7 +107,7 @@ Migrated the 14 cron jobs to the new scheduler; tests green. Nothing needed — 
 BODY
 ```
 
-Take `--level` from Step 1, and the title and body from Step 2. **The body goes on stdin, never in the argument list**, and the heredoc is quoted (`<<'BODY'`) so the shell expands nothing inside it — the body is prose, and an apostrophe, a backtick or a newline in an argument is how an envelope gets mangled. Keep the title short and free of quotes; it is a label, and the prose belongs in the body.
+Take `--level` from Step 1, and the title and body from Step 2. **The body goes on stdin, never in the argument list**, and the heredoc is quoted (`<<'BODY'`) so the shell expands nothing inside it. Keep the title short and free of quotes.
 
 **A worktree-isolated session refuses that command whenever the body mentions `git`, and then the file form is the one that works.** Write the body with the Write tool and redirect it in:
 
@@ -115,13 +115,13 @@ Take `--level` from Step 1, and the title and body from Step 2. **The body goes 
 "$HOME/.claude/hooks/notify.py" --ping --level progress --title 'demeter pushed' --body - < <scratchpad>/ping-body.txt
 ```
 
-`notify.py` reads the body from stdin whether a heredoc or a redirect put it there, so the two forms are equally correct and neither lets the shell near the prose. This is not a corner case: the pings that matter most come from a fix run, which is inside its worktree for everything after it cuts the branch, and a body saying what the run just did names `git` often. The *Never put the body in the argument list* rule below has the mechanism.
+Both forms are equally correct; a fix run inside its worktree names `git` often, so expect to need the file form there.
 
-Three things it does for you, worth understanding rather than rebuilding:
+What it does for you, so do not rebuild it:
 
-- **Every field resolves through the hook**, so a deliberate ping and an automatic one never disagree about what to call the same session: the repository name, this session's chat title, the branch, and this session's change request URL when the body names a change request without linking it. Outside a checkout the repository name falls back to the machine's configured `host_label`, which is what a box whose sessions all start in one fixed directory exists to set. A session with no title yet costs a few seconds on the first call while one is generated, and nothing on every call after — that is the model working, not a hang.
-- **It lands in this session's existing notification thread**, and sends unthreaded when there is no thread yet. That is the normal case on a machine where nothing has notified, not an error. The session state file is read-modify-write, so `last_sent` and `last_kind` — which the hook owns — survive untouched.
-- **It arms the session on the success path only**, and the arming does not wait on a thread id. A transport that cannot thread returns none, and gating the arming on one would leave the session mute on exactly the machines where threading is unavailable. A failed send leaves `armed_at` unwritten, so the user is never opted in to notifications they were just told did not arrive.
+- **Every field resolves through the hook**: the repository name (or the machine's `host_label` outside a checkout), this session's chat title, the branch, and the change request URL. A session with no title yet costs a few seconds on the first call while one is generated.
+- **It lands in this session's existing notification thread**, or sends unthreaded when there is none yet. It leaves `last_sent` and `last_kind`, which the hook owns, untouched.
+- **It arms the session on the success path only**, whether or not the transport returned a thread id. A failed send leaves `armed_at` unwritten.
 
 It exits non-zero and prints the sender's own stderr when the send fails. It takes the session id from the environment; `--session <id>` overrides that, and should not be needed.
 
@@ -129,34 +129,30 @@ It exits non-zero and prints the sender's own stderr when the send fails. It tak
 
 Sending the message is half of what this skill does. The other half is **arming the session**: `armed_at` in the session state is what switches the automatic `notify.py` notifications on for this session and nothing else.
 
-Automatic notifications are off by default in every session. That is deliberate — a hook that fires on every turn over a minute is indistinguishable from no notifications at all once a dozen sessions are live, because the user stops reading them. So the user opts a session in by asking for a ping, which is the same gesture as saying "I am walking away from this one".
+Automatic notifications are off by default in every session, because a hook that fires on every long turn across a dozen sessions stops being read. Asking for a ping is the gesture that says "I am walking away from this one".
 
 What that means in practice:
 
-- **Before any ping**, the session is silent. `notify.py` logs `skip: session not armed` and sends nothing, however long the turn ran or however stuck it got.
+- **Before any ping**, only a question, a permission prompt or a turn end that leaves a published plan unasked notifies, because `notify_when_blocked` is on by default. Every other event logs `skip: session not armed` and sends nothing.
 - **After a ping**, that session notifies on the events its config enables — finishing a turn, needing permission, needing a decision, failing. No turn-length floor applies, because the user already said they are not at the keyboard.
 - **Arming persists until the user switches it off.** It is a latch, not a timer. Only `/ping off` clears it (Step 0). Nothing else does — not the next prompt, not `back`, not time passing, not the session going idle.
 - **Arming is per-session, never global.** Three sessions running and a ping from one of them opts in only that one. The global override is `away`, which is a different gesture with different semantics — it notifies for everything everywhere.
 
-**Never infer that the user has come back.** Answering in chat and then walking away again is the normal case, not the exception, so a prompt arriving is not evidence they are at the keyboard for the rest of the run. Guessing wrong here is expensive and silent: the session goes quiet exactly when the user is relying on it, and nothing reports that it did. The latch is the user's to clear, never this skill's and never the hook's.
+**Never infer that the user has come back.** A prompt arriving is not evidence they are at the keyboard for the rest of the run, and a wrong guess silences the session exactly when they rely on it. The latch is the user's to clear, never this skill's and never the hook's.
 
 A ping is therefore never only a message. Sending one commits this session to notifying the user until they say stop, which is another reason the body has to say what the session is doing: it is the first of a series, not a one-off.
 
 ## Answering From the Phone
 
-A ping tells the user something. **Remote Control** is what lets them do something about it: it forwards the live session to claude.ai and the Claude app, where a blocking permission prompt or an `AskUserQuestion` can be answered from a phone instead of from the terminal. Every session here connects at startup — `remoteControlAtStartup` is `true` in the profile's `settings.json` — so by the time a ping goes out, the session is normally already reachable.
+Remote Control, not this skill, lets the user answer a prompt from their phone. Every session normally connects at startup (`remoteControlAtStartup`), but this skill can neither start the connection nor read its state.
 
-**This skill does not arm that, and cannot.** Remote Control is established by the `/remote-control` slash command or at startup, and a slash command is typed by the user: an agent has no way to run one in its own session. Nor can it read the connection state back. Three rules follow:
-
-- **Never claim the session is answerable from the phone.** The startup setting is the reason it usually is, not evidence that it is this time — a box with no claude.ai login, a gateway `ANTHROPIC_BASE_URL`, or an org policy toggle starts without it and says nothing.
-- **Never put "run `/remote-control`" in a ping.** The ping that matters most is the one a long `autopilot` run sends hours after the user walked away, where nothing printed in the terminal will be read. An instruction they cannot see is worse than none: in the run report it reads as though it had been followed.
-- **`/ping off` disconnects nothing.** Step 0 clears `armed_at` and stops the automatic notifications, and stops there. The connection was never this skill's to make, so it is not this skill's to break — and dropping it would cut off a session the user may still be driving from their phone. They toggle it with `/remote-control` when they want it gone.
-
-The two channels are separate on purpose. The notification says *come and look*; the connection is *how you act on it*. Nothing about a ping depends on the connection being up, and nothing about the connection depends on a ping having been sent.
+- **Never claim the session is answerable from the phone.**
+- **Never put "run `/remote-control`" in a ping.** The user cannot see the terminal it would be typed in.
+- **`/ping off` disconnects nothing.** It stops the notifications; the user toggles the connection with `/remote-control`.
 
 ## Step 4: Say What Happened
 
-Report in chat, in one line: the level, and that it went out. If the send failed, print the exact stderr `notify.py --ping` passed through from the sender — do not paraphrase it and do not swallow it. If it warned that it resolved no session id, say so too: the message went out but the session is **not** armed, so nothing after it will notify. The usual cause is `~/.claude/notify.json` being absent or still full of `REPLACE_ME`, and the message says so. A ping the user never receives is worse than an error, because they will keep waiting for it.
+Report in chat, in one line: the level, and that it went out. If the send failed, print the exact stderr `notify.py --ping` passed through from the sender — do not paraphrase it and do not swallow it. If it warned that it resolved no session id, say so too: the message went out but the session is **not** armed, so nothing after it will notify. That warning means `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID` were both empty. A ping the user never receives is worse than an error, because they will keep waiting for it.
 
 ## When Another Skill Calls You
 
@@ -172,8 +168,8 @@ Other skills reach this one through the `Skill` tool rather than by re-implement
 - **Never exceed 75 words.** A notification that has to be opened and scrolled has failed at the one job it has. Over budget means cut, never means send anyway.
 - **Never say what is or is not needed unless you know.** If the user has to do something, name it. If they do not, say so explicitly — "nothing needed" is information.
 - **Never name the transport.** Say "your phone" or nothing. The transport is a per-machine detail of `notify-send.sh` and this skill is identical on every machine.
-- **Never put the body in the argument list.** Prose contains quotes, apostrophes, backticks and newlines. `--body -` carries all of them through untouched; an argument does not. **A quoted heredoc and a redirect from a file are equally correct**, because `notify.py` reads stdin either way and neither form lets the shell near the prose. Keep both, because the worktree isolation guard rules one of them out: **it reads the text of the whole command, heredoc body included**, and refuses one that feeds a script outside the worktree any text naming `git` — even though nothing in the body executes. A redirect keeps the prose out of the command and is accepted. Never rebuild the envelope or the session state file here either — `notify.py` owns both, and a second copy of its keying goes stale silently.
-- **An explicit ping bypasses the gates deliberately.** `notify.py`'s `min_turn_seconds`, `min_interval_seconds`, quiet hours and subagent suppression exist to stop *automatic* notifications from becoming noise across a dozen live sessions. A ping the user asked for is never noise, so `--ping` skips every one of them by construction: they live in the hook's own event handler, which this path never enters. It still depends on `~/.claude/notify.json` being configured — that is the one thing it cannot route around.
-- **Never arm a session without sending.** The arming and the message are one gesture; writing `armed_at` after a failed send would leave the session opted in to notifications the user has no reason to expect, having just been told the ping did not go out. `notify.py --ping` writes `armed_at` only after the sender returns cleanly, and exits non-zero when it does not.
+- **Never put the body in the argument list.** `--body -` carries quotes, apostrophes, backticks and newlines through untouched; an argument does not. **A quoted heredoc and a redirect from a file are equally correct**, because `notify.py` reads stdin either way. Keep both, because the worktree isolation guard **reads the text of the whole command, heredoc body included**, and refuses one that feeds a script outside the worktree any text naming `git`; a redirect keeps the prose out of the command. Never rebuild the envelope or the session state file here either — `notify.py` owns both.
+- **An explicit ping bypasses the gates deliberately.** `--ping` never enters the hook's event handler, so `min_turn_seconds`, `min_interval_seconds`, quiet hours and subagent suppression do not apply. It still depends on `~/.claude/notify.json` being configured.
+- **Never arm a session without sending.** `notify.py --ping` writes `armed_at` only after the sender returns cleanly, and exits non-zero when it does not.
 - **Never fail silently.** Non-zero exit from `notify.py --ping` gets reported in chat with the sender's stderr intact.
 - **One ping per request.** If the user wants to be told again later, they will ask again, or a longer-running skill will call this one again at its own checkpoint.

@@ -24,6 +24,9 @@ profile_discovery.discover and .names, driven against planted trees:
   a symlinked capability directory          not discovered
   a file capability (instructions)          discovered when the file is real
   a symlinked .claude/CLAUDE.md             not discovered
+  a nested file capability (agents)         discovered when every segment is
+                                            real; not through a symlinked
+                                            skills/, nor without the file
   a DIRECTORY named CLAUDE.md               not discovered
   vacuous() for a file capability           names the file, not the capability
   a file where a profile directory goes     not discovered
@@ -93,6 +96,7 @@ def plant(root, profile, capabilities, claude_link=None, profile_link=None):
         if name is None:
             os.makedirs(os.path.join(base, capability), exist_ok=True)
             continue
+        os.makedirs(os.path.dirname(os.path.join(base, name)), exist_ok=True)
         with open(os.path.join(base, name), "w") as handle:
             handle.write("planted\n")
 
@@ -170,6 +174,30 @@ def check_file_capability(suite):
                  ".claude/%s" % name in profile_discovery.vacuous(
                      "instructions"),
                  profile_discovery.vacuous("instructions"))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def check_nested_file_capability(suite):
+    root = tree()
+    try:
+        using(root)
+        plant(root, "owns_agents", ["agents"])
+        plant(root, "skills_only", ["skills"])
+        linked = os.path.join(root, "profiles", "linked_skills", ".claude")
+        os.makedirs(linked, exist_ok=True)
+        os.symlink(os.path.join(root, "profiles", "owns_agents", ".claude",
+                                "skills"),
+                   os.path.join(linked, "skills"))
+        found = profile_discovery.discover("agents")
+        suite.ok("a profile owning .claude/%s is discovered"
+                 % profile_discovery.FILES["agents"],
+                 found == ["owns_agents"], repr(found))
+        suite.ok("a profile reaching skills/ through a symlink is not "
+                 "discovered as agents", "linked_skills" not in found,
+                 repr(found))
+        suite.ok("a skills/ with no AGENTS.md is not discovered as agents",
+                 "skills_only" not in found, repr(found))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -303,6 +331,7 @@ def main():
     try:
         check_capability(suite)
         check_file_capability(suite)
+        check_nested_file_capability(suite)
         check_symlinks(suite)
         check_not_directories(suite)
         check_empty(suite)

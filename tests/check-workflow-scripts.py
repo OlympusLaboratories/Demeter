@@ -11,8 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, vacuous
 
-SKILLS = ['review-code', 'changes-description']
-INLINE_ONLY = ['review-kludge', 'docs-humanize']
+SKILLS = ['review-code', 'changes-description', 'review-kludge', 'docs-humanize']
 
 FENCE = re.compile(r'^`{3,}js$', re.M)
 WRAPPER_LINES = 4
@@ -56,36 +55,20 @@ what it checks, and what each one is written against:
   it was for). a regex over prose cannot tell a prohibition from a
   recommendation, so that check is gone rather than widened
 
-  the inline-only skills' fenced script parses under node as well, wrapped the
-  same way. the node check used to cover only the two extracted workflow.js
-  files, so a syntax error in an inline script shipped silently and failed at
-  launch with the swarm already announced - which is the same failure the
-  missing-file check exists against, reached by the other route. the fence is
-  read by matching its own backtick count, and an unclosed fence is a failure
-  rather than an empty string that parses
-
-  an inline-only SKILL.md carries EXACTLY ONE js fence. the extractor reads the
-  first and stops, so a second script would never be checked and would reach
-  launch unseen - the same silent failure again, by a third route. refusing the
-  second fence is the fix rather than looping over all of them, because a skill
-  needing two scripts is a design question and not something a checker should
-  quietly accommodate
-
   a parse failure names the real file and the real line. node reports against a
   temp file that is deleted before the message prints, offset by the wrapper's
-  prepended lines and, for an inline script, by the fence's own position - so
-  the reader got a path they could not open and a line pointing elsewhere in a
-  420-line file. the temp path is matched by BASENAME, because node prints it
-  resolved (/private/var/... on macOS) and matching the path as handed to it
-  leaves the resolved prefix glued to the substituted one. fence_line is 0 for
-  a bare workflow.js, which is what makes the same arithmetic correct for both
+  prepended lines - so the reader got a path they could not open and a line
+  pointing elsewhere. the temp path is matched by BASENAME, because node prints
+  it resolved (/private/var/... on macOS) and matching the path as handed to it
+  leaves the resolved prefix glued to the substituted one
 
-  the skills that have NOT been migrated keep their inline fence and have no
-  workflow.js, and that is asserted too. a half-migration is the defect:
-  workflow-resume names all four Workflow skills and sends every resume at
-  $HOME/.claude/skills/<skill>/workflow.js, so a skill moved out of INLINE_ONLY
-  without gaining the file leaves that instruction naming a path that does not
-  exist. checking only the migrated two could not see it
+  all four Workflow skills are in the list. review-kludge and docs-humanize
+  carried their scripts inline until the instruction audit moved them out, and
+  the inline-only branch that checked a fenced script went with them: no skill
+  is left for it to check. workflow-resume names all four and sends every resume
+  at $HOME/.claude/skills/<skill>/workflow.js, so a skill without the file
+  leaves that instruction naming a path that does not exist, and the
+  missing-file check above is what catches it
 
   no ALL_CAPS identifier that lives only in workflow.js is described as being
   in a step of SKILL.md. this is the regression that happened during the
@@ -117,7 +100,7 @@ the profile list is derived, not written down
   simply stops covering it, which is the silent miss discovery removes.
 
   it is NOT keyed on each skill's own SKILL.md, because a missing one is
-  already a FAILURE here for both SKILLS and INLINE_ONLY; keying discovery on
+  already a FAILURE here for every skill in SKILLS; keying discovery on
   it would turn that into a silent skip. zero discovered profiles is an error,
   and the discovered count and names go in the ok line
 """
@@ -135,19 +118,7 @@ def node_available():
         return False
 
 
-def inline_script(md):
-    opening = FENCE.search(md)
-    if not opening:
-        return None, 0
-    ticks = opening.group(0)[:-2]
-    start = opening.end() + 1
-    closing = re.compile(r'^' + re.escape(ticks) + r'$', re.M).search(md, start)
-    if not closing:
-        return None, 0
-    return md[start:closing.start()], md.count('\n', 0, opening.start()) + 1
-
-
-def check_syntax(path, text, fence_line=0):
+def check_syntax(path, text):
     wrapped = (
         'const agent=()=>{};const parallel=()=>{};const pipeline=()=>{};\n'
         'const phase=()=>{};const log=()=>{};const workflow=()=>{};\n'
@@ -164,7 +135,7 @@ def check_syntax(path, text, fence_line=0):
         result = subprocess.run(['node', '--check', tmp], capture_output=True, text=True)
         stderr = re.sub(
             r'[^\s:]*' + re.escape(os.path.basename(tmp)) + r':(\d+)',
-            lambda m: f'{path}:{int(m.group(1)) + fence_line - WRAPPER_LINES}',
+            lambda m: f'{path}:{int(m.group(1)) - WRAPPER_LINES}',
             result.stderr.strip())
         return result.returncode == 0, stderr
     finally:
@@ -235,40 +206,6 @@ def main():
                 if not ok:
                     fail(problems, f'{label}: workflow.js does not parse:\n{stderr}')
 
-        for skill in INLINE_ONLY:
-            where = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill)
-            md_path = os.path.join(where, 'SKILL.md')
-            label = f'{profile}/{skill}'
-            if not os.path.isfile(md_path):
-                fail(problems, f'{label}: no SKILL.md, but it is listed as inline-only')
-                continue
-            if os.path.isfile(os.path.join(where, 'workflow.js')):
-                fail(problems, f'{label}: has a workflow.js but is still listed in '
-                               f'INLINE_ONLY; move it to SKILLS so its seam is checked')
-            with open(md_path, encoding='utf-8') as handle:
-                md = handle.read()
-            fences = FENCE.findall(md)
-            if not fences:
-                fail(problems, f'{label}: no js fence in SKILL.md and no workflow.js '
-                               f'either, so workflow-resume names a path that does '
-                               f'not exist for it')
-                continue
-            if len(fences) > 1:
-                fail(problems, f'{label}: SKILL.md carries {len(fences)} js fences; only the '
-                               f'first is syntax-checked, so a parse error in a later one '
-                               f'reaches launch unseen')
-                continue
-            js, fence_line = inline_script(md)
-            if js is None:
-                fail(problems, f'{label}: the js fence in SKILL.md is never closed, so no '
-                               f'script can be read out of it')
-                continue
-            if have_node:
-                ok, stderr = check_syntax(md_path, js, fence_line)
-                if not ok:
-                    fail(problems, f'{label}: the inline script in SKILL.md does not '
-                                   f'parse:\n{stderr}')
-
     if not have_node:
         print('note: node is absent, so the syntax check was skipped')
 
@@ -278,8 +215,7 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f"ok: {checked} migrated + {len(INLINE_ONLY) * len(profiles)} "
-          f"inline-only skill(s) across {len(profiles)} discovered "
+    print(f"ok: {checked} Workflow skill(s) across {len(profiles)} discovered "
           f"profile(s): {', '.join(profiles)}")
     return 0
 

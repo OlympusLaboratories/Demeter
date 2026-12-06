@@ -7,6 +7,8 @@ description: Bring back a run that /pause suspended — re-verify the world, res
 
 Pick up a run that `/pause` suspended. The state file says what it was doing; **the world says what is true now**, and those are not the same thing after a few hours.
 
+The history behind its rules is in Demeter's `docs/rationale/other-skills.md`; read it before changing a rule here.
+
 **The governing rule: re-verify the world, never replay intentions.** While the run was paused the change request may have merged, the pipeline may have finished, the reviewer may have commented, somebody may have pushed, the branch may have been deleted and the worktree removed. Every recorded value is an *input to a diff*, never a substitute for looking. A resumed run that acts on what it remembers is confidently acting on a world that moved.
 
 **Parameter:** `$ARGUMENTS` — optional.
@@ -51,7 +53,7 @@ Read the usage cache — `$CLAUDE_USAGE_CACHE_DIR`, else `~/Library/Caches/claud
 
 **A reset window is necessary, not sufficient.** Check all of it:
 
-- The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. `percent` is quota **used**. **Read it by `group` rather than by the id `session`**, which is the defect `autopilot` Step 0c carried for six filings: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the file does carry.
+- The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. `percent` is quota **used**. **Read it by `group` rather than by the id `session`**: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the file does carry.
 - `weekly` — **re-read it now, not at pause time**, whether or not it was the window that reset. It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause, which is a net loss.
 - `scoped:<Model>` — a session at 40% with a model-scoped meter at 100% fails every agent while the headline number looks healthy.
 - `spend` — same reasoning.
@@ -69,7 +71,7 @@ Produce one short block — this is the most useful thing the whole skill output
 - **Infrastructure**: for every recorded planned directory, whether its apply marker is now present.
 
 - **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind.
-- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause was taken under a mutex this run released, so commits can have landed while it was parked. Re-run it under the mutex per Step 9's step 2 — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
+- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause was taken under a mutex this run released, so commits can have landed while it was parked. Re-run it under the mutex per `autopilot` Step 9, item 2 — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
 
 - **The run checklist**: read the page back before touching it. Its items are the run's record of what it still owes, and the file's copy is only the pause-time snapshot.
 
@@ -120,7 +122,7 @@ Resume at the recorded `next_action`, with the Step 5 diff overriding it whereve
 
 **The recorded authority still stands.** A `--merge true` from before the pause still authorises the merge — the user chose that deliberately, and an unattended run that stops to re-ask has failed at being unattended. What does not carry over is the *evidence*: re-read the approvals, re-read the pipeline, and re-read the apply markers, then apply the ordinary gates to what you find. `require_human_approval` is unchanged by a pause, and so is every other gate.
 
-Two things a resumed run must not do twice:
+Three things a resumed run must not do twice:
 
 - **Re-post an infrastructure apply comment.** It is posted once and idempotently. Re-read the markers per directory first; a directory that already reported its apply is done, and re-posting triggers a second apply. **Re-read `--merge` before any of that.** On `--merge false` the apply is held outright, so there is no comment to re-post and none to post for the first time — idempotency is the wrong guard here, because a run paused before it reached the gate has no marker anywhere and every per-directory check passes. Confirm the flag, then the markers.
 - **Re-publish the diagram, or mint a second decision fold.** The file records whether each already happened. A second apply is the expensive version of this mistake. The decision fold is the safe one: a refresh finds the existing `<details>` by its summary and replaces it, so a resumed run that writes the record again updates it rather than duplicating it — which is what makes carrying on with the ledger from the state file the right move rather than a risk.
@@ -132,13 +134,3 @@ The decision ledger continues from the text in the state file. Decisions made be
 
 Archive the state file once the run is genuinely back under way — not before, because a resume that dies halfway should still be resumable. Then ping: the run is back, what it is doing, and whether anything is needed.
 
-## Important Rules
-
-1. **Re-verify, never replay.** Every recorded value is an input to a diff.
-2. **Enter the worktree first.** Subagents inherit the session's working directory, so this decides which repository gets reviewed.
-3. **A superseded run is archived, never acted on.**
-4. **An interleaved wake authorises nothing irreversible** without announcing it.
-5. **Re-read weekly, scoped and spend quota**, not just the window that reset.
-6. **A partial review is never the answer.** Resume cheaply when the diff held still, re-run in full when it moved, and say which happened.
-7. **Never post an apply comment the flag forbids, never re-post one, and never re-publish a published artifact.** `--merge false` holds the apply, and a resumed run is the one place that is easy to miss, because no marker exists to contradict it. The run checklist is read first and then updated in place — a publish to an artifact this conversation has not read is refused anyway, and a fresh session is the normal case here.
-8. **Recorded authority stands; recorded evidence does not.** Merge if the flag said so and the re-read gates pass.

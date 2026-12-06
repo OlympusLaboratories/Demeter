@@ -295,7 +295,7 @@ Default is read-only. **Nothing is written to Linear during Steps 1–8.**
 
 After presenting the plan, offer — once, as a single question with an explicit list of what would change:
 
-1. Assign each subtask to its planned owner (`save_issue` with `assigneeId`).
+1. Assign each subtask to its planned owner (`save_issue` with `assignee`).
 2. Post the sequencing plan (verdict + chart + sync points) as a comment on the parent (`save_comment`).
 3. Add the derived `blocks` / `blocked by` relations that Linear is missing, and flag the stale ones for removal — but never delete a relation without the user naming it.
 
@@ -310,5 +310,5 @@ Do all, some, or none, exactly as the user answers. If they decline, stop cleanl
 3. **Every dependency needs evidence.** A hard edge cites the code or the spec line that makes it hard. "Seems related" is a soft edge at best.
 4. **Ramp cost is real work.** Count it in the duration of every assignment, never as free.
 5. **The chart must match the table.** If the two disagree, the chart is wrong — fix it before showing it.
-6. **Name people, not roles.** The output is a distribution plan for three specific humans; write it that way.
+6. **Name people, not roles.** The output is a distribution plan for specific humans; write it that way.
 7. **State assumptions inline.** Where Linear has no estimate and you sized it yourself, say so at the point of use, not in a footnote.
