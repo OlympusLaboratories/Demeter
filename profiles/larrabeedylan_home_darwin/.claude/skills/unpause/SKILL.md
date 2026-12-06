@@ -70,8 +70,13 @@ Produce one short block — this is the most useful thing the whole skill output
 - **Git**: HEAD then → HEAD now. Whether the tree is still dirty in the same way. Do this for every repository the file records, each with `git -C <path>` and fetched first, because a member in another repository moves on its own.
 - **Infrastructure**: for every recorded planned directory, whether its apply marker is now present.
 
-- **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind.
-- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause was taken under a mutex this run released, so commits can have landed while it was parked. Re-run it under the mutex per `autopilot` Step 9, item 2 — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
+<!-- profile-only: home -->
+- **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind. Read the queue page the run checklist records as `queue_page` only for the link; the queue itself is the answer, and the page is only as fresh as its last writer.
+<!-- end profile-only -->
+- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause says nothing about now: commits can have landed on the base while the run was parked. Re-run it per `autopilot`'s *Account for what landed on the base* — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
+<!-- profile-only: home -->
+- **And the recorded answer was taken under a mutex this run released**, so its staleness was never only a question of elapsed time. Re-run the check under the mutex, in the order *Serialize the merge* gives: join the queue, take the mutex, then account for what landed.
+<!-- end profile-only -->
 
 - **The run checklist**: read the page back before touching it. Its items are the run's record of what it still owes, and the file's copy is only the pause-time snapshot.
 
@@ -114,7 +119,9 @@ Recompute the resumable prefix; do not trust any figure the state file carries.
 - **Watchers**: re-arm from the recorded re-arm instructions, recomputing the condition. The thing each was waiting for may already have happened, in which case handle it instead of watching for it. **Re-arm one watcher per recorded line**, each with its own forge slug, `--stage` and `--repo`, because a sequence spanning several repositories watches each member in its own repository.
 - **Free-standing subagents**: re-spawn from their recorded prompts. They are stateless; the prompt is the whole state.
 - **Flags**: take them from the file as values. Do not re-read machine defaults — that silently reverts an amendment the user made mid-run.
-- **The merge queue**: where the run was in it and is still going to merge, re-join with `merge-claim.sh enqueue` — and **only once the run is ready to merge again**, which after a pause mid-review it is not. Re-joining puts it at the back, which is correct: a run that was parked has no claim on the place it held, and keeping that place is how a paused change request blocks every ready one. Tick the `claim` item with the new position.
+<!-- profile-only: home -->
+- **The merge queue**: where the run was in it and is still going to merge, re-join with `merge-claim.sh enqueue` — and **only once the run is ready to merge again**, which after a pause mid-review it is not. Re-joining puts it at the back, which is correct: a run that was parked has no claim on the place it held, and keeping that place is how a paused change request blocks every ready one. Tick the `claim` item with the new position. Then write the page with `~/.claude/tools/merge-queue/queue.py publish <owner/repo>`, so the new place is visible rather than the one the pause left behind.
+<!-- end profile-only -->
 
 ## Step 8: Carry On
 

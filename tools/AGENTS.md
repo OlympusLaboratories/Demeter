@@ -6,8 +6,8 @@ by step 13 — the symlink alone gives no signal that an installed artefact is o
 the source.
 
 Three of them are VS Code extensions on the same stack (TypeScript, esbuild, vitest):
-`agent-watch`, `claude-usage`, `worktree-sync`. `rdev-bootstrap` and `forge-watch` are shell
-projects and share none of this — they need no build, so step 13 never offers them one.
+`agent-watch`, `claude-usage`, `worktree-sync`. `rdev-bootstrap`, `forge-watch` and
+`merge-queue` need no build and share none of this, so step 13 never offers them one.
 
 `forge-watch/watch.sh` is the watcher autopilot Step 5 points at, and it exists because
 every run used to hand-roll its own poll loop. It makes one `gh api graphql` call and uses
@@ -15,6 +15,13 @@ every run used to hand-roll its own poll loop. It makes one `gh api graphql` cal
 sessions run these same skills on `piserver`, where `jq` is absent and `gh` is old enough
 that `gh pr checks --json` does not exist. A loop built from either fails on every poll
 there, and a `2>/dev/null` around it makes that look like an empty result.
+
+`merge-queue/queue.py` draws the merge queue `merge-claim.sh` keeps in git refs as one
+public page per repository, and it is here rather than in a profile for the same reason
+`forge-watch` is: both are GitHub-only by construction, and a profile copy would owe a
+GitLab arm nothing could test. Its page url is recorded in each repository's own README
+rather than anywhere in this repository, because every queue page is public and every
+repository but one is private. → `merge-queue/README.md`
 
 ## The shared scaffold
 

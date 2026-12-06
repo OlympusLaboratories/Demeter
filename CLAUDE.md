@@ -31,7 +31,7 @@ Demeter/
     run-all.sh            # the suite's only entry point; skips declared helpers; `rules`, `list`
     check-link-roots.sh   # every link_file dest is under a declared root; `rules` prints what it checks
     check_link_roots.py   # the static half of the above
-    profile_discovery.py  # sole owner of "which profiles are real": discover(), names(); a declared HELPER; `rules` prints it
+    profile_discovery.py  # sole owner of "which profiles are real": discover(), names(), merge_claim_label(); a declared HELPER; `rules` prints it
     check-profile-discovery.py # drives discover() and names() against planted trees; `rules` prints it
     rc_discovery.py       # sole owner of rc copies, region spans and the shell roster; a declared HELPER; `rules`, `list`, `shells`
     check-rc-discovery.py # drives rc_copies(), span() and resolve_shells() on planted trees; `rules` prints it
@@ -42,11 +42,12 @@ Demeter/
     check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and args, under every shell; `rules` prints it
     check-run-checklist.py  # the run checklist's schema, flag gating, rendering and autopilot Step 4b links; `rules` prints it
     check-plan-gate.py      # the plan gate's Stop-hook interlock, its TTL and its url validation; `rules` prints it
-    check-quota-gate-rule.py # the pause gate derives its meter by `group` instead of naming one, across autopilot, pause and unpause; `rules` prints it
+    check-quota-gate-rule.py # the pause gate derives its meter by `group` instead of naming one, across autopilot, pause and unpause, and owes the merge-queue release only where the label is non-empty; `rules` prints it
     check-checklist-gate.py # the run checklist's Stop-hook interlock and reconcile's blocker ladder; `rules` prints it
     check-notify-body.py    # when a notification body earns a change-request link; `rules` prints it
     check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
     check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
+    check-merge-queue.py    # queue.py driven against planted bare repos and a stub store, and the page's prose gated on each profile's own label; `rules` prints it
     check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
     check-installer-mise.sh # the mise step under `set -e` must not abort the installer; `rules` prints it
     check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; `rules` prints it
@@ -66,7 +67,7 @@ Demeter/
     check-stdin-body-rule.py  # the stdin seam for skills that post prose through a helper; `rules` prints it
     check-worktree-home-rule.py # the scratch-HOME seam in both fix skills; `rules` prints it
     check-swarm-opt-in-rule.py # the swarm-budget seam: Workflow is offered, a flag authorises one run; `rules` prints it
-    check-serialized-merge-rule.py # autopilot Step 9's base check and merge-claim sections; `rules` prints it
+    check-serialized-merge-rule.py # autopilot Step 9's base check, and the merge-claim sections required or refused per profile by its own label; `rules` prints it
     check-workflow-scripts.py # the prose/script seam for the Workflow skills' workflow.js; `rules` prints it
     check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
     check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
@@ -87,6 +88,7 @@ Demeter/
     claude-usage/         # VS Code extension, linked into ~/.claude/tools/
     worktree-sync/        # VS Code extension, linked into ~/.claude/tools/
     forge-watch/          # watch.sh — the change-request watcher autopilot Step 5 arms
+    merge-queue/          # queue.py — draws the merge claim refs as one public page per repository
   git/                    # Git config shared by every profile
     ignore                # machine-wide gitignore, linked to core.excludesFile
   shell/                  # Terminal experience shared by every profile
@@ -221,6 +223,8 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **A run's obligations live on a published page, not in its context window**: `run-checklist.py` seeds the page from the **resolved flags**. **The URL never changes**: every later write is an `--update`. **"Nothing armed" is computed, never asserted**. A `skipped` item carries a reason and an `in-flight` item a blocker. `/unpause` reads the page before its first write. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **The plan gate holds until a plan exists or the user waives it**: no change is too small for a plan. `run-checklist.py tick` refuses `implement`, `commit`, `describe` or `open` in flight or done while `plan` is `pending` (matched on `base_id`, enforced in `apply_ticks`); only the user's recorded waiver `plan=skipped:<reason>` bypasses it. Where `TodoWrite` is absent, say so in one line and keep the list on the run checklist. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **Merges serialize on git refs, never a forge label**: `autopilot` Step 9 serializes merges with git refs via `merge-claim.sh` (queue `refs/claims/<ns>/q/<epoch>-<pr>`, mutex `refs/claims/<ns>/holder`), never a forge label. **Never drop the empty lease** `--force-with-lease=<ref>:`. Join only when ready to merge; leaving the merge gate or `pause` releases both, re-joining goes to the back and voids the base check. `prune` never removes a live change request's claim on age alone. → `profiles/<p>/.claude/skills/AGENTS.md`
+- **The merge queue is a page, and every write is a whole snapshot**: `tools/merge-queue/queue.py` draws the claim refs as one **public** page per repository. Its url lives in that repository's own README as `**Merge queue:** <url>`, never in a file here; `register` is the only path that creates a page and `publish` exits **3** rather than minting one. Every write is the complete snapshot, suppressed when the digest matches, and the cache is written only after a successful publish. `merged` comes from the forge's merge history. `watch.sh --queue <url>` rewrites it per poll, and `QUEUE ` stays out of the `Monitor` filter. → `tools/merge-queue/README.md`
+- **An empty `merge_claim_label` means the profile carries no merge-claim prose at all**: that forge serializes merges itself, so `autopilot`, `pause` and `unpause` keep the whole mechanism in `profile-only: home` sections. `tests/check-serialized-merge-rule.py` and `tests/check-quota-gate-rule.py` derive which profiles owe it from `profile_discovery.merge_claim_label`, the one owner of that parse, and **assert the absence** in the rest; a line may name `merge-claim.sh` only when it also names the forge that serializes merges itself. → `tests/check-serialized-merge-rule.py rules`
 - **Every gating `template` flag has a caller**: every `run-checklist.py template` flag that gates a seeded item must be passed by some `SKILL.md`; `tests/check-run-checklist.py` derives the gating flags and fails otherwise. Step 2b check 1 re-seeds with `--iac` when Terraform is touched, carrying earned ticks in a publish `--update`. `autopilot` Step 8 ticks `apply`. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A base-check finding was routed before the push that could anchor it**: in `autopilot` Step 9, merge the base only after the count, and push before routing a finding to `fix-feedback` (Rule 2 forbids it to push). A zero count still pushes nothing. A finding with no line on this branch's side is file-level by construction (`-`). → `profiles/<p>/.claude/skills/AGENTS.md`
 - **The base check skips its agent only on a proven prose-only overlap**: `autopilot` Step 9 skips the agent only when every shared path is on the prose allowlist (`README*`, `CHANGELOG*`, `AGENTS.md`, `CLAUDE.md`, `docs/`), the symbol grep is empty, no side adds a test, checker or CI file while the other touches a path outside the allowlist, and the suite is green on the merged tree. Everything else is code, `SKILL.md` included. An empty intersection alone never earns the skip, and a suite that cannot run is not green. Record `through <base tip sha>` on `basecheck`; a re-entry pays only for later commits. Step 9 names no repo path; `tests/check-profile-transform.sh` puts the drift check in the suite. → `profiles/<p>/.claude/skills/AGENTS.md`

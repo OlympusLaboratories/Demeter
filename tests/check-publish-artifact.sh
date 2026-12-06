@@ -40,6 +40,8 @@ publish-artifact.sh, checked over every profile copy:
   --purpose diagram                           uses diagram_folder, not plan_folder
   --purpose tasks                             uses tasks_folder, not plan_folder
   --purpose tasks, tasks_folder empty         no --folder, --public still sent
+  --purpose queue                             uses queue_folder, not plan_folder
+  --purpose queue, queue_folder empty         no --folder, --public still sent
   --purpose nonsense                          exits 1
   --purpose under zsh and under bash          identical remote argv. a shell that is not on
                                               PATH is a failure naming the shell, never a
@@ -58,6 +60,7 @@ publish-artifact.sh, checked over every profile copy:
                                               plan earns its own question
   --purpose diagram                           no gate call
   --purpose tasks                             no gate call
+  --purpose queue                             no gate call
   no --purpose                                no gate call
   --purpose plan, publish failed              no gate call
   --purpose plan, no notify.py present        still exits 0
@@ -69,7 +72,7 @@ publish-artifact.sh, checked over every profile copy:
                                               the caller's own file is left byte-identical
   --purpose, page declares an icon            no copy at all, and the page's own icon
                                               survives - the injection never overrides one
-  --purpose plan / diagram / tasks            three different glyphs
+  --purpose plan / diagram / tasks / queue    four different glyphs
   --purpose, page has a doctype               the icon goes after <head>, never above the
                                               doctype, which would mean quirks mode
   --purpose, page is a bare fragment          the icon still lands, at the top
@@ -87,7 +90,9 @@ a publish, and must never fire for a page nobody is waiting on.
 That last clause is why the tasks purpose is pinned to no gate call. A run checklist is
 published before the run's first step and rewritten at every boundary afterwards, so a
 gate marker set by it would refuse the first turn end of every single run, and then one
-more per update.
+more per update. The queue purpose is pinned to no gate call for a stronger version of the
+same reason: that page is rewritten by a watcher on a 60-second timer, with no turn in
+between, so a marker set there would be stale before the run could clear it.
 
 That is also why this file runs against a scratch HOME with a tripwire where mark_gate
 looks for the real hook. A call site that forgets to stub NOTIFY_HOOK marks the gate on the
@@ -357,7 +362,7 @@ it's fine"
   checked=$((checked + 1))
 
   purpose_env() {
-    local dir="$1" plan="$2" diagram="$3" tasks="$4"
+    local dir="$1" plan="$2" diagram="$3" tasks="$4" queue="${5:-}"
     mkdir -p "$dir"
     cat >"$dir/skill-env.sh" <<ENVSCRIPT
 #!/usr/bin/env bash
@@ -369,6 +374,7 @@ case "\$2" in
   plan_folder) echo '$plan' ;;
   diagram_folder) echo '$diagram' ;;
   tasks_folder) echo '$tasks' ;;
+  queue_folder) echo '$queue' ;;
   *) echo '' ;;
 esac
 ENVSCRIPT
@@ -444,8 +450,8 @@ REMOTEFAIL
   }
 
 
-  purpose_env "$WORK/purpose" 'P/Plans' 'P/Diagrams' 'P/Tasks'
-  purpose_env "$WORK/nofolders" '' '' ''
+  purpose_env "$WORK/purpose" 'P/Plans' 'P/Diagrams' 'P/Tasks' 'P/Queues'
+  purpose_env "$WORK/nofolders" '' '' '' ''
 
   rm -f "$WORK/args.txt"
   LOCAL_ARGS="$WORK/args.txt" PATH="$WORK/bin:$PATH" \
@@ -508,6 +514,37 @@ REMOTEFAIL
   fi
   checked=$((checked + 1))
 
+  run_remote "$WORK/purpose/skill-env.sh" "$page" --purpose queue
+  check "$profile: --purpose queue publishes" 0 $?
+  if ! grep -qx 'P/Queues' "$WORK/remote-args.txt" 2>/dev/null; then
+    printf '  fail — %s: --purpose queue did not use queue_folder\n      got: %s\n' \
+      "$profile" "$(tr '\n' '|' <"$WORK/remote-args.txt" 2>/dev/null)"
+    failures=$((failures + 1))
+  fi
+  checked=$((checked + 1))
+  if grep -qx 'P/Plans' "$WORK/remote-args.txt" 2>/dev/null; then
+    printf '  fail — %s: --purpose queue sent plan_folder\n' "$profile"
+    failures=$((failures + 1))
+  fi
+  checked=$((checked + 1))
+  if ! grep -qx -- '--public' "$WORK/remote-args.txt" 2>/dev/null; then
+    printf '  fail — %s: --purpose queue did not send --public\n' "$profile"
+    failures=$((failures + 1))
+  fi
+  checked=$((checked + 1))
+
+  run_remote "$WORK/nofolders/skill-env.sh" "$page" --purpose queue
+  if grep -qx -- '--folder' "$WORK/remote-args.txt" 2>/dev/null; then
+    printf '  fail — %s: an empty queue_folder still sent --folder\n' "$profile"
+    failures=$((failures + 1))
+  fi
+  checked=$((checked + 1))
+  if ! grep -qx -- '--public' "$WORK/remote-args.txt" 2>/dev/null; then
+    printf '  fail — %s: an empty queue_folder suppressed --public\n' "$profile"
+    failures=$((failures + 1))
+  fi
+  checked=$((checked + 1))
+
   run_remote "$WORK/nofolders/skill-env.sh" "$page" --purpose tasks
   if grep -qx -- '--folder' "$WORK/remote-args.txt" 2>/dev/null; then
     printf '  fail — %s: an empty tasks_folder still sent --folder\n' "$profile"
@@ -566,6 +603,9 @@ REMOTEFAIL
   rm -f "$WORK/gate-calls.txt"
   run_remote "$WORK/purpose/skill-env.sh" "$page" --purpose tasks
   no_gate_call "--purpose tasks recorded a gate"
+
+  run_remote "$WORK/purpose/skill-env.sh" "$page" --purpose queue
+  no_gate_call "--purpose queue recorded a gate"
 
   rm -f "$WORK/gate-calls.txt"
   run_remote "$WORK/purpose/skill-env.sh" "$page" --expires 7d
@@ -681,6 +721,9 @@ ICONPUB
 
   publish_icon "$WORK/iconfull.html" --purpose tasks
   want_icon "a tasks page got the tasks glyph" 'M13%2022l5%205'
+
+  publish_icon "$WORK/iconfull.html" --purpose queue
+  want_icon "a queue page got the queue glyph" 'M10%2032h44'
 
   printf '%s\n' '<head>' \
     '<link rel="icon" href="data:image/svg+xml,%3Csvg%2F%3E">' '</head>' \

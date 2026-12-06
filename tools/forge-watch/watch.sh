@@ -9,6 +9,8 @@ CHECKLIST="${CHECKLIST:-}"
 STAGE="${STAGE:-}"
 CHECKLIST_REPO="${CHECKLIST_REPO:-}"
 RUN_CHECKLIST="${RUN_CHECKLIST:-$HOME/.claude/scripts/run-checklist.py}"
+QUEUE="${QUEUE:-}"
+QUEUE_SCRIPT="${QUEUE_SCRIPT:-$HOME/.claude/tools/merge-queue/queue.py}"
 MAX_POLLS="${MAX_POLLS:-0}"
 MAX_ERRORS="${MAX_ERRORS:-3}"
 
@@ -31,6 +33,12 @@ Usage: watch.sh <owner> <repo> <pr-number>
                this watcher is run from outside the checkout it is watching —
                the two items then stay pending and reconcile still exits 0
   RUN_CHECKLIST  path to run-checklist.py (default ~/.claude/scripts/run-checklist.py)
+  QUEUE        the merge queue page's url; every poll rewrites that page from
+               the claim refs, so the order stays current while several runs
+               join and leave it and nobody is ticking anything. the page is
+               the repository's own, shared by every run, and the url is passed
+               rather than looked up so a poll costs no extra call
+  QUEUE_SCRIPT   path to queue.py (default ~/.claude/tools/merge-queue/queue.py)
 
 Smoke test before arming a Monitor:
   MAX_POLLS=1 SLEEP=0 watch.sh <owner> <repo> <pr-number>
@@ -60,6 +68,16 @@ while [[ $# -gt 0 ]]; do
       [[ -n "$STAGE" ]] || { echo "POLL ERROR --stage needs an id" >&2; exit 2; }
       shift
       ;;
+    --queue)
+      [[ $# -ge 2 && -n "${2:-}" ]] || { echo "POLL ERROR --queue needs a url" >&2; exit 2; }
+      QUEUE="$2"
+      shift 2
+      ;;
+    --queue=*)
+      QUEUE="${1#*=}"
+      [[ -n "$QUEUE" ]] || { echo "POLL ERROR --queue needs a url" >&2; exit 2; }
+      shift
+      ;;
     --repo)
       [[ $# -ge 2 && -n "${2:-}" ]] || { echo "POLL ERROR --repo needs a path" >&2; exit 2; }
       CHECKLIST_REPO="$2"
@@ -83,6 +101,10 @@ elif [[ $# -ne 0 ]]; then
 fi
 [[ -n "$OWNER" && -n "$REPO" && -n "$PR" ]] || usage
 [[ "$PR" =~ ^[0-9]+$ ]] || { echo "POLL ERROR pr-number must be numeric, got '$PR'"; exit 2; }
+if [[ -n "$QUEUE" && ! "$QUEUE" =~ ^https?:// ]]; then
+  echo "POLL ERROR --queue takes the page's http(s) url, got '$QUEUE'" >&2
+  exit 2
+fi
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "TERMINAL gh is not installed, so this watch cannot see anything"
@@ -116,6 +138,7 @@ SETTLED=""
 ROUND=0
 polls=0
 errors=0
+status=0
 
 say() {
   printf '%s\n' "$1"
@@ -145,6 +168,26 @@ sync_checklist() {
   case "$out" in
     unchanged:*) return 0 ;;
     *) say "CHECKLIST $(printf '%s' "$out" | head -1 | cut -c1-200)" ;;
+  esac
+}
+
+sync_queue() {
+  [[ -n "$QUEUE" ]] || return 0
+  local out code
+  out="$("$QUEUE_SCRIPT" publish "$OWNER/$REPO" --page "$QUEUE" 2>&1)"
+  code=$?
+  if [[ $code -eq 3 ]]; then
+    say "QUEUE no artifact store on this machine, so the page cannot be written from here"
+    QUEUE=""
+    return 0
+  fi
+  if [[ $code -ne 0 ]]; then
+    say_once "QUEUE ERROR $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)"
+    return 0
+  fi
+  case "$out" in
+    ""|unchanged:*) return 0 ;;
+    *) say "QUEUE $(printf '%s' "$out" | head -1 | cut -c1-200)" ;;
   esac
 }
 
@@ -274,7 +317,9 @@ poll() {
 while :; do
   polls=$((polls + 1))
   poll
-  case $? in
+  status=$?
+  sync_queue
+  case $status in
     0) exit 0 ;;
     1) errors=$((errors + 1)) ;;
     *) errors=0 ;;

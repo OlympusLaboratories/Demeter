@@ -26,6 +26,7 @@ DEFAULTS = {
     "plan_folder": "PRtifacts/Plans",
     "diagram_folder": "PRtifacts/Diagrams",
     "tasks_folder": "PRtifacts/Tasks",
+    "queue_folder": "PRtifacts/Merge Queues",
 # end profile-only
     "default_remote": "origin",
 # profile-only: home

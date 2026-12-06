@@ -648,6 +648,78 @@ It reports one of five outcomes, and the last three are the point: confirmed, fa
 
 **And it warns rather than fixes.** No rollback, no revert, no re-running a deploy job, no touching the runtime. It gathers the evidence — the failing job's log, the workload's events, the controller's sync status — and pings immediately. A deploy job is not a CI job and its idempotency is unknown, and an agent reverting production unattended is worse than a bad deploy somebody has been told about.
 
+### The merge queue page
+
+Several autopilot runs per repository is the normal mode of work here, and the merge is the
+one step they cannot take at the same time: each run cut from a freshly fetched default
+branch and never looked again, so two runs both go green against the base they were cut
+from and the second lands on a tree its pipeline never evaluated. `merge-claim.sh`
+serializes that in git refs — a queue ref for position, a holder ref for the mutex, both
+taken with an empty `--force-with-lease` so the forge decides the winner atomically.
+
+That fixed the correctness and left nothing to look at. A queue is shared, it moves without
+any run doing anything, and it outlives the session that joined it, so the only reader was
+a run that happened to ask while it was in the queue.
+
+So each repository gets **one public page** showing who is queued, in order, with every
+entry's status and a link to its own pull request, plus a separately labelled *recently
+landed* section. The page re-fetches itself every 60 seconds, so it is worth leaving open on
+a phone: the ordering changes while you watch it, which is the whole thing you wanted to
+see.
+
+**Merge queue:** https://artifacts.pteryx.dev/qmqidzug7m
+
+**It is a GitHub-only mechanism, and the work profiles carry none of it.** Merge trains are
+enabled on the GitLab the work machines use, so that forge serializes merges itself and a
+second mutex there would be two mechanisms for one property. `merge_claim_label` is empty on
+those profiles, and the whole queue instruction set is wrapped in `profile-only: home`
+sections — two checkers assert that an empty label means no merge-claim prose at all.
+
+#### Giving a repository a page
+
+A page url is not derivable: the store assigns the hash and the serving host differs per
+machine. So the url lives in the repository's own README, as one line, and it is read from
+there by every machine and every run:
+
+```
+**Merge queue:** <the url register printed>
+```
+
+Run `register` once per repository and paste the line it prints into that repository's
+README:
+
+```bash
+~/.claude/tools/merge-queue/queue.py register <owner>/<repo>
+```
+
+That is deliberately a person's job. The page is public, the README is the repository's
+front door, and `register` is the only path that creates a page — so a `publish` that cannot
+find the line exits `3` rather than minting a second page for a repository that already has
+one, which the store has no delete to undo. The page carries no expiry, because one that
+expired would leave every README pointing at nothing.
+
+The registry is **not** a file in this repository, for one reason: every queue page is
+public and every repository but one is private, so a list here would publish sixteen
+private repository names beside sixteen live capability urls in a repository anyone can
+read.
+
+#### Who keeps it current
+
+Whoever looked last. Every call that changes the queue is followed by a `queue.py publish`,
+and the Step 5 watcher takes `--queue <page url>` and rewrites the page on each 60-second
+poll — a run holding the mutex learns nothing when the run behind it joins, so the page
+cannot be left to the run that owns it.
+
+Writes are cheap by construction. `publish` digests the snapshot, compares it with the last
+one this machine sent to that page, and skips the network entirely when nothing changed. The
+store has no compare-and-swap, so every write is the complete current state rather than a
+delta: concurrent writers are last-writer-wins, and the only residual is that the page can
+go backwards for up to one poll if a slow render lands after a fast one.
+
+The page is linked from a run's checklist on the `claim` item, and from the pull request
+description only once more than one change request is queued — below one there is nothing
+to look at, and a link to an empty queue is noise on every change request.
+
 ### Pausing and resuming a run
 
 A long `autopilot` run can outlive a 5-hour quota window. Running out mid-flight is not a graceful stop — swarms, watchers and in-flight subagents are left wherever they were, and nothing records what the run was doing or what to do next.

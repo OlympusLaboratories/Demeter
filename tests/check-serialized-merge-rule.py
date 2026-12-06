@@ -6,16 +6,32 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import discover, vacuous
+from profile_discovery import discover, merge_claim_label, vacuous
 
 SKILL = 'skills/autopilot/SKILL.md'
+SIBLINGS = ('skills/pause/SKILL.md', 'skills/unpause/SKILL.md')
 
 BASE_START = re.compile(r'^### Account for what landed on the base\b')
 CLAIM_START = re.compile(r'^### Serialize the merge\b')
+MERGE_START = re.compile(r'^### Merge it, once every gate is clear\b')
 HEADING = re.compile(r'^#')
 FENCE = re.compile(r'^\s*```')
 RECIPE = re.compile(r'```bash\n(.*?)```', re.S)
 CAPTURE = re.compile(r'\$\(\s*git\b|`\s*git\b')
+
+SUBCOMMAND = 'the merge-claim helper'
+
+CLAIMING = (
+    (re.compile(r'refs/claims', re.I), 'the claim ref namespace'),
+    (re.compile(r'merge mutex|merge queue|merge train|merge claim', re.I), 'the merge queue'),
+    (re.compile(r'\bmutex\b', re.I), 'the merge mutex'),
+    (re.compile(r'merge-claim\.sh', re.I), SUBCOMMAND),
+    (re.compile(r'merge-queue/queue\.py|queue_page', re.I), 'the queue page'),
+)
+
+ESCAPED = re.compile(r'forge serializes merges itself')
+
+STEP_ITEM = re.compile(r'Step\s+9\s*,?\s*item\s+[0-9]+', re.I)
 
 RULES = """
 tests/check-serialized-merge-rule.py
@@ -29,6 +45,10 @@ tests/check-serialized-merge-rule.py
   performs them, in every profile.
 
 what the base-check section owes, in every profile
+
+  the base check is owed by every profile. the CLAIM half is owed only by a
+  profile whose own merge_claim_label is non-empty, and the profiles are
+  split on that value below.
 
   it names the two trigger commands in a fenced recipe, so the count is
   computed rather than estimated: a fetch, and a rev-list --count from the
@@ -173,7 +193,13 @@ what the base-check section owes, in every profile
   ready hand-over. the section must therefore come BEFORE the flag check, and
   that ordering is asserted by line number rather than by prose.
 
-what the claim section owes, in every profile
+what the claim section owes, in a profile that takes claims
+
+  the auto-merge branch for a run holding the mutex is asserted in the MERGE
+  section rather than in the claim section, because that is where the three
+  branches live: a heading was inserted between them so the work copies, which
+  carry the merge prose and none of the claim prose, have somewhere to keep it.
+  an assertion pointed at the claim slice passed the whole bullet by.
 
   it reads merge_claim_label from skill-env.sh and treats EMPTY as "this forge
   serializes merges itself", never as a missing capability to work around. that
@@ -314,6 +340,99 @@ slice boundaries, masked at both ends
   the real answer is one slice_at in a shared module rather than five copies,
   which is what let this half be repaired in one of them and left in three.
 
+what a profile that takes no claims owes instead
+
+  its merge_claim_label is empty, which says its forge serializes merges itself,
+  so the whole claim mechanism is prose it must NOT carry: an instruction to a
+  run on a forge with merge trains to take a second mutex is two mechanisms for
+  one property, and the user said so in those words. the section must be absent
+  and so must every mention of the ref namespace, the queue, a merge-claim
+  subcommand and the queue page.
+
+  the sweep reads FENCED lines as well as prose, which is the opposite policy
+  to the slice boundaries above and deliberate. a mask is right for a PRESENCE
+  slice, where a fenced quotation of an anchor is a false second anchor; it is
+  wrong for an ABSENCE sweep, where a fenced recipe is the strongest form of
+  the thing that must not be there. a reader on a forge with merge trains who
+  finds a pasteable `merge-claim.sh acquire` block runs it, and the surrounding
+  prose it was quoted from is beside the point. measured: with the mask in
+  place a fence planted in a work copy holding that command and a push to
+  refs/claims survived the whole sweep. check-merge-queue.py's check_prose
+  masks nothing and caught a queue.py line in exactly such a fence, so the
+  asymmetry between the siblings was this file's defect rather than its policy.
+
+  the absence is checked in autopilot AND in its two siblings, pause and
+  unpause, because the defect that made this necessary was in unpause. the
+  bullet voiding a resumed run's base check justified itself with "under a mutex
+  this run released" and sent the reader to "autopilot Step 9, item 2" - a
+  numbered item that exists only inside the wrapped section, so on a work copy
+  it pointed at nothing while still reading as an instruction. a check that only
+  read autopilot could not see it.
+
+  "mutex" is matched BARE and "holder" and "claim" are not, and that split is
+  measured rather than judged. the measurement is a whole-word, CASE-INSENSITIVE
+  count over the six work copies - autopilot, pause and unpause in each profile
+  with no label - and it reads: "mutex" zero times, "holder" twice, in one
+  sentence about usage.lock's dead holder that both copies carry, and "claim"
+  thirty times, among them ordinary English ("an answer is a claim"), the
+  --claim flag and the run checklist's own claim@N item. the defect said "under a
+  mutex this run released", which the merge-queue pattern misses because it
+  requires the word merge beside it - found by a mutation that restored the old
+  bullet and saw only one of the two assertions fire.
+
+  every CLAIMING pattern carries re.I, and the count above is the reason the
+  split survives it: each of the three words scores the same either way, so
+  matching "mutex" bare costs nothing extra while "holder" and "claim" stay as
+  unusable as they were. ESCAPED is deliberately left case-sensitive, that one
+  being an ALLOWANCE rather than a prohibition, and re.I on an allowance widens
+  what gets through. case was the larger hole. the patterns shipped
+  case-sensitive, so a capitalised mention - "Merge queue claims must be
+  released before parking the run.", or the defect's own phrase with one capital
+  letter, "under a Mutex this run released" - walked through every assertion
+  here, and sentence-initial is the normal shape for the prose this sweep exists
+  to refuse. found by a mutation that appended that first sentence to a work
+  copy and watched the tree stay green. this is also the limit of what the count
+  can say: it measures the words these patterns were given, so a mention that
+  uses none of them is outside the sweep rather than absent from the copies.
+
+  and a step-and-item reference is refused outright in a profile with no label,
+  which is the NARROW form of "no reference may resolve only into wrapped text".
+  the general form was attempted and abandoned on measurement: resolving every
+  cross-reference needs a model of which skill owns which step, and a sweep
+  built on one produced twenty false positives from ordinary cross-skill
+  references (`changes-description` Step 1a, `Step 3b.1`) plus five more from a
+  differ attributing lines present in both copies. an italic-phrase resolver was
+  pure noise, since italics mark emphasis far more often than a heading. the
+  narrow rule has no false positives, covers the shape the defect actually took,
+  and the positive half - reference the subsection by NAME - is carried in the
+  bullet's own prose rather than asserted, because a checker cannot tell a good
+  name from a bad one.
+
+  the absence is asserted rather than assumed because deleting prose from three
+  copies is a saving that regresses silently: the home copy carries all of it
+  inside profile-only sections, and the natural repair for any later drift
+  report is to paste the passage back into the copy that is missing it. nothing
+  else would object - check-transform.py strips the home sections before
+  comparing, so a work copy that GAINED the passage is drift it reports, while a
+  work copy that gained it inside a home-tagged section of its own is drift of a
+  kind that reads like a fix.
+
+  one shape is allowed through, and as a PROPERTY rather than a sentence: a line
+  may name merge-claim.sh when that same line also names the forge that
+  serializes merges itself, which is the escape clause the cross-repo stage
+  bullet carries. that bullet is about scoping every per-repository read to its
+  stage's path, and it tells a run on such a forge to tick the claim skipped. a
+  line naming the mechanism with no escape clause on it is reported, so the
+  allowance cannot widen into the passage itself.
+
+  the helper is matched BARE rather than by its subcommands, and that correction
+  came out of a mutation test. the pattern was merge-claim.sh followed by one of
+  enqueue/acquire/release/prune/queue, which the one line the allowance exists
+  for does not match - it says "Run merge-claim.sh from that stage's path". so
+  deleting the escape clause changed nothing, the allowance was unreachable, and
+  the only mention left in a work copy was outside the check entirely. a
+  mutation that passes is the only thing that finds that.
+
 what it deliberately does not check
 
   whether a run obeyed any of it. nothing reachable from a test observes a
@@ -333,12 +452,26 @@ why a separate checker at all
   profiles is not drift and passes every existing check.
 
   the profile list is derived, not written down:
-  profile_discovery.discover("skills", "scripts") answers it. BOTH are named
+  profile_discovery.discover("skills", "scripts") answers it, and WHICH HALF a
+  profile owes is derived too, from profile_discovery.merge_claim_label reading
+  that profile's own seam. check-profile-literals.py forbids naming a profile
+  here, and a hand-split list is the roster defect this repo has replaced twice.
+  an unreadable label is reported rather than silently choosing a half. BOTH are named
   because this checker asserts about autopilot/SKILL.md AND about
   scripts/skill-env.sh, so discovering on skills alone would admit a profile
   owning skills without scripts and then die on a path that is not there. zero
   discovered profiles is an error, that being the state in which every
   assertion above would pass vacuously.
+
+  zero LABELLED profiles is an error for the same reason, and it is the state a
+  broken seam actually produces: the profile list stays full, so the count above
+  is not zero, every profile takes the absence branch, and the whole presence
+  half - the base-check section, the claim section, the merge bullet, the order
+  check - is simply never reached. on this tree it fails anyway, because the home
+  copy's own prose then trips the absence sweep, but that is the sweep catching
+  it rather than this checker noticing it ran half of itself, and the indirect
+  signal names the wrong property. check-merge-queue.py already carries this
+  guard; the asymmetry was the defect.
 """
 
 
@@ -454,7 +587,8 @@ def check_base_section(problems, label, lines, start):
          'say outright that the item is not derived. the first draft derived it from '
          'a local commit count, which reads zero on every freshly cut branch, so the '
          'watcher first poll recorded a permanent waiver and the gate was inert')
-    want(problems, label, 'base-check', section, r'under the claim',
+    want(problems, label, 'base-check', section,
+         r'reads again underneath it|reads again under the claim',
          'say that a merging run reads again under the claim, since this early read '
          'runs before the claim is held and can be overtaken')
     for row, what in ((r'^\|\s*Same file, 33 lines apart\s*\|', 'same-file-distant-lines'),
@@ -732,12 +866,6 @@ def check_claim_section(problems, label, lines, start):
          'zero count included, since a reviewer can report whether or not '
          'anything was pushed')
 
-    want(problems, label, 'claim', section,
-         r'[Ww]here the merge mutex was taken\*\*: merge \*\*directly\*\*',
-         'say the merge is direct where the mutex was taken, as its own bullet. '
-         'the infrastructure bullet above says "merge directly" for its own '
-         'unrelated reason, so a bare search for that phrase passes with this '
-         'bullet deleted')
 
     for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
                  'prs-with-label'):
@@ -747,6 +875,49 @@ def check_claim_section(problems, label, lines, start):
                 f'{name}. the mechanism is git refs in merge-claim.sh and needs '
                 f'no forge API, so this is a regression to the eventually-'
                 f'consistent design that let two runs merge at once')
+    return 1
+def check_merge_bullet(problems, label, lines):
+    start = find_one(problems, label, '"Merge it, once every gate is clear" '
+                     'heading(s)', lines, MERGE_START)
+    if start is None:
+        return 0
+    section = slice_from(problems, label, 'merge', lines, start, [HEADING])
+    if section is None:
+        return 0
+    want(problems, label, 'merge', section,
+         r'[Ww]here the merge mutex was taken\*\*: merge \*\*directly\*\*',
+         'say the merge is direct where the mutex was taken, as its own bullet. '
+         'the infrastructure bullet above says "merge directly" for its own '
+         'unrelated reason, so a bare search for that phrase passes with this '
+         'bullet deleted. it sits in the merge section rather than the claim '
+         'section, which is where the auto-merge branches are')
+    return 1
+
+
+def check_no_claim(problems, label, lines):
+    heads = [i for i, line in enumerate(lines) if CLAIM_START.match(line)]
+    if heads:
+        problems.append(
+            f'{label}: merge_claim_label is empty here, so this forge serializes '
+            f'merges itself, yet the "Serialize the merge" section is present at '
+            f'line(s) {", ".join(str(i + 1) for i in heads)} - two mechanisms for '
+            f'one property')
+    for index, line in enumerate(lines):
+        for pattern, what in CLAIMING:
+            if not pattern.search(line):
+                continue
+            if what is SUBCOMMAND and ESCAPED.search(line):
+                continue
+            problems.append(
+                f'{label}:{index + 1}: merge_claim_label is empty here, so this '
+                f'profile takes no claims, yet the line names {what} with no '
+                f'escape clause beside it: {line.strip()[:120]}')
+        if STEP_ITEM.search(line):
+            problems.append(
+                f'{label}:{index + 1}: merge_claim_label is empty here, so Step 9 '
+                f'has no numbered claim sequence to point at, yet the line sends '
+                f'the reader to a step-and-item number: {line.strip()[:120]}. '
+                f'name the subsection instead')
     return 1
 
 
@@ -768,32 +939,18 @@ def check_order(problems, label, lines, base_at, claim_at):
             f'held run would take a merge claim it never releases')
 
 
-def check_seam(problems, profile):
+def check_seam(problems, profile, claimed):
     label = f'{profile}/scripts/skill-env.sh'
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts',
                         'skill-env.sh')
     lines = read_lines(problems, label, path)
     if lines is None:
         return 0
-    declared = [line for line in lines
-                if re.match(r'\s*"merge_claim_label"\s*:', line)]
-    if len(declared) != 1:
-        problems.append(f'{label}: {len(declared)} merge_claim_label defaults; '
-                        f'expected exactly 1. this key is the seam the whole '
-                        f'feature turns on, and check-transform.py exempts this '
-                        f'file, so nothing else compares it across profiles')
-        return 0
-    value = re.search(r':\s*"([^"]*)"', declared[0])
-    if value is None:
-        problems.append(f'{label}: merge_claim_label is not a string literal, so '
-                        f'the absent case cannot be expressed: {declared[0].strip()}')
-        return 0
     forge = [line for line in lines if re.match(r'\s*"forge"\s*:', line)]
     if len(forge) != 1:
         problems.append(f'{label}: {len(forge)} forge defaults; expected exactly 1')
         return 0
     github = '"github"' in forge[0]
-    claimed = bool(value.group(1).strip())
     if github and not claimed:
         problems.append(
             f'{label}: forge is github and merge_claim_label is empty, so nothing '
@@ -824,12 +981,31 @@ def main():
         return 1
 
     checked = 0
+    claiming = []
     for profile in profiles:
         label = f'{profile}/{SKILL}'
         path = os.path.join(REPO, 'profiles', profile, '.claude', SKILL)
         lines = read_lines(problems, label, path)
+        try:
+            claimed = bool(merge_claim_label(profile))
+        except ValueError as error:
+            problems.append(f'{error}, so which half this profile owes cannot be '
+                            f'derived')
+            continue
         if lines is None:
             continue
+        checked += check_seam(problems, profile, claimed)
+        if not claimed:
+            checked += check_no_claim(problems, label, lines)
+            for sibling in SIBLINGS:
+                kin = f'{profile}/{sibling}'
+                kin_lines = read_lines(
+                    problems, kin,
+                    os.path.join(REPO, 'profiles', profile, '.claude', sibling))
+                if kin_lines is not None:
+                    checked += check_no_claim(problems, kin, kin_lines)
+            continue
+        claiming.append(profile)
         base_at = find_one(problems, label, '"Account for what landed on the base" '
                            'heading(s)', lines, BASE_START)
         claim_at = find_one(problems, label, '"Serialize the merge" heading(s)',
@@ -838,8 +1014,14 @@ def main():
             continue
         checked += check_base_section(problems, label, lines, base_at)
         checked += check_claim_section(problems, label, lines, claim_at)
+        checked += check_merge_bullet(problems, label, lines)
         check_order(problems, label, lines, base_at, claim_at)
-        checked += check_seam(problems, profile)
+
+    if not claiming:
+        problems.append('no discovered profile carries a non-empty '
+                        'merge_claim_label, so every assertion about the '
+                        'base-check and claim sections is the empty case and '
+                        'only the absence half ran')
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -847,8 +1029,10 @@ def main():
             print(f'  {problem}')
         return 1
 
+    silent = [name for name in profiles if name not in claiming]
     print(f'ok: {checked} section(s) across {len(profiles)} discovered '
-          f'profile(s): {", ".join(profiles)}')
+          f'profile(s). claims: {", ".join(claiming) if claiming else "(none)"}. '
+          f'asserted to carry none: {", ".join(silent) if silent else "(none)"}')
     return 0
 
 

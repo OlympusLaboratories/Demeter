@@ -37,8 +37,8 @@ BLOCKER_BEHIND = ("the base to be merged in; the forge refuses the merge while t
 BLOCKER_MERGEABILITY = ("the forge to finish computing mergeability; it cannot yet"
                         " say whether this conflicts")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after", "slug", "path")
-RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "change_request",
-              "url", "hash")
+RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "queue_page",
+              "change_request", "url", "hash")
 
 BLOCK_ID = "checklist"
 BLOCK_OPEN = '<script type="application/json" id="%s">' % BLOCK_ID
@@ -581,6 +581,7 @@ def link_fact(url, label=""):
 DERIVED_LINK = {
     "plan": "plan_page",
     "implement": "plan_page",
+    "claim": "queue_page",
     "open": "change_request",
     "link": "change_request",
     "pipeline": "change_request",
@@ -1926,6 +1927,12 @@ what it guarantees, and what each one is written against:
   file is the only state that already survives both the hand-off to autopilot
   and a pause - the change request's description is written from it, not from
   whatever is still in the context window
+
+  queue_page carries the repository's merge queue page, and the claim item
+  derives its link from it. the page is the REPOSITORY's rather than the run's,
+  so it is recorded here only once this run is actually in the queue: an item
+  linking to a page the run has no place on sends the reader somewhere its own
+  change request does not appear
 
   every item carries an obligation, the skill that discharges it, what it
   applies to, what it is waiting on, and one of exactly four states
