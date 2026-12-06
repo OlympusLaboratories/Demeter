@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { AuthManager, CredentialMode, ResolvedToken } from './auth';
 import { logOutOfClaudeCode, openChatInLockedGroup, openSessionHistory } from './chat';
-import { readSelectedModel } from './claudeModel';
+import { readAdvisorModel, readSelectedModel } from './claudeModel';
 import { CreditsClient, withCredits } from './credits';
 import {
   AgeMode,
@@ -12,6 +12,7 @@ import {
   MeterGroup,
   RenderOptions,
   Severity,
+  advisorBarShown,
   creditsPaying,
   formatAge,
   formatRemaining,
@@ -120,6 +121,7 @@ export class UsageController {
   private updatedAt: number | undefined;
   private cacheWatch: { dispose(): void } | undefined;
   private selectedModel: string | undefined;
+  private advisorModel: string | undefined;
   private readonly credits = new CreditsClient();
 
   constructor(
@@ -239,7 +241,7 @@ export class UsageController {
     }
     this.inFlight = true;
     try {
-      this.selectedModel = await readSelectedModel();
+      [this.selectedModel, this.advisorModel] = await Promise.all([readSelectedModel(), readAdvisorModel()]);
       const cached = await this.cache.read();
       if (cached && this.canReuse(cached, reason)) {
         this.adopt(cached);
@@ -425,6 +427,7 @@ export class UsageController {
       (meter) =>
         this.settings.show.includes(meter.group) ||
         matchesModel(meter, this.selectedModel) ||
+        advisorBarShown(meter, this.advisorModel) ||
         (meter.group === 'spend' && paying),
     );
   }
