@@ -290,13 +290,13 @@ After entering, confirm to the user which worktree and branch they are now in. E
 
 > **Cleanup is manual.** Worktrees created here are *not* auto-removed on session exit. When the branch is merged or abandoned, the user removes it with `git worktree remove <WORKTREE_PATH>`. See `WORKTREES.md` in the Demeter repo for the full worktree guide.
 
-**Offer to install dependencies.** A fresh worktree has no installed dependencies or build artifacts. Detect the project's package manager from files present in the worktree and **offer to run the install command — wait for the user's approval before running it**:
+**Install dependencies without asking.** A fresh worktree has no installed dependencies or build artifacts, and lint, tests and type-check all need them. Detect the project's package manager from files present in the worktree and run its install command now. Do not ask first, on any run, with autopilot on or off. The install stays inside the worktree, and deleting the worktree undoes it.
 
 - `package-lock.json` → `npm install` · `yarn.lock` → `yarn` · `pnpm-lock.yaml` → `pnpm install` · `bun.lockb` → `bun install`
 - `uv.lock` → `uv sync` · `poetry.lock` → `poetry install` · `requirements.txt` → `pip install -r requirements.txt`
 - `go.mod` → `go mod download` · `Gemfile` → `bundle install` · `Cargo.toml` → `cargo fetch`
 
-If several match, prefer the one matching the lockfile present. If none match, or the user declines, note that dependencies are not installed and continue.
+If several match, prefer the one matching the lockfile present. If none match, note that dependencies are not installed and continue. If the install fails on a dead credential, **Step 4's re-auth gate** fires. Note any other failure in one line and continue.
 
 **Never judge an install by a piped command's exit code.** `pnpm install 2>&1 | tail -25` exits with `tail`'s status, so a hard failure reports success. Run the installer bare, or check `${PIPESTATUS[0]}`.
 

@@ -41,7 +41,6 @@ Under this flag the user has **pre-authorized this invocation's batch of writes*
 
 | Gate | Autonomous behaviour |
 |---|---|
-| Step 2b, item 6 — install dependencies in a fresh worktree | Detect the package manager and install. Do not ask. |
 | Step 3b.1 — several open PRs match the branch | Pick the one whose source branch equals `HEAD`. Still ambiguous → escalate. |
 | Step 3b.3 — post the unique swarm findings | Post all of them. Do not ask. |
 | Step 4 — queue selection | Implicit `all`; work every item in order. |
@@ -127,8 +126,7 @@ By default, isolate the checkout in its own **git worktree** so it doesn't distu
    ```
    If the branch only exists on the remote, use `git worktree add .claude/worktrees/<SOURCE_BRANCH> origin/<SOURCE_BRANCH>` to create a local tracking branch. Then call the `EnterWorktree` tool with `path: .claude/worktrees/<SOURCE_BRANCH>` to move this session into it.
 5. **Update to latest:** `git pull --ff-only`. If this fails (local commits diverge), warn the user but continue — the branch is still usable.
-6. **Offer to install dependencies** — a fresh worktree has none. Detect the package manager (npm/yarn/pnpm/bun/uv/poetry/pip/go/bundler/cargo) from the lockfile present and offer to run its install command; wait for the user's approval before running it. Skip this if you reused an existing worktree in step 2.
-   - **Under `--autonomous`: just install it.** Detect the package manager the same way and run its install command without asking.
+6. **Install dependencies without asking.** A fresh worktree has none. Detect the package manager (npm/yarn/pnpm/bun/uv/poetry/pip/go/bundler/cargo) from the lockfile present and run its install command, with or without `--autonomous`. The install stays inside the worktree, and deleting the worktree undoes it. Run it bare so its exit code is real. If it fails, say so in one line and continue. When a dead credential caused the failure, name the credential and its renewal command. Skip this if you reused an existing worktree in step 2.
 
 Worktrees are cleaned up manually — remove with `git worktree remove <path>` once the PR is merged. See `WORKTREES.md` in the Demeter repo for the full guide.
 

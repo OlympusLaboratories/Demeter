@@ -47,8 +47,8 @@ branch created for exactly that reason.
 
 Skills enter a worktree with the `EnterWorktree` tool rather than by `cd`-ing, because the
 session's working directory has to move with it. A fresh worktree has no installed
-dependencies, so the skill detects the package manager from the lockfile and offers to run
-the install.
+dependencies, so the skill detects the package manager from the lockfile and runs the
+install without asking.
 
 ## Moving between them
 
