@@ -271,7 +271,9 @@ wrong sentence in all three copies is not drift and nothing else looks at it.
 
 The multi-ticket linking rule, over the same profiles:
 
-  autopilot Step 4b's multi-ticket paragraph  is present, terminated, and states all of
+  autopilot Step 4b                           names multi-ticket.md and no longer carries
+                                              the paragraph itself
+  autopilot/multi-ticket.md                   is present and states all of
                                               a one-identifier title linking only that
                                               ticket, the bundling being prescribed, the
                                               measurement and its date, the probe branch
@@ -328,9 +330,9 @@ negative is scoped to the fenced example, where a reverted `**Tickets:**` label 
 what a run already tried and is distinguishable from prose about it.
 
 Step 11's half is the one that works whatever the title turns out to support, so it is
-asserted independently of Step 4b's: the documented magic-word form is documentation
-rather than a measurement taken here, and Step 11 re-verifying it on every multi-ticket
-run is what makes shipping on it safe. The provenance sentence is pinned because it was
+asserted independently of Step 4b's: the merge-time transition is inferred rather than
+measured, and Step 11 re-verifying it on every multi-ticket run is what makes shipping on
+it safe. The provenance sentence is pinned because it was
 measured rather than assumed - an integration-made attachment and a hand-made one are
 identical in every field the API returns, so a run can only ask whether the url is
 present and only the run knows who put it there.
@@ -1799,6 +1801,7 @@ MULTI_OPEN = ("**A change request may cover several tickets, and a title naming 
               "links only that one.**")
 MULTI_CLOSE = ("**The user may land the change themselves while the run is still "
                "working.**")
+MULTI_FILE = "multi-ticket.md"
 
 STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the change "
                 "covers, not just the one in the title.**")
@@ -1901,8 +1904,17 @@ def check_multi_ticket(suite, profile):
     else:
         text = open(autopilot, encoding="utf-8").read()
 
+        suite.ok("%s Step 4b points at %s" % (tag, MULTI_FILE), MULTI_FILE in text,
+                 "SKILL.md never names %s, so nothing sends a run to it" % MULTI_FILE)
+        multi = os.path.join(skills, "autopilot", MULTI_FILE)
+        multi_text = open(multi, encoding="utf-8").read() if os.path.isfile(multi) else ""
+        suite.ok("%s ships autopilot/%s" % (tag, MULTI_FILE), bool(multi_text),
+                 "no %s" % multi)
         step = slice_between(suite, tag, "Step 4b multi-ticket paragraph",
-                             text, MULTI_OPEN, MULTI_CLOSE)
+                             multi_text + MULTI_CLOSE, MULTI_OPEN, MULTI_CLOSE)
+        suite.ok("%s Step 4b's multi-ticket paragraph left SKILL.md" % tag,
+                 MULTI_OPEN not in text,
+                 "SKILL.md still carries %r, so two copies can drift" % MULTI_OPEN)
         if step:
             for label, needle in MULTI_CLAIMS:
                 suite.ok("%s Step 4b says %s" % (tag, label), needle in step,
