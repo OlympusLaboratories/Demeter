@@ -95,8 +95,8 @@ The script will:
 - Symlink `vscode/settings.json` over VS Code's user settings (see [Editor Settings](#editor-settings))
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
-- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`
-- Offer to remove other installs of those CLIs (an npm global, the Homebrew cask, Claude's own installers) once the mise copy runs, and list anything left at the end. Report-only on the Pi
+- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`. An `npm:` CLI also needs `node` declared in the same file, because mise uses it to install and to run the CLI
+- Offer to remove other installs of those CLIs (an npm global, the Homebrew cask, Claude's own installers) once the mise copy runs, and list anything left at the end. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
 - Repeat every failed step in red at the end, with how to retry it, and exit 1. A failed step never stops the steps after it
