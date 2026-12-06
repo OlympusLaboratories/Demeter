@@ -161,9 +161,10 @@ holder_listed() {
 }
 
 reread_if_unlisted() {
-    [ -n "$3" ] || return 0
-    [ -z "$(holder_listed "$3")" ] || return 0
-    read_queue "$1" "$2"
+    local remote=$1 ns=$2 holder=$3
+    [ -n "$holder" ] || return 0
+    [ -z "$(holder_listed "$holder")" ] || return 0
+    read_queue "$remote" "$ns"
 }
 
 read_holder() {
