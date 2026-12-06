@@ -5,7 +5,7 @@ description: Bring a dead Workflow swarm back from its on-disk cache, re-running
 
 # Workflow Resume — Restart a Killed Swarm from Cache
 
-A `Workflow`-based skill — `review-code`, `changes-description`, `review-kludge`, `docs-humanize` — launches 4 to 26 agents. When the run is cut off by a usage limit, a `TaskStop`, a crash or a closed session, **every agent that finished before the cut is still on disk.** This skill finds that run, says what it lost, and then either resumes it from cache or harvests what completed.
+A `Workflow`-based skill — `review-code`, `changes-description`, `review-kludge`, `docs-humanize` — launches from 4 agents to several dozen. When the run is cut off by a usage limit, a `TaskStop`, a crash or a closed session, **every agent that finished before the cut is still on disk.** This skill finds that run, says what it lost, and then either resumes it from cache or harvests what completed.
 
 **The point is to not pay twice.** Restarting a swarm from scratch costs the full fleet again and throws away work that is sitting in a journal file. If re-running everything were acceptable, the user would have re-invoked the original skill. Treat a from-scratch re-run as a failure of this skill, not as a safe fallback.
 
@@ -87,7 +87,7 @@ python3 ~/.claude/scripts/workflow-runs.py merge <id-1> <id-2> --into <new-id>
 Re-invoke the `Workflow` tool with:
 
 - `resumeFromRunId` set to the run id (the merged id, if Step 3 merged).
-- `scriptPath` set to the owning skill's **live `workflow.js`**, beside its `SKILL.md` — `$HOME/.claude/skills/<skill>/workflow.js`, resolved absolute, since the tool does not expand `~`. **Two of the four skills above have no `workflow.js`:** `review-kludge` and `docs-humanize` still carry their script in a fenced block, so for those two pass `script` **inline, re-read from the owning skill's live `SKILL.md`**. Either way what goes over is the live script, which is the whole requirement — the path is only the cheaper way to send it where it exists.
+- `scriptPath` set to the owning skill's **live `workflow.js`**, beside its `SKILL.md` — `$HOME/.claude/skills/<skill>/workflow.js`, resolved absolute, since the tool does not expand `~`. All four skills above ship one, so what goes over is always the live script.
 - `args` from the original run when HEAD has not moved:
   ```bash
   python3 ~/.claude/scripts/workflow-runs.py args <run_id>
@@ -117,7 +117,7 @@ State in one line what the resume actually cost: how many agents replayed from c
 ## Important Rules
 
 1. **Never re-run a swarm from scratch as a fallback.** If it cannot be resumed or harvested, say that and ask. A silent full-price re-run is the exact outcome this skill exists to prevent.
-2. **Never resume through a frozen copy of the script.** Pass the owning skill's live `workflow.js` where it has one, and the script re-read inline from its live `SKILL.md` where it does not (`review-kludge`, `docs-humanize`) — never the snapshot path `list` prints. Do not hand-edit `args`.
+2. **Never resume through a frozen copy of the script.** Pass the owning skill's live `workflow.js` — never the snapshot path `list` prints. Do not hand-edit `args`.
 3. **Never read a partial run as a complete one.** Name the missing agents and what they would have covered.
 4. **Never link over a real directory**, and never force a refused link.
 5. **Check `repoRoot` before resuming.** A run from another repository reviews the wrong diff and will look entirely plausible doing it.

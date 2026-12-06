@@ -12,6 +12,8 @@ Turn a branch's diff into one self-contained HTML page and publish it. Two modes
 
 The script falls back to **files** mode whenever the Python pass finds no changed functions, so **a non-empty diff never produces an empty chart**. An empty chart reads as "nothing changed", which is the one answer this skill must never give by accident.
 
+The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md`; read it before changing a rule here.
+
 Bundled files (paths relative to this skill's directory):
 
 - `scripts/build_changes_graph.py` — diffs a base ref against the working tree and writes the graph JSON.
@@ -20,24 +22,25 @@ Bundled files (paths relative to this skill's directory):
 
 ## Step 1: Read the environment
 
-Every forge- and publishing-specific fact comes from the machine, not from this file:
+Every forge- and publishing-specific fact comes from the machine, not from this file. Read each value in a call of its own:
 
 ```bash
-ENV=~/.claude/scripts/skill-env.sh
-CR=$("$ENV" get change_request_short)
-STORE=$("$ENV" get artifact_store)
+~/.claude/scripts/skill-env.sh get change_request_short
 ```
 
-`CR` is whatever this machine calls a change request. `STORE` is one of `claude`,
-`mnemosyne`, `auto` or `local`. Run `"$ENV" check` to see every value at once.
+```bash
+~/.claude/scripts/skill-env.sh get artifact_store
+```
 
-Use `$CR` whenever you have to name the change request in what you write back to the user. Elsewhere prefer **the change** or **the branch** — they read correctly everywhere and need no lookup.
+**Write both answers down.** Shell state does not survive between calls, so later steps take them as literals: `<CR>` is whatever this machine calls a change request, and `<store>` is one of `claude`, `mnemosyne`, `auto` or `local`. Run `~/.claude/scripts/skill-env.sh check` to see every value at once.
+
+Use `<CR>` whenever you have to name the change request in what you write back to the user. Elsewhere prefer **the change** or **the branch** — they read correctly everywhere and need no lookup.
 
 ## Step 2: Pick the base and the title
 
-Run from the repo root (`git rev-parse --show-toplevel`).
+Read the repo root with `git rev-parse --show-toplevel` and write it down as `<repo>`.
 
-- **Base**: `git merge-base <default-branch> HEAD`, or the target branch of the change when you know it. The diff is base → working tree, so committed *and* uncommitted tracked changes are both included; untracked files are not.
+- **Base**: `git merge-base <default-branch> HEAD`, or the target branch of the change when you know it. Write it down as `<base>`. The diff is base → working tree, so committed *and* uncommitted tracked changes are both included; untracked files are not.
 - If `git diff --stat <base>` is empty, stop and tell the user there is nothing to draw — most often the wrong base, or a branch that is already merged. An already-merged branch has an answer rather than only a stop; it is below. Do not publish an empty page.
 - **Title**: the title of the change if you know it, else the ticket id and subject from the branch name or the most recent commit (e.g. `ENG-412 split the dispatch loop`).
 
@@ -53,7 +56,7 @@ So move the working tree to the merge commit rather than looking for a cleverer 
 git worktree add --detach <scratch>/diagram-<sha> <sha>
 ```
 
-Then run **Steps 3 through 6 from inside `<scratch>/diagram-<sha>`**, with `BASE=<sha>~1`. Only once the page is published, tear it down:
+Then run **Steps 3 through 6 against `<scratch>/diagram-<sha>`**: it is `<repo>` from here on, and `<base>` is `<sha>~1`. Only once the page is published, tear it down:
 
 ```bash
 git worktree remove <scratch>/diagram-<sha>
@@ -65,13 +68,20 @@ git worktree remove <scratch>/diagram-<sha>
 
 ## Step 3: Build the graph JSON
 
-Write outputs to the session scratchpad, **one folder per branch**, so republishing the same branch reuses the same file path and updates the same page instead of creating a second one:
+Write outputs to the session scratchpad, **one folder per branch**, so republishing the same branch reuses the same file path and updates the same page instead of creating a second one. Resolve this skill's directory once:
 
 ```bash
-SKILL=<this skill's directory>
-OUT=<scratchpad>/changes-diagram/<branch-name-with-slashes-replaced>
-mkdir -p "$OUT"
-python3 "$SKILL/scripts/build_changes_graph.py" . "$BASE" "$OUT/graph.json" --title "<title>"
+echo "$HOME/.claude/skills/changes-diagram"
+```
+
+Below, `<skill>` is that path and `<out>` is `<scratchpad>/changes-diagram/<branch-name-with-slashes-replaced>`. Write both out in full in every command.
+
+```bash
+mkdir -p <out>
+```
+
+```bash
+python3 <skill>/scripts/build_changes_graph.py <repo> <base> <out>/graph.json --title "<title>"
 ```
 
 **When the branch is gone** — the post-merge case in Step 2 — name the folder after the merge commit instead, `<scratchpad>/changes-diagram/<sha>`. Do not derive it from the checked-out branch there: that answers the default branch from the main checkout and `HEAD` from the detached one, and neither is unique to this change, so two post-merge diagrams would share one folder and the second would overwrite the first.
@@ -80,7 +90,7 @@ It prints `N nodes, M edges, K groups, mode=<callgraph|files>`.
 
 Two overrides exist, both derived from the repo when omitted — pass them only when the derived values are visibly wrong:
 
-- `--py-root` — the directory Python module paths are relative to. Derived from the **changed files**: each changed `.py` file is walked up to its nearest `pyproject.toml`, the package root holding most of them wins (ties broken by path, so the answer is deterministic), and the root is then resolved inside it by looking for `src/` with packages in it, then `python/`, then the packages that `pyproject.toml` declares, falling back to the package root itself. When the diff contains no Python — or none of it sits under a manifest — that same layout scan runs against the repo root instead. Deriving it from the repo layout alone found the first package root on disk and stopped, which gave every package in a monorepo the wrong root and so `mode=files`.
+- `--py-root` — the directory Python module paths are relative to. Derived from the nearest `pyproject.toml` of the **changed** `.py` files, then a layout scan inside that package root (`src/`, `python/`, the declared packages); with no Python in the diff, the scan runs against the repo root.
 - `--package` — a dotted prefix that limits which modules become nodes. Derived from the changed modules' common prefix; when they share none, no filter is applied at all. Pass `--package ''` to switch the filter off explicitly, or a wider prefix when the change reaches past it.
 
 The JSON records what was used in `py_root` and `package`, so Step 5 can check them.
@@ -88,13 +98,13 @@ The JSON records what was used in `py_root` and `package`, so Step 5 can check t
 ## Step 4: Render the page
 
 ```bash
-python3 "$SKILL/scripts/render_page.py" "$OUT/graph.json" "$SKILL/assets/template.html" "$OUT/<branch>.html"
+python3 <skill>/scripts/render_page.py <out>/graph.json <skill>/assets/template.html <out>/<branch>.html
 ```
 
 The template ships a fixed `<title>`, and a published page takes its name from that tag in preference to any title passed at publish time. Retitle the **rendered copy** (never the template, which is shared by every run):
 
 ```bash
-python3 - "$OUT/<branch>.html" "<title>" <<'PY'
+python3 - <out>/<branch>.html "<title>" <<'PY'
 import html, re, sys
 path, title = sys.argv[1], sys.argv[2]
 page = open(path).read()
@@ -108,7 +118,7 @@ Skim the data in one command. Reading the rendered HTML tells you nothing useful
 
 ```bash
 python3 -c "
-import json; d = json.load(open('$OUT/graph.json'))
+import json; d = json.load(open('<out>/graph.json'))
 print(d['mode'], len(d['nodes']), 'nodes', len(d['edges']), 'edges', '| py_root', repr(d['py_root']), '| package', repr(d['package']))
 for n in d['nodes']:
     if n['status'] != 'context' or n.get('orphaned'):
@@ -123,7 +133,7 @@ Three things to check:
 
 ## Step 6: Publish
 
-Branch on `$STORE` from Step 1.
+Branch on `<store>` from Step 1.
 
 ### `claude` — publish with the Artifact tool
 
@@ -144,15 +154,7 @@ Re-running for the same branch: rebuild, then publish **the same file path**. Th
   --description '<one sentence, naming the branch>'
 ```
 
-It prints the URL on stdout. `--purpose diagram` is the whole of the configuration. The
-script looks up `diagram_folder` itself and omits the folder flag when that key is empty
-— **never pass `--folder` with a name of your own**, because publishing refuses a folder
-that does not exist and the run loses its diagram to a guess. The conditional form this
-replaced, `${FOLDER:+--folder "$FOLDER"}`, is not shell-portable: bash splits it into two
-arguments and zsh keeps it as one, so it fused the flag onto its value. The purpose also
-publishes the page **public**, which is what makes the link worth attaching: a private
-artifact is a 404 to everyone without an admin session, so the pull request reader it was
-drawn for would have got a login screen.
+It prints the URL on stdout. `--purpose diagram` is the whole of the configuration: the script looks up `diagram_folder` itself. **Never pass `--folder` with a name of your own**, because publishing refuses a folder that does not exist and the run loses its diagram to a guess. The purpose also publishes the page **public**, so the pull request reader it was drawn for can open it.
 
 **Exit status 3 is not a failure.** It means this machine has no self-hosted store, which
 is the ordinary answer on most of them. Fall through to the next option. Any other
@@ -176,13 +178,13 @@ Write the HTML to the scratchpad and print its **absolute path** so the user can
 
 Give the user the link or path, then 2–4 lines on what the chart actually shows for this change — the main flow difference in `callgraph` mode, the shape of the file/import map in `files` mode, and anything flagged `UNUSED`. Say which mode produced it, so an unexpectedly coarse chart is never mistaken for a shallow change.
 
-Then the one line about reach, **in the chat reply and nowhere else**: **the page embeds the diff of every changed function (callgraph mode) or every changed file (files mode)**, so anyone who can open it can read that code. Say who that is, because it differs by store and has been got wrong in both directions:
+Then the one line about reach, **in the chat reply and nowhere else**: **the page embeds the diff of every changed function (callgraph mode) or every changed file (files mode)**, so anyone who can open it can read that code. Say who that is:
 
-- **The self-hosted store** publishes a `--purpose diagram` page **public**. Anyone with the link can read it, deliberately — that is what makes the link worth attaching at all.
-- **The Artifact tool** keeps it private until it is shared from its Share menu. Say so before anyone shares the link rather than after.
+- **The self-hosted store** publishes a `--purpose diagram` page **public**: anyone with the link can read it.
+- **The Artifact tool** keeps it private until it is shared from its Share menu. Say so before anyone shares the link.
 - **A local file** reaches nobody, and there is nothing to say.
 
-**None of it is ever written next to the link.** Wherever the link travels — a pull request description, a ticket comment, a notification — it is a label and a URL, `**Diagram:** <url>`, with nothing after it. A trailing clause is noise on the one artefact other people also read, it restates what the page says the moment it opens, and the version of it that travelled furthest was false as well as unwanted: it annotated public pages as private. The reach note exists for the person deciding whether to share the link, which is the user, in the chat, once.
+**None of it is ever written next to the link.** Wherever the link travels — a pull request description, a ticket comment, a notification — it is a label and a URL, `**Diagram:** <url>`, with nothing after it. The reach note is for the user, in the chat, once.
 
 ## How the page reads
 

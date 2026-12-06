@@ -1,0 +1,436 @@
+# Swarm skills: history and measurements
+
+Moved verbatim out of `profiles/<profile>/.claude/skills/{docs-humanize,review-kludge,review-code,changes-description,changes-diagram,workflow-resume}/SKILL.md`. Each section names the skill and the heading whose rule it explains, and holds the paragraphs as they read before they were cut or tightened. The inline scripts of `docs-humanize` and `review-kludge` are not here: they moved unchanged to each skill's `workflow.js`. Where a paragraph here disagrees with the skill, the skill is right: some were cut because they were wrong. Read the section before you change that rule.
+
+## docs-humanize: Humanize — Make an AI-Written Doc Readable by a Human
+
+Take a document that was generated rather than written — a Notion page, a markdown file, a Linear ticket, or a set of them — and turn it into something a person reads once and acts on. Five readers with incompatible demands fight over it: an archivist who will not let a real fact disappear or a fake one appear, a skimmer who wants two thirds of it gone, a newcomer who cannot define half the nouns, a hawk who can smell generated prose at a glance, and a doer who has to start work on Monday from whatever survives. A structural editor referees and owns the shape; a composing editor writes against it; an auditor proves every load-bearing fact made it through and nothing was invented on the way.
+
+The sibling skill `changes-description` debates a merge request description against a diff. This one has no diff. The source text is simultaneously the ground truth and the thing on trial, so the swarm's first act is to build a **fact ledger** — a numbered inventory of everything load-bearing in the source — and everything downstream is measured against it. Without that ledger, "nothing was lost" is a feeling. With it, the auditor reports *ledger item 14 is gone* and the run either restores it or says so out loud.
+
+## docs-humanize: Who reads this
+
+Write for someone who **did not write this document, was not in the meeting, and has about ninety seconds before they decide whether to keep reading.** They are not stupid — they are uninformed and busy. They should finish knowing what this document is for, what is actually true, what is still unknown, and what they are supposed to do next.
+
+That reader is why this is a fight rather than a cleanup pass. The four things they need — that it is faithful, that it is short, that it is comprehensible, and that a human thought about it — trade against each other, and a single rewriting pass quietly sells three of them to buy the fourth. The most common sale is faithfulness: a model asked to "make this readable" produces something beautiful and subtly different, and the difference is undetectable because the original is now gone.
+
+Two failure modes matter more here than in any sibling skill:
+
+- **Invention.** A rewrite that adds a plausible rationale, a round number, a confident claim where the source hedged, or a next step nobody agreed to, is worse than the wall of text it replaced. The wall was merely unreadable. The rewrite is wrong and readable, which means it gets believed and forwarded.
+- **False certainty.** Generated documents assert. Real documents have holes. If the source does not say who owns something, the output does not guess — it says nobody is named. A document that admits three unknowns is more useful than one that smooths them over, and the swarm is instructed to treat a missing Unknowns section as a defect whenever the ledger recorded an open question.
+
+## docs-humanize: 1a. Fetch the source
+
+> **Never launch with a stand-in `source`.** The script rejects an empty string and a few obvious placeholder shapes, but `"source": "the doc content goes here"` will sail through and burn a 23-agent run rewriting that sentence. Paste the real text into `args` first, before you write any of the digest around it.
+
+## docs-humanize: Step 2: Run the Swarm
+
+Call the **Workflow** tool with the script below, passing `args` as a **real JSON object, never a JSON-encoded string**:
+
+**`repoRoot` is the absolute path of the checkout these agents stand in, and it is what lets their write prohibition name a tree rather than gesture at one.** Read it in a call of its own and write the literal into `args`:
+
+Three things about that one line. It **prints** rather than capturing into a shell variable, which is the shape the worktree isolation guard refuses. `--show-toplevel` is right here where `--git-common-dir` is this repo's rule elsewhere — that rule is about labelling a *session's* repository, and what these agents read is the worktree they are standing in. And the command fails outside a repository, which is an ordinary outcome here rather than an error: the target is as often a Notion page or a ticket as a file, so **omit the key** when it fails. The prohibition still arrives, naming the tree in words instead of by path, and it still binds — an agent given no root may write nowhere rather than anywhere.
+
+**Always pass the script inline via `script`.** Never re-run this skill's workflow with `scriptPath` or `resumeFromRunId` — those replay a frozen snapshot from the run they were taken in, silently discarding any fix made to this file since. The one sanctioned exception is `/workflow-resume`, which pairs `resumeFromRunId` with the script re-read from **this** file.
+
+## docs-humanize: Step 2b: Surface the Run ID for `wfwatch`
+
+The **Workflow** tool runs the swarm in the background and its tool result includes a **run ID** (`wf_…`). The user has a shell function, **`wfwatch`**, that live-tails a run by that ID.
+
+**In the same turn that launches the workflow — before you yield — print the run ID with the exact command:**
+
+Use the **actual** `runId` from the Workflow tool result verbatim.
+
+**Then end your turn — never block the session on the swarm.** The run continues in the background and a task notification re-invokes you when it finishes. No `TaskOutput` on the workflow's task, no `Monitor`, no `ScheduleWakeup`, no polling the journal, no sleep, no filler tool calls. None of it makes the result arrive sooner and all of it costs the user their session. If they send other prompts meanwhile, answer them normally. The completion notification is the only thing that resumes this skill; when it arrives, continue with Step 3.
+
+## docs-humanize: Step 3: Present the Result
+
+- **`audited` false** → print `fidelity audit did not complete — this rewrite is unverified against the source` on its own line and report no counts. This is the one result that should stop a write-back: say plainly that you would not paste it anywhere yet.
+- **`invented` non-empty** → say how many claims traced to nothing and were cut. This is the most useful number in the run, and a repeat offender means the purpose digest was thin.
+- **`missing` non-empty** → name the facts the rewrite lost and the auditor restored.
+- **`unanimous` false** → say so and list `outstanding`.
+- **`repaired` true** → note that the last round's objections were applied but never re-judged.
+- **`judgesReported` under 5** → print `N of 5 judges reported` and never print "unanimous".
+- **`breaches` non-empty** → print them verbatim. The document is outside its measured limits and the honest move is to offer another pass or to say the source may be two documents. When `unanimous` is false and `outstanding` is empty, the breaches are the reason — say so, rather than printing a non-unanimous verdict with nothing behind it.
+- **`observations` non-empty** → print them as observations, never as defects. Nothing in that list is a thing to fix: the usual entry is a document that came in under the band floor, which on a padded source is the skill working. It is there so a human can glance at the ledger, and the one response it must never produce is adding words.
+- **`shapeRefereed` false** → say plainly that the structural editor died and the document was built on one persona's outline with no tie-breaks applied. That is the result most worth re-running, because a lopsided shape is invisible in a well-written document.
+- **`openQuestions` non-empty** → list them under the record even though they are in the document. They are what the reader most needs to see, and they are what a generated source most reliably hides.
+- **`ratio` below the band floor** → it arrives in `observations`; see above. Never offer to lengthen the document to reach the floor.
+
+## docs-humanize: Important Rules
+
+1. **The packet is the run.** Subagents see only `args`. A thin `purpose` digest produces a fluent rewrite of the wrong document, and it will read well — which is what makes it dangerous.
+2. **Never invent.** If the source does not say why, the rewrite does not say why. "No owner is named" is a finished sentence.
+3. **Uncertainty is content.** The open questions are the most valuable thing in most generated documents, because they are what the generator smoothed over. They survive every pass.
+4. **The original is sacred until the user says otherwise.** Save it before any write, offer suggested edits over overwrites on anything the user does not own, and never rename a ticket.
+5. **Format is not up for debate.** The house rules bind every persona, including the thorough one who wants a background section.
+6. **Match the tool to the document.** A four-line ticket does not need a 23-agent swarm. For something trivial, say so and offer to tighten it directly, or run `--quick`.
+7. **Report honestly.** A non-unanimous result, a failed audit, or a residual breach is a real signal about the document — usually that it is two documents — not a formatting problem to smooth over.
+8. **The limits are arithmetic, not taste.** They are measured in code and handed to the agents precisely because "make it concise" is satisfied by six 40-word sentences.
+9. **Shape is settled before prose.** The panel decides what the document is and what order it goes in; the composing editor decides how it reads and may not change what it claims. An editor allowed to do both trades facts for flow and calls it tightening.
+10. **A human voice outranks polish.** Where someone actually wrote something, this skill edits. It only writes free-hand over prose that a machine produced.
+
+## review-kludge: Ultra-Kludge — Refactor Opportunity Swarm
+
+> **Preflight — confirm the Workflow tool exists.** Before Step 3, verify the `Workflow` tool is actually provisioned (`ToolSearch` with `select:Workflow`). It is **not** available in every session. If it's missing, do **not** abort and do **not** claim the run can't happen — run the identical three-phase pipeline with the **Agent** tool instead, per **Step 3c** below. (`wfwatch` is just a user shell function that tails a journal file; its presence says nothing about whether the `Workflow` tool is provisioned — the two are unrelated.)
+
+## review-kludge: Step 1: Determine the Review Scope
+
+> **This step needs no default branch, and the block that used to compute one here is gone.** It set
+> `DEFAULT_BRANCH` from `git symbolic-ref` with a `git branch -r` fallback, and nothing in this skill ever
+> read the value — this skill reviews the code as it stands and diffs against nothing, so every scope below
+> is a window over history or a set of paths rather than a comparison with a branch. Measured from inside a
+> `.claude/worktrees/` worktree, which is where a hand-invoked `/review-kludge` stands mid-fix-run on a
+> `--branch new` run: the three-statement block was **refused** as *names git in a form too complex to
+> verify that it stays inside the worktree*, while each of its two probes runs on its own and both fences
+> below run as written. So it was deleted rather than split — splitting is what `review-code` Step 0 needed,
+> because that skill diffs against the default branch and genuinely needs the value. Do not reinstate it,
+> and do not read this as a reason to split the fences below.
+
+## review-kludge: Step 3: Run the Refactor Swarm
+
+Call the **Workflow** tool with the script below, passing `args` as a JSON object:
+
+Three things about that one line. It **prints** rather than capturing into a shell variable, which is the shape the worktree isolation guard refuses. It sits in **this** step rather than in Step 1, whose fences `tests/check-review-kludge-git-shape.py` holds to resolving no git value at all. And `--show-toplevel` is right here where `--git-common-dir` is this repo's rule elsewhere — that rule is about labelling a *session's* repository, and what these agents read is the worktree they are standing in. Omitting the key is not fatal: the prohibition still arrives, naming the checkout in words instead of by path. Pass it anyway.
+
+Use this script verbatim. The one barrier (pattern synthesis) is deliberate — distilling the emergent architecture and merging cross-cutting duplicates genuinely needs every area's findings at once.
+
+**The critique panel is batched, not per-proposal.** Each skeptic votes on every consolidated proposal, so a run costs `areas + 1 + VOTES` agents rather than `areas + 1 + proposals × VOTES`. The saving is not the main reason. A skeptic holding the whole list is the only one that can see that two proposals contradict each other, collide in the same file, or are the same refactor described twice — a skeptic handed one proposal in isolation cannot, however many of them there are. Each gets a distinct emphasis, because identical prompts over an identical list produce one opinion counted several times.
+
+`review-code`'s per-finding panel is the deliberate exception rather than an inconsistency to tidy up: a point defect at one `file:line` is confirmed by tracing a single code path, so isolating each skeptic there is what stops cross-contamination between unrelated findings. A refactor proposal is the opposite — it is only judgeable against the whole set.
+
+**Always pass the script inline via `script`** — never the `scriptPath` a previous run snapshotted, which replays whatever version of this pipeline was current then. To rescue a run killed by a spend limit, use `/workflow-resume`: it pairs `resumeFromRunId` with the script re-read from this file.
+
+## review-kludge: Step 3b: Surface the Run ID for `wfwatch`
+
+The **Workflow** tool runs the swarm in the background and its tool result includes a **run ID** (of the form `wf_…`). The user has a shell function, **`wfwatch`** (defined in their `.zshrc` / `.bashrc`), that live-tails a workflow's progress by that ID.
+
+**In the same turn that launches the workflow — before you yield — print the run ID to the user in a copyable form, with the exact command to watch it.** For example:
+
+Use the **actual** `runId` string from the Workflow tool result verbatim (do not fabricate or abbreviate it — `wfwatch` resolves the run's journal by exact ID).
+
+**Say that the Patterns phase is one long turn with no intermediate output**, because otherwise a working synthesis is indistinguishable from a hang and the only way to find out is to poll `journal.jsonl` by hand. The script logs the observation count as it enters the phase, so the journal carries one event between `started Patterns` and the next phase — but a single `agent()` call cannot report progress from inside, so there is nothing further to emit until it returns. Minutes of silence there is the expected shape, not a stall.
+
+**Then end your turn — never block the session on the swarm.** The `Workflow` tool has already returned: the run continues in the background and a task notification re-invokes you when it finishes. So print the block above, say the sweep is running, and yield, which leaves the user free to keep submitting prompts for the whole run. Do not hold the turn open to wait for it — no `TaskOutput` on the workflow's task, no `Monitor`, no `ScheduleWakeup`, no reading the journal or running `wfwatch` yourself on a loop, no sleep, and no filler tool calls to pass the time. None of that makes the result arrive sooner, and all of it costs the user their session for the length of a full swarm. If they send other prompts meanwhile, answer them normally and stay responsive. The completion notification is the **only** thing that resumes this skill; when it arrives, continue with Step 4.
+
+## review-kludge: Step 3c: Fallback when the Workflow tool isn't available
+
+If the preflight found no `Workflow` tool, run the **same** Analyze → Patterns → Critique pipeline manually with the **Agent** tool. This is a supported path, not a degraded guess: the three phases, the agent counts and the batched critique panel are the same ones the script runs, so what it loses is the harness's structured schema-enforcement and true live-streaming and nothing else. Do **not** ask permission first: the user already opted in by invoking the skill.
+
+**Phase 1 — Analyze (parallel):** launch one background `Agent` per feature area (subagent_type `general-purpose`, `model: "sonnet"`). Give each the Step-3 analysis prompt for its area (the `LENSES`, the "prefer a pattern already in THIS codebase", the "don't pad / return empty if clean" rules) and ask it to return a JSON array of proposal objects with the `PROPOSAL_ITEM` fields plus concrete `file:line` locations. Collect each result on its completion notification.
+
+**Phase 3 — Critique (parallel):** launch **`VOTES` skeptic agents** (5 for scale 3, else 3) with `model: "sonnet"` — the same panel the script runs. Each reads the whole consolidated file and votes keep/drop **on every proposal**, returning a JSON array of `{id, keep, reason}`. Give them the Step-3 skeptic prompt (default keep=false; kill over-engineering/premature-abstraction/behavior-changing/churn; verify claims against real code with Read/Grep — the proposals were written by other agents and may be wrong), including the contradiction check: a proposal dropped because another one conflicts with it, collides in the same file, or duplicates it must name that other id. Give each skeptic one of the script's five emphases (dead-code grep rigor, effort-vs-payoff, layering/correctness, whole-codebase convention, behavior preservation) so they aren't redundant. Tally each proposal over the ballots that actually name it: **majority keeps**. Count the proposals that drew fewer votes than there were skeptics and report that in Step 4 — a batched skeptic can skip a proposal, and a proposal dropped for want of a vote must not read as one the panel rejected. Rank survivors by impact → risk → effort, exactly as the script does.
+
+## review-kludge: Step 4: Present the Refactor Report
+
+**If `underVoted` came back above zero, name it in that line.** Those proposals were dropped because part of the panel never voted on them, which is a skeptic running out of attention rather than a verdict on the proposal — and it is the one way this pipeline can report a thin result that looks like a clean codebase.
+
+**If `synthesisFailed` came back true, lead with it and never present the run as clean.** Say plainly, before the proposals: the consolidation produced nothing, so the proposals below are the **raw, un-merged, un-deduplicated** list, in which the same refactor may appear several times under different ids. A degraded run is a partial result to re-run, and the one thing it must never look like is a verdict on the codebase. Recommend re-running, at a narrower scope or a lower `scale` if the area count was large.
+
+**Read `patterns` before saying anything about the emergent architecture, because the flag does not cover it.** `synthesisFailed` reports only that the consolidated list came back empty, and the stage emits `patterns` *first* — so a truncated answer routinely carries real patterns beside a failed consolidation. An empty `patterns` means the emergent-architecture section is missing because the stage produced none, which is not the same as the code having no patterns; a non-empty one means present them exactly as a healthy run would and say the consolidation alone failed. The `log()` line already reports the count for this reason, and a report claiming no patterns over a run that returned eight has thrown away the headline deliverable it was trying to protect.
+
+**If `unmaterialized` came back above zero, name it.** Those are consolidated entries the synthesizer emitted without a title, a problem or a refactor, so there was nothing to build a proposal from. An entry carrying `ref_ids` is recovered by the orphan backfill, but a referenceless one is lost outright — so a non-zero count on a run with few orphans means the synthesizer was emitting half-formed cross-cutting proposals, and the ones it lost are not in the list below.
+
+**If `orphans` came back above zero, name the count in the summary line.** Those are raw proposals the synthesizer did not reference, carried through as passthroughs rather than dropped. A handful is ordinary — the synthesizer lost track of a few ids — and over-inclusion is safe because the panel filters. A number close to `raw` means the synthesis barely consolidated anything, which is worth saying even though `synthesisFailed` is false.
+
+## review-code: Step 0: Resolve What You Are Reviewing
+
+**One command per call, and the default branch written into the next one as a literal.** This step
+runs on every invocation, before the mode is known, and this skill is reached from inside a
+worktree on every `--branch new` run — `autopilot` Step 5b, `fix-linear` Step 6f and
+`fix-freeform` Step 5e each invoke it there, and that is this machine's default. The isolation
+guard refuses the block this replaced with *names git in a form too complex to verify that it
+stays inside the worktree*, and what it judges is the **whole command's static complexity** rather
+than any one construct. Measured from inside a worktree, which is what settles the shape of the
+fix: the original fence is refused, and so is a single assignment with one more statement after
+it, while `DEFAULT_BRANCH=$(git symbolic-ref … | sed …)` **on its own runs** — so the substitution
+is not the trigger and neither is the pipe. Do not read this as a reason to split every block that
+names `git` — the `IS_BRANCH` block above runs as one call, variables, `if` and `&&` included.
+What it may not absorb is the `git fetch`, which tips the same block over on size alone. Shell
+state does not survive between calls either — only the working directory does — so once the block
+is split the default branch cannot ride in a variable and has to be written in.
+
+## review-code: Step 1: Gather the Proposed Changes
+
+  **Measure the bytes rather than estimating them, because the line and file counts cannot see them.** `git --no-pager diff <merge base> -- . | wc -c` is the reading that matters: a Conventions bullet in a `CLAUDE.md` is a single line of several thousand characters, so a one-bullet edit is 1 changed line and tens of kilobytes. Measured on two of this repository's own documentation changes — **5 files, 213 lines, 37,352 bytes** and **9 files, 1171 lines, 176,453 bytes** — every one of those four counts sits an order of magnitude under both of the older triggers, while the second is roughly 44k tokens of diff in each prompt that carries it. **That is the whole fleet rather than the lenses alone**: `context` is interpolated into the skeptic prompts as well, so the count is the lenses plus `VOTES` skeptics on each verified location — 21 agents on the `scale: 1` run this was measured on, which is a fact about that run's cluster count rather than about the scale. This trigger is about the payload and never about the fleet — **Step 2's scale table is sized on the change itself and does not move because the payload shrank**, so do not reach for it here.
+
+- **Several profile copies of one change: collapse the identical ones to a single copy, on every diff rather than only a big one.** A change to anything under `profiles/<profile>/.claude/` lands in three real profile copies, and `profiles/check-transform.py` *enforces* in CI that the two work copies are byte-identical and that the home copy is the transform of them. That enforcement is what makes the collapse lossless rather than a trade. Pass one copy of each repeated hunk plus a `[TRUNCATED: …]` note naming the count and the omitted paths, exactly as the huge-diff case above already does, so a reviewer can `Read` the copies that were left out.
+
+  Three things decide whether it fires at all, each measured rather than assumed. **Hash the hunk content, never the whole per-file section** — every line above the first `@@` carries the path, so the `work_darwin` and `work_linux` sections of one edit differ in the `diff --git` line and in both the `--- a/<path>` and `+++ b/<path>` lines, and a byte-compare of the section matches nothing at all. **Take each section from its first `@@` to the end and hash that**, which excludes every header git emits — `diff --git`, `index `, `--- `, `+++ `, a mode change, a rename — rather than naming them in a list that goes stale the next time git adds one. Measured on this change's own diff: hashing the whole section minus `index `, `--- ` and `+++ ` gives 8 sections and 8 distinct hashes, so nothing collapses at all, while hashing from the first `@@` gives 4 and the two trios the prose predicts. **A section carrying no `@@` at all — a pure rename, a mode change — is never collapsed**, since its hunk content is empty and every such section would otherwise hash alike. **Only the work pair is guaranteed identical**, so hash all three and collapse whichever actually match rather than assuming a trio: the home copy matches only where the transform is the identity on that text, which it is for a bullet naming no forge vocabulary and is not otherwise. Measured both ways on the two diffs above — three identical `.claude/CLAUDE.md` hunks on one, and a home `skills/AGENTS.md` hunk that differs from its work pair on the other. And **collapse `diff` only, never `files`**: the workflow parses both its scope filter and its `reviewedFiles` out of the name-status list, so leaving that list whole is what keeps every changed copy in scope and `discarded` at zero.
+
+  **It is worth less than it looks and is still worth taking**, which is why it is unconditional rather than gated on a size. Measured on the same two diffs, unique content is 89% and 77% of the payload, so the collapse saves 11% and 22% — on both of them the dominant cost was a *single* root `CLAUDE.md` hunk, 25KB and 34KB, which is one copy and duplicated nowhere. So the byte trigger above is where the money is, and this is the half that costs nothing and loses nothing.
+- **Diff lives outside the session's working directory** (a worktree of another repo, a sibling checkout, any `REPO_ROOT` that isn't the cwd): run every Step 1 command with `cd <that path>` and pass that path as `repoRoot`. This case has burned a real run — see the containment rules in Step 3, which you must not skip. Subagents inherit the *session's* cwd, not yours, so a reviewer told only "the file is over there" will still `Grep` the cwd, latch onto whatever unrelated code matches the diff's vocabulary, and review that instead. Nothing about the output will look wrong: agents complete cleanly, findings are specific and well-argued, and the verification panel confirms them — against the wrong file.
+
+## review-code: Step 1b: Incoming mode — fetch, check out, and diff their branch
+
+That prints `<repo path>/.git`, and the repository name is the last segment of `<repo path>`. **`--path-format=absolute` is load-bearing rather than tidy**: measured, the bare `git rev-parse --git-common-dir` prints `.git` from a main checkout and an absolute path only from inside a linked worktree — so a step that omits it works in the one position it was tested from and derives an **empty** repository name everywhere else. Incoming mode is hand-invoked, and the main checkout is where a hand invocation usually starts.
+
+> **The out-of-repo location is what makes this mode runnable from inside a worktree, and it is the
+> whole of the mechanism.** This skill is reached from inside a worktree on every `--branch new`
+> run, which is this machine's default, so the isolation guard reads every command here. What that
+> guard refuses is a git call aimed at the **shared checkout**, and it says so: `git -C` into
+> another worktree of the same repository answers *redirects git to the shared checkout via -C*,
+> and a `cd` into one before a `git` call answers *changes directory to the shared checkout (…)
+> before running git*. Both were measured from inside a worktree, and both are a **different**
+> refusal from the *too complex to verify* one Step 0 is about — so splitting the calls alone
+> would not have reached them. A worktree of the same repository that lives **outside** the
+> repository directory is not the shared checkout, and `git worktree add --detach`, `git -C …
+> fetch`, `git -C … checkout`, `git -C … diff` and `git worktree remove` were each measured
+> running against one. The review worktree used to land at `<repo>/.claude/worktrees/review/<NAME>`,
+> which put every command in this step on the refused side of exactly that line.
+
+> **`cd` is accepted out of the repository and is still not the form to use.** Measured: a `cd`
+> into an out-of-repo worktree before a `git` call runs, and the shell's working directory is then
+> **reset** to the session's own worktree. So a `cd` of its own followed by four separate `git`
+> calls runs all four against the wrong tree and reports nothing — strictly worse than the refusal
+> it replaced, which at least said so. `git -C <REVIEW_WT>` is the form, on every call.
+
+Moving the worktree out also retires an assumption this step used to make about **somebody else's
+repository**: at `.claude/worktrees/` it needed that path to be gitignored in the repo being
+reviewed, or an un-ignored worktree showed up in the author's `git status` as an embedded
+repository and a stray `git add .` could commit it. Under `~/.claude` there is nothing to check,
+and that is already where this setup keeps run state — outside the repository, keyed by repo and
+branch.
+
+## review-code: Step 3: Run the Review Swarm
+
+The script lives in [`workflow.js`](workflow.js) beside this file and encodes the review → collapse → adversarial-verify pipeline. You never need to read it to run the skill, and the notes below are about its shape rather than instructions to reproduce it. **The barrier between the review stage and the verify stage is deliberate, and it is the one place in this skill where a barrier is right.** Every lens is a separate agent writing its own prose, so two lenses that find the identical defect at the identical line produce two different summaries, and a key over the summary text can only ever catch a byte-identical restatement — which independent agents do not produce. Collapsing candidates by `file:line` needs every lens's findings at once, and it has to happen *before* the skeptics are spawned, because that is where the spend is: `VOTES` agents per surviving candidate. Five lenses finding one defect used to buy fifteen verifiers proving the same thing, and five near-identical rows for you to collapse by hand. The barrier costs the gap between the fastest and the slowest lens, once — wall clock is the slowest review plus the slowest verify rather than the slowest single chain, and that gap is worth a fifth of the agents. Do not restructure it back into a `pipeline` over the dimensions. **One panel is not one verdict**: a location can hold two unrelated defects, so each skeptic returns a verdict per *claim* and the entry is headlined by the highest-severity claim the panel actually upheld — pooling them into a single boolean reported a refuted critical finding as confirmed.
+
+**Pass the script by `scriptPath`, pointed at `workflow.js` beside this file. Never point `scriptPath` at a Workflow snapshot, and never pass `resumeFromRunId`.** The distinction is a directory, and it is the whole rule:
+
+A snapshot is what a call that passed `script` inline leaves behind, and it is frozen at the moment it was taken. Replaying it silently runs whatever version of this pipeline was current *then*, discarding any correction made since, while the run looks entirely normal. That has already happened once: a fixed skill bypassed by a `scriptPath` pointing at the pre-fix snapshot from the very run it was fixing.
+
+`workflow.js` is the opposite of that, and the difference is not a matter of care. It is the only copy of the script, it is the one under version control, and the tool **re-reads it on every invocation** — editing the file and re-invoking the same path is the documented way to iterate on a workflow. So the failure the old ban existed to prevent is prevented *by construction*: there is no pre-fix copy to replay, because there is no copy. A `scriptPath` invocation also writes no snapshot of its own, so it cannot manufacture the thing being banned.
+
+**The diff still has to be re-sent on every launch, and that cost is real and unavoidable.** `args` must be inlined into the prompt: the Workflow tool has no file-based form for it, and workflow scripts have **no filesystem access at all**, so there is no way to hand the swarm a path to read the diff from. Measured on a real run, a 16KB diff is about 4k tokens per launch. Carrying the diff behind a path and letting each agent read it would remove that, and it is **deliberately not done** — the resume cache is content-addressed over each agent's whole prompt, which is exactly what makes a branch that moved while paused void the cache instead of replaying findings about code that no longer exists. Behind a path the cache would stop noticing.
+
+So a re-run pays for its `args` and nothing else, and `/workflow-resume` is the route: it pairs `resumeFromRunId` with this skill's live `workflow.js` and recovers the original `args` from disk with `workflow-runs.py args <run_id>`. Resuming any other way is the bug above.
+
+## review-code: Step 3b: Surface the Run ID for `wfwatch`
+
+The **Workflow** tool runs the swarm in the background and its tool result includes a **run ID** (of the form `wf_…`). The user has a shell function, **`wfwatch`** (defined in their `.zshrc` / `.bashrc`), that live-tails a workflow's progress by that ID.
+
+**In the same turn that launches the workflow — before you yield — print the run ID to the user in a copyable form, with the exact command to watch it.** For example:
+
+Use the **actual** `runId` string from the Workflow tool result verbatim (do not fabricate or abbreviate it — `wfwatch` resolves the run's journal by exact ID).
+
+**Then end your turn — never block the session on the swarm.** The `Workflow` tool has already returned: the run continues in the background and a task notification re-invokes you when it finishes. So print the block above, say the review is running, and yield, which leaves the user free to keep submitting prompts for the whole run. Do not hold the turn open to wait for it — no `TaskOutput` on the workflow's task, no `Monitor`, no `ScheduleWakeup`, no reading the journal or running `wfwatch` yourself on a loop, no sleep, and no filler tool calls to pass the time. None of that makes the result arrive sooner, and all of it costs the user their session for the length of a full swarm. If they send other prompts meanwhile, answer them normally and stay responsive. The completion notification is the **only** thing that resumes this skill; when it arrives, continue with Step 4.
+
+## review-code: Step 4: Present the Report
+
+**Read the confirmed findings against EACH OTHER before presenting them.** The collapse handles only the easy case — the same defect at the same line — and each surviving location is still verified in isolation by its own panel, so nothing in the pipeline notices when two of them cannot both be true — one asserts a config value is ignored entirely, another asserts that same value changes behavior elsewhere, and both come back confirmed 3/3. Scan for pairs whose mechanisms are mutually exclusive, or where one finding's premise is the negation of another's. When you find such a pair, do not report both as fact: say which one the code actually supports (verify the load-bearing mechanism yourself — read the library source, run the command), and say plainly that the other's mechanism is wrong. Findings that are merely facets of one underlying defect should be grouped under it rather than listed as separate discoveries, and where finding B is a straightforward consequence of finding A, say so instead of counting it as independent evidence.
+
+**In an infrastructure-as-code repo, never let a finding treat `origin/main` as the deployed state.** Terraform/Helm/kustomize reviewers reason "state today holds X, this diff re-keys it, therefore apply destroys X" — and they derive "state today" from the default branch, because that is all they can read. But applied state is whatever was last *applied*, which in an Atlantis-style apply-before-merge shop routinely includes unmerged branches. A diff that merely re-synchronises the repo with already-applied state then looks exactly like a destructive migration, and every skeptic confirms it, because git genuinely says what they claim.
+
+The tell is a cluster of findings on one resource whose argument is about `for_each` keys, resource renames, or `moved` blocks. Before reporting any of them, check whether the change is already live:
+
+Then confirm against the provider, not the repo — `gcloud ... list`, `terraform state list`, or the Atlantis plan on the MR. If you cannot reach the provider (expired credentials, no MR yet), say the premise is **unverified** and name the one artifact that settles it. Do not present the cluster as confirmed defects, and do not silently drop it either; a destroy that is real and a destroy that is already applied read identically in the diff.
+
+**When findings agree on a premise that lives in ANOTHER repo, check that repo is current before believing any of them.** The scope filter only proves reviewers named a file from the diff; it says nothing about where they got their *semantics*. A config-only repo (Terraform, Helm, kustomize) rarely contains the engine that consumes it, so reviewers go read the sibling checkout — and a sibling checked out behind `origin/main` is a real, relevant, authoritative-looking file that is simply out of date. Every skeptic then confirms, because the stale code genuinely says what they claim.
+
+The tell is unanimity on a mechanism the diff itself does not contain: several lenses independently "confirming" the same external behavior, often quoting the same function. When you see it, before writing a single finding into the report:
+
+A non-zero exit means the reviewers read pre-fix code and the findings are void. Then **prove the current behavior by executing it** — find the test covering the claimed exploit and run it against `origin/main` in a throwaway worktree. A passing test named after the exact scenario settles it in a way that another file read never can, because reading is what produced the error. Report the run output, not your reasoning about it.
+
+**This is a hard stop, and "I verified the finding by editing" is the way it gets broken.**
+Reproducing a finding is legitimate and encouraged — mutate a file, run the test, restore
+it. What is not legitimate is letting the *fix* follow in the same turn because the
+diagnosis is fresh and the edit is small. The user asked for a review. A review that
+silently rewrites the code it reviewed has taken a decision that was theirs, and it takes
+it at the worst possible moment: after they have read the report and before they have
+answered it.
+
+Concretely, in this step you may not call Edit or Write on any file in the diff, however
+obvious the fix. Not the one-line test assertion. Not the doc sentence the review found
+wrong. Not "while I was in there". The fixes go in Step 6 as an *offer*, and the user
+picks.
+
+**Check the branch state before reporting, and put it in the report.** Run
+`git log --oneline -1`, `git status --porcelain`, and `git ls-remote --heads origin <branch>`.
+Work you reviewed from the working tree may have been committed and pushed between the
+launch and the notification — the swarm takes minutes and the user is not idle. When the
+branch is pushed, say so in the report and frame every offered fix as a follow-up commit
+on an open MR, never as an edit to pending work. An unrequested edit on top of a pushed
+branch is worse than one on a dirty tree: it desynchronises the user's local checkout from
+the MR other people are already reading, and they find out from `git status`, not from you.
+
+## review-code: Important Rules
+
+1. **Never fabricate or pad findings.** Report only what the workflow confirmed. An empty result is a valid, good outcome.
+2. **Scale to the change.** Don't summon `scale: 3` for a typo fix. Follow the table in Step 2.
+3. **Review only, by default.** Do not modify code, commit, push, or touch external state. The only sanctioned edit is one the user asks for *after* reading the report, in reply to the Step 6 offer — never in the turn that presents the findings, and never inferred from their having run the review at all. Running `/review-code` is a request to be told what is wrong, not permission to change it.
+4. **Findings must be diff-scoped.** Pre-existing issues outside the proposed changes are out of scope unless the diff newly exposes them.
+5. **Verification is adversarial on purpose.** The skeptic panel defaults to "refuted"; that's what keeps the signal high. Don't loosen it.
+6. **Report honestly.** If the diff was truncated, a lens errored, or coverage was capped, say so.
+7. **Check `reviewedFiles` against the diff's own file list before reporting anything** — the count, not just the paths. A file git listed that is missing from `reviewedFiles` was excluded from the scope filter, so a finding about it would have been thrown away as a stray and the run would still report `discarded: 0`. Say which files were excluded, and read them yourself rather than letting the summary imply they were covered. **Also check that every finding names a file from the diff.** Both known failures of this skill produced complete, confident, adversarially-verified reports about files that were not in the diff. Cross-check `reviewedFiles` against the paths in `confirmed`; if they don't match, the run is void regardless of how good the findings look. Note that `discarded: 0` proves nothing on its own — it was 0 in a run where 100% of findings were out of scope, because the scope filter itself was disabled by the undefined-args bug.
+8. **Match the tool to the diff.** A one-file, few-dozen-line change does not need 27 agents. If the swarm's setup cost exceeds the change, say so and offer to read it yourself instead.
+9. **Incoming branches are read-only.** Never commit, amend, push, rebase, or force anything on somebody else's branch, and never check it out over the user's working tree — it gets a detached worktree or it does not get reviewed.
+10. **Never post a comment.** The pack is printed in chat for the user to paste, edit, and prune. Posting to the MR is their action, not yours, and it stays that way even if a tool is available that could do it.
+11. **Never remove the review worktree unless asked.** Offer it in Step 6 and leave it alone otherwise — cleanup is the user's call, and a re-review after the author pushes wants that worktree still there.
+12. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. A review of the wrong branch reads exactly like a review of the right one.
+
+## changes-description: What `--one-shot` keeps, and why it keeps exactly that
+
+`--one-shot` is not "the same skill with fewer agents". It removes the four-persona contest — the drafts, the cross-examination, and the judging rounds — and keeps the two phases that are **arithmetic rather than opinion**:
+
+- **The budget.** `measure()` counts words and bullets in code. This is deliberate: the one time a writer here was trusted to respect a stated limit it produced 913 words while satisfying every rule it had been given, because "3 summary sentences" says nothing about sentence length. A one-shot description of a large diff is still a 320-word description.
+- **The fact-check.** It reads the diff and the checkout and proves the claims are true. A single unopposed writer needs this *more* than a panel does, not less — nobody else read the text.
+
+What you genuinely lose is the adversarial pressure: the skimmer forcing cuts, the novice forcing plain language, the hawk hunting generated prose. The sole writer is handed the veto table and told to apply all four, which is weaker than four reviewers who each actually hold one. So use `--one-shot` for routine work where the diff is small and the stakes are low, and let the panel run when the description is the thing a reviewer will lean on.
+
+## changes-description: What `--inline` is for, and what it still owes you
+
+`--inline` is the setting for the run where the description is not the deliverable. The user wants the change request **open**, and a workflow of any size sits between the finished code and that open change request: even `--one-shot` returns a run ID and ends the turn, so the description — and the push, and the change request, and everything a caller does after them — arrives one completion notification later. `--inline` writes it in the turn it was asked for and the caller carries straight on.
+
+What it gives up is every agent but you: no four-persona contest, no cross-examination, and **no independent fact-checker**.
+
+What it still owes the reader is the part that is arithmetic rather than opinion, and it owes it *more* than a panel does, not less:
+
+- **The template and the house rules.** The sections, their order, and the hard rules in the `HOUSE` block in [`workflow.js`](workflow.js) bind a hand-written description exactly as they bind a persona. The banned design-decisions section is the one that comes back when nobody is refereeing.
+- **The budget, measured rather than estimated.** The one time a writer here was trusted to respect a stated limit it produced 913 words while satisfying every rule it had been given. You are that writer on this path. Count the words with the command in Step 2-INLINE; do not eyeball them.
+- **A fact-check against the diff.** Nobody else is going to read this text before a reviewer does, so you read it against the hunks yourself, claim by claim.
+
+Reach for it when the diff is small, or when the change request being open is worth more than the description being argued over. Let the panel run when the description is the thing a reviewer will lean on to read the diff.
+
+## changes-description: Who reads this
+
+Write for a real human reviewer who **did not write this code, does not have full context on the initiative it's part of, and gets overwhelmed by a jargon-y wall of text.** They may not fully understand the architecture being modified. They should be able to read the description top to bottom, once, and come away able to state what the MR does and why — without opening a design doc, a ticket, or a sibling MR.
+
+That reader is the whole point, and they are the reason this skill is a fight rather than a single pass: the four things that reader needs — that it's accurate, that it's short, that it's comprehensible, and that a human actually thought about it — pull against each other, and a single writer quietly trades away three of them without noticing. The personas exist to make each trade explicit and contested.
+
+What that reader needs above all is a **story, not an inventory**. A list of true facts about a diff, each individually defensible, leaves them knowing ten things and understanding none — they cannot tell which three matter or why these files changed together. So the description is built on a through-line: one sentence naming what this MR is about, chosen before any prose is written, with every part of the text earning its place against it. Selecting for that spine is the synthesis editor's job, rendering it is the composing editor's, and the novice persona holds the veto when the result still doesn't hang together.
+
+## changes-description: 1a. Gather the diff
+
+Still nothing and the default branch is `main`. The base is the skill's own argument with `--rounds N` / `--quick` stripped out, or the default branch when that is empty:
+
+**One command per call, because the worktree isolation guard refuses a block it cannot statically unroll.** The single-line equivalent of the same work is accepted, so the refusal is about the shape rather than the content, and the block this replaced was nine coupled statements. Naming `git` is not what triggers it — Step 2-INLINE's counter names no `git` and is refused on size alone — so checking your own command for the word and finding none settles nothing. Shell state does not survive between calls either — only the working directory does — so the merge base cannot be carried in a variable and has to be written into each later command as a literal. That was already true of the block this replaced: it set `MERGE_BASE` here and Step 2-INLINE read it two steps later from a shell that had never seen it.
+
+  **Measure the bytes rather than estimating them, because the line count cannot see them.** `git --no-pager diff <merge base> -- . | wc -c` is the reading that matters: a Conventions bullet in a `CLAUDE.md` is a single line of several thousand characters, so a one-bullet edit is 1 changed line and tens of kilobytes. Measured on two of this repository's own documentation changes — **213 lines, 37,352 bytes** and **1171 lines, 176,453 bytes** — both far under the older line trigger, the second roughly 44k tokens of diff per prompt. `CONTEXT` is interpolated into **eight** prompt sites in [`workflow.js`](workflow.js), so that is the multiplier the payload is paying.
+
+- **Several profile copies of one change: collapse the identical ones to a single copy, on every diff rather than only a big one.** A change to anything under `profiles/<profile>/.claude/` lands in three real profile copies, and `profiles/check-transform.py` *enforces* in CI that the two work copies are byte-identical and that the home copy is the transform of them. That enforcement is what makes the collapse lossless rather than a trade. Pass one copy of each repeated hunk plus a `[TRUNCATED: …]` note naming the count and the omitted paths, the same marker the blockquote above already prescribes, so a drafter can `Read` the copies that were left out.
+
+  Three things decide whether it fires at all, each measured rather than assumed. **Hash the hunk content, never the whole per-file section** — every line above the first `@@` carries the path, so the `work_darwin` and `work_linux` sections of one edit differ in the `diff --git` line and in both the `--- a/<path>` and `+++ b/<path>` lines, and a byte-compare of the section matches nothing at all. **Take each section from its first `@@` to the end and hash that**, which excludes every header git emits — `diff --git`, `index `, `--- `, `+++ `, a mode change, a rename — rather than naming them in a list that goes stale the next time git adds one. Measured on this change's own diff: hashing the whole section minus `index `, `--- ` and `+++ ` gives 8 sections and 8 distinct hashes, so nothing collapses at all, while hashing from the first `@@` gives 4 and the two trios the prose predicts. **A section carrying no `@@` at all — a pure rename, a mode change — is never collapsed**, since its hunk content is empty and every such section would otherwise hash alike. **Only the work pair is guaranteed identical**, so hash all three and collapse whichever actually match rather than assuming a trio: the home copy matches only where the transform is the identity on that text, which it is for a bullet naming no forge vocabulary and is not otherwise. Measured both ways on the two diffs above — three identical `.claude/CLAUDE.md` hunks on one, and a home `skills/AGENTS.md` hunk that differs from its work pair on the other. And **collapse `diff` only, never `files`**: nothing here derives a scope filter from that list, which is exactly why it has to stay whole — it is the only complete inventory of what changed that the panel ever sees, and a description that silently omits a changed file is the failure this skill is most often caught in.
+
+  **It is worth less than it looks and is still worth taking**, which is why it is unconditional rather than gated on a size. Measured on the same two diffs, unique content is 89% and 77% of the payload, so the collapse saves 11% and 22% — on both of them the dominant cost was a *single* root `CLAUDE.md` hunk, 25KB and 34KB, which is one copy and duplicated nowhere. So the byte trigger above is where the money is, and this is the half that costs nothing and loses nothing.
+
+## changes-description: Step 2-INLINE: `--inline` — write it here, no workflow
+
+**Separate commands, and the counter in a file, because this step runs inside a worktree on most invocations.** The isolation guard refuses a command whose body it cannot statically unroll, and **size is what tips it** — not the word `git`, and not any one syntax. Measured from inside a worktree: the two `git` one-liners above are accepted, a five-line heredoc feeding `python3` positional arguments is accepted, and the ~30-line counter in that same heredoc shape is refused with *too complex to verify that it stays inside the worktree*. So splitting the block into three commands fixed the two `git` calls and left the third — the only one that measures anything — refused, which is how a step whose own instruction is *do not estimate it* came to have no runnable way to measure. A file invoked as a plain command has no body to unroll, and needs no transcribing before it runs.
+
+**Write that path with `~`, never `"$HOME"`.** Also measured: `python3 ~/.claude/scripts/…` is accepted and `python3 "$HOME/.claude/scripts/…"` is refused, because a computed program operand leaves the guard unable to say which operand is the program. Step 2's rule for `workflow.js` is the opposite and does not transfer — the **Workflow** tool needs the expanded literal because it does not expand `~`, whereas the shell does.
+
+Shell state does not survive between calls either — only the working directory does — so the counts cannot be held in variables across the split and have to be written into the counter's arguments as digits. The `description.md` path is written out for the same reason.
+
+## changes-description: Step 2: Run the Debate
+
+**Pass the script by `scriptPath`, pointed at `workflow.js` beside this file. Never point `scriptPath` at a Workflow snapshot, and never pass `resumeFromRunId`.** The distinction is a directory, and it is the whole rule:
+
+A snapshot is what a call that passed `script` inline leaves behind, and it is frozen at the moment it was taken. Replaying it silently runs whatever version of this pipeline was current *then*, discarding any correction made since, while the run looks entirely normal. That has already happened once: a fixed skill bypassed by a `scriptPath` pointing at the pre-fix snapshot from the very run it was fixing.
+
+`workflow.js` is the opposite of that, and the difference is not a matter of care. It is the only copy of the script, it is the one under version control, and the tool **re-reads it on every invocation** — editing the file and re-invoking the same path is the documented way to iterate on a workflow. So the failure the old ban existed to prevent is prevented *by construction*: there is no pre-fix copy to replay, because there is no copy. A `scriptPath` invocation also writes no snapshot of its own, so it cannot manufacture the thing being banned.
+
+**The diff still has to be re-sent on every launch, and that cost is real and unavoidable.** `args` must be inlined into the prompt: the Workflow tool has no file-based form for it, and workflow scripts have **no filesystem access at all**, so there is no way to hand the swarm a path to read the diff from. Measured on a real run, a 16KB diff is about 4k tokens per launch. Carrying the diff behind a path and letting each agent read it would remove that, and it is **deliberately not done** — the resume cache is content-addressed over each agent's whole prompt, which is exactly what makes a branch that moved while paused void the cache instead of replaying findings about code that no longer exists. Behind a path the cache would stop noticing.
+
+So a re-run pays for its `args` and nothing else, and `/workflow-resume` is the route: it pairs `resumeFromRunId` with this skill's live `workflow.js` and recovers the original `args` from disk with `workflow-runs.py args <run_id>`. Resuming any other way is the bug above.
+
+## changes-description: Step 2b: Surface the Run ID for `wfwatch`
+
+**Skip this step under `--inline`** — no workflow was launched, so there is no run ID, nothing to watch, and nothing to wait for. Never print a `wf_` block for a run that did not happen.
+
+The **Workflow** tool runs the debate in the background and its tool result includes a **run ID** (`wf_…`). The user has a shell function, **`wfwatch`** (defined in their `.zshrc` / `.bashrc`), that live-tails a workflow's progress by that ID — the debate is worth watching, since the round-by-round objections show exactly which persona forced which sentence.
+
+**In the same turn that launches the workflow — before you yield — print the run ID in a copyable form with the exact command:**
+
+Use the **actual** `runId` from the Workflow tool result verbatim — `wfwatch` resolves the journal by exact ID.
+
+**Then end your turn — never block the session on the swarm.** The `Workflow` tool has already returned: the run continues in the background and a task notification re-invokes you when it finishes. So print the block above, say the debate is running, and yield, which leaves the user free to keep submitting prompts for the whole run. Do not hold the turn open to wait for it — no `TaskOutput` on the workflow's task, no `Monitor`, no `ScheduleWakeup`, no reading the journal or running `wfwatch` yourself on a loop, no sleep, and no filler tool calls to pass the time. None of that makes the result arrive sooner, and all of it costs the user their session for the length of a full swarm. If they send other prompts meanwhile, answer them normally and stay responsive. The completion notification is the **only** thing that resumes this skill; when it arrives, continue with Step 3.
+
+## changes-description: Important Rules
+
+1. **The packet is the run.** Subagents see only `args`. A thin `context` digest produces a fluent description of the wrong thing — and it will read well, which is what makes it dangerous.
+2. **Never invent rationale.** If the conversation didn't say why, the description doesn't say why. The fact-checker exists because three rounds of polishing turn a hedge into a confident falsehood.
+3. **Format is not up for debate.** The house rules bind every persona. A "thorough" description with a design-decisions section is a failed run, not a thorough one.
+4. **Respect what was discussed.** Where the user explained their reasoning in the chat, that reasoning goes in the packet and wins over anything a persona invents.
+5. **Match the tool to the change.** A one-line fix does not need a fifteen-agent debate. For a trivial diff, run `--one-shot` (4–6 agents) or `--quick` (15–16); where the description is not the deliverable and the change request wants opening now, run `--inline` and launch nothing. **Never write a description by hand *outside* this skill**: freehand loses the mechanical word count and the fact-check, which are the two things this skill has evidence a lone writer gets wrong. `--inline` is how a hand-written description keeps both — the prose is yours, the budget and the fact-check are still compulsory, and Step 2-INLINE is where they are spelled out.
+6. **The description ships alone.** Everything outside the code block is for the user's eyes, never for pasting into the MR.
+7. **Report the debate honestly.** A non-unanimous result is a real signal about the change, not a formatting problem to smooth over.
+8. **The budget is arithmetic, not taste.** It is measured in code and handed to the agents precisely because "1–3 sentences" was satisfied by three 50-word sentences. If the text cannot fit, say so — do not quietly widen the limit.
+9. **Ceilings, not targets.** The caps scale with the size of the diff for the opposite failure: a fixed cap of 7 bullets produced exactly 7 bullets for both a three-constant timeout fix and a new subsystem. If a run keeps landing on its ceiling, the tier is wrong; fix the tier rather than letting the number pick how much gets said.
+10. **Content is settled before shape.** The debate decides which facts appear; the composing editor decides how they read and may not change what is claimed. Keep those two jobs apart — an editor allowed to do both will trade away facts for flow and call it tightening.
+
+## changes-diagram: Step 1: Read the environment
+
+Every forge- and publishing-specific fact comes from the machine, not from this file:
+
+`CR` is whatever this machine calls a change request. `STORE` is one of `claude`,
+`mnemosyne`, `auto` or `local`. Run `"$ENV" check` to see every value at once.
+
+Use `$CR` whenever you have to name the change request in what you write back to the user. Elsewhere prefer **the change** or **the branch** — they read correctly everywhere and need no lookup.
+
+## changes-diagram: Step 2: Pick the base and the title
+
+Run from the repo root (`git rev-parse --show-toplevel`).
+
+- **Base**: `git merge-base <default-branch> HEAD`, or the target branch of the change when you know it. The diff is base → working tree, so committed *and* uncommitted tracked changes are both included; untracked files are not.
+- If `git diff --stat <base>` is empty, stop and tell the user there is nothing to draw — most often the wrong base, or a branch that is already merged. An already-merged branch has an answer rather than only a stop; it is below. Do not publish an empty page.
+- **Title**: the title of the change if you know it, else the ticket id and subject from the branch name or the most recent commit (e.g. `ENG-412 split the dispatch loop`).
+
+## changes-diagram: After the merge: the base is the merge commit's parent, and the working tree moves with it
+
+Then run **Steps 3 through 6 from inside `<scratch>/diagram-<sha>`**, with `BASE=<sha>~1`. Only once the page is published, tear it down:
+
+## changes-diagram: Step 3: Build the graph JSON
+
+Write outputs to the session scratchpad, **one folder per branch**, so republishing the same branch reuses the same file path and updates the same page instead of creating a second one:
+
+- `--py-root` — the directory Python module paths are relative to. Derived from the **changed files**: each changed `.py` file is walked up to its nearest `pyproject.toml`, the package root holding most of them wins (ties broken by path, so the answer is deterministic), and the root is then resolved inside it by looking for `src/` with packages in it, then `python/`, then the packages that `pyproject.toml` declares, falling back to the package root itself. When the diff contains no Python — or none of it sits under a manifest — that same layout scan runs against the repo root instead. Deriving it from the repo layout alone found the first package root on disk and stopped, which gave every package in a monorepo the wrong root and so `mode=files`.
+- `--package` — a dotted prefix that limits which modules become nodes. Derived from the changed modules' common prefix; when they share none, no filter is applied at all. Pass `--package ''` to switch the filter off explicitly, or a wider prefix when the change reaches past it.
+
+## changes-diagram: Step 6: Publish
+
+Branch on `$STORE` from Step 1.
+
+## changes-diagram: `mnemosyne` — publish with the shared script
+
+It prints the URL on stdout. `--purpose diagram` is the whole of the configuration. The
+script looks up `diagram_folder` itself and omits the folder flag when that key is empty
+— **never pass `--folder` with a name of your own**, because publishing refuses a folder
+that does not exist and the run loses its diagram to a guess. The conditional form this
+replaced, `${FOLDER:+--folder "$FOLDER"}`, is not shell-portable: bash splits it into two
+arguments and zsh keeps it as one, so it fused the flag onto its value. The purpose also
+publishes the page **public**, which is what makes the link worth attaching: a private
+artifact is a 404 to everyone without an admin session, so the merge request reader it was
+drawn for would have got a login screen.
+
+## changes-diagram: Step 7: Reply
+
+Then the one line about reach, **in the chat reply and nowhere else**: **the page embeds the diff of every changed function (callgraph mode) or every changed file (files mode)**, so anyone who can open it can read that code. Say who that is, because it differs by store and has been got wrong in both directions:
+
+- **The self-hosted store** publishes a `--purpose diagram` page **public**. Anyone with the link can read it, deliberately — that is what makes the link worth attaching at all.
+- **The Artifact tool** keeps it private until it is shared from its Share menu. Say so before anyone shares the link rather than after.
+- **A local file** reaches nobody, and there is nothing to say.
+
+**None of it is ever written next to the link.** Wherever the link travels — a merge request description, a ticket comment, a notification — it is a label and a URL, `**Diagram:** <url>`, with nothing after it. A trailing clause is noise on the one artefact other people also read, it restates what the page says the moment it opens, and the version of it that travelled furthest was false as well as unwanted: it annotated public pages as private. The reach note exists for the person deciding whether to share the link, which is the user, in the chat, once.
+
+## workflow-resume: Workflow Resume — Restart a Killed Swarm from Cache
+
+A `Workflow`-based skill — `review-code`, `changes-description`, `review-kludge`, `docs-humanize` — launches 4 to 26 agents. When the run is cut off by a usage limit, a `TaskStop`, a crash or a closed session, **every agent that finished before the cut is still on disk.** This skill finds that run, says what it lost, and then either resumes it from cache or harvests what completed.
+
+## workflow-resume: Step 4: Resume It
+
+- `resumeFromRunId` set to the run id (the merged id, if Step 3 merged).
+- `scriptPath` set to the owning skill's **live `workflow.js`**, beside its `SKILL.md` — `$HOME/.claude/skills/<skill>/workflow.js`, resolved absolute, since the tool does not expand `~`. **Two of the four skills above have no `workflow.js`:** `review-kludge` and `docs-humanize` still carry their script in a fenced block, so for those two pass `script` **inline, re-read from the owning skill's live `SKILL.md`**. Either way what goes over is the live script, which is the whole requirement — the path is only the cheaper way to send it where it exists.
+- `args` from the original run when HEAD has not moved:
+  ```bash
+  python3 ~/.claude/scripts/workflow-runs.py args <run_id>
+  ```
+
+## workflow-resume: Important Rules
+
+1. **Never re-run a swarm from scratch as a fallback.** If it cannot be resumed or harvested, say that and ask. A silent full-price re-run is the exact outcome this skill exists to prevent.
+2. **Never resume through a frozen copy of the script.** Pass the owning skill's live `workflow.js` where it has one, and the script re-read inline from its live `SKILL.md` where it does not (`review-kludge`, `docs-humanize`) — never the snapshot path `list` prints. Do not hand-edit `args`.
+3. **Never read a partial run as a complete one.** Name the missing agents and what they would have covered.
+4. **Never link over a real directory**, and never force a refused link.
+5. **Check `repoRoot` before resuming.** A run from another repository reviews the wrong diff and will look entirely plausible doing it.
+6. **Yield after launching.** It is a background workflow like any other.
