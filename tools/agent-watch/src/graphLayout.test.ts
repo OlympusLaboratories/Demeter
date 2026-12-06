@@ -31,6 +31,40 @@ describe('layoutTree', () => {
     expect(edge?.toX).toBeGreaterThan(edge?.fromX ?? 0);
   });
 
+  it('carries what the card and the live card need: finished share, activity, start and current tool', () => {
+    const working: AgentNode = {
+      ...node('w'),
+      status: 'live',
+      activityMs: 42,
+      events: [
+        { kind: 'text', text: 'hi', timestamp: '2026-12-05T10:00:00.000Z' },
+        { kind: 'tool', name: 'Read', summary: 'main.ts', result: 'ok' },
+        { kind: 'tool', name: 'Bash', summary: 'npm test' },
+        { kind: 'text', text: 'running' },
+      ],
+    };
+    const failed: AgentNode = { ...node('f'), status: 'error' };
+    const layout = layoutTree(node('root', [working, failed, { ...node('d') }, { ...node('l'), status: 'live' }]), {
+      initialDepth: 99,
+    });
+    const root = layout.nodes.find((entry) => entry.id === 'root');
+    const agent = layout.nodes.find((entry) => entry.id === 'w');
+
+    expect(root?.finishedChildren).toBe(2);
+    expect(root?.tool).toBeUndefined();
+    expect(agent?.tool).toBe('Bash npm test');
+    expect(agent?.activityMs).toBe(42);
+    expect(agent?.startedMs).toBe(Date.parse('2026-12-05T10:00:00.000Z'));
+  });
+
+  it('counts finished children of a collapsed node it no longer lays out', () => {
+    const shut = layoutTree(node('root', [node('a'), node('b'), { ...node('c'), status: 'live' }]), {
+      overrides: new Map([['root', false]]),
+    });
+    expect(shut.nodes).toHaveLength(1);
+    expect(shut.nodes[0]?.finishedChildren).toBe(2);
+  });
+
   it('normalizes coordinates so nothing renders at a negative offset', () => {
     const layout = layoutTree(node('root', [node('a'), node('b'), node('c')]));
     for (const positioned of layout.nodes) {

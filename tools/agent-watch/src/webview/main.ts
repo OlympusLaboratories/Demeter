@@ -1,39 +1,54 @@
 import { NODE_HEIGHT, NODE_WIDTH } from '../graphLayout';
 import {
-  GLYPH_X,
-  LABEL_BASELINE,
-  SUBLABEL_BASELINE,
-  TEXT_X,
-  badgeBox,
-  countsLabel,
-  edgeClass,
-  labelCapacity,
+  ACTION_BASELINE,
+  KICKER_BASELINE,
+  MARK_RADIUS,
+  META_BASELINE,
+  PAD,
+  TITLE_BASELINE,
+  actionBox,
+  actionTextX,
+  chevronX,
+  markCenter,
   openBox,
-  runtimeBox,
-  runtimeCapacity,
-  runtimeLabel,
-  sublabelCapacity,
+  progressBox,
+  wordRight,
 } from '../nodeChrome';
-import type { GraphLayout } from '../graphLayout';
-import type { AgentEvent, NodeStatus } from '../model';
+import {
+  type KeyedDiff,
+  type NodeView,
+  type PathView,
+  changedKeys,
+  diffKeys,
+  enterOrigin,
+  graphViews,
+  lastActivityMs,
+  liveFocus,
+  parentMap,
+  pointPath,
+  shouldSnap,
+} from '../graphView';
+import type { GraphLayout, PositionedNode } from '../graphLayout';
+import type { AgentEvent } from '../model';
 import type { SpeakerRole } from '../transcript';
+import { formatAge } from '../summarize';
 import { moreLabel, previewOf } from '../preview';
 import type { HostMessage, NodeDetail, ViewMessage, ViewState } from '../protocol';
 import { clampZoom, zoomFactorFor } from '../zoom';
-import { MIN_FIT_SCALE, expansionBoxes, frameBox, siblingBoxes } from '../focus';
+import { type Box, type FrameOptions, MIN_FIT_SCALE, expansionBoxes, frameBox, siblingBoxes } from '../focus';
 
 declare function acquireVsCodeApi(): { postMessage(message: ViewMessage): void };
 
 const vscode = acquireVsCodeApi();
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-const GLYPHS: Record<NodeStatus, string> = {
-  live: '●',
-  running: '◐',
-  done: '✓',
-  error: '✗',
-  idle: '○',
-};
+const SPIN_PERIOD = { live: 1300, running: 2600 } as const;
+const ENTER_MS = 520;
+const LEAVE_MS = 320;
+const GLIDE_MS = 650;
+const GRID = 24;
+const DRAG_SLOP = 4;
+const FLOAT_CLEARANCE = 16;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -42,8 +57,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   return node;
 }
 
-function svgEl<K extends keyof SVGElementTagNameMap>(tag: K): SVGElementTagNameMap[K] {
-  return document.createElementNS(SVG_NS, tag);
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attributes: Record<string, string | number> = {},
+  className?: string,
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  if (className) node.setAttribute('class', className);
+  return node;
 }
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -67,7 +89,12 @@ function chipFor(
   if (home) chip.title = 'The repo this window has open';
   chip.type = 'button';
   chip.append(document.createTextNode(label));
-  if (liveCount > 0) chip.append(el('span', 'live', `●${liveCount}`));
+  if (liveCount > 0) {
+    const live = el('span', 'live');
+    live.append(el('span', 'beat'), document.createTextNode(String(liveCount)));
+    live.title = `${liveCount} working`;
+    chip.append(live);
+  }
   chip.addEventListener('click', () => {
     pendingFocus = undefined;
     onPick();
@@ -76,12 +103,22 @@ function chipFor(
 }
 
 function fillRow(rowId: string, chipsId: string, chips: HTMLButtonElement[]): void {
-  const host = byId(chipsId);
-  host.replaceChildren(...chips);
+  byId(chipsId).replaceChildren(...chips);
   byId(rowId).classList.toggle('hidden', chips.length === 0);
 }
 
+let lastScopeSignature = '';
+
 function renderScope(state: ViewState): void {
+  const signature = JSON.stringify([
+    state.repos.map((repo) => [repo.slug, repo.label, repo.liveCount, repo.isWorkspace]),
+    state.selectedRepo,
+    state.worktrees.map((tree) => [tree.key, tree.label, tree.liveCount]),
+    state.selectedWorktree,
+  ]);
+  if (signature === lastScopeSignature) return;
+  lastScopeSignature = signature;
+
   fillRow(
     'repo-row',
     'repos',
@@ -118,35 +155,119 @@ const view: Viewport = { k: 1, tx: 0, ty: 0 };
 let lastLayout: GraphLayout = { nodes: [], edges: [], width: 0, height: 0 };
 let userAdjusted = false;
 let lastShape = '';
+let lastScope: string | undefined;
 let zoomSensitivity = 1;
 let onlyThisWindow = true;
 let activeOnly = true;
 let pendingFocus: { id: string; expanding: boolean } | undefined;
+let gliding: ReturnType<typeof setTimeout> | undefined;
 
-function applyTransform(): void {
-  const root = document.getElementById('viewport');
-  if (root) root.setAttribute('transform', `translate(${view.tx},${view.ty}) scale(${view.k})`);
-  const level = document.getElementById('zoom-level');
-  if (level) level.textContent = `${Math.round(view.k * 100)}%`;
+interface Scene {
+  svg: SVGSVGElement;
+  viewport: SVGGElement;
+  tetherLayer: SVGGElement;
+  edgeLayer: SVGGElement;
+  nodeLayer: SVGGElement;
 }
 
-function fitToView(): void {
-  if (lastLayout.width <= 0 || lastLayout.height <= 0) return;
-  const frame = frameBox(
-    { x: 0, y: 0, width: lastLayout.width, height: lastLayout.height },
-    canvasSize(),
-    { minScale: MIN_FIT_SCALE },
-  );
-  view.k = frame.k;
-  view.tx = frame.tx;
-  view.ty = frame.ty;
-  userAdjusted = false;
+let scene: Scene | undefined;
+
+function sceneOf(): Scene {
+  if (scene) return scene;
+  const svg = document.getElementById('graph') as unknown as SVGSVGElement;
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', '100%');
+  const viewport = svgEl('g', { id: 'viewport' });
+  const tetherLayer = svgEl('g', {}, 'tethers');
+  const edgeLayer = svgEl('g', {}, 'edges');
+  const nodeLayer = svgEl('g', {}, 'nodes');
+  viewport.append(tetherLayer, edgeLayer, nodeLayer);
+  svg.append(viewport);
+  wireNodeLayer(nodeLayer);
+  scene = { svg, viewport, tetherLayer, edgeLayer, nodeLayer };
+  return scene;
+}
+
+function gridSpacing(k: number): number {
+  let spacing = GRID * k;
+  while (spacing < 12) spacing *= 2;
+  while (spacing >= 48) spacing /= 2;
+  return spacing;
+}
+
+function applyTransform(): void {
+  const { viewport } = sceneOf();
+  viewport.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.k})`;
+  const canvas = byId('canvas');
+  const spacing = gridSpacing(view.k);
+  canvas.style.backgroundSize = `${spacing}px ${spacing}px`;
+  canvas.style.backgroundPosition = `${view.tx}px ${view.ty}px`;
+  byId('zoom-level').textContent = `${Math.round(view.k * 100)}%`;
+}
+
+function endGlide(): void {
+  if (gliding) clearTimeout(gliding);
+  gliding = undefined;
+  sceneOf().viewport.classList.remove('glide');
+  byId('canvas').classList.remove('glide');
+}
+
+function interruptGlide(): void {
+  if (!gliding) return;
+  const matrix = new DOMMatrixReadOnly(getComputedStyle(sceneOf().viewport).transform);
+  view.k = matrix.a;
+  view.tx = matrix.e;
+  view.ty = matrix.f;
+  endGlide();
+  applyTransform();
+}
+
+function moveCamera(next: Viewport, glide: boolean): void {
+  const changed = next.k !== view.k || next.tx !== view.tx || next.ty !== view.ty;
+  if (!changed) return;
+  if (glide && !reducedMotion.matches) {
+    if (gliding) clearTimeout(gliding);
+    sceneOf().viewport.classList.add('glide');
+    byId('canvas').classList.add('glide');
+    gliding = setTimeout(endGlide, GLIDE_MS + 50);
+  } else {
+    endGlide();
+  }
+  view.k = next.k;
+  view.tx = next.tx;
+  view.ty = next.ty;
   applyTransform();
 }
 
 function canvasSize(): { width: number; height: number } {
   const canvas = byId('canvas');
   return { width: canvas.clientWidth, height: canvas.clientHeight };
+}
+
+function floatingInset(): number {
+  let bottom = 0;
+  for (const id of ['toolbar', 'live-card']) {
+    const float = byId(id);
+    if (!float.classList.contains('gone')) bottom = Math.max(bottom, float.offsetTop + float.offsetHeight);
+  }
+  return Math.max(0, bottom - FLOAT_CLEARANCE);
+}
+
+function frameIn(box: Box, options: FrameOptions = {}): Viewport {
+  const inset = floatingInset();
+  const size = canvasSize();
+  const frame = frameBox(box, { width: size.width, height: Math.max(1, size.height - inset) }, options);
+  return { k: frame.k, tx: frame.tx, ty: frame.ty + inset };
+}
+
+function fitToView(glide: boolean): void {
+  if (lastLayout.width <= 0 || lastLayout.height <= 0) return;
+  const frame = frameIn(
+    { x: 0, y: 0, width: lastLayout.width, height: lastLayout.height },
+    { minScale: MIN_FIT_SCALE },
+  );
+  userAdjusted = false;
+  moveCamera(frame, glide);
 }
 
 function applyFocus(layout: GraphLayout): boolean {
@@ -156,54 +277,76 @@ function applyFocus(layout: GraphLayout): boolean {
   const node = layout.nodes.find((entry) => entry.id === request.id);
   if (!node || node.expanded !== request.expanding) return false;
 
-  const boxes = request.expanding
-    ? expansionBoxes(layout, request.id)
-    : siblingBoxes(layout, request.id);
+  const boxes = request.expanding ? expansionBoxes(layout, request.id) : siblingBoxes(layout, request.id);
   if (!boxes) return false;
 
-  const frame = frameBox(boxes.row, canvasSize(), {
+  const frame = frameIn(boxes.row, {
     context: boxes.withParent,
     anchor: boxes.anchor,
   });
   pendingFocus = undefined;
-  view.k = frame.k;
-  view.tx = frame.tx;
-  view.ty = frame.ty;
   userAdjusted = true;
-  applyTransform();
+  moveCamera(frame, true);
   return true;
 }
 
-function zoomAt(factor: number, clientX: number, clientY: number): void {
-  const canvas = byId('canvas');
-  const rect = canvas.getBoundingClientRect();
+function flyTo(id: string): void {
+  const node = lastLayout.nodes.find((entry) => entry.id === id);
+  if (!node) return;
+  const frame = frameIn({ x: node.x, y: node.y, width: NODE_WIDTH, height: NODE_HEIGHT });
+  userAdjusted = true;
+  moveCamera(frame, true);
+  const entry = nodes.get(id);
+  if (!entry || reducedMotion.matches) return;
+  entry.outer.classList.remove('beacon');
+  void entry.outer.getBoundingClientRect();
+  entry.outer.classList.add('beacon');
+  setTimeout(() => entry.outer.classList.remove('beacon'), 1600);
+}
+
+function zoomAt(factor: number, clientX: number, clientY: number, glide: boolean): void {
+  interruptGlide();
+  const rect = byId('canvas').getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
   const next = clampZoom(view.k * factor);
   if (next === view.k) return;
-  view.tx = x - ((x - view.tx) / view.k) * next;
-  view.ty = y - ((y - view.ty) / view.k) * next;
-  view.k = next;
   userAdjusted = true;
-  applyTransform();
+  moveCamera(
+    {
+      k: next,
+      tx: x - ((x - view.tx) / view.k) * next,
+      ty: y - ((y - view.ty) / view.k) * next,
+    },
+    glide,
+  );
 }
+
+let suppressClick = false;
 
 function wireViewport(): void {
   const canvas = byId('canvas');
   let dragging = false;
   let originX = 0;
   let originY = 0;
+  let startX = 0;
+  let startY = 0;
 
   canvas.addEventListener('mousedown', (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    interruptGlide();
     dragging = true;
+    suppressClick = false;
+    startX = event.clientX;
+    startY = event.clientY;
     originX = event.clientX - view.tx;
     originY = event.clientY - view.ty;
     canvas.classList.add('grabbing');
   });
   window.addEventListener('mousemove', (event) => {
     if (!dragging) return;
+    if (Math.abs(event.clientX - startX) + Math.abs(event.clientY - startY) > DRAG_SLOP) suppressClick = true;
     view.tx = event.clientX - originX;
     view.ty = event.clientY - originY;
     userAdjusted = true;
@@ -226,7 +369,7 @@ function wireViewport(): void {
         },
         zoomSensitivity,
       );
-      if (factor !== 1) zoomAt(factor, event.clientX, event.clientY);
+      if (factor !== 1) zoomAt(factor, event.clientX, event.clientY, false);
     },
     { passive: false },
   );
@@ -245,31 +388,35 @@ function wireViewport(): void {
   });
   byId('fit').addEventListener('click', () => {
     pendingFocus = undefined;
-    fitToView();
+    fitToView(true);
   });
   byId('zoom-in').addEventListener('click', () => {
     const rect = byId('canvas').getBoundingClientRect();
-    zoomAt(1.2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    zoomAt(1.25, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
   });
   byId('zoom-out').addEventListener('click', () => {
     const rect = byId('canvas').getBoundingClientRect();
-    zoomAt(1 / 1.2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    zoomAt(1 / 1.25, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+  });
+  byId('live-card').addEventListener('click', () => {
+    const id = byId('live-card').dataset['id'];
+    if (id) flyTo(id);
   });
 }
+
+let liveTotal = 0;
+let loading = false;
 
 function renderStatus(state: ViewState): void {
   onlyThisWindow = state.onlyThisWindow;
   byId('only-window').classList.toggle('on', state.onlyThisWindow);
   activeOnly = state.activeOnly;
   byId('active-only').classList.toggle('on', state.activeOnly);
+  liveTotal = state.worktrees.reduce((total, tree) => total + tree.liveCount, 0);
+  loading = state.loading;
+
   const status = byId('status-text');
   status.replaceChildren();
-
-  const liveTotal = state.worktrees.reduce((total, tree) => total + tree.liveCount, 0);
-  if (liveTotal > 0) {
-    const dot = el('span', 'dot', `● ${liveTotal} live`);
-    status.append(dot);
-  }
 
   if (state.inactiveHidden > 0) {
     const quiet = el('span', 'hidden-count', `${state.inactiveHidden} inactive`);
@@ -290,13 +437,25 @@ function renderStatus(state: ViewState): void {
   }
 
   const stamp = new Date(state.updatedAtMs).toLocaleTimeString();
-  status.append(
-    el(
-      'span',
-      undefined,
-      state.loading ? 'refreshing…' : `updated ${stamp} · watching ${state.watchedCount} paths`,
-    ),
-  );
+  const watched = el('span', 'watched', `${state.watchedCount} paths`);
+  watched.title = `Updated ${stamp}. Watching ${state.watchedCount} paths for new transcript lines.`;
+  status.append(watched);
+  tick();
+}
+
+function tick(): void {
+  const pill = byId('pulse');
+  const text = byId('pulse-text');
+  pill.classList.toggle('working', liveTotal > 0);
+  const newest = lastActivityMs(lastLayout);
+  const ago = newest === undefined ? '' : ` · ${formatAge(Date.now() - newest)} ago`;
+  if (loading) text.textContent = 'Refreshing…';
+  else text.textContent = `${liveTotal > 0 ? 'Working' : 'Watching'}${ago}`;
+  pill.title = liveTotal > 0 ? `${liveTotal} session${plural(liveTotal)} working` : 'Nothing is working right now';
+
+  const card = byId('live-card');
+  const started = Number(card.dataset['started']);
+  byId('lc-elapsed').textContent = Number.isFinite(started) && started > 0 ? formatAge(Date.now() - started) : '';
 }
 
 function plural(count: number): string {
@@ -319,181 +478,430 @@ function emptyText(state: ViewState): string {
   return 'No sessions in this worktree.';
 }
 
+interface NodeParts {
+  box: SVGRectElement;
+  kicker: SVGTextElement;
+  word: SVGTextElement;
+  arc: SVGCircleElement;
+  title: SVGTextElement;
+  meta: SVGTextElement;
+  progress: SVGGElement;
+  fill: SVGRectElement;
+  action: SVGGElement;
+  actionPlate: SVGRectElement;
+  actionText: SVGTextElement;
+  open: SVGGElement;
+  tip: SVGTitleElement;
+  portIn: SVGCircleElement;
+  portOut: SVGCircleElement;
+}
+
+interface NodeEntry {
+  outer: SVGGElement;
+  inner: SVGGElement;
+  parts: NodeParts;
+  view?: NodeView;
+  x: number;
+  y: number;
+  leaving?: ReturnType<typeof setTimeout>;
+}
+
+interface PathEntry {
+  path: SVGPathElement;
+  d: string;
+  className: string;
+  leaving?: ReturnType<typeof setTimeout>;
+}
+
+const nodes = new Map<string, NodeEntry>();
+const edges = new Map<string, PathEntry>();
+const tethers = new Map<string, PathEntry>();
+
+function createMark(): { group: SVGGElement; arc: SVGCircleElement } {
+  const center = markCenter();
+  const group = svgEl('g', { transform: `translate(${center.x},${center.y})` }, 'mark');
+  const arc = svgEl('circle', { r: MARK_RADIUS }, 'arc');
+  group.append(
+    svgEl('circle', { r: MARK_RADIUS }, 'track'),
+    arc,
+    svgEl('circle', { r: 2.5 }, 'core'),
+    svgEl('circle', { r: MARK_RADIUS }, 'disc'),
+    svgEl('path', { d: 'M-3.2,0.2 L-1,2.4 L3.2,-2.2' }, 'glyph check'),
+    svgEl('path', { d: 'M0,-3.4 L0,0.6 M0,3 L0,3.05' }, 'glyph bang'),
+  );
+  return { group, arc };
+}
+
+function createNode(id: string): NodeEntry {
+  const outer = svgEl('g', { tabindex: 0, role: 'button' }, 'node');
+  outer.dataset['id'] = id;
+  const inner = svgEl('g', {}, 'card');
+
+  const box = svgEl('rect', { width: NODE_WIDTH, height: NODE_HEIGHT, rx: 10 }, 'box');
+  const kicker = svgEl('text', { x: PAD, y: KICKER_BASELINE }, 'kicker');
+  const word = svgEl('text', { x: wordRight(), y: KICKER_BASELINE, 'text-anchor': 'end' }, 'word');
+  const mark = createMark();
+  const title = svgEl('text', { x: PAD, y: TITLE_BASELINE }, 'title');
+  const meta = svgEl('text', { x: PAD, y: META_BASELINE }, 'meta');
+
+  const bar = progressBox();
+  const progress = svgEl('g', { transform: `translate(${bar.x},${bar.y})` }, 'progress');
+  const fill = svgEl('rect', { width: bar.width, height: bar.height, rx: bar.height / 2 }, 'fill');
+  progress.append(svgEl('rect', { width: bar.width, height: bar.height, rx: bar.height / 2 }, 'rail'), fill);
+
+  const action = svgEl('g', { tabindex: 0, role: 'button' }, 'action');
+  const actionPlate = svgEl('rect', { height: actionBox('').height, rx: 6 }, 'plate');
+  const plateY = actionBox('').y;
+  action.setAttribute('transform', `translate(${actionBox('').x},${plateY})`);
+  const chevron = svgEl('path', { d: 'M-1.8,-3.2 L1.6,0 L-1.8,3.2' }, 'chev');
+  const chevronGroup = svgEl('g', { transform: `translate(${chevronX()},${actionBox('').height / 2})` });
+  chevronGroup.append(chevron);
+  const actionText = svgEl('text', { x: actionTextX(), y: ACTION_BASELINE - plateY });
+  action.append(actionPlate, chevronGroup, actionText);
+
+  const openGeometry = openBox();
+  const open = svgEl('g', { tabindex: 0, role: 'button', transform: `translate(${openGeometry.x},${openGeometry.y})` }, 'open-chat');
+  open.append(
+    svgEl('rect', { width: openGeometry.width, height: openGeometry.height, rx: 6 }, 'plate'),
+    svgEl('path', {
+      d: `M${openGeometry.width / 2 - 3.5},${openGeometry.height / 2 + 3.5} L${openGeometry.width / 2 + 3.5},${openGeometry.height / 2 - 3.5} M${openGeometry.width / 2 - 1.5},${openGeometry.height / 2 - 3.5} L${openGeometry.width / 2 + 3.5},${openGeometry.height / 2 - 3.5} L${openGeometry.width / 2 + 3.5},${openGeometry.height / 2 + 1.5}`,
+    }),
+  );
+  const openTip = svgEl('title');
+  openTip.textContent = 'Open this chat session';
+  open.append(openTip);
+
+  const portIn = svgEl('circle', { cx: 0, cy: NODE_HEIGHT / 2, r: 3.5 }, 'port');
+  const portOut = svgEl('circle', { cx: NODE_WIDTH, cy: NODE_HEIGHT / 2, r: 3.5 }, 'port');
+  const tip = svgEl('title');
+
+  inner.append(box, kicker, word, mark.group, title, meta, progress, action, open, portIn, portOut, tip);
+  outer.append(inner);
+
+  return {
+    outer,
+    inner,
+    x: Number.NaN,
+    y: Number.NaN,
+    parts: { box, kicker, word, arc: mark.arc, title, meta, progress, fill, action, actionPlate, actionText, open, tip, portIn, portOut },
+  };
+}
+
+function show(element: SVGElement, visible: boolean): void {
+  element.classList.toggle('off', !visible);
+}
+
+function place(entry: NodeEntry, x: number, y: number): void {
+  if (entry.x === x && entry.y === y) return;
+  entry.x = x;
+  entry.y = y;
+  entry.outer.style.transform = `translate(${x}px, ${y}px)`;
+}
+
+function phaseLock(arc: SVGCircleElement, status: NodeView['status']): void {
+  if (status !== 'live' && status !== 'running') return;
+  arc.style.animationDelay = `-${Math.round(performance.now() % SPIN_PERIOD[status])}ms`;
+}
+
+function patchNode(entry: NodeEntry, next: NodeView, animate: boolean): void {
+  const previous = entry.view;
+  const changed = changedKeys(previous, next);
+  const parts = entry.parts;
+  if (changed.size === 0) return;
+
+  if (changed.has('status')) {
+    if (previous) entry.outer.classList.remove(previous.status);
+    entry.outer.classList.add(next.status);
+    phaseLock(parts.arc, next.status);
+    if (animate && previous && next.status === 'done' && (previous.status === 'live' || previous.status === 'running')) {
+      entry.outer.classList.add('settled');
+      setTimeout(() => entry.outer.classList.remove('settled'), 600);
+    }
+  }
+  if (changed.has('kicker')) parts.kicker.textContent = next.kicker;
+  if (changed.has('word')) parts.word.textContent = next.word;
+  if (changed.has('title')) {
+    parts.title.textContent = next.title;
+    entry.outer.setAttribute('aria-label', next.title);
+  }
+  if (changed.has('meta')) parts.meta.textContent = next.meta;
+  if (changed.has('waiting')) parts.meta.classList.toggle('waiting', next.waiting);
+  if (changed.has('tooltip')) parts.tip.textContent = next.tooltip;
+  if (changed.has('progress')) {
+    show(parts.progress, next.progress !== undefined);
+    parts.fill.style.transform = `scaleX(${next.progress ?? 0})`;
+  }
+  if (changed.has('action')) {
+    show(parts.action, next.action !== undefined);
+    if (next.action !== undefined) {
+      parts.actionText.textContent = next.action;
+      parts.actionPlate.setAttribute('width', String(actionBox(next.action).width));
+      parts.action.setAttribute('aria-label', next.action.toLowerCase());
+    }
+  }
+  if (changed.has('expanded')) parts.action.classList.toggle('expanded', next.expanded);
+  if (changed.has('open')) show(parts.open, next.open);
+  if (changed.has('portIn')) show(parts.portIn, next.portIn);
+  if (changed.has('portOut')) show(parts.portOut, next.portOut);
+  entry.view = next;
+}
+
+function removeLater(element: Element, onGone: () => void, instant: boolean): ReturnType<typeof setTimeout> | undefined {
+  if (instant) {
+    element.remove();
+    onGone();
+    return undefined;
+  }
+  return setTimeout(() => {
+    element.remove();
+    onGone();
+  }, LEAVE_MS);
+}
+
+function reconcilePaths(
+  layer: SVGGElement,
+  entries: Map<string, PathEntry>,
+  views: PathView[],
+  origin: (view: PathView) => string,
+  collapse: (id: string) => string | undefined,
+  snap: boolean,
+  entering: Array<() => void>,
+): void {
+  const diff = diffKeys(
+    [...entries].filter(([, entry]) => !entry.leaving).map(([id]) => id),
+    views.map((view) => view.id),
+  );
+  for (const view of views) {
+    let entry = entries.get(view.id);
+    if (entry?.leaving) {
+      clearTimeout(entry.leaving);
+      entry.leaving = undefined;
+      entry.d = '';
+      entry.path.classList.remove('leaving');
+    }
+    const fresh = !entry;
+    if (!entry) {
+      entry = { path: svgEl('path'), d: '', className: '' };
+      entries.set(view.id, entry);
+      layer.append(entry.path);
+    }
+    const path = entry.path;
+    if (entry.className !== view.className) {
+      entry.className = view.className;
+      path.setAttribute('class', view.className);
+    }
+    if (entry.d === view.d) continue;
+    entry.d = view.d;
+    if (fresh && !snap) {
+      setD(path, origin(view));
+      path.classList.add('leaving');
+      entering.push(() => {
+        path.classList.remove('leaving');
+        setD(path, view.d);
+      });
+    } else {
+      setD(path, view.d);
+    }
+  }
+  for (const id of diff.exit) {
+    const entry = entries.get(id);
+    if (!entry || entry.leaving) continue;
+    entry.path.classList.add('leaving');
+    const end = collapse(id);
+    if (end && !snap) setD(entry.path, end);
+    entry.leaving = removeLater(entry.path, () => entries.delete(id), snap);
+  }
+}
+
+function setD(path: SVGPathElement, d: string): void {
+  path.style.setProperty('d', `path("${d}")`);
+}
+
+function clearScene(): void {
+  for (const entry of nodes.values()) {
+    if (entry.leaving) clearTimeout(entry.leaving);
+    entry.outer.remove();
+  }
+  for (const map of [edges, tethers]) {
+    for (const entry of map.values()) {
+      if (entry.leaving) clearTimeout(entry.leaving);
+      entry.path.remove();
+    }
+    map.clear();
+  }
+  nodes.clear();
+}
+
+function settledIds(): string[] {
+  return [...nodes.entries()].filter(([, entry]) => !entry.leaving).map(([id]) => id);
+}
+
 function renderGraph(state: ViewState): void {
-  const svg = document.getElementById('graph') as SVGSVGElement | null;
+  const { svg, edgeLayer, tetherLayer, nodeLayer } = sceneOf();
   const empty = byId('empty');
-  if (!svg) return;
-  svg.replaceChildren();
+  const scopeChanged = lastScope !== undefined && state.scopeKey !== lastScope;
+  lastScope = state.scopeKey;
 
   if (state.graph.nodes.length === 0) {
+    clearScene();
     empty.classList.remove('hidden');
     empty.textContent = emptyText(state);
     lastLayout = state.graph;
     lastShape = '';
+    document.body.classList.add('is-empty');
+    renderLiveCard(state.graph);
     return;
   }
 
   empty.classList.add('hidden');
-  const pad = 0;
-  svg.setAttribute('width', '100%');
-  svg.setAttribute('height', '100%');
-  const viewport = svgEl('g');
-  viewport.setAttribute('id', 'viewport');
-  svg.append(viewport);
+  document.body.classList.remove('is-empty');
+  if (scopeChanged) clearScene();
 
-  for (const edge of state.graph.edges) {
-    const path = svgEl('path');
-    const midX = (edge.fromX + edge.toX) / 2;
-    path.setAttribute(
-      'd',
-      `M${edge.fromX + pad},${edge.fromY + pad} C${midX + pad},${edge.fromY + pad} ${midX + pad},${edge.toY + pad} ${edge.toX + pad},${edge.toY + pad}`,
-    );
-    path.setAttribute('class', edgeClass(edge.toStatus));
-    viewport.append(path);
+  const first = nodes.size === 0;
+  const views = graphViews(state.graph);
+  const diff: KeyedDiff = diffKeys(settledIds(), views.nodes.map((node) => node.id));
+  const snap = shouldSnap({ first, scopeChanged, diff, reducedMotion: reducedMotion.matches });
+  const parents = parentMap(state.graph);
+  const previous = new Map<string, { x: number; y: number }>();
+  for (const [id, entry] of nodes) if (!entry.leaving) previous.set(id, { x: entry.x, y: entry.y });
+  const target = new Map(views.nodes.map((node) => [node.id, node]));
+  const entering: Array<() => void> = [];
+
+  if (snap) svg.classList.add('still');
+
+  for (const next of views.nodes) {
+    let entry = nodes.get(next.id);
+    if (entry?.leaving) {
+      clearTimeout(entry.leaving);
+      entry.leaving = undefined;
+      entry.outer.classList.remove('leaving');
+    }
+    if (!entry) {
+      entry = createNode(next.id);
+      nodes.set(next.id, entry);
+      nodeLayer.append(entry.outer);
+      if (snap) {
+        place(entry, next.x, next.y);
+      } else {
+        const origin = enterOrigin(next.id, parents, previous, next);
+        place(entry, origin.x, origin.y);
+        const created = entry;
+        created.inner.classList.add('enter');
+        setTimeout(() => created.inner.classList.remove('enter'), ENTER_MS + 100);
+        entering.push(() => place(created, next.x, next.y));
+      }
+    } else {
+      place(entry, next.x, next.y);
+    }
+    patchNode(entry, next, !snap);
   }
 
-  for (const node of state.graph.nodes) {
-    const group = svgEl('g');
-    group.setAttribute('class', `node ${node.status}${node.expanded ? '' : ' collapsed'}`);
-    group.setAttribute('transform', `translate(${node.x + pad},${node.y + pad})`);
+  const oldParents = parentMap(lastLayout);
+  for (const id of diff.exit) {
+    const entry = nodes.get(id);
+    if (!entry || entry.leaving) continue;
+    entry.outer.classList.add('leaving');
+    const toward = enterOrigin(id, oldParents, target, { x: entry.x, y: entry.y });
+    if (!snap) place(entry, toward.x, toward.y);
+    entry.leaving = removeLater(entry.outer, () => nodes.delete(id), snap);
+  }
 
-    const rect = svgEl('rect');
-    rect.setAttribute('width', String(NODE_WIDTH));
-    rect.setAttribute('height', String(NODE_HEIGHT));
-    group.append(rect);
+  const rightPort = (id: string, positions: ReadonlyMap<string, { x: number; y: number }>): string | undefined => {
+    const at = positions.get(id);
+    return at ? pointPath(at.x + NODE_WIDTH, at.y + NODE_HEIGHT / 2) : undefined;
+  };
+  reconcilePaths(
+    edgeLayer,
+    edges,
+    views.edges,
+    (edge) => rightPort(edge.from, previous) ?? rightPort(edge.from, target) ?? edge.d,
+    (id) => {
+      const to = id.slice(id.indexOf('>') + 1);
+      const from = oldParents.get(to);
+      return from ? rightPort(from, target) : undefined;
+    },
+    snap,
+    entering,
+  );
+  reconcilePaths(
+    tetherLayer,
+    tethers,
+    views.tethers,
+    (tether) => tether.d,
+    () => undefined,
+    snap,
+    entering,
+  );
 
-    const glyph = svgEl('text');
-    glyph.setAttribute('class', 'glyph');
-    glyph.setAttribute('x', String(GLYPH_X));
-    glyph.setAttribute('y', String(LABEL_BASELINE));
-    glyph.textContent = GLYPHS[node.status];
-    group.append(glyph);
-
-    const label = svgEl('text');
-    label.setAttribute('class', 'label');
-    label.setAttribute('x', String(TEXT_X));
-    label.setAttribute('y', String(LABEL_BASELINE));
-    const chrome = { badge: node.totalChildren > 0, open: node.kind === 'session' };
-    label.textContent = truncate(node.label, labelCapacity(chrome));
-    group.append(label);
-
-    const sub = svgEl('text');
-    sub.setAttribute('class', 'sublabel');
-    sub.setAttribute('x', String(TEXT_X));
-    sub.setAttribute('y', String(SUBLABEL_BASELINE));
-    const counts = countsLabel(node.eventCount, node.childCount);
-    const withCounts = node.sublabel ? `${node.sublabel} · ${counts}` : counts;
-    const second = node.waiting ?? (node.kind === 'advisor' ? (node.sublabel ?? '') : withCounts);
-    if (node.waiting) sub.classList.add('waiting');
-    sub.textContent = truncate(second, sublabelCapacity(chrome));
-    group.append(sub);
-
-    const runtime = runtimeLabel(node.model, node.effort);
-    if (runtime) {
-      const shown = truncate(runtime, runtimeCapacity());
-      const box = runtimeBox(shown);
-      const pill = svgEl('g');
-      pill.setAttribute('class', 'runtime');
-      pill.setAttribute('transform', `translate(${box.x},${box.y})`);
-
-      const plate = svgEl('rect');
-      plate.setAttribute('width', String(box.width));
-      plate.setAttribute('height', String(box.height));
-      plate.setAttribute('rx', String(box.height / 2));
-      pill.append(plate);
-
-      const text = svgEl('text');
-      text.setAttribute('x', String(box.width / 2));
-      text.setAttribute('y', String(box.height - 4));
-      text.setAttribute('text-anchor', 'middle');
-      text.textContent = shown;
-      pill.append(text);
-      group.append(pill);
-    }
-
-    const title = svgEl('title');
-    title.textContent = [node.label, node.sublabel, node.waiting, runtime].filter(Boolean).join('\n');
-    group.append(title);
-
-    if (chrome.open) {
-      const box = openBox();
-      const open = svgEl('g');
-      open.setAttribute('class', 'open-chat');
-      open.setAttribute('transform', `translate(${box.x},${box.y})`);
-
-      const plate = svgEl('rect');
-      plate.setAttribute('width', String(box.width));
-      plate.setAttribute('height', String(box.height));
-      plate.setAttribute('rx', '4');
-      open.append(plate);
-
-      const mark = svgEl('text');
-      mark.setAttribute('x', String(box.width / 2));
-      mark.setAttribute('y', String(box.height - 4));
-      mark.setAttribute('text-anchor', 'middle');
-      mark.textContent = '↗';
-      open.append(mark);
-
-      const hint = svgEl('title');
-      hint.textContent = 'Open this chat session';
-      open.append(hint);
-
-      open.addEventListener('click', (event) => {
-        event.stopPropagation();
-        vscode.postMessage({ type: 'openSession', id: node.id });
-      });
-      group.append(open);
-    }
-
-    if (node.totalChildren > 0) {
-      const box = badgeBox();
-      const badge = svgEl('g');
-      badge.setAttribute('class', 'badge');
-      badge.setAttribute('transform', `translate(${box.x},${box.y})`);
-
-      const pill = svgEl('rect');
-      pill.setAttribute('width', String(box.width));
-      pill.setAttribute('height', String(box.height));
-      pill.setAttribute('rx', String(box.height / 2));
-      badge.append(pill);
-
-      const count = svgEl('text');
-      count.setAttribute('x', String(box.width / 2));
-      count.setAttribute('y', String(box.height - 4));
-      count.setAttribute('text-anchor', 'middle');
-      count.textContent = `${node.expanded ? '▾' : '▸'}${node.totalChildren}`;
-      badge.append(count);
-
-      const hint = svgEl('title');
-      hint.textContent = node.expanded
-        ? `Collapse ${node.totalChildren} children`
-        : `Expand ${node.totalChildren} children`;
-      badge.append(hint);
-
-      badge.addEventListener('click', (event) => {
-        event.stopPropagation();
-        pendingFocus = { id: node.id, expanding: !node.expanded };
-        vscode.postMessage({ type: 'toggleNode', id: node.id });
-      });
-      group.append(badge);
-    }
-
-    group.addEventListener('click', () => vscode.postMessage({ type: 'selectNode', id: node.id }));
-    viewport.append(group);
+  if (entering.length > 0) {
+    void svg.getBoundingClientRect();
+    for (const run of entering) run();
+  }
+  if (snap) {
+    void svg.getBoundingClientRect();
+    svg.classList.remove('still');
   }
 
   lastLayout = state.graph;
+  renderLiveCard(state.graph);
   const shape = `${state.scopeKey}|${state.graph.nodes.length}|${Math.round(state.graph.width)}x${Math.round(state.graph.height)}`;
   const reshaped = shape !== lastShape;
   lastShape = shape;
   if (applyFocus(state.graph)) return;
   if (reshaped) userAdjusted = false;
-  if (!userAdjusted) fitToView();
+  if (!userAdjusted) fitToView(!snap);
   else applyTransform();
 }
 
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+function nodeAction(target: Element): void {
+  if (suppressClick) return;
+  const group = target.closest<SVGGElement>('.node');
+  const id = group?.dataset['id'];
+  if (!id) return;
+  const entry = nodes.get(id);
+  if (!entry || entry.leaving || !entry.view) return;
+  if (target.closest('.action')) {
+    pendingFocus = { id, expanding: !entry.view.expanded };
+    vscode.postMessage({ type: 'toggleNode', id });
+    return;
+  }
+  if (target.closest('.open-chat')) {
+    vscode.postMessage({ type: 'openSession', id });
+    return;
+  }
+  vscode.postMessage({ type: 'selectNode', id });
+}
+
+function wireNodeLayer(layer: SVGGElement): void {
+  layer.addEventListener('click', (event) => {
+    if (event.target instanceof Element) nodeAction(event.target);
+  });
+  layer.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!(event.target instanceof Element)) return;
+    event.preventDefault();
+    suppressClick = false;
+    nodeAction(event.target);
+  });
+}
+
+function renderLiveCard(layout: GraphLayout): void {
+  const card = byId('live-card');
+  const focus = liveFocus(layout);
+  card.classList.toggle('gone', !focus);
+  if (!focus) {
+    delete card.dataset['id'];
+    delete card.dataset['started'];
+    return;
+  }
+  const node: PositionedNode = focus.node;
+  card.dataset['id'] = node.id;
+  card.dataset['started'] = String(node.startedMs ?? 0);
+  byId('lc-session').textContent = focus.session ? focus.session.label : 'session';
+  byId('lc-title').textContent = node.label;
+  byId('lc-tool').textContent = node.tool ?? 'thinking';
+  card.title = `Fly to ${node.label}`;
+  tick();
 }
 
 let following = true;
@@ -518,6 +926,7 @@ function renderDetail(detail: NodeDetail, refreshed: boolean): void {
   openDetailId = detail.id;
 
   byId('modal-title').textContent = detail.sublabel ? `${detail.label} — ${detail.sublabel}` : detail.label;
+  byId('modal').dataset['status'] = detail.status;
 
   const open = new Set<number>();
   const revealed = new Set<string>();
@@ -534,7 +943,7 @@ function renderDetail(detail: NodeDetail, refreshed: boolean): void {
 
   body.replaceChildren();
   if (detail.events.length === 0) {
-    body.append(el('p', undefined, 'No recorded activity for this node.'));
+    body.append(el('p', 'none', 'No recorded activity for this node.'));
   }
   detail.events.forEach((event, index) => body.append(renderEvent(event, index, open, revealed)));
 
@@ -650,6 +1059,7 @@ function lineCount(body: string): string {
 }
 
 function wire(): void {
+  sceneOf();
   wireViewport();
   byId('modal-close').addEventListener('click', () => closeDetail());
   byId('overlay').addEventListener('click', (event) => {
@@ -664,6 +1074,7 @@ function wire(): void {
     following = atBottom(body);
     byId('jump').classList.toggle('hidden', following);
   });
+  setInterval(tick, 1000);
 
   window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     const message = event.data;
@@ -671,8 +1082,8 @@ function wire(): void {
       if (message.type === 'state') {
         zoomSensitivity = message.state.zoomSensitivity;
         renderScope(message.state);
-        renderStatus(message.state);
         renderGraph(message.state);
+        renderStatus(message.state);
       } else if (message.type === 'detail') {
         renderDetail(message.detail, message.refreshed);
       } else if (message.type === 'detailClosed') {

@@ -24,6 +24,7 @@ function layoutOf(rows: Array<{ id: string; x: number; y: number }>, edges: Arra
       hiddenChildren: 0,
       expanded: true,
       totalChildren: 0,
+      finishedChildren: 0,
     })),
     edges: edges.map(([from, to]) => ({
       from,
@@ -135,38 +136,40 @@ function rowOf(count: number, x = 266, y = 0) {
 }
 
 describe('frameBox', () => {
+  const tall = { width: 1000, height: 1200 };
+
   it('magnifies a three-node row until it fills a third of the viewport', () => {
     const box = rowOf(MAX_MAGNIFIED_ROWS);
-    const frame = frameBox(box, canvas);
+    const frame = frameBox(box, tall);
 
-    expect(box.height * frame.k).toBeCloseTo(canvas.height * MIN_HEIGHT_FRACTION);
+    expect(box.height * frame.k).toBeCloseTo(tall.height * MIN_HEIGHT_FRACTION);
     expect(frame.k).toBeGreaterThan(1);
   });
 
   it('never magnifies a shorter row past what three nodes would get', () => {
-    const ceiling = frameBox(rowOf(MAX_MAGNIFIED_ROWS), canvas).k;
+    const ceiling = frameBox(rowOf(MAX_MAGNIFIED_ROWS), tall).k;
 
     for (const count of [1, 2]) {
-      const frame = frameBox(rowOf(count), canvas);
+      const frame = frameBox(rowOf(count), tall);
       expect(frame.k).toBe(ceiling);
-      expect(rowOf(count).height * frame.k).toBeLessThan(canvas.height * MIN_HEIGHT_FRACTION);
+      expect(rowOf(count).height * frame.k).toBeLessThan(tall.height * MIN_HEIGHT_FRACTION);
     }
   });
 
   it('leaves a row that already clears a third at its natural size', () => {
     const box = rowOf(4);
-    const frame = frameBox(box, canvas);
+    const frame = frameBox(box, tall);
 
     expect(frame.k).toBe(1);
-    expect(box.height * frame.k).toBeGreaterThan(canvas.height * MIN_HEIGHT_FRACTION);
+    expect(box.height * frame.k).toBeGreaterThan(tall.height * MIN_HEIGHT_FRACTION);
   });
 
   it('never magnifies so far that the box stops fitting across', () => {
     const wide = { x: 0, y: 0, width: 900, height: NODE_HEIGHT };
-    const frame = frameBox(wide, canvas);
+    const frame = frameBox(wide, tall);
 
-    expect(frame.k).toBeLessThan(frameBox(rowOf(MAX_MAGNIFIED_ROWS), canvas).k);
-    expect(wide.width * frame.k).toBeLessThanOrEqual(canvas.width - 56 + 0.001);
+    expect(frame.k).toBeLessThan(frameBox(rowOf(MAX_MAGNIFIED_ROWS), tall).k);
+    expect(wide.width * frame.k).toBeLessThanOrEqual(tall.width - 56 + 0.001);
   });
 
   it('zooms out to show a tall row in full', () => {

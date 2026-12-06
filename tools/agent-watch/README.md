@@ -44,46 +44,62 @@ Node detail **follows the tail**: new events append as they land and the view st
 bottom. Scroll up and it unsticks, with a `↓ Jump to latest` pill to re-follow. Panels you
 expanded stay expanded across refreshes.
 
-**The modal reads top to bottom as a conversation.** Your prompt (**you**, with a rule down
-its left edge), the agent's reply (**said**) and its thinking (**thought**) all arrive
+**The modal reads top to bottom as a conversation.** Your prompt (**you**, in a tinted, outlined
+block), the agent's reply (**said**) and its thinking (**thought**) all arrive
 expanded; tool arguments, tool output and harness-injected **context** arrive folded. None
 of it is ever truncated — a long open panel shows its first 20 lines with a **Show more**
 button naming exactly how much is held back, and the header above it always reports the
 real size.
 
-A node's second line always reports its own **event count**, since the expand badge already
+A node's second line always reports its own **event count**, since the children action already
 reports how many children it has; only a node with no events of its own (a workflow or a
 phase band) shows a child count instead, and an advisor child shows its call count.
 
-A node's third line is a pill naming **the model it runs on and its reasoning effort** —
-`Fable 5.2 · high`. Both come from the newest assistant turn in that agent's own transcript,
+A node's top line is a small monospace kicker naming its kind, **the model it runs on and
+its reasoning effort** — `AGENT · FABLE 5.2 · HIGH`. Both come from the newest assistant turn in that agent's own transcript,
 so a subagent shows the model it was really given, not the one its parent runs. The effort
 half is left out where the transcript does not record one (Haiku 4.5 agents, and sessions
-older than Claude Code 2.1.276), and the pill is absent on a node with no transcript of its
+older than Claude Code 2.1.276), and the kicker names only the kind on a node with no transcript of its
 own — a workflow or a phase band — and on an agent that has not answered yet.
 
 **A node that consulted the advisor tool gets one `advisor` child**, covering every call
 it made. The child's second line counts the calls and the advisor's tokens in and out, and
-its pill names the advisor model. Open it for one entry per consultation, with the time,
+its kicker names the advisor model. Open it for one entry per consultation, with the time,
 the tokens and the advice. Advice from an advisor that encrypts it shows as encrypted,
 followed by the agent's own `Advisor said:` restatement when the agent wrote one. The
 child runs while a call in a live transcript has no result yet, and fails when the last
 call returned an error. It never changes its parent's status.
 
-**Status comes from each node's own transcript**, not from its parent. `●` green means the
-transcript was written within the last `liveWindowSeconds` — it is working right now. `◐`
-blue means launched and not yet returned but currently quiet — and an agent blocked on a
+**Status comes from each node's own transcript**, not from its parent. The status word and mark sit
+in each card's top-right corner. Amber `WORKING`, with an arc circling the mark, means the
+transcript was written within the last `liveWindowSeconds` — it is working right now. Blue
+`WAITING`, with a slower arc, means launched and not yet returned but currently quiet — and an agent blocked on a
 tool is detected from its own transcript, not guessed: a `tool_use` with no matching
 `tool_result` as the last event means it is still waiting. The node then says what it is
 waiting on and for how long (`waiting on Bash · 4m`), so a long command and a dead session
-are told apart by reading rather than by a timeout. `✓` grey means finished. A background agent's `tool_result` arrives within
+are told apart by reading rather than by a timeout. A green `DONE` with a check means finished. A background agent's `tool_result` arrives within
 milliseconds of launch, so judging it by the parent marked it done while it still had
 minutes of work left.
 
-**The whole path from a working agent to its session is green**, edges included. A node
-with a working descendant is shown as working, because a grey `✓` on it would be a lie
+**The whole path from a working agent to its session is amber**, edges included, and a
+working edge flows. A node with a working descendant is shown as working, because a `DONE`
+on it would be a lie
 about the subtree underneath. A failure stays visible — `error` is never painted over, and
-never propagates upward either.
+never propagates upward either. A failed node reads red `FAILED` with an exclamation mark.
+
+**Nothing on the canvas jumps.** Cards persist between refreshes and glide to new positions,
+new children slide out of their parent, removed ones fade back into it, and edges reshape
+in step. The arc on a working card never restarts when the panel polls. A card that finishes
+pops its check once. `Fit`, framing after an expand and flying to an agent all move the
+camera smoothly, and a drag or a scroll takes over from a move in progress. A first paint, a
+scope change and a change of more than 60 cards snap instead. Every animation stops under
+the system's reduced-motion setting, and a working card then keeps a still arc.
+
+**The header pill says whether anything is working** (`Working · 7s ago`), measured from the
+newest transcript write on the canvas. **A floating card at the top right follows the
+working agent that wrote most recently**: its session, its title, its current tool and how
+long it has run. Click it to fly to that agent. Zoom and `Fit` float at the canvas's top
+left, and the bottom left lists what click, drag and scroll do.
 
 **A node expands itself the first time it gains children**, so agents appearing under a
 node you are watching show up without a click. Only the first time: more children arriving
@@ -92,15 +108,16 @@ that already had children when you opened the panel does not spring open either 
 something in it is **live**, which is the one case you opened the panel for.
 
 **The graph opens collapsed and you expand into it.** By default you see each session and
-one level below it — typically a handful of nodes — with a count badge on anything that has
-children (`▸90`). Click a badge to open that branch; click again to shut it. Nothing
+one level below it — typically a handful of nodes. A card with children carries a
+`SHOW CHILDREN · 90` action and a bar showing what share of them have finished. Click the
+action to open that branch; it then reads `HIDE CHILDREN` and shuts it again. Nothing
 expands itself.
 
 A workflow run bands into its declared phases, so opening a 96-agent `review-code` run
 gives Review (6) and Verify (90) rather than 96 siblings.
 
 Expanding frames what you just opened, rather than refitting the whole tree — the point of
-clicking a badge is the children, and a refit answers by zooming out until they are too
+clicking `SHOW CHILDREN` is the children, and a refit answers by zooming out until they are too
 small to read. The revealed row is centred and scaled to its full height, and never allowed
 to occupy less than a **third of the viewport** — with a ceiling of however much a
 **three-node row** gets, so a row of one or two shares that zoom instead of a single box
@@ -115,14 +132,14 @@ to the row's **top**, since the first child is where you start reading, while a 
 keeps the **node you clicked** centred, so collapsing one agent inside a 90-sibling row
 does not throw you to that row's start.
 
-The status row carries four toggles. **this repo** hides sessions that ran outside the
+The status row carries three toggles, and the floating toolbar carries `Fit`. **this repo** hides sessions that ran outside the
 git repo this window has open. Every worktree of that repo counts, including one that sits
 beside the open folder rather than inside it. Where git cannot answer — a deleted folder, a
 folder that is not a repo — the folder path decides instead. It is
 **on when the tab opens**, since the work this window can actually resume is almost always
 what you came for; switch it off to see every repo. A window with no folder open has
 nothing to scope to, so the filter sits inert there and the full list shows regardless.
-**active only** drops everything that is neither `●` live nor `◐` running, so a repo with
+**active only** drops everything that is neither working nor waiting, so a repo with
 nine finished sessions in it shows you the one that is working. **expand
 all** opens every branch, and opens nothing further once everything is open, so a second
 click closes them again. **Fit** reframes the whole graph; it drops below the floor the
@@ -130,15 +147,15 @@ expand-framing uses, so a wide deep tree lands fully on screen instead of being 
 and stops at `0.15` rather than shrinking a 96-agent run to nothing.
 
 **active only** keeps the path, not just the leaf: a session is kept because something
-under it is working, which is the same rule that paints that path green, so a live agent
-nine levels down still arrives with its ancestors attached. A `✗` **failed or killed node
+under it is working, which is the same rule that paints that path amber, so a live agent
+nine levels down still arrives with its ancestors attached. A `FAILED` **failed or killed node
 is hidden** like any other — it is not doing anything, and `error` is the one terminal
 state that never ages out, so keeping them filled the filtered canvas with dead work.
-Switch the filter off to read them. A `✗` with something still running beneath it stays,
+Switch the filter off to read them. A `FAILED` node with something still running beneath it stays,
 path and all, so the filter never buries live work under a crashed parent. The status line
 reports how many nodes it hid, and if nothing in the branch you are on is working the
-canvas says that rather than going blank. The count badges follow the filter too: a node
-whose 90 children have finished reads `▸2` while two of them are still going.
+canvas says that rather than going blank. The children action follows the filter too: a node
+whose 90 children have finished reads `SHOW CHILDREN · 2` while two of them are still going.
 
 It starts **on**, and it used to start off. The argument against it was that a panel
 opening onto an empty canvas on a quiet machine reads as a broken extension — which was
@@ -162,7 +179,7 @@ wheel zoom off and use the `+`/`−` buttons. The view refits itself whenever th
 shape changes, so switching from a large run to a single session does not leave you panning
 around an apparently blank canvas.
 
-**Every session node carries an `↗` button** at the right end of its second line that opens
+**Every session node carries an `↗` button** at the right end of its bottom row that opens
 that chat, resuming it from its transcript through Claude Code's open command. That command
 cannot report whether the session's tab is already open, so a second tab can appear. A session that ran outside this window's workspace is refused
 rather than resumed — Claude Code would attach it to the folder this window has open, not
@@ -176,7 +193,7 @@ or the one you typed over it — not by its UUID.
 Arriving at a tree opens the path down to whatever is **live** in it, however deep — a
 transcript being written right now, not merely an agent that was launched and never
 reported back, since that claim can outlive the work by weeks. A wide band of live agents
-still stays collapsed rather than flooding the canvas, drawn green with its badge so you
+still stays collapsed rather than flooding the canvas, drawn amber with its `SHOW CHILDREN` action so you
 can see where to click. A collapse you made by hand still wins, and
 the expansion closes again when the work stops.
 
