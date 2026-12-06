@@ -99,11 +99,6 @@ tool whenever work genuinely parallelises, without asking first.** Independent r
 searches across unrelated areas, and per-file or per-dimension passes should fan out rather
 than run one after another.
 
-The reason is that the fan-out is observable here. `tools/agent-watch/` renders every
-subagent as a live node under the session that spawned it, with the path from a working
-agent back to its session drawn in green, so a swarm is something to watch rather than
-something opaque. Exploring sequentially to avoid spawning buys nothing in exchange.
-
 This covers the Agent tool only. The **Workflow** tool is a different scale — it can launch
 dozens of agents in one run, roughly 4M subagent tokens and a quarter of a session window —
 so it keeps its own opt-in and must be offered rather than assumed.
