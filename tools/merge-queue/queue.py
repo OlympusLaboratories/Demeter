@@ -942,9 +942,12 @@ the status ladder, first match wins
   and UNKNOWN or an absent field says nothing.
 
   `abandoned` is the ref state, not a verdict on the run: merge-claim.sh reads
-  the queue and the holder in two ls-remote calls, so a run that enqueues and
-  acquires between them yields a holder sha absent from the stale snapshot. the
-  badge therefore reads `holder with no entry` and advises nothing.
+  the queue and the holder in two ls-remote calls, and re-reads the queue after
+  the holder whenever the first read lacks the holder's sha, so a run that
+  enqueues and acquires between the first two reads is listed as holding. only
+  a holder absent from both queue reads is abandoned - the same resolution
+  prune uses, so the page and the pruner agree. the badge reads `holder with no
+  entry` and advises nothing.
 
 the trap in the batched call
 
