@@ -1,5 +1,5 @@
 import { NODE_HEIGHT, NODE_WIDTH } from './graphLayout';
-import type { NodeStatus } from './model';
+import type { NodeKind, NodeStatus } from './model';
 
 export interface Box {
   x: number;
@@ -8,55 +8,140 @@ export interface Box {
   height: number;
 }
 
-export const GLYPH_X = 10;
-export const TEXT_X = 26;
-export const LABEL_BASELINE = 19;
-export const SUBLABEL_BASELINE = 34;
-export const LABEL_FONT = 12;
-export const SUBLABEL_FONT = 10.5;
-export const TEXT_BLOCK_HEIGHT = 46;
-export const RUNTIME_FONT = 10;
+export const PAD = 14;
+export const KICKER_BASELINE = 22;
+export const KICKER_FONT = 10;
+export const TITLE_BASELINE = 43;
+export const TITLE_FONT = 13;
+export const META_BASELINE = 61;
+export const META_FONT = 11;
+export const ACTION_BASELINE = 87;
+export const ACTION_FONT = 10;
+export const MARK_RADIUS = 7;
 
-const BADGE_WIDTH = 30;
-const BADGE_HEIGHT = 16;
-const BADGE_INSET = 4;
-const OPEN_WIDTH = 18;
-const OPEN_HEIGHT = 16;
-const TEXT_GAP = 6;
-const RUNTIME_HEIGHT = 15;
-const RUNTIME_Y = 43;
-const RUNTIME_PADDING = 7;
-const AVERAGE_ADVANCE = 0.55;
+const MARK_HALO = 3;
+const MARK_Y = 18;
+const WORD_GAP = 6;
+const KICKER_GAP = 12;
+const PROGRESS_Y = 70;
+const PROGRESS_HEIGHT = 3;
+const ACTION_Y = 74;
+const ACTION_HEIGHT = 20;
+const ACTION_INSET = 6;
+const CHEVRON_WIDTH = 12;
+const OPEN_WIDTH = 22;
+const MONO_ADVANCE = 0.6;
+const TITLE_ADVANCE = 0.6;
+const META_ADVANCE = 0.55;
 
-export interface Chrome {
-  badge?: boolean;
-  open?: boolean;
+const STATUS_WORDS: Record<NodeStatus, string> = {
+  live: 'WORKING',
+  running: 'WAITING',
+  done: 'DONE',
+  error: 'FAILED',
+  idle: 'IDLE',
+};
+
+const KIND_WORDS: Record<NodeKind, string> = {
+  session: 'SESSION',
+  agent: 'AGENT',
+  workflow: 'WORKFLOW',
+  phase: 'PHASE',
+  advisor: 'ADVISOR',
+};
+
+export function statusWord(status: NodeStatus): string {
+  return STATUS_WORDS[status];
 }
 
-export function badgeBox(): Box {
+export function kindWord(kind: NodeKind): string {
+  return KIND_WORDS[kind];
+}
+
+export function monoWidth(text: string, fontSize: number): number {
+  return Math.ceil(text.length * fontSize * MONO_ADVANCE);
+}
+
+function charsForWidth(width: number, fontSize: number, advance: number): number {
+  return Math.max(4, Math.floor(width / (fontSize * advance)));
+}
+
+export function markCenter(): { x: number; y: number } {
+  return { x: NODE_WIDTH - PAD - MARK_RADIUS, y: MARK_Y };
+}
+
+export function markBox(): Box {
+  const center = markCenter();
+  const reach = MARK_RADIUS + MARK_HALO;
+  return { x: center.x - reach, y: center.y - reach, width: reach * 2, height: reach * 2 };
+}
+
+export function wordRight(): number {
+  return markCenter().x - MARK_RADIUS - WORD_GAP;
+}
+
+export function wordBox(word: string): Box {
+  const width = monoWidth(word, KICKER_FONT);
+  return { x: wordRight() - width, y: KICKER_BASELINE - KICKER_FONT, width, height: KICKER_FONT + 2 };
+}
+
+export function textRowBox(baseline: number, fontSize: number, right = NODE_WIDTH - PAD): Box {
+  return { x: PAD, y: baseline - fontSize, width: right - PAD, height: fontSize + 2 };
+}
+
+export function kickerCapacity(word: string): number {
+  return charsForWidth(wordBox(word).x - KICKER_GAP - PAD, KICKER_FONT, MONO_ADVANCE);
+}
+
+export function kickerBox(word: string, text: string): Box {
+  const shown = Math.min(text.length, kickerCapacity(word));
   return {
-    x: NODE_WIDTH - BADGE_WIDTH - BADGE_INSET,
-    y: BADGE_INSET,
-    width: BADGE_WIDTH,
-    height: BADGE_HEIGHT,
+    x: PAD,
+    y: KICKER_BASELINE - KICKER_FONT,
+    width: Math.ceil(shown * KICKER_FONT * MONO_ADVANCE),
+    height: KICKER_FONT + 2,
   };
+}
+
+export function titleCapacity(): number {
+  return charsForWidth(NODE_WIDTH - PAD * 2, TITLE_FONT, TITLE_ADVANCE);
+}
+
+export function metaCapacity(): number {
+  return charsForWidth(NODE_WIDTH - PAD * 2, META_FONT, META_ADVANCE);
+}
+
+export function progressBox(): Box {
+  return { x: PAD, y: PROGRESS_Y, width: NODE_WIDTH - PAD * 2, height: PROGRESS_HEIGHT };
+}
+
+export function actionLabel(expanded: boolean, count: number): string {
+  return `${expanded ? 'HIDE' : 'SHOW'} CHILDREN · ${count}`;
+}
+
+export function actionBox(label: string): Box {
+  return {
+    x: PAD - ACTION_INSET,
+    y: ACTION_Y,
+    width: ACTION_INSET * 2 + CHEVRON_WIDTH + monoWidth(label, ACTION_FONT),
+    height: ACTION_HEIGHT,
+  };
+}
+
+export function chevronX(): number {
+  return ACTION_INSET + CHEVRON_WIDTH / 2 - 2;
+}
+
+export function actionTextX(): number {
+  return ACTION_INSET + CHEVRON_WIDTH;
 }
 
 export function openBox(): Box {
   return {
-    x: NODE_WIDTH - OPEN_WIDTH - BADGE_INSET,
-    y: TEXT_BLOCK_HEIGHT - OPEN_HEIGHT - BADGE_INSET,
+    x: NODE_WIDTH - PAD - OPEN_WIDTH + ACTION_INSET / 2,
+    y: ACTION_Y,
     width: OPEN_WIDTH,
-    height: OPEN_HEIGHT,
-  };
-}
-
-export function textRowBox(baseline: number, fontSize: number): Box {
-  return {
-    x: TEXT_X,
-    y: baseline - fontSize,
-    width: NODE_WIDTH - TEXT_X - BADGE_INSET,
-    height: fontSize + 2,
+    height: ACTION_HEIGHT,
   };
 }
 
@@ -67,32 +152,6 @@ export function overlaps(left: Box, right: Box): boolean {
     left.y < right.y + right.height &&
     right.y < left.y + left.height
   );
-}
-
-function charsForWidth(width: number, fontSize: number): number {
-  return Math.max(4, Math.floor(width / (fontSize * AVERAGE_ADVANCE)));
-}
-
-function limitFor(baseline: number, fontSize: number, chrome: Chrome): number {
-  const row = textRowBox(baseline, fontSize);
-  let limit = NODE_WIDTH - BADGE_INSET;
-  for (const [present, box] of [
-    [chrome.badge === true, badgeBox()],
-    [chrome.open === true, openBox()],
-  ] as Array<[boolean, Box]>) {
-    if (present && overlaps(row, box)) limit = Math.min(limit, box.x - TEXT_GAP);
-  }
-  return limit;
-}
-
-export function labelCapacity(chrome: Chrome | boolean): number {
-  const resolved = typeof chrome === 'boolean' ? { badge: chrome } : chrome;
-  return charsForWidth(limitFor(LABEL_BASELINE, LABEL_FONT, resolved) - TEXT_X, LABEL_FONT);
-}
-
-export function sublabelCapacity(chrome: Chrome | boolean): number {
-  const resolved = typeof chrome === 'boolean' ? { badge: chrome } : chrome;
-  return charsForWidth(limitFor(SUBLABEL_BASELINE, SUBLABEL_FONT, resolved) - TEXT_X, SUBLABEL_FONT);
 }
 
 const MODEL_SUFFIX = /\[[^\]]*\]$/;
@@ -117,18 +176,9 @@ export function runtimeLabel(model: string | undefined, effort: string | undefin
   return effort ? `${name} · ${effort}` : name;
 }
 
-export function runtimeCapacity(): number {
-  return charsForWidth(NODE_WIDTH - GLYPH_X - BADGE_INSET - RUNTIME_PADDING * 2, RUNTIME_FONT);
-}
-
-export function runtimeBox(label: string): Box {
-  const shown = Math.min(label.length, runtimeCapacity());
-  return {
-    x: GLYPH_X,
-    y: RUNTIME_Y,
-    width: Math.ceil(shown * RUNTIME_FONT * AVERAGE_ADVANCE) + RUNTIME_PADDING * 2,
-    height: RUNTIME_HEIGHT,
-  };
+export function kickerLabel(kind: NodeKind, model: string | undefined, effort: string | undefined): string {
+  const runtime = runtimeLabel(model, effort);
+  return (runtime ? `${kindWord(kind)} · ${runtime}` : kindWord(kind)).toUpperCase();
 }
 
 export function nodeBounds(): Box {

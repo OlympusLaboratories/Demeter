@@ -106,12 +106,28 @@ describe('AgentWatchPanel', () => {
     AgentWatchPanel.show(context(), store(projects));
     const html = createdPanels[0]?.webview.html ?? '';
     const row = /<div class="row status" id="status">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
+    const toolbar = /<div id="toolbar"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
 
     expect(row).toContain('id="status-text"');
-    for (const id of ['only-window', 'active-only', 'expand-all', 'zoom-out', 'zoom-in', 'zoom-level', 'fit']) {
+    for (const id of ['only-window', 'active-only', 'expand-all', 'pulse-text']) {
       expect(row).toContain(`id="${id}"`);
     }
+    for (const id of ['zoom-out', 'zoom-in', 'zoom-level', 'fit']) {
+      expect(toolbar).toContain(`id="${id}"`);
+      expect(row).not.toContain(`id="${id}"`);
+    }
     expect(/<span id="status-text">\s*<\/span>/.test(row)).toBe(true);
+  });
+
+  it('stills every animation and transition for a reader who asked for reduced motion', async () => {
+    const projects = await fixtureProjects();
+    AgentWatchPanel.show(context(), store(projects));
+    const html = createdPanels[0]?.webview.html ?? '';
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(html)?.[1] ?? '';
+
+    expect(html).toMatch(/@keyframes spin/);
+    expect(reduced).toContain('animation: none !important');
+    expect(reduced).toContain('transition: none !important');
   });
 
   it('gives the tab its own icon rather than the editor default', async () => {

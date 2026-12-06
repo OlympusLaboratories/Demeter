@@ -1,76 +1,103 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LABEL_BASELINE,
-  LABEL_FONT,
-  SUBLABEL_BASELINE,
-  SUBLABEL_FONT,
-  badgeBox,
+  ACTION_BASELINE,
+  ACTION_FONT,
+  KICKER_BASELINE,
+  KICKER_FONT,
+  META_BASELINE,
+  META_FONT,
+  TITLE_BASELINE,
+  TITLE_FONT,
+  actionBox,
+  actionLabel,
   countsLabel,
-  labelCapacity,
+  kickerBox,
+  kickerCapacity,
+  kickerLabel,
+  markBox,
+  metaCapacity,
   modelLabel,
   nodeBounds,
   openBox,
   overlaps,
-  runtimeBox,
-  runtimeCapacity,
+  progressBox,
   runtimeLabel,
-  sublabelCapacity,
+  statusWord,
   textRowBox,
+  titleCapacity,
+  wordBox,
 } from './nodeChrome';
+import type { NodeStatus } from './model';
 
-describe('node chrome geometry', () => {
-  it('keeps the expand badge clear of the sublabel row', () => {
-    expect(overlaps(badgeBox(), textRowBox(SUBLABEL_BASELINE, SUBLABEL_FONT))).toBe(false);
+const STATUSES: NodeStatus[] = ['live', 'running', 'done', 'error', 'idle'];
+const LONGEST_ACTION = actionLabel(true, 999);
+
+function inside(box: { x: number; y: number; width: number; height: number }): boolean {
+  const node = nodeBounds();
+  return box.x >= 0 && box.y >= 0 && box.x + box.width <= node.width && box.y + box.height <= node.height;
+}
+
+describe('node card geometry', () => {
+  it('keeps every piece of chrome inside the card', () => {
+    expect(inside(markBox())).toBe(true);
+    expect(inside(progressBox())).toBe(true);
+    expect(inside(actionBox(LONGEST_ACTION))).toBe(true);
+    expect(inside(openBox())).toBe(true);
+    for (const status of STATUSES) expect(inside(wordBox(statusWord(status)))).toBe(true);
   });
 
-  it('keeps the badge inside the node', () => {
-    const badge = badgeBox();
-    const node = nodeBounds();
-    expect(badge.x).toBeGreaterThanOrEqual(0);
-    expect(badge.y).toBeGreaterThanOrEqual(0);
-    expect(badge.x + badge.width).toBeLessThanOrEqual(node.width);
-    expect(badge.y + badge.height).toBeLessThanOrEqual(node.height);
+  it('stops the kicker short of the status word for every status, however long the runtime', () => {
+    const kicker = 'SESSION · SONNET 5.5 · MEDIUM'.repeat(4);
+    for (const status of STATUSES) {
+      const word = statusWord(status);
+      expect(overlaps(kickerBox(word, kicker), wordBox(word))).toBe(false);
+      expect(overlaps(wordBox(word), markBox())).toBe(false);
+    }
   });
 
-  it('shortens the label when a badge shares its row', () => {
-    expect(labelCapacity(true)).toBeLessThan(labelCapacity(false));
-    expect(overlaps(badgeBox(), textRowBox(LABEL_BASELINE, LABEL_FONT))).toBe(true);
+  it('gives the kicker room for a typical model and effort', () => {
+    expect(kickerCapacity(statusWord('live'))).toBeGreaterThanOrEqual('AGENT · SONNET 5.5 · HIGH'.length);
   });
 
-  it('gives the sublabel the full width, since the badge sits above it', () => {
-    expect(sublabelCapacity(true)).toBe(sublabelCapacity(false));
+  it('keeps the title and meta rows clear of the status mark and each other', () => {
+    const title = textRowBox(TITLE_BASELINE, TITLE_FONT);
+    const meta = textRowBox(META_BASELINE, META_FONT);
+    expect(overlaps(title, markBox())).toBe(false);
+    expect(overlaps(title, meta)).toBe(false);
+    expect(overlaps(textRowBox(KICKER_BASELINE, KICKER_FONT), title)).toBe(false);
+  });
+
+  it('puts the progress bar between the meta row and the action row', () => {
+    const bar = progressBox();
+    expect(overlaps(bar, textRowBox(META_BASELINE, META_FONT))).toBe(false);
+    expect(overlaps(bar, actionBox(LONGEST_ACTION))).toBe(false);
+    expect(overlaps(bar, openBox())).toBe(false);
+  });
+
+  it('keeps the children action and the open-chat button apart at the largest count', () => {
+    expect(overlaps(actionBox(LONGEST_ACTION), openBox())).toBe(false);
+    expect(overlaps(textRowBox(ACTION_BASELINE, ACTION_FONT), textRowBox(META_BASELINE, META_FONT))).toBe(false);
   });
 
   it('never returns a capacity too small to show anything', () => {
-    expect(labelCapacity(true)).toBeGreaterThanOrEqual(4);
-    expect(sublabelCapacity(true)).toBeGreaterThanOrEqual(4);
+    expect(titleCapacity()).toBeGreaterThanOrEqual(20);
+    expect(metaCapacity()).toBeGreaterThanOrEqual(20);
   });
 });
 
-describe('the open-chat button', () => {
-  it('sits in the node, clear of the expand badge and the label row', () => {
-    const box = openBox();
-    const bounds = nodeBounds();
-
-    expect(box.x).toBeGreaterThanOrEqual(bounds.x);
-    expect(box.y).toBeGreaterThanOrEqual(bounds.y);
-    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
-    expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
-    expect(overlaps(box, badgeBox())).toBe(false);
-    expect(overlaps(box, textRowBox(LABEL_BASELINE, LABEL_FONT))).toBe(false);
+describe('the card text', () => {
+  it('names every status in a word', () => {
+    expect(STATUSES.map(statusWord)).toEqual(['WORKING', 'WAITING', 'DONE', 'FAILED', 'IDLE']);
   });
 
-  it('shortens the sublabel, which it does overlap, and leaves the label alone', () => {
-    expect(sublabelCapacity({ open: true })).toBeLessThan(sublabelCapacity({}));
-    expect(labelCapacity({ open: true })).toBe(labelCapacity({}));
-    expect(overlaps(openBox(), textRowBox(SUBLABEL_BASELINE, SUBLABEL_FONT))).toBe(true);
+  it('labels the children action by direction and count', () => {
+    expect(actionLabel(false, 12)).toBe('SHOW CHILDREN · 12');
+    expect(actionLabel(true, 1)).toBe('HIDE CHILDREN · 1');
   });
 
-  it('shortens both rows when a session also has children to expand', () => {
-    const both = { badge: true, open: true };
-    expect(labelCapacity(both)).toBe(labelCapacity({ badge: true }));
-    expect(sublabelCapacity(both)).toBeLessThan(sublabelCapacity({ badge: true }));
-    expect(sublabelCapacity(both)).toBeGreaterThan(0);
+  it('puts the kind before the runtime in the kicker', () => {
+    expect(kickerLabel('agent', 'claude-sonnet-5-5', 'high')).toBe('AGENT · SONNET 5.5 · HIGH');
+    expect(kickerLabel('workflow', undefined, undefined)).toBe('WORKFLOW');
   });
 });
 
@@ -134,27 +161,3 @@ describe('runtimeLabel', () => {
   });
 });
 
-describe('the runtime pill', () => {
-  const pill = runtimeBox('Sonnet 5.5 · medium');
-
-  it('sits on its own row, below the sublabel and the open button', () => {
-    expect(overlaps(pill, textRowBox(SUBLABEL_BASELINE, SUBLABEL_FONT))).toBe(false);
-    expect(overlaps(pill, textRowBox(LABEL_BASELINE, LABEL_FONT))).toBe(false);
-    expect(overlaps(pill, openBox())).toBe(false);
-    expect(overlaps(pill, badgeBox())).toBe(false);
-  });
-
-  it('stays inside the node however long the label is', () => {
-    const node = nodeBounds();
-    for (const label of ['Fable', 'Sonnet 5.5 · medium', 'x'.repeat(200)]) {
-      const box = runtimeBox(label);
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(node.width);
-      expect(box.y + box.height).toBeLessThanOrEqual(node.height);
-    }
-  });
-
-  it('has room for the longest label a current model produces', () => {
-    expect(runtimeCapacity()).toBeGreaterThanOrEqual('Sonnet 5.5 · medium'.length);
-  });
-});

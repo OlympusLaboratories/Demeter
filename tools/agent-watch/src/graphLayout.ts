@@ -1,8 +1,8 @@
 import { hierarchy, tree } from 'd3-hierarchy';
-import type { AgentNode, NodeKind, NodeStatus } from './model';
+import type { AgentEvent, AgentNode, NodeKind, NodeStatus } from './model';
 
-export const NODE_WIDTH = 190;
-export const NODE_HEIGHT = 64;
+export const NODE_WIDTH = 256;
+export const NODE_HEIGHT = 96;
 export const ROW_GAP = 16;
 const COLUMN_GAP = 76;
 
@@ -28,6 +28,10 @@ export interface PositionedNode {
   waiting?: string;
   model?: string;
   effort?: string;
+  finishedChildren: number;
+  activityMs?: number;
+  startedMs?: number;
+  tool?: string;
 }
 
 export interface PositionedEdge {
@@ -70,6 +74,29 @@ export function isExpanded(node: AgentNode, depth: number, options: LayoutOption
   return fits;
 }
 
+export function latestTool(events: readonly AgentEvent[]): string | undefined {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.kind !== 'tool') continue;
+    const name = event.name ?? 'tool';
+    return event.summary ? `${name} ${event.summary}` : name;
+  }
+  return undefined;
+}
+
+export function firstTimestampMs(events: readonly AgentEvent[]): number | undefined {
+  for (const event of events) {
+    if (!event.timestamp) continue;
+    const parsed = Date.parse(event.timestamp);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function finished(children: readonly AgentNode[]): number {
+  return children.filter((child) => child.status === 'done' || child.status === 'error').length;
+}
+
 interface Collapsed {
   node: AgentNode;
   hidden: number;
@@ -110,6 +137,7 @@ export function layoutTree(root: AgentNode, options: LayoutOptions = {}): GraphL
 
   const nodes: PositionedNode[] = descendants.map((node) => {
     const flag = flags.get(node.data.id);
+    const original = flag?.node ?? node.data;
     return {
       id: node.data.id,
       kind: node.data.kind,
@@ -123,6 +151,10 @@ export function layoutTree(root: AgentNode, options: LayoutOptions = {}): GraphL
       waiting: node.data.waiting,
       model: node.data.model,
       effort: node.data.effort,
+      finishedChildren: finished(original.children),
+      activityMs: node.data.activityMs,
+      startedMs: firstTimestampMs(node.data.events),
+      tool: latestTool(node.data.events),
       hiddenChildren: flag?.hidden ?? 0,
       expanded: flag?.expanded ?? true,
       x: (node.y ?? 0) - minColumn,
