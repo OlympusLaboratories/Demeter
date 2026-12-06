@@ -15,7 +15,8 @@ options:
   --purpose KIND       file it where this machine keeps that kind of page, and
                        publish it public: 'plan' uses plan_folder, 'diagram'
                        uses diagram_folder, 'tasks' uses tasks_folder, and an
-                       empty key files it nowhere. a page that declares no
+                       empty key files it nowhere, and 'queue' uses
+                       queue_folder. a page that declares no
                        icon of its own is published with that kind's glyph,
                        from a copy - the file you pass is never written to
   --folder PATH        file it in an existing folder, e.g. PRtifacts/Plans
@@ -45,6 +46,8 @@ ICON_PLAN='data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000
 ICON_DIAGRAM='data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230b0e11%22%2F%3E%3Cg%20transform%3D%22translate(32%2032)%20scale(0.86)%20translate(-32%20-32)%22%3E%3Cpath%20d%3D%22M32%2020%2018%2042M32%2020%2046%2042%22%20stroke%3D%22%232f8f5f%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2214%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2248%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2248%22%20cy%3D%2248%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E'
 ICON_TASKS='data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230b0e11%22%2F%3E%3Cg%20transform%3D%22translate(32%2032)%20scale(0.86)%20translate(-32%20-32)%22%3E%3Cpath%20d%3D%22M13%2022l5%205%209-10M13%2042l5%205%209-10%22%20fill%3D%22none%22%20stroke%3D%22%235ef2a0%22%20stroke-width%3D%224.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M35%2022h17M35%2042h17%22%20stroke%3D%22%232f8f5f%22%20stroke-width%3D%224.5%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E'
 
+ICON_QUEUE='data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230b0e11%22%2F%3E%3Cg%20transform%3D%22translate(32%2032)%20scale(0.86)%20translate(-32%20-32)%22%3E%3Cpath%20d%3D%22M10%2032h44%22%20stroke%3D%22%232f8f5f%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2214%22%20cy%3D%2232%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2232%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E'
+
 ICON_DIR=""
 HOST=""
 REMOTE_PATH=""
@@ -65,6 +68,7 @@ icon_for() {
     plan) printf '%s' "$ICON_PLAN" ;;
     diagram) printf '%s' "$ICON_DIAGRAM" ;;
     tasks) printf '%s' "$ICON_TASKS" ;;
+    queue) printf '%s' "$ICON_QUEUE" ;;
     *) printf '' ;;
   esac
 }
@@ -162,9 +166,9 @@ done
 set -- "${PASSTHROUGH[@]+${PASSTHROUGH[@]}}"
 
 case "$PURPOSE" in
-  "" | plan | diagram | tasks) ;;
+  "" | plan | diagram | tasks | queue) ;;
   *)
-    echo "--purpose takes 'plan', 'diagram' or 'tasks', not '$PURPOSE'." >&2
+    echo "--purpose takes 'plan', 'diagram', 'tasks' or 'queue', not '$PURPOSE'." >&2
     exit 1
     ;;
 esac

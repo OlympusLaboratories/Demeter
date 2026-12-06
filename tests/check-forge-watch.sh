@@ -16,6 +16,21 @@ forge-watch's terminal-state classification
   a status of EXPECTED is still running, not complete
   a merged pull request is terminal immediately
   a closed one is terminal and syncs the checklist on its way out
+
+  --queue, driven with a stub queue.py:
+    a value-less, empty or non-url --queue is refused before the watch starts
+    a poll publishes the page, passing owner/repo as the slug and the url as
+      --page, so no poll spends a call resolving the page it was given
+    a terminal poll publishes too, which is how the merge reaches the page
+    an unchanged page emits nothing, since the publisher reports it
+    exit 3 is said once, drops --queue, and never kills the watch
+    any other failure is a QUEUE ERROR line, said once, and never fatal
+    no --queue writes no page at all
+    QUEUE is absent from the suggested filter in the README: the page carries
+      its own poll, so waking the session on a queue movement in someone
+      else's run would spend a turn for nothing. the line is asserted to be
+      THERE before QUEUE is refuted in it, a reworded filter the grep no longer
+      finds leaving an empty string that any refutation passes over
   checks settling is reported, never terminal, while the request is still open
   the same conclusion on a new head is reported again
   so is a re-run that settles the same way on an unchanged head
@@ -584,6 +599,84 @@ check "a failing sync does not kill the watch" "$out" "poll budget reached after
 [[ "$(grep -c 'CHECKLIST ERROR' <<<"$out")" == "1" ]] \
   && { printf '  ok   — a repeated sync error is said once\n'; PASS=$((PASS + 1)); } \
   || { printf '  fail — a repeated sync error is said once\n'; FAIL=$((FAIL + 1)); }
+
+cat >"$STUB_DIR/echo-queue" <<'ECHOQ'
+#!/usr/bin/env bash
+printf 'saw %s\n' "$*" >> "$QCALLS"
+printf '%s\n' "${QOUT:-}"
+exit "${QCODE:-0}"
+ECHOQ
+chmod +x "$STUB_DIR/echo-queue"
+QCALLS="$STUB_DIR/queue-calls"
+
+out="$(MAX_POLLS=1 SLEEP=0 PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --queue 2>&1)"
+check "a value-less --queue is refused" "$out" "POLL ERROR --queue needs a url"
+refute "and does not fall through to the watch" "$out" "STATUS"
+
+out="$(MAX_POLLS=1 SLEEP=0 PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --queue= acme repo 7 2>&1)"
+check "an empty --queue= is refused" "$out" "POLL ERROR --queue needs a url"
+
+out="$(MAX_POLLS=1 SLEEP=0 PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" \
+  --queue /some/local/path acme repo 7 2>&1)"
+check "a --queue that is not a url is refused" "$out" "takes the page's http(s) url"
+refute "and does not fall through to the watch" "$out" "STATUS"
+
+: > "$QCALLS"
+out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 QCALLS="$QCALLS" \
+  QOUT="https://store.example/q/aaa" QUEUE_SCRIPT="$STUB_DIR/echo-queue" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" \
+  --queue https://store.example/q/aaa acme repo 7 2>&1)"
+check "--queue publishes the page" "$out" "QUEUE https://store.example/q/aaa"
+check "and passes the repository as a slug" "$(cat "$QCALLS")" "publish acme/repo"
+check "and passes the page url rather than resolving it" "$(cat "$QCALLS")" \
+  "--page https://store.example/q/aaa"
+
+: > "$QCALLS"
+out="$(STUB_OUT="$PR_MERGED" MAX_POLLS=1 SLEEP=0 QCALLS="$QCALLS" \
+  QOUT="https://store.example/q/aaa" QUEUE_SCRIPT="$STUB_DIR/echo-queue" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" \
+  --queue https://store.example/q/aaa acme repo 7 2>&1)"
+check "a terminal poll still writes the page" "$out" "QUEUE https://store.example/q/aaa"
+check "so the merge itself reaches the page" "$out" "TERMINAL merged"
+
+: > "$QCALLS"
+out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 QCALLS="$QCALLS" \
+  QOUT="unchanged: https://store.example/q/aaa" QUEUE_SCRIPT="$STUB_DIR/echo-queue" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" \
+  --queue https://store.example/q/aaa acme repo 7 2>&1)"
+refute "an unchanged page emits nothing" "$out" "QUEUE "
+check "but the publish was still attempted" "$(cat "$QCALLS")" "publish acme/repo"
+
+: > "$QCALLS"
+out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=2 SLEEP=0 QCALLS="$QCALLS" QCODE=3 \
+  QUEUE_SCRIPT="$STUB_DIR/echo-queue" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" \
+  --queue https://store.example/q/aaa acme repo 7 2>&1)"
+check "exit 3 is an ordinary answer" "$out" "QUEUE no artifact store"
+check "and does not kill the watch" "$out" "poll budget reached after 2 poll(s)"
+[[ "$(grep -c 'publish acme/repo' "$QCALLS")" == "1" ]] \
+  && { printf '  ok   — and is not asked a second time\n'; PASS=$((PASS + 1)); } \
+  || { printf '  fail — and is not asked a second time\n'
+       printf '         got:    %s\n' "$(cat "$QCALLS")"; FAIL=$((FAIL + 1)); }
+
+: > "$QCALLS"
+out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=2 SLEEP=0 QCALLS="$QCALLS" QCODE=1 \
+  QOUT="store unreachable" QUEUE_SCRIPT="$STUB_DIR/echo-queue" \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" \
+  --queue https://store.example/q/aaa acme repo 7 2>&1)"
+check "a failed publish is reported" "$out" "QUEUE ERROR store unreachable"
+check "and does not kill the watch" "$out" "poll budget reached after 2 poll(s)"
+[[ "$(grep -c 'QUEUE ERROR' <<<"$out")" == "1" ]] \
+  && { printf '  ok   — a repeated publish error is said once\n'; PASS=$((PASS + 1)); } \
+  || { printf '  fail — a repeated publish error is said once\n'; FAIL=$((FAIL + 1)); }
+
+out="$(STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 QUEUE_SCRIPT=/nonexistent \
+  PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" acme repo 7 2>&1)"
+refute "no --queue means no page is written" "$out" "QUEUE"
+
+FILTER_LINE="$(grep -F 'grep -E --line-buffered' "$REPO/tools/forge-watch/README.md" | head -1)"
+check "the README still carries a suggested filter line" "$FILTER_LINE" "grep -E --line-buffered"
+refute "QUEUE is deliberately outside the suggested filter" "$FILTER_LINE" "QUEUE"
 
 QSRC="$(sed -n "/^QUERY='/p" "$WATCH")"
 check "the query asks for the head commit's own date" "$QSRC" "committedDate"

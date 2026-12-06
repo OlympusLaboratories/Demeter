@@ -6,7 +6,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import discover, vacuous
+from profile_discovery import discover, merge_claim_label, vacuous
 
 FENCE = re.compile(r'^\s*```')
 
@@ -230,6 +230,25 @@ one of the three files is reported against that profile and the loop carries
 on, rather than raising out of main() where every sibling reports a named
 failure.
 
+the one assertion that is not owed by every profile
+
+  the sentence saying a pause leaves the merge queue is owed only where
+  something has to leave one. a profile whose own merge_claim_label is empty is
+  on a forge that serializes merges itself, so the sentence is refused there
+  instead of required: in that copy it would send a pausing run to release a
+  mutex it never took. which half a profile owes comes from
+  profile_discovery.merge_claim_label, never from a name, and an unreadable key
+  is reported rather than silently choosing a half. that is also why the
+  discovery filter names scripts as well as skills - the seam this checker now
+  reads lives in scripts/skill-env.sh.
+
+  zero LABELLED profiles is an error too, and it is a different state from zero
+  discovered ones: the profile list stays full, so the guard above does not
+  fire, every profile takes the refusal branch, and the half that asserts the
+  sentence is PRESENT is never reached. a seam that stopped answering would read
+  as a clean run with "owed by (none)" in its own ok line. the sibling
+  check-merge-queue.py already guards this; the asymmetry was the defect.
+
 out of scope, deliberately
 
 pause does not release the merging claim on the way down, which the ticket
@@ -307,7 +326,7 @@ def refuse(problems, label, text, pattern, what, why):
         problems.append(f'{label}: {what} is back — {why}')
 
 
-def check_step_0c(problems, profile, lines):
+def check_step_0c(problems, profile, lines, claimed):
     label = f'{profile}/autopilot Step 0c'
     section = slice_at(problems, label, '"Step 0c:" heading(s)', lines,
                        STEP_0C_START, (STEP_0D_START,))
@@ -368,12 +387,20 @@ def check_step_0c(problems, profile, lines):
             'the asking prohibition is absolute as written, and that step '
             'survives below it prescribing exactly the question it forbids — '
             'a reader holding both follows whichever they read last')
-    require(problems, label, text, CLAIM_RELEASED,
-            'the instruction that a pause leaves the merge queue',
-            'letting the gate fire on a weekly window is what made this '
-            'reachable: a paused change request is open rather than abandoned, '
-            'so prune cannot clear it on age, and a parked run holds both the '
-            'mutex and a place in the order it is not using')
+    if claimed:
+        require(problems, label, text, CLAIM_RELEASED,
+                'the instruction that a pause leaves the merge queue',
+                'letting the gate fire on a weekly window is what made this '
+                'reachable: a paused change request is open rather than '
+                'abandoned, so prune cannot clear it on age, and a parked run '
+                'holds both the mutex and a place in the order it is not using')
+    else:
+        refuse(problems, label, text, CLAIM_RELEASED,
+               'the instruction that a pause leaves the merge queue',
+               'this profile\'s own merge_claim_label is empty, so its forge '
+               'serializes merges itself and no run here ever joins a queue to '
+               'leave. the sentence would send a pausing run to release a mutex '
+               'it never took')
     require(problems, label, text, NO_WINDOW_SAY_SO,
             'the rule that an absent window meter is said in one line',
             'the line is the whole value of that row — it is the only reading '
@@ -510,14 +537,14 @@ def check_unpause(problems, profile):
     return True
 
 
-def check_autopilot(problems, profile):
+def check_autopilot(problems, profile, claimed):
     label = f'{profile}/autopilot'
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
                         'autopilot', 'SKILL.md')
     lines = read_lines(problems, label, path)
     if lines is None:
         return False
-    check_step_0c(problems, profile, lines)
+    check_step_0c(problems, profile, lines, claimed)
     check_rule_13(problems, profile, lines)
     return True
 
@@ -527,20 +554,35 @@ def main():
         print(RULES, end='')
         return 0
 
-    skills = discover('skills')
+    skills = discover('skills', 'scripts')
     if not skills:
         print('1 problem(s):')
-        print(f'  {vacuous("skills")}')
+        print(f'  {vacuous("skills", "scripts")}')
         return 1
 
     problems = []
     checked = 0
+    claiming = []
     for profile in skills:
-        ok = check_autopilot(problems, profile)
+        try:
+            claimed = bool(merge_claim_label(profile))
+        except ValueError as error:
+            problems.append(f'{error}, so whether Step 0c owes the merge-queue '
+                            f'sentence cannot be derived')
+            continue
+        if claimed:
+            claiming.append(profile)
+        ok = check_autopilot(problems, profile, claimed)
         ok = check_pause(problems, profile) and ok
         ok = check_unpause(problems, profile) and ok
         if ok:
             checked += 1
+
+    if not claiming:
+        problems.append('no discovered profile carries a non-empty '
+                        'merge_claim_label, so the merge-queue sentence is '
+                        'refused everywhere and nothing asserted that it is '
+                        'present in the copy that owes it')
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -548,8 +590,11 @@ def main():
             print(f'  {problem}')
         return 1
 
+    silent = [name for name in skills if name not in claiming]
     print(f'ok: the quota gate checked in {checked} of {len(skills)} discovered '
-          f'profile(s): {", ".join(skills)}')
+          f'profile(s): {", ".join(skills)}. the merge-queue sentence is owed by '
+          f'{", ".join(claiming) if claiming else "(none)"} and refused in '
+          f'{", ".join(silent) if silent else "(none)"}')
     return 0
 
 

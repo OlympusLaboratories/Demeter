@@ -26,6 +26,7 @@ DEFAULTS = {
     "plan_folder": "",
     "diagram_folder": "",
     "tasks_folder": "",
+    "queue_folder": "",
 # end profile-only
     "default_remote": "origin",
 # profile-only: work
