@@ -66,7 +66,7 @@ able to produce a second page for a repository that already has one, because the
 no delete and nothing would ever reconcile the two.
 
 For the same reason a README carrying **more than one** `**Merge queue:**` line is refused
-rather than resolved by taking the first.
+rather than resolved by taking the first. A line inside a fenced code block does not count.
 
 And for the same reason `register` reads the README **first**. It refuses a repository
 whose README already names a page, refuses a slug handed to it twice in one invocation,
@@ -86,6 +86,24 @@ So the line is parsed as a marker plus the first http(s) url on it, and all four
 resolve to the same page. More than one marker **line** is still refused. Trailing
 punctuation is stripped from the url itself, because `**Merge queue:** <url>.` at the end
 of a sentence used to match and send `--update <hash>.`, a hash that is not an artifact.
+
+## A line inside a fenced code block is not a marker
+
+Demeter's own README shows the line's format in a fenced block beside its real line. Both
+lines were counted, so every `publish` that read that README to find the page was refused
+as a README with two markers. `watch.sh` passes `--page` and never reads the README, so
+only the calls without `--page` failed.
+
+The parser now drops fenced lines before it counts. Fences follow CommonMark: three or
+more backticks or tildes, indented at most three spaces, with an info string on the opener
+only. Only a bare run of the same character, at least as long as the opener, closes a
+fence. An unclosed fence runs to the end of the file.
+
+A README whose only marker is fenced therefore names no page, and `publish` exits `3`.
+`register` does not take that answer. A fenced line that carries a url can be a real line
+pasted into a fence, and registering over it would mint a second page that cannot be
+deleted. So `register` refuses it and says to move the line out of the fence. A fenced
+placeholder with no url does not block it.
 
 ## Every write is a whole snapshot, because the store has no compare-and-swap
 
