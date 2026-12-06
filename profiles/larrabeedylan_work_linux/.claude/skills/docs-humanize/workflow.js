@@ -176,7 +176,8 @@ const docTree = A.repoRoot || 'any repository or working tree you can reach'
 const writeRule = `THE SOURCE AND THE TREE AROUND IT ARE READ-ONLY:
 - Create, edit or delete NOTHING under ${docTree}. Your answer is the whole deliverable: the rewrite is returned to the caller as text, and it reaches a file only after the user has approved it and the original has been saved. A file you write yourself is a write nobody approved, and where the source is an untracked file it destroys the only copy of it there is.
 - Several other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your change and judges the document it landed in, and your restore races theirs. ${docTree} must be byte-identical when you finish, with a clean \`git status\`.
-- Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to try an edit against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.`
+- Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to try an edit against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.
+- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
 
 const LEDGER_SCHEMA = {
   type: 'object',
@@ -971,14 +972,26 @@ const invented = (coverage && coverage.invented) || []
 const distorted = (coverage && coverage.distorted) || []
 if (!auditOk) log('docs-humanize: the fidelity auditor failed — this rewrite was NOT verified against the ledger')
 
-if (missing.length || invented.length || distorted.length) {
+const listRepairs = (inv, dis, mis) => `${inv.length ? `INVENTED — these trace to nothing in the source. Cut each, or replace it with the plain statement of what is actually unknown:\n${inv.map((e) => `- "${e.quote}" — ${e.problem} → ${e.correction}`).join('\n')}\n` : ''}
+${dis.length ? `DISTORTED — restore the original meaning, including its hedge:\n${dis.map((e) => `- "${e.quote}" — ${e.problem} → ${e.correction}`).join('\n')}\n` : ''}
+${mis.length ? `MISSING — restore each in the shortest form that carries the fact:\n${mis.map((e) => `- ${e.id}: ${e.text} (matters because: ${e.whyItMatters})`).join('\n')}\n` : ''}`
+
+let pendingInvented = invented
+let pendingDistorted = distorted
+let pendingMissing = missing
+const recheck = { passes: 0, clean: true, outstanding: [] }
+let verified = false
+const pendingCount = () => pendingInvented.length + pendingDistorted.length + pendingMissing.length
+
+if (pendingCount()) {
   log(`docs-humanize: auditor flagged ${missing.length} missing, ${invented.length} invented, ${distorted.length} distorted; repairing`)
+}
+for (let pass = 1; pass <= 2 && pendingCount(); pass++) {
   const fixed = await agent(
     `You are the composing editor. Fix ONLY what is listed below, in place. Do not restyle anything else and do not undo the structure — it is what makes this readable.
 
-${invented.length ? `INVENTED — these trace to nothing in the source. Cut each, or replace it with the plain statement of what is actually unknown:\n${invented.map((e) => `- "${e.quote}" — ${e.problem} → ${e.correction}`).join('\n')}\n` : ''}
-${distorted.length ? `DISTORTED — restore the original meaning, including its hedge:\n${distorted.map((e) => `- "${e.quote}" — ${e.problem} → ${e.correction}`).join('\n')}\n` : ''}
-${missing.length ? `MISSING — restore each in the shortest form that carries the fact:\n${missing.map((e) => `- ${e.id}: ${e.text} (matters because: ${e.whyItMatters})`).join('\n')}\nYou are still bound by the limits, so pay for each restored fact by cutting something that carries less. Do not simply append a section at the end.\n` : ''}
+${listRepairs(pendingInvented, pendingDistorted, pendingMissing)}
+${pendingMissing.length ? 'You are still bound by the limits, so pay for each restored fact by cutting something that carries less. Do not simply append a section at the end.\n' : ''}
 
 ${HOUSE}
 
@@ -988,9 +1001,53 @@ CURRENT DOCUMENT:
 ${current.doc}
 
 ${COMMON}`,
-    { label: 'editor:repair', phase: 'Audit', schema: DOC_SCHEMA, model: 'sonnet' }
+    { label: pass === 1 ? 'editor:repair' : `editor:repair:${pass}`, phase: 'Audit', schema: DOC_SCHEMA, model: 'sonnet' }
   )
-  if (fixed && fixed.doc) current = { ...current, doc: fixed.doc }
+  if (!(fixed && fixed.doc)) break
+  const beforeFix = current.doc
+  current = { ...current, doc: fixed.doc }
+
+  const check = await agent(
+    `You are re-checking one repair pass on a rewritten document. An editor was handed the list below and told to fix exactly those items in place. You judge only that pass, and you have no opinion about length, tone or structure.
+
+The pass is done when both of these hold:
+1. Every listed item is resolved in the AFTER text: each invented claim is cut or replaced with what is actually unknown, each distortion carries its original meaning and hedge again, and each missing fact is present in substance.
+2. The pass added no new claim that traces to neither the ledger nor the purpose digest, and distorted no item it did not list. Compare BEFORE with AFTER.
+
+Return in \`invented\`, \`distorted\` and \`missing\` only what is still wrong after this pass, including anything the pass itself introduced, each with a quote and a correction in the document's plain language. Set \`verdict\` to "faithful" only when all three lists are empty. Every sentence the pass changed is in scope: compare BEFORE with AFTER, and check each changed sentence and its immediate context, not only the listed items. Only text the pass left untouched is out of scope, because it was audited before.
+
+THE LIST THE EDITOR WAS GIVEN:
+${listRepairs(pendingInvented, pendingDistorted, pendingMissing)}
+
+${writeRule}
+
+BEFORE THE PASS:
+${beforeFix}
+
+AFTER THE PASS:
+${current.doc}
+
+${COMMON}`,
+    { label: `audit:recheck:${pass}`, phase: 'Audit', schema: COVERAGE_SCHEMA, model: 'opus' }
+  )
+  recheck.passes = pass
+  if (!check) {
+    log('docs-humanize: the repair re-check agent failed — the repair pass is NOT verified')
+    break
+  }
+  pendingInvented = check.invented || []
+  pendingDistorted = check.distorted || []
+  pendingMissing = check.missing || []
+  verified = !pendingCount()
+}
+if (missing.length || invented.length || distorted.length) {
+  recheck.outstanding = [
+    ...pendingInvented.map((e) => `invented: "${e.quote}" — ${e.problem}`),
+    ...pendingDistorted.map((e) => `distorted: "${e.quote}" — ${e.problem}`),
+    ...pendingMissing.map((e) => `missing: ${e.id}: ${e.text}`),
+  ]
+  recheck.clean = verified
+  if (!verified) log(`docs-humanize: ${recheck.outstanding.length} audit item(s) still open after ${recheck.passes} repair pass(es)`)
 }
 
 const final = measure(current.doc)
@@ -1022,6 +1079,7 @@ return {
   outstanding: unanimous ? [] : lastBlockers.map((b) => `[${b.from}] ${b.problem}`),
   unresolved: [...(current.unresolved || []), ...(shapeRefereed ? [] : [`the structural editor failed; the shape is one persona's (${settled.persona || 'unknown'}) with no tie-breaks applied`])],
   audited: auditOk,
+  recheck,
   missing,
   invented,
   distorted,
