@@ -1,3 +1,8 @@
+---
+name: changes-branch
+description: Load the current branch's diff against the default branch into the conversation, optionally switching to a named branch first. Use when the user says load the branch, load this branch's changes, catch me up on this branch, or runs /changes-branch.
+---
+
 # Branch Context Loader
 
 Load the diff of the current branch compared to the default branch into chat context, so you can immediately start working with the relevant changes in a fresh conversation.
@@ -11,32 +16,19 @@ Load the diff of the current branch compared to the default branch into chat con
 
 Then continue with the steps below, treating the now-current branch as the target. The "current branch is the default branch" note below still applies, but evaluate it *after* switching. If both a local and a remote ref exist, compare `git rev-parse <branch> origin/<branch>` and mention it if they've diverged.
 
-With no argument, determine the current branch and the default branch (usually `main` or `master`).
+With no argument, determine the current branch and the default branch. Run each command bare: pipes, redirects and `$(…)` are refused by permission rules or the worktree guard.
 
 ```bash
 git rev-parse --abbrev-ref HEAD
 ```
 
 ```bash
-git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@'
+git symbolic-ref refs/remotes/origin/HEAD
 ```
 
-Prefer the bare `git symbolic-ref refs/remotes/origin/HEAD` and strip the
-`refs/remotes/origin/` prefix from the output yourself. The `| sed` / `2>/dev/null` form
-above is frequently blocked by permission rules (pipes and redirects can't be verified),
-so it stalls on a prompt or gets rejected even outside a worktree.
-
-If `symbolic-ref` fails, fall back to checking whether `main` or `master` exists:
-
-```bash
-git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@'
-```
-
-Store the result as `DEFAULT_BRANCH`.
+Strip the `refs/remotes/origin/` prefix from the output yourself. If `symbolic-ref` fails, run `git branch -r` and take `main` or `master`. Write the result down as `<DEFAULT_BRANCH>`.
 
 **IMPORTANT:** If the current branch IS the default branch, warn the user ("You're already on the default branch — there's no feature branch diff to load.") and stop. Before stopping, run `git status --short` and surface any uncommitted/untracked work — the user may still want that loaded as context, and offering to show it (or to switch/create a feature branch) is more useful than a bare stop.
-
-**In a worktree-isolated session, a `$(git …)` command substitution is refused** — the guard can't verify it stays inside the worktree. So no `MB=$(git merge-base …); git diff $MB..HEAD`: run `git merge-base` alone, read the SHA from its output, and paste it literally into the next command. `;`-chaining, a pipe and a redirect from a literal path are each accepted on their own, all measured from inside a worktree, so the substitution is the shape to split rather than every compound command. The two default-branch probes above are still worth running bare, for the separate reason given there — permission rules, not the isolation guard: drop the `| sed` / `2>/dev/null` and run bare `git symbolic-ref refs/remotes/origin/HEAD`, then strip the `refs/remotes/origin/` prefix yourself when reading the output.
 
 ## Step 2: Fetch Latest Default Branch
 
@@ -54,7 +46,7 @@ Use the merge base to get only the changes introduced on this branch, excluding 
 git merge-base origin/<DEFAULT_BRANCH> HEAD
 ```
 
-Store the result as `MERGE_BASE`.
+Write the SHA down: later commands take it as a literal in place of `<MERGE_BASE>`.
 
 ## Step 4: Generate and Display the Diff
 
@@ -62,12 +54,6 @@ Generate the diff from the merge base to HEAD:
 
 ```bash
 git diff <MERGE_BASE>..HEAD
-```
-
-If the diff is extremely large (over 20,000 lines), use `--stat` first to give an overview, then ask the user if they want the full diff or specific files only:
-
-```bash
-git diff --stat <MERGE_BASE>..HEAD
 ```
 
 **ALWAYS print the diff, even if you already have it in context.** This skill exists to put the diff in the *user's window*, and the most common reason for re-running it is that they reloaded the window and lost the scrollback — the one situation where "it's already loaded, here's just the summary" is exactly the wrong answer. Never skip or abbreviate the diff on the grounds that a previous invocation already loaded it; re-verify state (branch, merge base, status) and print it again in full.
@@ -85,7 +71,7 @@ Decide the split *before* running the diff, not after a result vanishes: `git di
 - **Branch:** current branch name
 - **Base:** default branch name
 - **Commits:** number of commits ahead (`git rev-list --count <MERGE_BASE>..HEAD`)
-- **Files changed:** count and list from `--stat` output
+- **Files changed:** count and list from the `--numstat` output
 - **Summary:** 2-3 sentence description of what the changes do at a high level
 
 Then tell the user: "Branch context loaded. What would you like to do with these changes?"

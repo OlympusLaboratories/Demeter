@@ -2,6 +2,8 @@
 
 Run a thorough, multi-agent **adversarial review** of the changes currently being proposed locally. A fleet of reviewers examines the diff from independent angles; every candidate finding is then attacked by a panel of skeptics, and only findings that survive refutation are reported. The goal is a high-signal, low-noise review that catches real defects a single pass would miss.
 
+The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md`; read it before changing a rule here.
+
 **Parameter:** `$ARGUMENTS` — optional. Either a **base** to diff your own work against (`main`, `origin/main`, `HEAD~3`) or an **incoming branch** written by somebody else that you have been asked to review (`dylan/ENG-441`, `origin/feature-x`). Step 0 decides which, and `--base <ref>` / `--branch <ref>` force the choice. With no argument, the skill reviews everything that differs from the repository's default branch, including uncommitted work.
 
 In **Incoming mode** the skill fetches the branch, checks it out into its own worktree, runs the same adversarial review, and then produces a second deliverable: a pack of ready-to-paste PR comments with verified line anchors, so the review can be left on the author's PR without rewriting it by hand.
@@ -63,20 +65,7 @@ echo "IS_BRANCH=$IS_BRANCH"
 default branch — neither is a branch to review, and `refs/remotes/origin/HEAD` exists in most
 clones.
 
-**One command per call, and the default branch written into the next one as a literal.** This step
-runs on every invocation, before the mode is known, and this skill is reached from inside a
-worktree on every `--branch new` run — `autopilot` Step 5b, `fix-linear` Step 6f and
-`fix-freeform` Step 5e each invoke it there, and that is this machine's default. The isolation
-guard refuses the block this replaced with *names git in a form too complex to verify that it
-stays inside the worktree*, and what it judges is the **whole command's static complexity** rather
-than any one construct. Measured from inside a worktree, which is what settles the shape of the
-fix: the original fence is refused, and so is a single assignment with one more statement after
-it, while `DEFAULT_BRANCH=$(git symbolic-ref … | sed …)` **on its own runs** — so the substitution
-is not the trigger and neither is the pipe. Do not read this as a reason to split every block that
-names `git` — the `IS_BRANCH` block above runs as one call, variables, `if` and `&&` included.
-What it may not absorb is the `git fetch`, which tips the same block over on size alone. Shell
-state does not survive between calls either — only the working directory does — so once the block
-is split the default branch cannot ride in a variable and has to be written in.
+**One command per call, and the default branch written into the next one as a literal.** This step runs from inside a worktree on every `--branch new` run, and the isolation guard refused the block this replaced as *too complex to verify that it stays inside the worktree*. The `IS_BRANCH` block above runs as one call. It may not absorb the `git fetch`, which tips it over on size alone. Shell state does not survive between calls, so the default branch has to be written in.
 
 **Incoming** when `IS_BRANCH=yes` and `NAME` is not `<DEFAULT_BRANCH>`; **Local** otherwise. A ref that `git rev-parse` resolves but that names no branch — `HEAD~3`, a tag, a SHA — is always a base and never an incoming review.
 
@@ -127,13 +116,11 @@ Store as `REPO_ROOT`.
 - **Never reuse a merge-base from earlier in the conversation** (e.g. one `/changes-branch` printed). Recompute it now. The branch may have been rebased onto a newer default branch in between. A stale merge-base then diffs in every commit `main` gained, and the file list balloons to hundreds of unrelated paths. If `--name-status` lists far more files than expected, run `git reflog -5` and `git range-diff <old-base>..<old-head> <new-base>..HEAD` to confirm a rebase before going on.
 - **Huge diff** (say, >4000 changed lines, >40 files, **or >64KB of diff text**): note it to the user. Pass the **file list** plus per-file diffs to the workflow rather than one giant blob, and let reviewers `Read`/`Grep` files directly for context. Reviewers always have file-system access, so the diff is a map, not the whole territory.
 
-  **Measure the bytes rather than estimating them, because the line and file counts cannot see them.** `git --no-pager diff <merge base> -- . | wc -c` is the reading that matters: a Conventions bullet in a `CLAUDE.md` is a single line of several thousand characters, so a one-bullet edit is 1 changed line and tens of kilobytes. Measured on two of this repository's own documentation changes — **5 files, 213 lines, 37,352 bytes** and **9 files, 1171 lines, 176,453 bytes** — every one of those four counts sits an order of magnitude under both of the older triggers, while the second is roughly 44k tokens of diff in each prompt that carries it. **That is the whole fleet rather than the lenses alone**: `context` is interpolated into the skeptic prompts as well, so the count is the lenses plus `VOTES` skeptics on each verified location — 21 agents on the `scale: 1` run this was measured on, which is a fact about that run's cluster count rather than about the scale. This trigger is about the payload and never about the fleet — **Step 2's scale table is sized on the change itself and does not move because the payload shrank**, so do not reach for it here.
+  **Measure the bytes with `git --no-pager diff <merge base> -- . | wc -c`; the line and file counts cannot see them.** A `CLAUDE.md` Conventions bullet is one line of several thousand characters, so a one-bullet edit is 1 changed line and tens of kilobytes. The payload reaches every lens and every skeptic, because `context` is interpolated into both. This trigger is about the payload, never the fleet: **Step 2's scale table is sized on the change itself**, so do not reach for it here.
 
-- **Several profile copies of one change: collapse the identical ones to a single copy, on every diff rather than only a big one.** A change to anything under `profiles/<profile>/.claude/` lands in three real profile copies, and `profiles/check-transform.py` *enforces* in CI that the two work copies are byte-identical and that the home copy is the transform of them. That enforcement is what makes the collapse lossless rather than a trade. Pass one copy of each repeated hunk plus a `[TRUNCATED: …]` note naming the count and the omitted paths, exactly as the huge-diff case above already does, so a reviewer can `Read` the copies that were left out.
+- **Several profile copies of one change: collapse the identical ones to a single copy, on every diff rather than only a big one.** A change under `profiles/<profile>/.claude/` lands in three profile copies, and `profiles/check-transform.py` *enforces* in CI that the work pair is byte-identical and the home copy is their transform. That is what makes the collapse lossless. Pass one copy of each repeated hunk plus a `[TRUNCATED: …]` note naming the count and the omitted paths, so a reviewer can `Read` them.
 
-  Three things decide whether it fires at all, each measured rather than assumed. **Hash the hunk content, never the whole per-file section** — every line above the first `@@` carries the path, so the `work_darwin` and `work_linux` sections of one edit differ in the `diff --git` line and in both the `--- a/<path>` and `+++ b/<path>` lines, and a byte-compare of the section matches nothing at all. **Take each section from its first `@@` to the end and hash that**, which excludes every header git emits — `diff --git`, `index `, `--- `, `+++ `, a mode change, a rename — rather than naming them in a list that goes stale the next time git adds one. Measured on this change's own diff: hashing the whole section minus `index `, `--- ` and `+++ ` gives 8 sections and 8 distinct hashes, so nothing collapses at all, while hashing from the first `@@` gives 4 and the two trios the prose predicts. **A section carrying no `@@` at all — a pure rename, a mode change — is never collapsed**, since its hunk content is empty and every such section would otherwise hash alike. **Only the work pair is guaranteed identical**, so hash all three and collapse whichever actually match rather than assuming a trio: the home copy matches only where the transform is the identity on that text, which it is for a bullet naming no forge vocabulary and is not otherwise. Measured both ways on the two diffs above — three identical `.claude/CLAUDE.md` hunks on one, and a home `skills/AGENTS.md` hunk that differs from its work pair on the other. And **collapse `diff` only, never `files`**: the workflow parses both its scope filter and its `reviewedFiles` out of the name-status list, so leaving that list whole is what keeps every changed copy in scope and `discarded` at zero.
-
-  **It is worth less than it looks and is still worth taking**, which is why it is unconditional rather than gated on a size. Measured on the same two diffs, unique content is 89% and 77% of the payload, so the collapse saves 11% and 22% — on both of them the dominant cost was a *single* root `CLAUDE.md` hunk, 25KB and 34KB, which is one copy and duplicated nowhere. So the byte trigger above is where the money is, and this is the half that costs nothing and loses nothing.
+  **Hash the hunk content, never the whole per-file section**: every line above the first `@@` carries the path, so two copies' sections never match. **Take each section from its first `@@` to the end and hash that**, which excludes every header git emits. **A section carrying no `@@` at all — a pure rename, a mode change — is never collapsed**, since every such section would hash alike. **Only the work pair is guaranteed identical**, so hash all three and collapse whichever actually match. And **collapse `diff` only, never `files`**: the workflow parses both its scope filter and its `reviewedFiles` out of the name-status list, so leaving that list whole keeps every changed copy in scope and `discarded` at zero.
 - **Diff lives outside the session's working directory** (a worktree of another repo, a sibling checkout, any `REPO_ROOT` that isn't the cwd): run every Step 1 command with `cd <that path>` and pass that path as `repoRoot`. This case has burned a real run — see the containment rules in Step 3, which you must not skip. Subagents inherit the *session's* cwd, not yours, so a reviewer told only "the file is over there" will still `Grep` the cwd, latch onto whatever unrelated code matches the diff's vocabulary, and review that instead. Nothing about the output will look wrong: agents complete cleanly, findings are specific and well-argued, and the verification panel confirms them — against the wrong file.
 
 ### Step 1b: Incoming mode — fetch, check out, and diff their branch
@@ -148,7 +135,7 @@ First the repository name, which keys the path. `--show-toplevel` answers the *w
 git rev-parse --path-format=absolute --git-common-dir
 ```
 
-That prints `<repo path>/.git`, and the repository name is the last segment of `<repo path>`. **`--path-format=absolute` is load-bearing rather than tidy**: measured, the bare `git rev-parse --git-common-dir` prints `.git` from a main checkout and an absolute path only from inside a linked worktree — so a step that omits it works in the one position it was tested from and derives an **empty** repository name everywhere else. Incoming mode is hand-invoked, and the main checkout is where a hand invocation usually starts.
+That prints `<repo path>/.git`, and the repository name is the last segment of `<repo path>`. **`--path-format=absolute` is load-bearing**: the bare form prints a relative `.git` from a main checkout, which derives an empty repository name.
 
 Then the root the review worktree goes under, read absolute for the same reason:
 
@@ -192,32 +179,9 @@ git worktree add --detach <REVIEW_WT> origin/<NAME>
 
 `--detach` is deliberate. This is a review, not a checkout to work in: nothing can be committed onto their branch by accident, there is no collision with a local branch of the same name, and re-running after they push more commits is a fetch plus a checkout rather than a merge.
 
-> **The out-of-repo location is what makes this mode runnable from inside a worktree, and it is the
-> whole of the mechanism.** This skill is reached from inside a worktree on every `--branch new`
-> run, which is this machine's default, so the isolation guard reads every command here. What that
-> guard refuses is a git call aimed at the **shared checkout**, and it says so: `git -C` into
-> another worktree of the same repository answers *redirects git to the shared checkout via -C*,
-> and a `cd` into one before a `git` call answers *changes directory to the shared checkout (…)
-> before running git*. Both were measured from inside a worktree, and both are a **different**
-> refusal from the *too complex to verify* one Step 0 is about — so splitting the calls alone
-> would not have reached them. A worktree of the same repository that lives **outside** the
-> repository directory is not the shared checkout, and `git worktree add --detach`, `git -C …
-> fetch`, `git -C … checkout`, `git -C … diff` and `git worktree remove` were each measured
-> running against one. The review worktree used to land at `<repo>/.claude/worktrees/review/<NAME>`,
-> which put every command in this step on the refused side of exactly that line.
+> **The out-of-repo location is the whole mechanism that makes this mode runnable from inside a worktree.** The isolation guard refuses a git call aimed at the **shared checkout**, by `git -C` or by a `cd` into another worktree of the same repository. A worktree outside the repository directory is not the shared checkout. The review worktree used to land at `<repo>/.claude/worktrees/review/<NAME>`, on the refused side of that line.
 
-> **`cd` is accepted out of the repository and is still not the form to use.** Measured: a `cd`
-> into an out-of-repo worktree before a `git` call runs, and the shell's working directory is then
-> **reset** to the session's own worktree. So a `cd` of its own followed by four separate `git`
-> calls runs all four against the wrong tree and reports nothing — strictly worse than the refusal
-> it replaced, which at least said so. `git -C <REVIEW_WT>` is the form, on every call.
-
-Moving the worktree out also retires an assumption this step used to make about **somebody else's
-repository**: at `.claude/worktrees/` it needed that path to be gitignored in the repo being
-reviewed, or an un-ignored worktree showed up in the author's `git status` as an embedded
-repository and a stray `git add .` could commit it. Under `~/.claude` there is nothing to check,
-and that is already where this setup keeps run state — outside the repository, keyed by repo and
-branch.
+> **Never `cd` into the review worktree.** The `cd` runs, and the shell's working directory is then **reset** to the session's own worktree, so later `git` calls run against the wrong tree and report nothing. Use `git -C <REVIEW_WT>` on every call.
 
 Then gather everything from the review worktree, against the merge-base, one call each:
 
@@ -254,6 +218,8 @@ Size the swarm to the change so a one-line fix doesn't summon a fleet:
 | Large / "be exhaustive" / user asks for thorough | `3` | 5 |
 
 If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size.
+
+When the swarm's setup cost exceeds the change — a one-file, few-dozen-line diff — say so and offer to read it yourself instead.
 
 **One swarm, whatever the harness lists.** This repo ships a copy of this skill per profile, so
 a session working in it is offered directory-scoped variants — `profiles/<profile>:review-code`,
@@ -303,28 +269,13 @@ PY
 
 If that prints `undefined`, stop the run immediately (`TaskStop`) — every finding it produces will be about the wrong code.
 
-The script lives in [`workflow.js`](workflow.js) beside this file and encodes the review → collapse → adversarial-verify pipeline. You never need to read it to run the skill, and the notes below are about its shape rather than instructions to reproduce it. **The barrier between the review stage and the verify stage is deliberate, and it is the one place in this skill where a barrier is right.** Every lens is a separate agent writing its own prose, so two lenses that find the identical defect at the identical line produce two different summaries, and a key over the summary text can only ever catch a byte-identical restatement — which independent agents do not produce. Collapsing candidates by `file:line` needs every lens's findings at once, and it has to happen *before* the skeptics are spawned, because that is where the spend is: `VOTES` agents per surviving candidate. Five lenses finding one defect used to buy fifteen verifiers proving the same thing, and five near-identical rows for you to collapse by hand. The barrier costs the gap between the fastest and the slowest lens, once — wall clock is the slowest review plus the slowest verify rather than the slowest single chain, and that gap is worth a fifth of the agents. Do not restructure it back into a `pipeline` over the dimensions. **One panel is not one verdict**: a location can hold two unrelated defects, so each skeptic returns a verdict per *claim* and the entry is headlined by the highest-severity claim the panel actually upheld — pooling them into a single boolean reported a refuted critical finding as confirmed.
+The script lives in [`workflow.js`](workflow.js) beside this file and encodes the review → collapse → adversarial-verify pipeline. Its one barrier, between the review and verify stages, is deliberate: candidates collapse on `file:line` before any skeptic is spawned. Do not restructure it back into a `pipeline` over the dimensions.
 
-**Pass the script by `scriptPath`, pointed at `workflow.js` beside this file. Never point `scriptPath` at a Workflow snapshot, and never pass `resumeFromRunId`.** The distinction is a directory, and it is the whole rule:
-
-| Path | Verdict |
-|---|---|
-| `$HOME/.claude/skills/review-code/workflow.js` | the live script — **this is the one to pass** |
-| `…/<session>/workflows/scripts/review-code-wf_<id>.js` | a frozen snapshot — **never** |
-
-A snapshot is what a call that passed `script` inline leaves behind, and it is frozen at the moment it was taken. Replaying it silently runs whatever version of this pipeline was current *then*, discarding any correction made since, while the run looks entirely normal. That has already happened once: a fixed skill bypassed by a `scriptPath` pointing at the pre-fix snapshot from the very run it was fixing.
-
-`workflow.js` is the opposite of that, and the difference is not a matter of care. It is the only copy of the script, it is the one under version control, and the tool **re-reads it on every invocation** — editing the file and re-invoking the same path is the documented way to iterate on a workflow. So the failure the old ban existed to prevent is prevented *by construction*: there is no pre-fix copy to replay, because there is no copy. A `scriptPath` invocation also writes no snapshot of its own, so it cannot manufacture the thing being banned.
-
-**The diff still has to be re-sent on every launch, and that cost is real and unavoidable.** `args` must be inlined into the prompt: the Workflow tool has no file-based form for it, and workflow scripts have **no filesystem access at all**, so there is no way to hand the swarm a path to read the diff from. Measured on a real run, a 16KB diff is about 4k tokens per launch. Carrying the diff behind a path and letting each agent read it would remove that, and it is **deliberately not done** — the resume cache is content-addressed over each agent's whole prompt, which is exactly what makes a branch that moved while paused void the cache instead of replaying findings about code that no longer exists. Behind a path the cache would stop noticing.
-
-So a re-run pays for its `args` and nothing else, and `/workflow-resume` is the route: it pairs `resumeFromRunId` with this skill's live `workflow.js` and recovers the original `args` from disk with `workflow-runs.py args <run_id>`. Resuming any other way is the bug above.
+**Never point `scriptPath` at a Workflow snapshot (`…/<session>/workflows/scripts/review-code-wf_<id>.js`), and never pass `resumeFromRunId` yourself.** A snapshot is frozen when it is taken, so replaying it discards every fix made since. The live `workflow.js` is re-read on every invocation and has no stale copy to replay. The diff still goes inline in `args` on every launch, because the resume cache is content-addressed over each agent's whole prompt: that is what voids the cache when a paused branch moves. `/workflow-resume` is the one route back into a dead run. It pairs `resumeFromRunId` with this live `workflow.js` and recovers the original `args` with `workflow-runs.py args <run_id>`.
 
 ## Step 3b: Surface the Run ID for `wfwatch`
 
-The **Workflow** tool runs the swarm in the background and its tool result includes a **run ID** (of the form `wf_…`). The user has a shell function, **`wfwatch`** (defined in their `.zshrc` / `.bashrc`), that live-tails a workflow's progress by that ID.
-
-**In the same turn that launches the workflow — before you yield — print the run ID to the user in a copyable form, with the exact command to watch it.** For example:
+In the turn that launches the workflow, print the real `runId` from the tool result, verbatim, with the command that watches it:
 
 ```
 🛰  review-code swarm launched — run ID: wf_ab12cd34
@@ -332,9 +283,7 @@ The **Workflow** tool runs the swarm in the background and its tool result inclu
    One-shot snapshot instead:          wfwatch wf_ab12cd34 --once
 ```
 
-Use the **actual** `runId` string from the Workflow tool result verbatim (do not fabricate or abbreviate it — `wfwatch` resolves the run's journal by exact ID).
-
-**Then end your turn — never block the session on the swarm.** The `Workflow` tool has already returned: the run continues in the background and a task notification re-invokes you when it finishes. So print the block above, say the review is running, and yield, which leaves the user free to keep submitting prompts for the whole run. Do not hold the turn open to wait for it — no `TaskOutput` on the workflow's task, no `Monitor`, no `ScheduleWakeup`, no reading the journal or running `wfwatch` yourself on a loop, no sleep, and no filler tool calls to pass the time. None of that makes the result arrive sooner, and all of it costs the user their session for the length of a full swarm. If they send other prompts meanwhile, answer them normally and stay responsive. The completion notification is the **only** thing that resumes this skill; when it arrives, continue with Step 4.
+Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `ScheduleWakeup`; answer other prompts normally. The completion notification is the only thing that resumes this skill, at Step 4.
 
 ## Step 4: Present the Report
 
@@ -353,11 +302,9 @@ Then a short summary line built from the returned counts: how many lenses ran, `
 
 **Check `discarded` before you report anything.** If it is non-zero, reviewers strayed outside the diff, and `discardedFiles` names where they went. Say so plainly and up front — and if `discarded` is a large share of `candidates`, do not present the run as a clean review at all. "Zero confirmed findings" and "the swarm never looked at the right file" produce the same empty list and mean opposite things; conflating them tells the user their change is safe when it is merely unexamined. In that case, say the review did not happen, and offer to review a small diff directly yourself rather than re-running a fleet.
 
-**Read the confirmed findings against EACH OTHER before presenting them.** The collapse handles only the easy case — the same defect at the same line — and each surviving location is still verified in isolation by its own panel, so nothing in the pipeline notices when two of them cannot both be true — one asserts a config value is ignored entirely, another asserts that same value changes behavior elsewhere, and both come back confirmed 3/3. Scan for pairs whose mechanisms are mutually exclusive, or where one finding's premise is the negation of another's. When you find such a pair, do not report both as fact: say which one the code actually supports (verify the load-bearing mechanism yourself — read the library source, run the command), and say plainly that the other's mechanism is wrong. Findings that are merely facets of one underlying defect should be grouped under it rather than listed as separate discoveries, and where finding B is a straightforward consequence of finding A, say so instead of counting it as independent evidence.
+**Read the confirmed findings against EACH OTHER before presenting them.** Each location is verified in isolation, so two confirmed findings can be mutually exclusive: one says a config value is ignored, another says it changes behavior elsewhere. For such a pair, verify the load-bearing mechanism yourself (read the library source, run the command), report the one the code supports, and say plainly that the other's mechanism is wrong. Group facets of one defect under it. Where finding B is a consequence of finding A, say so instead of counting it as independent evidence.
 
-**In an infrastructure-as-code repo, never let a finding treat `origin/main` as the deployed state.** Terraform/Helm/kustomize reviewers reason "state today holds X, this diff re-keys it, therefore apply destroys X" — and they derive "state today" from the default branch, because that is all they can read. But applied state is whatever was last *applied*, which in an Atlantis-style apply-before-merge shop routinely includes unmerged branches. A diff that merely re-synchronises the repo with already-applied state then looks exactly like a destructive migration, and every skeptic confirms it, because git genuinely says what they claim.
-
-The tell is a cluster of findings on one resource whose argument is about `for_each` keys, resource renames, or `moved` blocks. Before reporting any of them, check whether the change is already live:
+**In an infrastructure-as-code repo, never let a finding treat `origin/main` as the deployed state.** Applied state is whatever was last *applied*, and in an Atlantis-style apply-before-merge shop that includes unmerged branches. A diff that re-synchronises the repo with applied state then reads as a destructive migration, and every skeptic confirms it. The tell is a cluster of findings on one resource about `for_each` keys, resource renames or `moved` blocks. Before reporting any of them, check whether the change is already live:
 
 ```bash
 git log -1 --format=%B <the commit that introduced it>     # authors often say "already applied"
@@ -365,42 +312,22 @@ git branch -r --contains <sibling-branch>                   # unmerged but appli
 git diff HEAD <sibling-branch> -- <module path>             # empty = this diff is a no-op overlay
 ```
 
-Then confirm against the provider, not the repo — `gcloud ... list`, `terraform state list`, or the Atlantis plan on the PR. If you cannot reach the provider (expired credentials, no PR yet), say the premise is **unverified** and name the one artifact that settles it. Do not present the cluster as confirmed defects, and do not silently drop it either; a destroy that is real and a destroy that is already applied read identically in the diff.
+Then confirm against the provider, not the repo — `gcloud ... list`, `terraform state list`, or the Atlantis plan on the PR. If you cannot reach the provider (expired credentials, no PR yet), say the premise is **unverified** and name the one artifact that settles it. Do not present the cluster as confirmed defects, and do not silently drop it either.
 
-**When findings agree on a premise that lives in ANOTHER repo, check that repo is current before believing any of them.** The scope filter only proves reviewers named a file from the diff; it says nothing about where they got their *semantics*. A config-only repo (Terraform, Helm, kustomize) rarely contains the engine that consumes it, so reviewers go read the sibling checkout — and a sibling checked out behind `origin/main` is a real, relevant, authoritative-looking file that is simply out of date. Every skeptic then confirms, because the stale code genuinely says what they claim.
-
-The tell is unanimity on a mechanism the diff itself does not contain: several lenses independently "confirming" the same external behavior, often quoting the same function. When you see it, before writing a single finding into the report:
+**When findings agree on a premise that lives in ANOTHER repo, check that repo is current before believing any of them.** Reviewers of a config-only repo read the engine in a sibling checkout, and a sibling behind `origin/main` is authoritative-looking and out of date. The tell is unanimity on a mechanism the diff itself does not contain. Before writing a single finding into the report:
 
 ```bash
 git -C <sibling-repo> fetch origin --quiet
 git -C <sibling-repo> merge-base --is-ancestor <fix-sha> HEAD; echo "in local tree: exit=$?"
 ```
 
-A non-zero exit means the reviewers read pre-fix code and the findings are void. Then **prove the current behavior by executing it** — find the test covering the claimed exploit and run it against `origin/main` in a throwaway worktree. A passing test named after the exact scenario settles it in a way that another file read never can, because reading is what produced the error. Report the run output, not your reasoning about it.
+A non-zero exit means the reviewers read pre-fix code and the findings are void. Then **prove the current behavior by executing it**: run the test covering the claimed exploit against `origin/main` in a throwaway worktree. Report the run output, not your reasoning about it.
 
 Do not fix anything in this step — this skill reviews, it does not edit.
 
-**This is a hard stop, and "I verified the finding by editing" is the way it gets broken.**
-Reproducing a finding is legitimate and encouraged — mutate a file, run the test, restore
-it. What is not legitimate is letting the *fix* follow in the same turn because the
-diagnosis is fresh and the edit is small. The user asked for a review. A review that
-silently rewrites the code it reviewed has taken a decision that was theirs, and it takes
-it at the worst possible moment: after they have read the report and before they have
-answered it.
+**This is a hard stop.** Reproducing a finding is legitimate: mutate a file, run the test, restore it. Never let the fix follow in the same turn. In this step you may not call Edit or Write on any file in the diff, however obvious the fix. The fixes go in Step 6 as an *offer*, and the user picks.
 
-Concretely, in this step you may not call Edit or Write on any file in the diff, however
-obvious the fix. Not the one-line test assertion. Not the doc sentence the review found
-wrong. Not "while I was in there". The fixes go in Step 6 as an *offer*, and the user
-picks.
-
-**Check the branch state before reporting, and put it in the report.** Run
-`git log --oneline -1`, `git status --porcelain`, and `git ls-remote --heads origin <branch>`.
-Work you reviewed from the working tree may have been committed and pushed between the
-launch and the notification — the swarm takes minutes and the user is not idle. When the
-branch is pushed, say so in the report and frame every offered fix as a follow-up commit
-on an open PR, never as an edit to pending work. An unrequested edit on top of a pushed
-branch is worse than one on a dirty tree: it desynchronises the user's local checkout from
-the PR other people are already reading, and they find out from `git status`, not from you.
+**Check the branch state before reporting, and put it in the report.** Run `git log --oneline -1`, `git status --porcelain`, and `git ls-remote --heads origin <branch>`. The work may have been committed and pushed while the swarm ran. When the branch is pushed, say so in the report and frame every offered fix as a follow-up commit on an open PR, never as an edit to pending work.
 
 ## Step 4b: Pin the Line Numbers (Incoming mode)
 
@@ -467,14 +394,11 @@ After the report, offer (as plain text, not `AskUserQuestion`):
 ## Important Rules
 
 1. **Never fabricate or pad findings.** Report only what the workflow confirmed. An empty result is a valid, good outcome.
-2. **Scale to the change.** Don't summon `scale: 3` for a typo fix. Follow the table in Step 2.
-3. **Review only, by default.** Do not modify code, commit, push, or touch external state. The only sanctioned edit is one the user asks for *after* reading the report, in reply to the Step 6 offer — never in the turn that presents the findings, and never inferred from their having run the review at all. Running `/review-code` is a request to be told what is wrong, not permission to change it.
-4. **Findings must be diff-scoped.** Pre-existing issues outside the proposed changes are out of scope unless the diff newly exposes them.
-5. **Verification is adversarial on purpose.** The skeptic panel defaults to "refuted"; that's what keeps the signal high. Don't loosen it.
-6. **Report honestly.** If the diff was truncated, a lens errored, or coverage was capped, say so.
-7. **Check `reviewedFiles` against the diff's own file list before reporting anything** — the count, not just the paths. A file git listed that is missing from `reviewedFiles` was excluded from the scope filter, so a finding about it would have been thrown away as a stray and the run would still report `discarded: 0`. Say which files were excluded, and read them yourself rather than letting the summary imply they were covered. **Also check that every finding names a file from the diff.** Both known failures of this skill produced complete, confident, adversarially-verified reports about files that were not in the diff. Cross-check `reviewedFiles` against the paths in `confirmed`; if they don't match, the run is void regardless of how good the findings look. Note that `discarded: 0` proves nothing on its own — it was 0 in a run where 100% of findings were out of scope, because the scope filter itself was disabled by the undefined-args bug.
-8. **Match the tool to the diff.** A one-file, few-dozen-line change does not need 27 agents. If the swarm's setup cost exceeds the change, say so and offer to read it yourself instead.
-9. **Incoming branches are read-only.** Never commit, amend, push, rebase, or force anything on somebody else's branch, and never check it out over the user's working tree — it gets a detached worktree or it does not get reviewed.
-10. **Never post a comment.** The pack is printed in chat for the user to paste, edit, and prune. Posting to the PR is their action, not yours, and it stays that way even if a tool is available that could do it.
-11. **Never remove the review worktree unless asked.** Offer it in Step 6 and leave it alone otherwise — cleanup is the user's call, and a re-review after the author pushes wants that worktree still there.
-12. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. A review of the wrong branch reads exactly like a review of the right one.
+2. **Review only, by default.** Do not modify code, commit, push, or touch external state. The only sanctioned edit is one the user asks for in reply to the Step 6 offer, never inferred from their having run the review at all.
+3. **Findings must be diff-scoped.** Pre-existing issues outside the proposed changes are out of scope unless the diff newly exposes them.
+4. **Verification is adversarial on purpose.** The skeptic panel defaults to "refuted"; that's what keeps the signal high. Don't loosen it.
+5. **Report honestly.** If the diff was truncated, a lens errored, or coverage was capped, say so.
+6. **Check `reviewedFiles` against the diff's own file list before reporting anything** — the count, not just the paths. A file missing from it was excluded from the scope filter: name it and read it yourself. **Also check that every finding names a file from the diff.** If the paths in `confirmed` do not match `reviewedFiles`, the run is void regardless of how good the findings look, and `discarded: 0` proves nothing on its own.
+7. **Incoming branches are read-only.** Never commit, amend, push, rebase, or force anything on somebody else's branch, and never check it out over the user's working tree — it gets a detached worktree or it does not get reviewed.
+8. **Never remove the review worktree unless asked.** Offer it in Step 6 and leave it alone otherwise — a re-review after the author pushes wants that worktree still there.
+9. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. A review of the wrong branch reads exactly like a review of the right one.

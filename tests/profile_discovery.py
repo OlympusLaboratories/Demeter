@@ -6,18 +6,21 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-CAPABILITIES = ('skills', 'hooks', 'scripts', 'instructions')
+CAPABILITIES = ('skills', 'hooks', 'scripts', 'instructions', 'agents')
 
-FILES = {'instructions': 'CLAUDE.md'}
+FILES = {'instructions': 'CLAUDE.md', 'agents': os.path.join('skills', 'AGENTS.md')}
 
 RULES = """profile_discovery.py - the one owner of "which profiles are real".
 
   discover(*capabilities) returns the sorted names of every real directory
   under profiles/ that ships its own .claude/<capability> for EVERY capability
-  given, each one of skills, hooks, scripts or instructions.
+  given, each one of skills, hooks, scripts, instructions or agents.
 
-  instructions is a FILE capability - .claude/CLAUDE.md - and the rest are
-  directories. FILES holds that mapping and owns() dispatches on it, so a
+  instructions and agents are FILE capabilities - .claude/CLAUDE.md and
+  .claude/skills/AGENTS.md - and the rest are directories. agents exists for
+  check-agents-md-size.py, and its path runs through skills/, so every
+  segment below .claude is link-checked: the pi profile reaches skills/
+  through a symlink and must not count as owning that AGENTS.md. FILES holds that mapping and owns() dispatches on it, so a
   caller never spells the filename. it exists because
   check-swarm-opt-in-rule.py asserts about CLAUDE.md as well as about two
   SKILL.md files, and rostering it on skills alone dropped a profile that owns
@@ -102,9 +105,11 @@ def names():
 
 
 def owns(base, capability):
-    owned = os.path.join(base, FILES.get(capability, capability))
-    if os.path.islink(owned):
-        return False
+    owned = base
+    for part in FILES.get(capability, capability).split(os.sep):
+        owned = os.path.join(owned, part)
+        if os.path.islink(owned):
+            return False
     if capability in FILES:
         return os.path.isfile(owned)
     return os.path.isdir(owned)

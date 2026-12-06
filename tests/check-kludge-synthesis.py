@@ -3,7 +3,6 @@
 
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -13,14 +12,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, vacuous
 
-SKILL = os.path.join('.claude', 'skills', 'review-kludge', 'SKILL.md')
-FENCE = re.compile(r'^(`{3,})js$', re.M)
+SCRIPT = os.path.join('.claude', 'skills', 'review-kludge', 'workflow.js')
 
 RULES = """check-kludge-synthesis.py - review-kludge's Stage 2, driven rather than parsed.
 
 what it checks, and what each one is written against:
 
-  the fenced script is EXECUTED under node with agent/parallel/log/args stubbed,
+  workflow.js is EXECUTED under node with agent/parallel/log/args stubbed,
   not merely syntax-checked. check-workflow-scripts.py proves the script parses,
   and a parse check cannot tell the fixed code from the broken code it replaced:
   measured, every behavioural mutation of this logic still parses clean -
@@ -84,16 +82,16 @@ what it checks, and what each one is written against:
   already on check-publish-artifact.sh. zero discovered profiles is an error,
   that being the one state in which every assertion passes vacuously.
 
-  the capability is skills rather than this file's own SKILL.md, because keying
+  the capability is skills rather than this file's own workflow.js, because keying
   discovery on the asserted artefact turns a missing one into a silent skip -
   the roster defect arriving by the back door. a discovered profile that ships
-  no review-kludge/SKILL.md is reported against that profile, naming the
+  no review-kludge/workflow.js is reported against that profile, naming the
   missing file rather than handing back whatever node said about it, and the
   rest carry on.
 
   that scan runs BEFORE the node gate, and the ordering is the assertion. it is
   pure filesystem work and needs no node, and the first draft put it after the
-  gate - so on a box without node a profile whose SKILL.md was deleted printed
+  gate - so on a box without node a profile whose script was deleted printed
   `note: node is absent` and exited 0, never naming the missing file. caught in
   review. the gate now only skips the driving, a problem found before it still
   exits 1, and the note counts the profiles that were going to be driven rather
@@ -103,14 +101,7 @@ DRIVER = r"""
 const SCRIPT = process.argv[2]
 const fs = require('node:fs')
 
-const md = fs.readFileSync(SCRIPT, 'utf8')
-const open = md.match(/^(`{3,})js$/m)
-if (!open) { console.log(JSON.stringify({error: 'no js fence'})); process.exit(0) }
-const ticks = open[1]
-const from = md.indexOf('\n', open.index) + 1
-const to = md.indexOf('\n' + ticks + '\n', from)
-if (to < 0) { console.log(JSON.stringify({error: 'unclosed fence'})); process.exit(0) }
-const js = md.slice(from, to)
+const js = fs.readFileSync(SCRIPT, 'utf8')
 
 function raw(area, n, locs) {
   return {
@@ -368,9 +359,9 @@ def main():
     problems = []
     present = []
     for profile in found:
-        skill_path = os.path.join(REPO, 'profiles', profile, SKILL)
+        skill_path = os.path.join(REPO, 'profiles', profile, SCRIPT)
         if not os.path.isfile(skill_path):
-            fail(problems, f'{profile}: no review-kludge/SKILL.md at {skill_path}, '
+            fail(problems, f'{profile}: no review-kludge/workflow.js at {skill_path}, '
                            f'but the profile ships its own .claude/skills')
             continue
         present.append((profile, skill_path))

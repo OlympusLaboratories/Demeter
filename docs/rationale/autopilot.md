@@ -1,0 +1,149 @@
+# autopilot: history and measurements
+
+Moved verbatim out of `profiles/<profile>/.claude/skills/autopilot/SKILL.md`. Each section names the step whose rule it explains. Read the section before you change that rule.
+
+## Preamble: the name is the contract
+
+The name is the contract, and it is worth taking literally. An autopilot holds a course somebody else set: it does not re-decide the destination, and it has no opinion about why the route was chosen. Everything from the branch to the description to whether a review swarm runs was settled before this skill was reached — it flies the plan it was handed, and the whole of its judgment goes into the part the fix skills leave undone.
+
+## Asking mid-run: the incident behind the budget ban
+
+Both happened on one run, together — it stopped at `weekly 85%` to ask whether to spend a review swarm, with an approved change request one step from the merge, while the user was in the middle of something else. The cost of asking is not the tokens; it is that the run stops being autopilot.
+
+## The re-auth gate: why there is no Stop hook interlock
+
+**There is no `Stop` hook interlock behind this, deliberately.** The plan gate and the checklist gate work because a script writes a marker a hook can read. Nothing reachable from a hook observes a semantic authentication failure, so a marker here would be invented rather than derived, and the false confidence that buys is exactly what *cannot observe is not success* exists to prevent. This is a rule the run keeps, and the ping plus the question are what make keeping it visible.
+
+## The run checklist: why it exists
+
+The arming instruction is in it twice — Step 0d and Important Rule 12 — and a real run skipped it anyway. A third sentence would not have helped; a thing the run reads and ticks does.
+
+## The run checklist: the same-batch rule's incident
+
+, and it is written against a measured failure: on the very run that built this feature the page was published at the commit and then left untouched through the push, the change request, a review verdict and a swarm launch — it still read `commit: in flight` while the review was running, and the user had to say so. Nothing was forgotten in principle; three steps were skipped in practice, which is why the update is now one step.
+
+## The decision record: the comment it replaced
+
+That record used to be posted as its own comment on the change request, written at the moment each decision was made, with no format and no budget. It was the right information in the wrong place in the wrong shape: a wall of unedited prose, the first thing a reviewer sees, ahead of the diff it is talking about.
+
+## The decision record: why publication is not at Step 11.3
+
+**This used to be a single write at Step 11.3, and there it could not do its job.** Step 9 merges, **Step 9a deletes the source branch** and the change request closes, so on `--merge true` the record landed on a closed request nobody opens — the whole of the reason it is written down, delivered to nobody. The reason the file gave was false in a way worth naming, because it is the mistake to avoid rather than a detail of the old behaviour: it said Step 11 was *the first point at which a description exists to append to*. It is not. `changes-description` runs at Step 3 and Step 4b opens the request with that description. What is true is that publishing at **capture time** has no description for a decision made before Step 3, which is what forced the original comment — and that justifies *not before Step 4b*, never *at the end*. Step 4b had already written the argument down for a different link: a link that appears once the run is over cannot be refreshed during the run, and a reviewer wants it **before** reading the diff.
+
+## The decision record: why the merge tick is gated
+
+The gate exists because prose here would be the third sentence: this skill stated its arming instruction twice and a real run skipped it regardless.
+
+## Step 1: the interactive gates
+
+This is the part of the old behaviour that changed: autopilot no longer self-resolves the fix skill's questions.
+
+## Step 3: the gap the in-hand rule closes
+
+That undefined phrase was the whole of the gap: *"if for any reason there is no description in hand"* permitted reading the diff, writing a wall of text, and calling it in hand. Two descriptions were produced that way at about 1,100 words each, eleven sections and tables apiece, and the panel cut one of them to 284 words and found a rollout fact stated backwards.
+
+## Step 4: the failure the flag checkpoint was written against
+
+State it to yourself that way, because every softer framing — a reminder, a nice-to-have, something to catch up on later — is what the failure looked like from inside: the flags were announced correctly in the run's first message and then never consulted again, two descriptions were written by hand, `review-code` was never launched at all, and the user found out two merge requests in.
+
+## Step 4: why owed artefacts are recorded, not asserted
+
+A checkpoint demanding all four before the push would fail on every correct run, and a check everybody learns to read past is worse than no check.
+
+## Step 4: what the Stop gate can and cannot see (full text)
+
+An owed artefact must be an **open item on the run checklist**, which is what carries the promise past a compacted context window: the `Stop` gate holds the first turn end at which **nothing is in flight and items remain open**. Know that bound exactly rather than approximately, because it is narrower than it sounds: `standing()` reads an in-flight item as healthy whenever its `waiting_on` names nothing checkable, so a turn ending with the pipeline watcher armed and `review` never launched is **not** held, and the watcher's per-poll `reconcile` rewrites `stops` to `0`, so the three-stale-turn-ends path cannot accumulate behind it either. The one handle that *is* checkable is a workflow id: an item whose `waiting_on` reads `workflow <wf id>` and whose state file exists has lost its waker, so the `Stop` hook holds on it at every turn end — **even beside an item that is genuinely still in flight**, because the two answer different questions. A live sibling settles *will anything wake this run*; it says nothing about whether this obligation was dropped, and treating it as proof of health is how a dead swarm hid behind the pipeline item ticked next to it. The hold says nothing about an item waiting on a `Monitor`, which nothing can observe, nothing about prose that merely mentions a finished run, and nothing about an item that was never put in flight at all. What the gate does catch is the moment the obligation is genuinely abandoned — the watcher ticks its own items `done`, nothing is left in flight, and an owed artefact is still open. `review` is also one of the items `reconcile` deliberately leaves manual — there is no generic signal for *a swarm ran and its findings were worked* — so nothing is going to tick it on your behalf. A `skipped` tick against a flag the user set true is the defect this table exists to catch, and clearing it needs the user's word rather than yours; see Rule 7.
+
+## Step 4b: why the link ping exists
+
+Step 0d's ping goes out before Step 1, so before there is anything to link; Step 11's goes out after the merge. In between, the only thing that could carry the link was the automatic turn-end notification — and that appends it **only when the turn's summary happens to name a merge request**. The summary is written by a model from a turn whose headline was *arming a pipeline watcher*, so on a quiet run the user was first handed the link once the change had already merged, which is the one moment it is no longer worth opening.
+
+## Step 4b: a human merge, observed
+
+Observed exactly that way — a review round finished after the merge and pushed a fix onto a branch with no open merge request, where it would have sat unnoticed.
+
+## Step 5: announcing instead of doing
+
+Announcing is the specific failure: a run said *"remaining tonight: the C and D review swarms — starting the first now"* and then ended the turn without starting it, with both earlier panels already finished and nothing in flight. Had the user not replied, it would have idled until morning behind a transcript that read like work in progress.
+
+## Step 5b: the ready-while-reviewing incident
+
+That is not a hypothetical. A run reported a merge request as `MERGEABLE/CLEAN`, said the forge's reviewer could not run in that repository, and then yielded the turn with the substitute review still in flight. The user merged it, which was the correct reading of what they had been told, and the findings then needed a second change request. **The run caused that, not the user.**
+
+## Step 6: why the watcher liveness check exists
+
+The reason it is written down is that it was once load-bearing and silently unsatisfiable: the watcher used to treat every check going green as a terminal state, so on an open merge request it exited the moment CI passed. A review round is *expected* to push again, which means `green → push → green` is the designed happy path and the watch was guaranteed to be gone before the second push — while branch 1 above ended "then return to the watcher" and nothing anywhere re-armed one. A run spent an hour that way: approved, conflicted, and watched by nothing.
+
+## Step 8: the reversal on --merge false
+
+**This reverses what this step used to say**, so the old reasoning is recorded rather than deleted: the gate was held to be the review rather than the merge, so the apply went ahead once the review passed and only the merge waited for a human. That was right about ordering and was answering a question nobody asked. The flag is not a claim about where the apply sits in the sequence — it is the user withholding consent to land the change at all, and on an infrastructure change the apply is where landing happens.
+
+## Step 8b: why the attach moved from Step 11
+
+**This attach used to live at Step 11, after the merge, and there it could not work.** The reasoning for drawing late was sound; its consequence was not. By Step 11, Step 9 has merged, **Step 9a has deleted the source branch** and **Step 10d has removed the worktree**. `changes-diagram` derives its base as `merge-base(<default-branch>, HEAD)` and diffs base → **working tree**, so once the merge has landed the working tree *is* the default branch, the diff is empty, and that skill's own instruction is to stop and say there is nothing to draw — it names an already-merged branch as the likely cause. So a `--diagram true --merge true` run reached its diagram step and correctly declined to draw one, and because a failed diagram never fails the run it said so in one line and carried on. The flag the user paid for produced an apology. The one earlier run that has a diagram has it only because the base was passed by hand.
+
+## Step 9: the button-press incident
+
+This went wrong exactly once and must not again: a run drove a change to three green checks, got a single review finding that was *provably false*, rejected it with the evidence, then stopped and asked the user to dismiss the review by hand. Everything hard was already done. The user was away from the terminal, which is the entire premise of this skill, and the thing they came back to do took one click.
+
+## Step 9a: branches left on the remote
+
+Observed exactly that way: three merged change requests, three branches still on the remote, and `wtc -y` reporting nothing to remove.
+
+## Step 10: where the stack order used to live
+
+Before that flag existed the order lived only in `stack.json`, which nothing published and nobody read, so the page described one member and said nothing about the rest.
+
+## Step 10c: asking by ping
+
+This used to say to ask by pinging, which was incoherent — a notification cannot carry a yes, so the run either stalled on an answer that had nowhere to arrive or pushed on having merely announced itself.
+
+## Step 10d: the sweep used to be gated on the pull
+
+— it used to be a link in the same `&&` chain, and a dirty main checkout therefore skipped it entirely
+
+## Step 10d: the two failure modes (full text)
+
+**Two failure modes can still need something from you, so reach for these before reporting a failure.** `freshen` is `pull --rebase`, then a gated `--ff-only` catch-up, then `wtclean`, and each part fails independently — the alias no longer lets one take the others down with it, which is what leaves these two as the whole remainder.
+
+- **The pull half still refuses when the *main* checkout has any unstaged change, and that is now noise rather than work** — `cannot pull with rebase: You have unstaged changes`, two error lines printed *above* a sweep that ran anyway and above a `Fast-forward` from the catch-up behind them. On a repo whose `vscode/settings.json` is symlinked into it that dirty file is the *normal* state, because the editor writes UI changes back as a tracked diff, so this fires on an ordinary run and it is never the run's change. Do not commit it, do not stash it: it is the user's. **Read the sweep's own summary line and the catch-up's, rather than `freshen`'s exit status**, because the worktree, the branch and the default branch are what this step is for — `1 worktree(s) removed` beside a `Fast-forward` is a complete success however loud the two lines above them are. **The branch count on that line is worth reading now and was not before**: the worktree pass deleted the branch and incremented nothing, so the number was `0` on every run of this step until that was fixed. `1 worktree(s) removed, 1 branch(es) deleted` is the shape to expect here, because Step 9a deleted the branch on the remote and the sweep reads that as gone. A `0` beside a removed worktree now means the branch was **kept** rather than that the count is broken — the sweep saw it as neither gone from the remote nor contained in the default branch, which on this path is worth one line in the summary rather than a retry. **Nothing is left to run by hand on this path.** The instruction here used to be one `git merge --ff-only origin/<default>`, and the alias now performs exactly that, gated on HEAD being the default branch so that running it from a worktree stays quiet. The catch-up does still refuse in two cases and neither is yours to resolve: a local default branch carrying commits of its own, and an incoming commit that would overwrite the dirty file. Name which one it was and leave it. **Never reach for the old three-part fallback**, which also ran `git fetch origin --prune` and `wtclean --no-fetch -y` by hand: `freshen` does both of those itself now. `update`'s fetch is the first thing in the chain and completes before the pull refuses, so the remote-tracking refs are already current when the sweep reads them — which is why the sweep is correct rather than merely reached. A hand-run sweep that drops that prune is the trap: `_wt_upstream_state` reports `gone` only when the remote ref is absent, so stale refs make it report *not gone* and the sweep says `0 worktree(s) removed` while the finished worktree and its branch both stay.
+
+## Important Rules: Rule 2 (full text)
+
+2. **Never yield with nothing armed.** The inverse of Rule 1, and strictly worse because it is silent: a turn that ends with nothing running looks identical to a turn that ends having handed work off. Before ending a turn, confirm something will cause the next one — a running workflow, a `Monitor`, a scheduled wakeup. The run checklist's *waiting on* column is the query, and the page states "nothing armed" outright when no item is in flight. With an empty queue and budget intact, do the next item in this turn rather than announcing it. When the queue is empty because everything left is blocked, say which items are blocked and on what, then pause — silence must never be ambiguous between working and stopped.
+
+## Important Rules: Rule 7 (full text)
+
+7. **Never override the fix skill's flags — but always honour an amendment.** `--merge` and `--max-rounds` are this skill's; every other flag was decided before this skill was reached, `--branch` included, and automation is what this skill adds rather than a second opinion on what the change should be. The one thing that does change a flag mid-run is the user saying so with `/autopilot <flags>`, and that is not an override, it is an instruction. When one arrives, change only what they named and leave the rest at its current run value. **Budget pressure is not grounds to downgrade a flag either**, and it needs saying separately because it is the override that feels like prudence rather than disobedience: everything above reads as a warning against forming a second opinion on the change, and the run that broke this had no opinion about the change at all — it was trying to be careful with the window. A flag names what the user wants done; the budget decides **when** that happens, never **whether**. If the window cannot cover the work the flags name, pause and resume per Step 0c, and never silently buy a cheaper version of what was asked for. One run spent `--one-shot` where `--quick-description false` named the full panel, then killed two review swarms citing a quota it had misread; both reached the user as work they had asked for and not received.
+
+## Important Rules: Rule 8 (full text)
+
+8. **Capture every decision you made alone at the time you made it, and publish it while the change request is still open.** The capture is a line in the local ledger; the publication is a collapsed fold in the description, written as soon as the request and the first entry both exist and rewritten whenever the ledger grows. A record that lands after the merge has been delivered to nobody, which is why `tick` refuses `merge` with the `ledger` item still pending. Never a comment, on the change request or on a thread. The record is what replaces the conversation, so it carries the reasoning and nothing about the process that produced it — see **The decision record** for what earns an entry and the budget it has to fit in.
+
+## Important Rules: Rule 11 (full text)
+
+11. **The merge is not the finish line, and "merged" is not "deployed".** Step 0b works out how the change reaches production and Step 10b confirms it got there, tied to the commit that landed rather than to a job going green. Unverified is a reportable outcome — **never** upgrade cannot-observe or timed-out into success.
+
+## Important Rules: Rule 12 (full text)
+
+12. **Nothing reaches the first unattended step with the phone unarmed.** A ping is the only thing that writes `armed_at`, and an unarmed session is silent through every permission prompt, question and failure in the run. On a hand-off a fix skill has already sent it at its own Step 0; on a direct invocation and on a mid-run amendment, Step 0d sends it. Exactly one of them does, and a run where neither did is a run nobody can reach. Pinging only at the end arms the session at the exact moment it stops mattering.
+
+## Important Rules: Rule 14 (full text)
+
+14. **Never hand the user a command you can run yourself.** If Step 0b found the deploy and this session can reach the target, Step 10c runs it. A run that finishes with a block of commands for the user to paste has failed at the one thing it was for, and it fails in the worst way — looking finished. The same goes for anything else in reach: pulling a repo, restarting a service, installing a file on a box you already have access to, and reclaiming the worktree and branch the merge just finished with (**Step 10d**).
+
+## Important Rules: Rule 15 (full text)
+
+15. **A broken deploy is warned about, never fixed.** No rollback, no revert, no re-run of a deploy job, no touching the runtime. Gather the evidence, ping immediately, and stop. An unattended agent reverting production at 2am is worse than a bad deploy somebody has been told about.
+
+## Important Rules: Rule 16 (full text)
+
+16. **Push the merge request's link the moment it exists.** Step 4b pings with the URL in the same batch that opens it, and Step 0d carries it instead on a run where it was already open. Never leave it to a turn-end notification: the hook appends a link only to a body that already **named** a merge request, and that body is a model's summary of a turn whose headline was something else, so an unmentioned merge request is simply never delivered. Pinging only at the merge hands over the link at the one moment it is no longer worth opening.
+
+## Important Rules: Rule 17 (full text)
+
+17. **A published page is linked bare.** A label and the URL on their own line, and nothing after it — never a clause naming what the page contains, who can see it, or that it updates as the run goes. Step 4b's plan link, Step 4b's checklist link and Step 8b's diagram link are all this, and so is any link added here later. Whoever reads a trailing clause is either the user, who wrote the run that produced the page, or a reviewer, who opens the link rather than reading about it. Two of them were wrong as well as redundant: the checklist clause restated the page's own heading, and the diagram's "private" note is false on a store that publishes public. **The fix skills' plan gate is the same rule in the chat** — the message before the approval question carries the URL and nothing else — and it is theirs to keep, not this skill's.
+
+## Important Rules: Rule 19 (full text)
+
+19. **A missing credential is a question, never a puzzle.** The moment a command fails for an expired or absent login you can name, stop and run **The re-auth gate**: say which credential and the command that renews it, record the blocker on the checklist, ping at `permission`, and ask `Have you reauthenticated?` with `Yes` and `No`. Never derive a way around it, never try a second credential path or another account, never switch the verification off or quietly downgrade it to one that needs no credential. A recorded fallback — the borrowed dependency tree, the provider-free harness — is allowed *after* the gate has fired and has its ceiling reported; an invented one never is. The cost asymmetry is the whole argument: telling the user at the first failure costs one notification they can act on, and discovering it forty minutes later costs everything in between plus a worse answer than the one they would have given.

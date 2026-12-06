@@ -1,3 +1,8 @@
+---
+name: commit-msg
+description: Write a one-line conventional commit message for the current changes, using the ticket ID in the branch name as the scope when there is one. Use when the user asks for a commit message, says what should this commit be called, or runs /commit-msg.
+---
+
 # Commit Message Generator
 
 Generate a single-line conventional commit message based on the current staged and unstaged changes. The subject line doubles as the MR title, so it must be descriptive enough to stand on its own in a merge request list.
@@ -39,14 +44,6 @@ git status --porcelain
 ```
 
 If there are no changes at all, tell the user: "No changes detected. Stage the paths you want described with `git add -- <paths>` first." and stop.
-
-### 1d. Get the diff stat
-
-```bash
-git diff --cached --stat
-```
-
-(Or `git diff --stat` if nothing is staged.)
 
 ## Step 2: Generate the Commit Message
 
@@ -105,9 +102,7 @@ feat: add request deduplication to ingestion pipeline
 
 ## Step 3: Present the Message
 
-Print the suggested single-line commit message inside a code block so the user can copy it. Then offer:
-
-"You can run `/commit` to commit with this message, or edit it as needed."
+Print the suggested single-line commit message inside a code block so the user can copy it.
 
 ## Guidelines
 
