@@ -32,6 +32,8 @@ Moved verbatim out of `profiles/<profile>/.claude/skills/{fix-feedback,pause,unp
 6. **Offer to install dependencies** — a fresh worktree has none. Detect the package manager (npm/yarn/pnpm/bun/uv/poetry/pip/go/bundler/cargo) from the lockfile present and offer to run its install command; wait for the user's approval before running it. Skip this if you reused an existing worktree in step 2.
    - **Under `--autonomous`: just install it.** Detect the package manager the same way and run its install command without asking. The install is confined to the worktree, is undone by deleting it, and nothing downstream works without it — there is no judgment here worth a round trip.
 
+The interactive offer in item 6 was later removed. The `--autonomous` reasoning holds in every mode, so the skill now installs without asking on every run; see `fix-linear: 2f. Install dependencies` in [fix-skills.md](fix-skills.md).
+
 **`--autonomous` does not relax the dirty-tree stop.** An autonomous run that hits uncommitted changes here does exactly what an interactive one does: it stops. It never force-checks-out, never stashes, never discards, and never "saves" the work to a branch of its own invention. This is the one failure in the whole skill that can destroy work the user never committed, and it is why the flag is not "yes to everything" — ping the user (Autonomous Mode → Escalating) and wait.
 
 ## fix-feedback: Step 1B: Gather Feedback from the Conversation (Mode B)

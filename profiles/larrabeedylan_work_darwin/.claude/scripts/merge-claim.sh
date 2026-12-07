@@ -156,6 +156,17 @@ queue_first_pr() {
     printf '%s\n' "$QUEUE" | awk 'NF { print $2; exit }'
 }
 
+holder_listed() {
+    printf '%s\n' "$QUEUE" | awk -v h="$1" '$3 == h { print 1; exit }'
+}
+
+reread_if_unlisted() {
+    local remote=$1 ns=$2 holder=$3
+    [ -n "$holder" ] || return 0
+    [ -z "$(holder_listed "$holder")" ] || return 0
+    read_queue "$remote" "$ns"
+}
+
 read_holder() {
     local remote=$1 ns=$2 out status
     out=$(git ls-remote "$remote" "$(holder_ref "$ns")" 2>/dev/null)
@@ -205,6 +216,7 @@ cmd_queue() {
     check_ns "$ns"
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     holder=$(read_holder "$remote" "$ns") || { queue_unreadable; return 1; }
+    reread_if_unlisted "$remote" "$ns" "$holder" || { queue_unreadable; return 1; }
     while read -r epoch pr sha; do
         [ -z "$epoch" ] && continue
         n=$((n + 1))
@@ -212,7 +224,7 @@ cmd_queue() {
     done <<EOF
 $QUEUE
 EOF
-    if [ -n "$holder" ] && [ -z "$(printf '%s\n' "$QUEUE" | awk -v h="$holder" '$3 == h { print 1; exit }')" ]; then
+    if [ -n "$holder" ] && [ -z "$(holder_listed "$holder")" ]; then
         emit "{\"position\":0,\"pr\":null,\"epoch\":null,\"sha\":\"$holder\",\"holding\":true,\"abandoned\":true}"
     fi
 }
@@ -272,6 +284,7 @@ cmd_prune() {
     now=$(date +%s)
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     holder=$(read_holder "$remote" "$ns") || { queue_unreadable; return 1; }
+    reread_if_unlisted "$remote" "$ns" "$holder" || { queue_unreadable; return 1; }
     while read -r epoch pr sha; do
         [ -z "$epoch" ] && continue
         age=$((now - epoch))
@@ -297,7 +310,7 @@ cmd_prune() {
     done <<EOF
 $QUEUE
 EOF
-    if [ -n "$holder" ] && [ -z "$(printf '%s\n' "$QUEUE" | awk -v h="$holder" '$3 == h { print 1; exit }')" ]; then
+    if [ -n "$holder" ] && [ -z "$(holder_listed "$holder")" ]; then
         ref=$(holder_ref "$ns")
         if git push "$remote" --delete "$ref" \
                 --force-with-lease="$ref:$holder" >/dev/null 2>&1; then

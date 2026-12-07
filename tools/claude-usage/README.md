@@ -27,7 +27,7 @@ meter owns a slot, so one that appears later — the session window coming back
 after a reset, the credit meter switching on — lands in its place rather than
 wherever it happened to be created.
 
-Two more meters show themselves when they matter, without being added to
+Three more meters show themselves when they matter, without being added to
 `claudeUsage.show`:
 
 ```
@@ -45,6 +45,13 @@ Credit ●●●●○○ 65%   Weekly ●●●●●● 100% 1d20h   Fable ●
   the per-model window whose name it contains, so `fable` and
   `claude-fable-5[1m]` both bring up **Fable**. A `/model` change made inside one
   session is not written there and is not seen.
+- **The advisor model** gets its own weekly bar at 50% or more. The extension
+  reads `advisorModel` from the same `settings.json` and matches it the same
+  way as `model`, alias or full id. Below 50% the window is still listed in the
+  hover. The bar stays on at any level when the advisor model is also the
+  model you are set to, or when `scoped` is in `claudeUsage.show`. This changes
+  only what the status bar draws: the shared cache, and the autopilot pause gate
+  that reads it, are unaffected.
 
 Add `spend` or `scoped` to `claudeUsage.show` to keep the credit meter, or every
 per-model window, on screen all the time.
@@ -235,7 +242,7 @@ except while a shared rate-limit backoff is in effect.
 | `claudeUsage.idlePollSeconds` | `600` | Slowest interval, used once readings go steady. Equal to `pollSeconds` disables easing off. |
 | `claudeUsage.steadyAfter` | `2` | Identical readings in a row before easing off starts. |
 | `claudeUsage.credentials` | `auto` | `auto`, `claudeCode`, or `browser`. |
-| `claudeUsage.show` | `["session","weekly"]` | Any of `session`, `weekly`, `scoped`, `spend`, shown at all times. The credit meter and the selected model's window also appear on their own. |
+| `claudeUsage.show` | `["session","weekly"]` | Any of `session`, `weekly`, `scoped`, `spend`, shown at all times. The credit meter, the selected model's window and the advisor model's window at 50% or more also appear on their own. |
 | `claudeUsage.newChatButton` | `true` | Show the new-chat button to the left of the meters. |
 | `claudeUsage.newChatIcon` | `sparkle` | Codicon on that button, without the `$()` wrapper. |
 | `claudeUsage.historyButton` | `true` | Show the session-history button to the left of the new-chat button. |

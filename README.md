@@ -88,6 +88,7 @@ The script will:
 - Symlink each dotfile to `~/`
 - On an rdev box, skip anything rdev manages (`~/.rdev-managed.json`, e.g. `~/.zshrc`, `~/.tmux.conf`) — customize those through `~/.zshrc.local` and `~/.tmux.conf.local` instead
 - Symlink `.claude/` contents (including skills) to `~/.claude/`
+- Record your Fable usage consent in `~/.claude.json` when Claude Code's cached flags ask for it (see [Fable usage consent](#fable-usage-consent))
 - Fetch the latest version of each skill in `_vendor/skills.txt` and symlink it into `~/.claude/skills/`
 - Symlink shared tools from `tools/` into `~/.claude/tools/`
 - Offer to build and install any shared tool that has an `install` target (prompted, skippable)
@@ -95,8 +96,8 @@ The script will:
 - Symlink `vscode/settings.json` over VS Code's user settings (see [Editor Settings](#editor-settings))
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
-- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`
-- Offer to remove other installs of those CLIs (an npm global, the Homebrew cask, Claude's own installers) once the mise copy runs, and list anything left at the end. Report-only on the Pi
+- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`. An `npm:` CLI also needs `node` declared in the same file, because mise uses it to install and to run the CLI
+- Offer to remove other installs of those CLIs (an npm global, the Homebrew cask, Claude's own installers) once the mise copy runs, and list anything left at the end. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
 - Repeat every failed step in red at the end, with how to retry it, and exit 1. A failed step never stops the steps after it
@@ -159,8 +160,8 @@ failing open would be expensive rather than cosmetic, so installing a `*_pi`
 profile on a machine that did not detect as `pi` is refused outright.
 
 The list is honoured by the dotfile loop, both `.claude/` loops,
-`link_directory_contents`, and the `vscode`, `shell`, `tools` and `gitignore`
-step gates. A new installer step that checks none of them will fire on a box
+`link_directory_contents`, and the `vscode`, `shell`, `tools`, `gitignore` and
+`fable-consent` step gates. A new installer step that checks none of them will fire on a box
 with no editor.
 
 ### The MCP token file on rdev
@@ -201,6 +202,43 @@ copied over a hand-written `~/.claude/.mcp.json`. Nothing writes that path today
 and adding a condition to a step whose whole job is to overwrite is how the
 rotation path gets broken by a later reader. If an nvim MCP plugin ever does claim
 that filename, move the staged slot rather than gating the copy.
+
+### Fable usage consent
+
+Every profile's advisor is Fable. Fable runs on usage credits, and Claude Code can ask
+once for consent before it uses them. Until that consent is recorded, Claude Code drops
+the advisor and writes only a debug-log line. The dialog reads:
+
+> **Fable now uses usage credits**
+>
+> Fable runs on usage credits, purchased separately from your plan.
+> <https://support.claude.com/en/articles/12429409-extra-usage-for-paid-claude-plans>
+>
+> **Continue with usage credits** · **No, keep my current model**
+
+You give that consent on every machine you install on, so the installer records it for
+you. It adds to `fableOverageConsentV2` in `~/.claude.json` the keys Claude Code writes
+when you choose **Continue with usage credits**, and prints the organization name and
+type it recorded for.
+
+It writes only when Claude Code's cached flags ask for consent. When this was written
+they did not on the Mac or the Pi, so the step printed `nothing written for …` there. It
+never creates `~/.claude.json`, never changes a value already there, and takes Claude
+Code's own lock on the file. It does not turn usage credits on: that first-time setup
+("You don't have usage credits yet. Starts with a $2,000 monthly limit") stays yours.
+When credits are off, the [advisor alert](#notifications) says so.
+
+The step runs on every machine, work profiles included. To opt a machine type out, add
+an entry to `SKIP_LIST` (see [Machine-Specific Files](#machine-specific-files)):
+
+```bash
+SKIP_LIST=(
+  "fable-consent:linux"
+)
+```
+
+`uninstall.sh` leaves the record in place, because `~/.claude.json` is a real file and
+the sweep never sees it.
 
 ## Editor Settings
 
@@ -781,6 +819,15 @@ It is **off in every session until you ask for a ping** — see [Opting a sessio
 | **stopped** | the session died on a rate limit, an overload, or an auth failure |
 
 Subagents never notify, only the session that spawned them.
+
+**The advisor alert.** When a session's newest reply ran without the advisor its profile
+names, the `Stop` hook says so with a line that opens `ADVISOR OFF on <host>` and names
+the cause and the fix. Once per session it holds an interactive turn so the next reply
+opens with that line. It shows the same line as a system message. And it pushes it at the
+**failure** level whether or not the session is armed, at most once a day per cause on
+each machine. A headless or Remote Control session (an `sdk` entrypoint) is not held, and
+still gets the message and the push. `events.failure: false` switches the push off, and
+quiet hours and the rate limit apply.
 
 #### Opting a session in
 

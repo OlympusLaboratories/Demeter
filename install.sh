@@ -492,6 +492,7 @@ check_stale_installs() {
     dirs+=("$dir")
   done < <(stale_search_dirs)
   for tool in ${tools[@]+"${tools[@]}"}; do
+    [[ "$tool" == node ]] && continue
     remove_stale_copies "$machine" "$tool" "${dirs[@]}"
   done
 }
@@ -810,6 +811,16 @@ main() {
     mkdir -p "$claude_dst"
     install -m 600 "$staged_mcp" "$claude_dst/.mcp.json"
     success "Installed: $claude_dst/.mcp.json"
+  fi
+
+  if ! should_skip "fable-consent" "$machine" && command -v python3 >/dev/null 2>&1; then
+    bold "Recording Fable usage consent ..."
+    local consent_out=""
+    if consent_out="$(python3 "$REPO_DIR/lib/seed-fable-consent.py" "$home/.claude.json" 2>&1)"; then
+      success "  Fable consent: $consent_out"
+    else
+      fail_step "Fable consent not recorded in $home/.claude.json: $consent_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/seed-fable-consent.py" "$home/.claude.json")"
+    fi
   fi
 
   # ── vendor skills (_vendor/skills.txt) ─────────────────────────────────────

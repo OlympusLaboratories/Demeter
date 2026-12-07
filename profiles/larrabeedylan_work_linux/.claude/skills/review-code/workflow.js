@@ -99,7 +99,7 @@ const scopeRule = repoRoot
   ? `\n\nSCOPE — NON-NEGOTIABLE:\nThe checkout under review is rooted at ${repoRoot}. Your shell's working directory is NOT this root; do not assume it is.\n- Every Read/Grep/Glob must be issued against an absolute path under ${repoRoot}.\n- Do NOT search your working directory. If a Grep returns a path outside ${repoRoot}, that file is not under review — ignore it entirely, no matter how relevant it looks.\n- Every finding's \`file\` must be a path under ${repoRoot} (or repo-relative to it). A finding about any other file will be discarded, and the effort spent on it is wasted.\n- If you cannot find the changed files under ${repoRoot}, return an empty list and stop. Do NOT substitute similar-looking code from elsewhere.\n`
   : ''
 
-const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.`
+const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.\n- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
 
 const changeLabel = (A.changeLabel && String(A.changeLabel).trim()) || 'proposed LOCAL changes'
 const context = `Default branch: ${A.defaultBranch}\nRepo root under review: ${repoRoot}${scopeRule}\n\nChanged files (name-status):\n${A.files}\n\nUnified diff of the ${changeLabel}:\n\n${A.diff}`
@@ -182,52 +182,75 @@ for (const f of candidates) {
   }
 }
 
-// Stage 2 — one adversarial panel per location, returning a verdict per claim.
+// Stage 2 — one adversarial panel per file, at most PANEL_CAP locations each,
+// returning a verdict per claim.
+const PANEL_CAP = 6
+const byFile = new Map()
+for (const c of clusters) {
+  if (!byFile.has(c.file)) byFile.set(c.file, [])
+  byFile.get(c.file).push(c)
+}
+const panels = []
+for (const group of byFile.values()) {
+  for (let i = 0; i < group.length; i += PANEL_CAP) panels.push(group.slice(i, i + PANEL_CAP))
+}
+
 const unverified = []
-const verified = await parallel(clusters.map((c) => () =>
-  parallel(Array.from({ length: VOTES }, (_unused, i) => () =>
+let shortVotes = 0
+const verified = (await parallel(panels.map((panel) => () => {
+  const numbered = panel.flatMap((c) => c.claims)
+  const claimNo = (x) => numbered.indexOf(x) + 1
+  const locations = panel.map((c) => `Location: ${c.file}:${c.line}\nRaised by ${c.lenses.length} review lens(es): ${c.lenses.join(', ')}\n\n${c.claims.map((x) => `Claim ${claimNo(x)} (${x.dimension}, severity ${x.severity}): ${x.summary}\nClaimed failure: ${x.failure_scenario}`).join('\n\n')}`).join('\n\n---\n\n')
+  return parallel(Array.from({ length: VOTES }, (_unused, i) => () =>
     agent(
-      `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\nLocation: ${c.file}:${c.line}\nRaised by ${c.lenses.length} review lens(es): ${c.lenses.join(', ')}\n\n${c.claims.map((x, n) => `Claim ${n + 1} (${x.dimension}, severity ${x.severity}): ${x.summary}\nClaimed failure: ${x.failure_scenario}`).join('\n\n')}\n\nReturn one verdict per claim, each carrying that claim's number. These claims share a line and may be entirely unrelated defects: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}`,
-      { label: `verify:${c.file}:${c.line}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: rank(c.severity) <= RANK.high ? 'opus' : 'sonnet' }
+      `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\n${locations}\n\nReturn one verdict for EVERY claim above, each carrying that claim's number — ${numbered.length} verdict(s) in all. A claim you return no verdict for counts as unverified, never as refuted. Claims at one location may be entirely unrelated defects, and claims at different locations are separate findings: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}`,
+      { label: `verify:${panel[0].file}:${panel.map((c) => c.line).join(',')}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: panel.some((c) => rank(c.severity) <= RANK.high) ? 'opus' : 'sonnet' }
     )
   )).then((votes) => {
     const clean = votes.filter(Boolean)
-    const judged = c.claims.map((x, n) => {
-      const cast = clean
-        .map((v) => ((v && v.verdicts) || []).find((w) => w && w.claim === n + 1))
-        .filter(Boolean)
-      const realCount = cast.filter((w) => w.real).length
+    return panel.map((c) => {
+      const judged = c.claims.map((x) => {
+        const cast = clean
+          .map((v) => ((v && v.verdicts) || []).find((w) => w && w.claim === claimNo(x)))
+          .filter(Boolean)
+        if (cast.length < clean.length) shortVotes += 1
+        const realCount = cast.filter((w) => w.real).length
+        return {
+          ...x,
+          upheld: cast.length > 0 && realCount > cast.length / 2,
+          votes_real: realCount,
+          votes_total: cast.length,
+          grounds: cast.filter((w) => w.real).map((w) => w.reason).slice(0, 3),
+          refutations: cast.filter((w) => !w.real).map((w) => w.reason).slice(0, 3),
+        }
+      })
+      const upheld = judged.filter((x) => x.upheld)
+      const head = upheld.slice().sort((a, b) => rank(a.severity) - rank(b.severity))[0]
+      const panelVotes = Math.max(0, ...judged.map((x) => x.votes_total))
+      if (!panelVotes) unverified.push(`${c.file}:${c.line}`)
       return {
-        ...x,
-        upheld: cast.length > 0 && realCount > cast.length / 2,
-        votes_real: realCount,
-        votes_total: cast.length,
-        grounds: cast.filter((w) => w.real).map((w) => w.reason).slice(0, 3),
-        refutations: cast.filter((w) => !w.real).map((w) => w.reason).slice(0, 3),
+        ...c,
+        claims: judged,
+        confirmed: Boolean(head),
+        panel_votes: panelVotes,
+        severity: head ? head.severity : c.severity,
+        category: head ? head.category : c.category,
+        summary: head ? head.summary : c.summary,
+        dimension: head ? head.dimension : c.dimension,
+        lenses: upheld.length ? [...new Set(upheld.map((x) => x.dimension))] : c.lenses,
+        votes_real: head ? head.votes_real : 0,
+        votes_total: head ? head.votes_total : 0,
+        refutations: judged.filter((x) => !x.upheld).flatMap((x) => x.refutations).slice(0, 3),
       }
     })
-    const upheld = judged.filter((x) => x.upheld)
-    const head = upheld.slice().sort((a, b) => rank(a.severity) - rank(b.severity))[0]
-    if (!clean.length) unverified.push(`${c.file}:${c.line}`)
-    return {
-      ...c,
-      claims: judged,
-      confirmed: Boolean(clean.length && head),
-      panel_votes: clean.length,
-      severity: head ? head.severity : c.severity,
-      category: head ? head.category : c.category,
-      summary: head ? head.summary : c.summary,
-      dimension: head ? head.dimension : c.dimension,
-      lenses: upheld.length ? [...new Set(upheld.map((x) => x.dimension))] : c.lenses,
-      votes_real: head ? head.votes_real : 0,
-      votes_total: head ? head.votes_total : 0,
-      refutations: judged.filter((x) => !x.upheld).flatMap((x) => x.refutations).slice(0, 3),
-    }
   })
-))
+}))).flat()
 
 if (unverified.length) {
   log(`review-code: ${unverified.length} location(s) returned NO usable skeptic votes and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
+}
+if (shortVotes) {
+  log(`review-code: ${shortVotes} claim(s) drew fewer verdicts than their panel had skeptics; each was judged on the votes it did get`)
 }
 
 // Keep only confirmed, rank by severity. The collapse above already left one
@@ -243,6 +266,6 @@ const confirmed = verified
 const dimsRun = DIMENSIONS.map((d) => d.key)
 const raw = candidates.length + strays.length
 const collapsed = candidates.length - clusters.length
-log(`review-code: ${dimsRun.length} lenses, ${raw} candidate findings, ${strays.length} out-of-scope, ${collapsed} collapsed into a location another lens already raised, ${clusters.length} locations verified, ${confirmed.length} confirmed after ${VOTES}-vote adversarial verification`)
+log(`review-code: ${dimsRun.length} lenses, ${raw} candidate findings, ${strays.length} out-of-scope, ${collapsed} collapsed into a location another lens already raised, ${clusters.length} locations verified by ${panels.length} panel(s), ${confirmed.length} confirmed after ${VOTES}-vote adversarial verification`)
 
-return { confirmed, dimensions: dimsRun, candidates: raw, clusters: clusters.length, collapsed, votes: VOTES, unverified, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
+return { confirmed, dimensions: dimsRun, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }

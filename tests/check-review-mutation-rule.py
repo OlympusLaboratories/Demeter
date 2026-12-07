@@ -202,6 +202,7 @@ SKILLS = (
             ('compose:', 'composing editor'),
             ('fact-check', 'fact-checker'),
             ('editor:fact-fix', 'fact-fix editor'),
+            ('fact-recheck', 'fact-fix re-checker'),
         ),
         'args': {
             'defaultBranch': 'main',
@@ -244,6 +245,7 @@ SKILLS = (
             ('editor:r1', 'round editor'),
             ('audit:fidelity', 'fidelity auditor'),
             ('editor:repair', 'repair editor'),
+            ('audit:recheck', 'repair re-checker'),
         ),
         'args': {
             'source': SOURCE,
@@ -323,6 +325,7 @@ const STUBS = {
       }
     }
     if (label === 'editor:fact-fix') return desc()
+    if (label.startsWith('fact-recheck')) return { accurate: true, errors: [], dropped: [] }
     return null
   },
   'docs-humanize': () => {
@@ -378,6 +381,7 @@ const STUBS = {
         }
       }
       if (label === 'editor:repair') return doc()
+      if (label.startsWith('audit:recheck')) return { missing: [], invented: [], distorted: [], verdict: 'faithful' }
       return null
     }
   },

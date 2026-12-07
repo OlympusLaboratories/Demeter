@@ -23,6 +23,7 @@ Flags override the heuristic and are the escape hatch when it guesses wrong:
 
 - `--base <ref>` — force Local mode against `<ref>`.
 - `--branch <ref>` — force Incoming mode on `<ref>`.
+- `--scale <1|2|3>` — force Step 2's scale. Strip it, with its value, before resolving the mode.
 
 Resolve the default branch first, one command per call, and **write the answer down**: every
 later command takes it as a literal in place of `<DEFAULT_BRANCH>`.
@@ -217,7 +218,7 @@ Size the swarm to the change so a one-line fix doesn't summon a fleet:
 | Medium | `2` | 3 |
 | Large / "be exhaustive" / user asks for thorough | `3` | 5 |
 
-If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size.
+If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size. A `--scale` from Step 0 outranks this table and that rule.
 
 When the swarm's setup cost exceeds the change — a one-file, few-dozen-line diff — say so and offer to read it yourself instead.
 
@@ -269,7 +270,7 @@ PY
 
 If that prints `undefined`, stop the run immediately (`TaskStop`) — every finding it produces will be about the wrong code.
 
-The script lives in [`workflow.js`](workflow.js) beside this file and encodes the review → collapse → adversarial-verify pipeline. Its one barrier, between the review and verify stages, is deliberate: candidates collapse on `file:line` before any skeptic is spawned. Do not restructure it back into a `pipeline` over the dimensions.
+The script lives in [`workflow.js`](workflow.js) beside this file and encodes the review → collapse → adversarial-verify pipeline. Its one barrier, between the review and verify stages, is deliberate: candidates collapse on `file:line` before any skeptic is spawned. Do not restructure it back into a `pipeline` over the dimensions. The verify stage runs one panel of skeptics per changed file, at most six locations each, rather than one per location: every agent pays the same fixed context before it reads a line, so the agent count is the cost, and a skeptic holding a file's findings together can see two that contradict each other.
 
 **Never point `scriptPath` at a Workflow snapshot (`…/<session>/workflows/scripts/review-code-wf_<id>.js`), and never pass `resumeFromRunId` yourself.** A snapshot is frozen when it is taken, so replaying it discards every fix made since. The live `workflow.js` is re-read on every invocation and has no stale copy to replay. The diff still goes inline in `args` on every launch, because the resume cache is content-addressed over each agent's whole prompt: that is what voids the cache when a paused branch moves. `/workflow-resume` is the one route back into a dead run. It pairs `resumeFromRunId` with this live `workflow.js` and recovers the original `args` with `workflow-runs.py args <run_id>`.
 
@@ -296,13 +297,13 @@ When the workflow returns, read `journal.jsonl` semantics from the returned obje
 
 Then a short summary line built from the returned counts: how many lenses ran, `candidates` raised, `collapsed` folded into a location another lens had already reported, `clusters` locations actually verified, and how many survived adversarial verification (the noise the swarm filtered out is a feature — say so). If **nothing** was confirmed, state that clearly and mention which lenses ran, so the user knows the review was thorough rather than skipped.
 
-**Group confirmed findings that sit within a few lines of each other in one file.** The swarm collapses candidates on an exact `file:line` match and deliberately goes no wider. Within a line it is safe, because each claim keeps its own verdict; across lines it would not be, because the cluster is what the panel is pointed at, and three findings three lines apart may be one defect described three times or three separate defects. Deciding that needs the file open, which the swarm cannot do and you can. Present such a group under one heading listing each line, rather than as separate discoveries, and say that is what you did.
+**Group confirmed findings that sit within a few lines of each other in one file.** The swarm collapses candidates on an exact `file:line` match and deliberately goes no wider. Within a line it is safe, because each claim keeps its own verdict; across lines it would not be, because the cluster is what each verdict is attached to, and three findings three lines apart may be one defect described three times or three separate defects. Deciding that needs the file open, which the swarm cannot do and you can. Present such a group under one heading listing each line, rather than as separate discoveries, and say that is what you did.
 
-**Check `unverified` too, and never read it as a clean result.** A location listed there got no usable skeptic votes at all — every agent on its panel died — so it is neither confirmed nor refuted, and the one panel per location means nothing else covered it. Name those locations and read them yourself; silence from a dead panel is the one failure that looks exactly like a defect that was not there.
+**Check `unverified` too, and never read it as a clean result.** A location listed there got no usable skeptic votes at all — every agent on its panel died, or no ballot named its claims — so it is neither confirmed nor refuted, and nothing else covered it. Name those locations and read them yourself; silence from a dead panel is the one failure that looks exactly like a defect that was not there.
 
 **Check `discarded` before you report anything.** If it is non-zero, reviewers strayed outside the diff, and `discardedFiles` names where they went. Say so plainly and up front — and if `discarded` is a large share of `candidates`, do not present the run as a clean review at all. "Zero confirmed findings" and "the swarm never looked at the right file" produce the same empty list and mean opposite things; conflating them tells the user their change is safe when it is merely unexamined. In that case, say the review did not happen, and offer to review a small diff directly yourself rather than re-running a fleet.
 
-**Read the confirmed findings against EACH OTHER before presenting them.** Each location is verified in isolation, so two confirmed findings can be mutually exclusive: one says a config value is ignored, another says it changes behavior elsewhere. For such a pair, verify the load-bearing mechanism yourself (read the library source, run the command), report the one the code supports, and say plainly that the other's mechanism is wrong. Group facets of one defect under it. Where finding B is a consequence of finding A, say so instead of counting it as independent evidence.
+**Read the confirmed findings against EACH OTHER before presenting them.** A panel sees only the locations in one file, so two confirmed findings in different files can be mutually exclusive: one says a config value is ignored, another says it changes behavior elsewhere. For such a pair, verify the load-bearing mechanism yourself (read the library source, run the command), report the one the code supports, and say plainly that the other's mechanism is wrong. Group facets of one defect under it. Where finding B is a consequence of finding A, say so instead of counting it as independent evidence.
 
 **In an infrastructure-as-code repo, never let a finding treat `origin/main` as the deployed state.** Applied state is whatever was last *applied*, and in an Atlantis-style apply-before-merge shop that includes unmerged branches. A diff that re-synchronises the repo with applied state then reads as a destructive migration, and every skeptic confirms it. The tell is a cluster of findings on one resource about `for_each` keys, resource renames or `moved` blocks. Before reporting any of them, check whether the change is already live:
 

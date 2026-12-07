@@ -33,6 +33,9 @@ npm and brew, and asserts:
      the Pi too, nothing is removed, and the report passes
  11. install.sh runs the check outside the install-and-upgrade prompt, so a
      declined prompt still detects stale copies
+ 12. the check skips node, which the npm: tools need, so a Homebrew node is
+     never reported; every other tool is still checked, and a config whose
+     last tool is node does not abort the step under `set -e`
 RULES
 }
 
@@ -324,5 +327,24 @@ main_fn="$(sed -n '/^main() {$/,/^}$/p' "$REPO_DIR/install.sh")"
 after_prompt="$(sed -n '/Skipped. Run later with: mise upgrade/,$p' <<<"$main_fn")"
 [[ "$install_fn" != *check_stale_installs* && "$after_prompt" == *'check_stale_installs "$mise_src" "$machine"'* ]] && v=ok || v=bad
 check "install.sh checks for stale copies after the mise prompt, whatever the answer" "$v"
+
+printf '[tools]\nclaude-code = "latest"\n"npm:x" = "latest"\nnode = "22"\n' >"$scratch/skip.toml"
+{
+  cat <<'STUBS'
+set -euo pipefail
+stale_search_dirs() { echo /nowhere; }
+remove_stale_copies() { echo "checked:$2"; }
+STUBS
+  for fn in mise_config_tools check_stale_installs; do
+    sed -n "/^$fn() {\$/,/^}\$/p" "$REPO_DIR/install.sh"
+  done
+  cat <<'DRIVE'
+check_stale_installs "$1" mac
+echo reached
+DRIVE
+} >"$scratch/skip.sh"
+out="$(bash "$scratch/skip.sh" "$scratch/skip.toml")" || true
+[[ "$out" == $'checked:claude-code\nchecked:npm:x\nreached' ]] && v=ok || v=bad
+check "the stale check skips node, checks every other tool, and survives node as the last tool" "$v"
 
 exit "$FAIL"
