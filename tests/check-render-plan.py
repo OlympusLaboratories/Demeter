@@ -40,7 +40,11 @@ render-plan.py, the one way a fix run's plan becomes a page
                                    over its cap, a fourth restatement, a change
                                    that is not add/modify/delete, a branch mode
                                    that is not new/default, a ticket url that is
-                                   not http(s), a revision that is a boolean
+                                   not http(s), a revision that is a boolean,
+                                   a whitespace-only title, an empty
+                                   restatement, a number where a string goes,
+                                   a revision of 500, a file that is not JSON,
+                                   and a JSON list where the plan object goes
   schema and rules                 both answer
 
 the profile list is derived from profile_discovery.discover("scripts"), and zero
@@ -75,6 +79,16 @@ REFUSED = (
     ("a ticket url that is not http(s)",
      lambda plan: plan["ticket"].update(url="javascript:alert(1)"), "ticket.url"),
     ("a boolean revision", lambda plan: plan.update(revision=True), "revision"),
+    ("a whitespace-only title", lambda plan: plan.update(title="   "),
+     "title is empty"),
+    ("an empty restatement list", lambda plan: plan.update(restatement=[]),
+     "restatement needs at least 1 entry"),
+    ("a number where a string is required", lambda plan: plan.update(title=5),
+     "title must be a string"),
+    ("a revision out of range", lambda plan: plan.update(revision=500),
+     "revision must be between 1 and 99"),
+    ("a file that is not JSON", '{"title": "unterminated', "is not valid JSON"),
+    ("a JSON list at the top level", "[]", "the plan must be an object"),
 )
 
 
@@ -158,13 +172,19 @@ def check_refusals(suite, profile, script, work):
     done = run(script, write(os.path.join(work, "capped.json"), capped), page)
     suite.ok("%s a value at its cap is accepted" % profile, done.returncode == 0,
              done.stderr)
-    for label, mutate, field in REFUSED:
-        broken = copy.deepcopy(PLAN)
-        mutate(broken)
+    for label, change, field in REFUSED:
+        source = os.path.join(work, "refused.json")
+        if isinstance(change, str):
+            with open(source, "w", encoding="utf-8") as handle:
+                handle.write(change)
+        else:
+            broken = copy.deepcopy(PLAN)
+            change(broken)
+            write(source, broken)
         page = os.path.join(work, "refused.html")
         if os.path.exists(page):
             os.unlink(page)
-        done = run(script, write(os.path.join(work, "refused.json"), broken), page)
+        done = run(script, source, page)
         suite.ok("%s %s is refused with exit 2" % (profile, label),
                  done.returncode == 2, done.stdout + done.stderr)
         suite.ok("%s %s writes no page" % (profile, label), not os.path.exists(page))

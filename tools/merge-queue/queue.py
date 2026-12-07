@@ -21,8 +21,13 @@ CLAIM_SCRIPT = os.environ.get("MERGE_CLAIM",
 PUBLISH_SCRIPT = os.environ.get("PUBLISH_ARTIFACT",
                                 os.path.join(HOME, ".claude", "scripts",
                                              "publish-artifact.sh"))
-KIT_DIR = os.environ.get("PAGE_KIT", os.path.join(HOME, ".claude", "scripts"))
-sys.path.insert(0, KIT_DIR)
+if os.environ.get("PAGE_KIT"):
+    KIT_DIRS = [os.environ["PAGE_KIT"]]
+else:
+    KIT_DIRS = [os.path.join(HOME, ".claude", "scripts"),
+                os.environ.get("PAGE_KIT_FALLBACK",
+                               os.path.dirname(os.path.realpath(PUBLISH_SCRIPT)))]
+sys.path[:0] = KIT_DIRS
 try:
     import pagekit
 except ImportError:
@@ -307,9 +312,13 @@ def escape(text):
 def waited(epoch):
     if not isinstance(epoch, int):
         return ""
+    try:
+        moment = time.gmtime(epoch)
+    except (OverflowError, OSError, ValueError):
+        return ""
     return '<time datetime="%s" data-age="%d">%s</time>' % (
-        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch)), epoch,
-        time.strftime("since %Y-%m-%d %H:%M UTC", time.gmtime(epoch)))
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", moment), epoch,
+        time.strftime("since %Y-%m-%d %H:%M UTC", moment))
 
 
 def node_label(node):
@@ -566,7 +575,7 @@ def kit_missing():
         return 0
     print("QUEUE ERROR pagekit.py is not in %s. the page's markup and styles live "
           "there; re-run install.sh to link it, or set PAGE_KIT to the directory "
-          "holding it" % KIT_DIR, file=sys.stderr)
+          "holding it" % " or ".join(KIT_DIRS), file=sys.stderr)
     return BROKEN
 
 
@@ -800,15 +809,18 @@ every subprocess is bounded
 
 the page is a pure function of the snapshot and its instant
 
-  the markup and the styles come from pagekit.py in ~/.claude/scripts, shared
-  with the run checklist and the plan page; a missing kit is exit 4 rather than
-  a page in some other style. no relative time is written into the html: each
+  the markup and the styles come from pagekit.py, shared with the run
+  checklist and the plan page. PAGE_KIT names its directory outright; unset,
+  ~/.claude/scripts is tried, then the directory publish-artifact.sh resolves
+  to through its symlink (PAGE_KIT_FALLBACK overrides that second place). a
+  missing kit is exit 4 rather than a page in some other style. no relative time is written into the html: each
   row carries its epoch and the browser ages it, so `render --at <epoch>` gives
   the same bytes for the same snapshot on any machine, locale or time zone.
 
 environment overrides, for the checker
 
   SKILL_ENV MERGE_CLAIM PUBLISH_ARTIFACT GH QUEUE_CACHE QUEUE_TIMEOUT PAGE_KIT
+  PAGE_KIT_FALLBACK
 """ % CHECKS
 
 

@@ -1254,6 +1254,115 @@ def check_broken(problems, base, merge_claim):
     return checked
 
 
+KIT_REFUSAL = "QUEUE ERROR pagekit.py is not in"
+
+
+def check_kit(problems, base, merge_claim):
+    origin, work, shas = plant(base)
+    store, environment = stubs(base)
+    environment["MERGE_CLAIM"] = merge_claim
+    fixture(store, {})
+    readme(store, "# x\n\n**Merge queue:** %s\n" % LINK)
+    checked = 0
+
+    empty, home, kit, real, linked = (os.path.join(base, name) for name in
+                                      ("empty", "home", "kit", "real", "linked"))
+    for directory in (empty, home, kit, real, linked):
+        os.makedirs(directory, exist_ok=True)
+    source = os.path.join(environment["PAGE_KIT"], "pagekit.py")
+    shutil.copy(source, kit)
+    shutil.copy(source, real)
+    shutil.copy(environment["PUBLISH_ARTIFACT"], real)
+    os.symlink(os.path.join(real, "publish-artifact.sh"),
+               os.path.join(linked, "publish-artifact.sh"))
+
+    unset = {key: value for key, value in environment.items()
+             if key not in ("PAGE_KIT", "PAGE_KIT_FALLBACK")}
+    unset["HOME"] = home
+    every = (["render", "x/y", "--remote", origin],
+             ["publish", "x/y", "--remote", origin, "--page", LINK],
+             ["register", "x/y", "--remote", origin])
+
+    refused = (
+        ("PAGE_KIT naming an empty directory", dict(environment, PAGE_KIT=empty)),
+        ("PAGE_KIT naming an empty directory, with a kit in the fallback",
+         dict(environment, PAGE_KIT=empty, PAGE_KIT_FALLBACK=kit)),
+        ("no PAGE_KIT, an empty fallback and no kit under HOME",
+         dict(unset, PAGE_KIT_FALLBACK=empty)),
+    )
+    for label, environ in refused:
+        for args in every:
+            forget(store, "publish.argv")
+            done = subprocess.run([SCRIPT, *args], capture_output=True,
+                                  text=True, env=environ)
+            if done.returncode != 4:
+                problems.append("kit: %s, %s exited %d, expected 4: %s"
+                                % (label, args[0], done.returncode,
+                                   done.stderr.strip()[:200]))
+            elif KIT_REFUSAL not in done.stderr:
+                problems.append("kit: %s, %s does not say %r: %r"
+                                % (label, args[0], KIT_REFUSAL,
+                                   done.stderr.strip()[:200]))
+            elif argv_lines(store, "publish.argv"):
+                problems.append("kit: %s, %s published with no kit"
+                                % (label, args[0]))
+            else:
+                checked += 1
+
+    found = (
+        ("no PAGE_KIT, the fallback holding a kit",
+         dict(unset, PAGE_KIT_FALLBACK=kit)),
+        ("no PAGE_KIT and no fallback, publish-artifact.sh a symlink into the "
+         "directory holding the kit",
+         dict(unset, PUBLISH_ARTIFACT=os.path.join(linked, "publish-artifact.sh"))),
+    )
+    for label, environ in found:
+        out = os.path.join(base, "kit.html")
+        done = subprocess.run([SCRIPT, "render", "x/y", "--remote", origin,
+                               "--out", out], capture_output=True, text=True,
+                              env=environ)
+        if done.returncode != 0:
+            problems.append("kit: %s, render exited %d, expected 0: %s"
+                            % (label, done.returncode, done.stderr.strip()[:200]))
+        elif "--ok-bg" not in (read_bytes(out) or b"").decode("utf-8", "replace"):
+            problems.append("kit: %s, render wrote a page without the kit's "
+                            "styles" % label)
+        else:
+            checked += 1
+    return checked
+
+
+def check_overflow(problems, base, merge_claim):
+    origin, work, shas = plant(base)
+    store, environment = stubs(base)
+    environment["MERGE_CLAIM"] = merge_claim
+    pushed = git("push", "-q", origin, "%s:refs/claims/%s/q/%d-5"
+                 % (shas[0], NAMESPACE, 10 ** 20), cwd=work)
+    if pushed.returncode != 0:
+        problems.append("overflow: could not plant a claim stamped 10**20: %s"
+                        % pushed.stderr.strip())
+        return 0
+    fixture(store, {"p5": request(5, shas[0])})
+    done, out = render(environment, base, "x/y", origin)
+    page = (read_bytes(out) or b"").decode("utf-8", "replace")
+    row = re.search(r'<tr class="s-[^"]*">(?:(?!</tr>).)*#5(?:(?!</tr>).)*</tr>',
+                    page, re.DOTALL)
+    if done.returncode != 0 or "Traceback" in done.stderr:
+        problems.append("overflow: a claim stamped 10**20 exited %d: %s"
+                        % (done.returncode, done.stderr.strip()[-300:]))
+        return 0
+    if not row:
+        problems.append("overflow: the page has no row for the claim stamped "
+                        "10**20")
+        return 0
+    if ('data-label="Waiting">—</td>' not in row.group(0)
+            or "<time" in row.group(0) or "since" in row.group(0)):
+        problems.append("overflow: the row for a claim stamped 10**20 shows "
+                        "wait text: %r" % row.group(0)[-200:])
+        return 0
+    return 1
+
+
 def check_absent(problems, base, merge_claim):
     origin, work, shas = plant(base)
     store, environment = stubs(base, label="")
@@ -1400,6 +1509,8 @@ def main():
                                 ("store", check_store),
                                 ("readme", check_readme),
                                 ("broken", check_broken),
+                                ("kit", check_kit),
+                                ("overflow", check_overflow),
                                 ("absent", check_absent)):
                 room = os.path.join(base, name)
                 os.makedirs(room, exist_ok=True)

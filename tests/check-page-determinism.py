@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -16,6 +17,7 @@ QUEUE = os.path.join(REPO, "tools", "merge-queue", "queue.py")
 SCRIPTS = "profiles/%s/.claude/scripts"
 DIAGRAM = "profiles/%s/.claude/skills/changes-diagram"
 AT = 1765000000
+TITLE = "Kit & <check>"
 
 ENVIRONMENTS = (
     {"PYTHONHASHSEED": "1", "TZ": "UTC", "LC_ALL": "C"},
@@ -33,6 +35,12 @@ every page a fix run publishes is a pure function of its input
   the merge queue page   queue.py render() over one snapshot, at fixed
   the diagram            build_changes_graph.py over one planted repository,
                          then render_page.py over the graph it wrote
+
+the diagram page must also carry what render_page.py injects: the kit's tokens
+and shell css in place of /*PAGE_TOKENS*/, the kit's bar in place of
+<!--PAGE_BAR-->, and the --title text, escaped, as its <title>. a template
+rendered with a marker left in is the same bytes every run, so sameness alone
+cannot see a dropped injection.
 
 each is run in five separate processes, each with its own PYTHONHASHSEED, TZ and
 LC_ALL, and every run must write the same bytes. a difference is reported with
@@ -244,6 +252,40 @@ def check_profile(suite, profile, work):
         [sys.executable, os.path.join(diagram, "scripts", "render_page.py"), graph,
          os.path.join(diagram, "assets", "template.html"), page, "--title", "Fixture"],
         page))
+    check_injection(suite, profile, scripts, diagram, graph, work)
+
+
+def load_kit(profile, scripts):
+    spec = importlib.util.spec_from_file_location(
+        "pagekit_%s" % profile, os.path.join(scripts, "pagekit.py"))
+    kit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kit)
+    return kit
+
+
+def check_injection(suite, profile, scripts, diagram, graph, work):
+    page = os.path.join(work, "injected.html")
+    done = run([sys.executable, os.path.join(diagram, "scripts", "render_page.py"),
+                graph, os.path.join(diagram, "assets", "template.html"), page,
+                "--title", TITLE], {})
+    suite.ok("%s render_page.py renders with --title" % profile,
+             done.returncode == 0, done.stderr.decode())
+    if done.returncode != 0:
+        return
+    with open(page, encoding="utf-8") as handle:
+        body = handle.read()
+    kit = load_kit(profile, scripts)
+    suite.ok("%s the diagram's token marker is replaced" % profile,
+             "/*PAGE_TOKENS*/" not in body)
+    suite.ok("%s the diagram carries the kit's tokens and shell css" % profile,
+             kit.shell_css() in body)
+    suite.ok("%s the diagram's bar marker is replaced" % profile,
+             "<!--PAGE_BAR-->" not in body)
+    suite.ok("%s the diagram carries the kit's bar" % profile,
+             kit.bar("diagram") in body)
+    suite.ok("%s the diagram carries the given title, escaped" % profile,
+             "<title>%s</title>" % kit.escape(TITLE) in body,
+             body[body.find("<title>"):][:120])
 
 
 def main():

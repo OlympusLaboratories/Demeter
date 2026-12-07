@@ -133,9 +133,16 @@ instant for a test.
 `queue.py` draws no style of its own. Its colours, type, bar and refresh control come
 from `pagekit.py`, the one design system every published page uses. The kit ships in
 each profile's `.claude/scripts/`, which the installer links into `~/.claude/scripts/`,
-and `queue.py` imports it from there. Set `PAGE_KIT` to a directory holding
-`pagekit.py` to use another copy, as the tests do. With no kit, every command that
-renders exits `4` and names the missing file.
+and `queue.py` imports it from there. A machine that pulled without re-running the
+installer has no `~/.claude/scripts/pagekit.py` link yet, so `queue.py` then looks
+in the directory `~/.claude/scripts/publish-artifact.sh` resolves to through its
+symlink: the profile's own `scripts/`, where the kit already is. Set
+`PAGE_KIT_FALLBACK` to another directory to replace that second place, as the
+tests do.
+
+Set `PAGE_KIT` to a directory holding `pagekit.py` to use that copy and no other:
+when it is set, neither `~/.claude/scripts` nor the fallback is tried. With no kit
+in any place it tried, every command that renders exits `4` and names the places.
 
 ## Statuses come from the forge, and `merged` comes from its merge history
 
