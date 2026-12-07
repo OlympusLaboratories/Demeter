@@ -17,9 +17,15 @@ PROFILES = discover("scripts")
 SCRIPT = "profiles/%s/.claude/scripts/render-plan.py"
 BLOCK = '<script type="application/json" id="plan">'
 HOSTILE = "</script><script>alert(1)</script>"
+SUMMARY = "Implementation detail for the implementer (steps and files)"
 
-HEADINGS = ("The change", "Open questions", "What the code already says", "Steps",
-            "Files", "Verification", "Risks", "Out of scope")
+PAGE_HEADINGS = ["You are approving", "Open questions", "The problem", "The approach",
+                 "Decisions I took for you", "Not changing", "Risks",
+                 "How you will know it worked"]
+DETAIL_HEADINGS = ["What the code already says", "Steps", "Files"]
+DETAIL_ROOTS = ("findings", "steps", "files")
+PROSE_RULES = ("has not seen the code", "comes from the code, the ticket or a command you ran",
+               '"not known"')
 
 RULES = """
 render-plan.py, the one way a fix run's plan becomes a page
@@ -29,66 +35,147 @@ render-plan.py, the one way a fix run's plan becomes a page
                                    loads nothing over the network
   the plan block                   exactly one, script tags balance, and `items`
                                    hands back the document that went in
-  every section                    in one fixed order; an empty one is left out
+  a full plan                      built from `schema` itself, so every field the
+                                   schema accepts has to reach the page and the
+                                   terminal copy
+  the reader's sections            You are approving (with its After the merge
+                                   line), Open questions, The problem, The
+                                   approach, Decisions I took for you, Not
+                                   changing, Risks, How you will know it worked,
+                                   in that order, outside the closed <details>
+  the implementer's sections       What the code already says, Steps and Files,
+                                   only inside one <details> with no open
+                                   attribute; nothing from the reader's sections
+                                   is inside it
+  an empty optional section        left out
   `backticks` and an http(s) url   become <code> and a link; nothing else is markup
-  hostile text                     a </script> in any field stays inert text, and
+  hostile text                     a </script> in every field stays inert text, and
                                    a javascript: value never becomes a link
-  --text                           the same plan, the same order, no html
+  --text                           the same sections in the same order, no html,
+                                   and a | or a line break in a table cell keeps
+                                   the row's column count
   a value at its cap               accepted
   each of these is refused         exit 2, no page written, the field named:
-                                   an unknown field, a missing title, a title one
-                                   over its cap, a fourth restatement, a change
-                                   that is not add/modify/delete, a branch mode
-                                   that is not new/default, a ticket url that is
-                                   not http(s), a revision that is a boolean,
-                                   a whitespace-only title, an empty
-                                   restatement, a number where a string goes,
-                                   a revision of 500, a file that is not JSON,
-                                   and a JSON list where the plan object goes
-  schema and rules                 both answer
+                                   every required field missing, each wrong type,
+                                   each list over its cap or under its minimum,
+                                   each value over its cap, a title that starts
+                                   with "Plan:" or the ticket id, the retired
+                                   restatement field, a hint key, a file that is
+                                   not JSON, and a JSON list where the plan goes
+  several faults in one plan       every one is listed
+  schema                           every field carries a non-empty hint, the hints
+                                   state the three prose rules, and no hint text
+                                   reaches a refusal or the embedded plan
+  rules                            answers
 
 the profile list is derived from profile_discovery.discover("scripts"), and zero
 discovered profiles is an error
 """
 
 PLAN = {
-    "title": "Plan for %s" % HOSTILE,
+    "title": "Skip the agent on a prose-only overlap",
     "repo": "owner/name",
     "branch": "feature/x",
     "base": "main",
     "branch_mode": "new",
     "ticket": {"id": "T-1", "url": "https://tracker.example/T-1"},
-    "restatement": ["Uses `pagekit.py` and https://example.com/doc today.",
-                    "Says %s and javascript:alert(1) plainly." % HOSTILE],
-    "questions": ["Which way?"],
-    "steps": [{"title": "Do it", "detail": "Carefully.", "files": ["a.py"]}],
+    "approving": ["Uses `pagekit.py` and https://example.com/doc today.",
+                  "Says %s and javascript:alert(1) plainly." % HOSTILE],
+    "after_merge": "nothing",
+    "problem": {"today": "The agent runs on every merge.", "cause": "No condition."},
+    "approach": ["Skip it when only prose overlaps."],
+    "steps": [{"title": "Do it", "kind": "judgement", "detail": "Carefully.",
+               "files": ["a.py"]}],
     "files": [{"path": "a.py", "change": "modify", "why": "it is wrong"}],
-    "verification": ["run the suite"],
 }
 
+
+def drop(*path):
+    def change(plan):
+        for key in path[:-1]:
+            plan = plan[key]
+        plan.pop(path[-1])
+    return change
+
+
+def put(value, *path):
+    def change(plan):
+        for key in path[:-1]:
+            plan = plan[key]
+        plan[path[-1]] = value
+    return change
+
+
 REFUSED = (
-    ("an unknown field", lambda plan: plan.update(colour="red"), "colour"),
-    ("a missing title", lambda plan: plan.pop("title"), "title"),
-    ("a title one over its cap", lambda plan: plan.update(title="x" * 91), "title"),
-    ("a fourth restatement",
-     lambda plan: plan.update(restatement=["a", "b", "c", "d"]), "restatement"),
-    ("a change outside add/modify/delete",
-     lambda plan: plan["files"][0].update(change="rename"), "files[0].change"),
-    ("a branch mode outside new/default",
-     lambda plan: plan.update(branch_mode="side"), "branch_mode"),
-    ("a ticket url that is not http(s)",
-     lambda plan: plan["ticket"].update(url="javascript:alert(1)"), "ticket.url"),
-    ("a boolean revision", lambda plan: plan.update(revision=True), "revision"),
-    ("a whitespace-only title", lambda plan: plan.update(title="   "),
-     "title is empty"),
-    ("an empty restatement list", lambda plan: plan.update(restatement=[]),
-     "restatement needs at least 1 entry"),
-    ("a number where a string is required", lambda plan: plan.update(title=5),
-     "title must be a string"),
-    ("a revision out of range", lambda plan: plan.update(revision=500),
-     "revision must be between 1 and 99"),
+    ("an unknown field", put("red", "colour"), "colour is not a plan field"),
+    ("the retired restatement field", put(["x"], "restatement"),
+     "restatement is not a plan field"),
+    ("a hint key in the plan", put("write well", "hint"), "hint is not a plan field"),
+    ("a hint key in an object", put("x", "problem", "hint"),
+     "problem.hint is not a plan field"),
+    ("a missing title", drop("title"), "title is required"),
+    ("a title one over its cap", put("x" * 91, "title"), "title is 91 characters"),
+    ("a whitespace-only title", put("   ", "title"), "title is empty"),
+    ("a number where a string is required", put(5, "title"), "title must be a string"),
+    ("a title that starts with Plan:", put("Plan: skip the agent", "title"),
+     'title starts with "Plan"'),
+    ("a title that starts with Plan and a dash", put("plan - skip the agent", "title"),
+     'title starts with "Plan"'),
+    ("a title that starts with the ticket id", put("T-1: skip the agent", "title"),
+     "title starts with the ticket id"),
+    ("a missing approving", drop("approving"), "approving is required"),
+    ("an empty approving list", put([], "approving"), "approving needs at least 1 entry"),
+    ("a fifth approving line", put(["a", "b", "c", "d", "e"], "approving"),
+     "approving has 5 entries; the cap is 4"),
+    ("an approving line one over its cap", put(["x" * 301], "approving"),
+     "approving[0] is 301 characters"),
+    ("approving as a string", put("a", "approving"), "approving must be a list"),
+    ("a missing after_merge", drop("after_merge"), "after_merge is required"),
+    ("an empty after_merge", put("", "after_merge"), "after_merge is empty"),
+    ("after_merge as a list", put(["nothing"], "after_merge"),
+     "after_merge must be a string"),
+    ("a missing problem", drop("problem"), "problem is required"),
+    ("problem as a string", put("broken", "problem"), "problem must be an object"),
+    ("a missing problem.today", drop("problem", "today"), "problem.today is required"),
+    ("a missing problem.cause", drop("problem", "cause"), "problem.cause is required"),
+    ("a problem.today one over its cap", put("x" * 401, "problem", "today"),
+     "problem.today is 401 characters"),
+    ("evidence as a string", put("x", "problem", "evidence"),
+     "problem.evidence must be a list"),
+    ("a missing approach", drop("approach"), "approach is required"),
+    ("an empty approach", put([], "approach"), "approach needs at least 1 entry"),
+    ("a fourth approach paragraph", put(["a", "b", "c", "d"], "approach"),
+     "approach has 4 entries; the cap is 3"),
+    ("a rejected option with no why", put([{"option": "x"}], "rejected"),
+     "rejected[0].why is required"),
+    ("a decision with no alternative",
+     put([{"question": "q", "chose": "c"}], "decisions"),
+     "decisions[0].alternative is required"),
+    ("a decision as a string", put(["q"], "decisions"), "decisions[0] must be an object"),
+    ("a verification line as a string", put(["run the suite"], "verification"),
+     "verification[0] must be an object"),
+    ("a verification with no expected", put([{"check": "run"}], "verification"),
+     "verification[0].expected is required"),
+    ("a step with no kind", drop("steps", 0, "kind"), "steps[0].kind is required"),
+    ("a step kind outside mechanical/judgement", put("easy", "steps", 0, "kind"),
+     "steps[0].kind must be one of mechanical, judgement"),
+    ("a missing steps", drop("steps"), "steps is required"),
+    ("a change outside add/modify/delete", put("rename", "files", 0, "change"),
+     "files[0].change"),
+    ("a branch mode outside new/default", put("side", "branch_mode"), "branch_mode"),
+    ("a ticket url that is not http(s)", put("javascript:alert(1)", "ticket", "url"),
+     "ticket.url must be an http(s) url"),
+    ("a boolean revision", put(True, "revision"), "revision must be a whole number"),
+    ("a revision out of range", put(500, "revision"), "revision must be between 1 and 99"),
     ("a file that is not JSON", '{"title": "unterminated', "is not valid JSON"),
     ("a JSON list at the top level", "[]", "the plan must be an object"),
+)
+
+AT_CAP = (
+    ("a title at its cap", put("x" * 90, "title")),
+    ("an approving line at its cap", put(["x" * 300], "approving")),
+    ("problem.today at its cap", put("x" * 400, "problem", "today")),
+    ("a title with a hyphenated Plan- compound", put("Plan-gate hold on a revision", "title")),
 )
 
 
@@ -118,6 +205,56 @@ def write(path, document):
     return path
 
 
+def tag(path):
+    return "zz-%s-zz" % path
+
+
+def fill(spec, path, leaves):
+    kind = spec["type"]
+    if kind == "text":
+        leaves.append(path)
+        return ("%s %s" % (tag(path), HOSTILE))[:spec["max"]]
+    if kind == "url":
+        return "https://example.com/%s" % path
+    if kind == "choice":
+        return spec["choices"][0]
+    if kind == "int":
+        return spec["min"]
+    if kind == "list":
+        return [fill(spec["item"], "%s[%d]" % (path, index), leaves)
+                for index in range(min(2, spec["max"]))]
+    return {key: fill(field, "%s.%s" % (path, key), leaves)
+            for key, field in spec["fields"].items()}
+
+
+def full_plan(schema):
+    leaves = []
+    plan = {key: fill(spec, key, leaves) for key, spec in schema.items()}
+    return plan, leaves
+
+
+def hints(fields, where=""):
+    for key, spec in fields.items():
+        yield "%s%s" % (where, key), spec.get("hint")
+        inner = spec.get("item", spec) if spec["type"] == "list" else spec
+        if "fields" in inner:
+            yield from hints(inner["fields"], "%s%s." % (where, key))
+
+
+def walk_keys(value):
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield key
+            yield from walk_keys(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from walk_keys(inner)
+
+
+def main_of(page):
+    return page[page.find("<main>"):page.find("</main>")]
+
+
 def check_page(suite, profile, script, work):
     source = write(os.path.join(work, "plan.json"), PLAN)
     page = os.path.join(work, "plan.html")
@@ -136,42 +273,130 @@ def check_page(suite, profile, script, work):
                  r'<a href="https?://[^"]*"', "", body)))
     suite.ok("%s the page carries exactly one plan block" % profile,
              body.count(BLOCK) == 1)
-    suite.ok("%s script tags balance" % profile,
-             body.count("<script") == body.count("</script>"),
-             "%d <script, %d </script>" % (body.count("<script"), body.count("</script>")))
-    suite.ok("%s hostile text stays inert" % profile,
-             "<script>alert(1)</script>" not in body and "&lt;/script&gt;" in body)
-    suite.ok("%s a javascript: value never becomes a link" % profile,
-             'href="javascript' not in body)
     suite.ok("%s backticks become code" % profile, "<code>pagekit.py</code>" in body)
     suite.ok("%s an http(s) url becomes a link" % profile,
              '<a href="https://example.com/doc">' in body)
-    present = [heading for heading in HEADINGS if "<h2>%s</h2>" % heading in body]
-    suite.ok("%s sections render in the fixed order" % profile,
-             sorted(present, key=body.index) == present, present)
-    suite.ok("%s empty sections are left out" % profile,
-             "<h2>Risks</h2>" not in body and "<h2>What the code already says</h2>"
-             not in body)
+    suite.ok("%s a javascript: value never becomes a link" % profile,
+             'href="javascript' not in body)
+    suite.ok("%s the After the merge line closes the approving block" % profile,
+             re.search(r'<section class="approve"><h2>You are approving</h2>.*'
+                       r'<strong>After the merge:</strong> nothing</p></section>', body)
+             is not None)
+    present = re.findall(r"<h2>([^<]*)</h2>", main_of(body))
+    suite.ok("%s empty optional sections are left out" % profile,
+             present == ["You are approving", "The problem", "The approach", "Steps",
+                         "Files"], present)
+    suite.ok("%s a minimal plan still closes on the implementer's detail" % profile,
+             "<summary>%s</summary>" % SUMMARY in body)
     back = run(script, "items", page)
     suite.ok("%s items hands back the document" % profile,
              back.returncode == 0 and json.loads(back.stdout) == PLAN, back.stderr)
 
+
+def check_full(suite, profile, script, work, schema):
+    plan, leaves = full_plan(schema)
+    plan["decisions"][0]["question"] = "left | right\nnext"
+    leaves.remove("decisions[0].question")
+    source = write(os.path.join(work, "full.json"), plan)
+    page = os.path.join(work, "full.html")
+    done = run(script, source, page)
+    suite.ok("%s a plan with every field filled renders" % profile, done.returncode == 0,
+             done.stderr)
+    if done.returncode != 0:
+        return
+    body = open(page, encoding="utf-8").read()
+    main = main_of(body)
+    suite.ok("%s script tags balance with %s in every field" % (profile, HOSTILE),
+             body.count("<script") == body.count("</script>"),
+             "%d <script, %d </script>" % (body.count("<script"), body.count("</script>")))
+    suite.ok("%s hostile text in every field stays inert" % profile,
+             "<script>alert(1)</script>" not in body and "&lt;/script&gt;" in main)
+    opener = re.findall(r"<details[^>]*>", main)
+    suite.ok("%s there is one <details>, and it is closed" % profile,
+             opener == ['<details class="detail">'], opener)
+    start = main.find("<details")
+    end = main.find("</details>")
+    before, inside = main[:start], main[start:end]
+    suite.ok("%s the details summary names the implementer's detail" % profile,
+             inside.startswith('<details class="detail"><summary>%s</summary>' % SUMMARY))
+    for path in leaves:
+        detail = path.split(".")[0].split("[")[0] in DETAIL_ROOTS
+        home, away = (inside, before) if detail else (before, inside)
+        suite.ok("%s %s renders %s the details" % (profile, path,
+                                                   "inside" if detail else "outside"),
+                 tag(path) in home and tag(path) not in away)
+    suite.ok("%s the reader's sections render in the fixed order" % profile,
+             re.findall(r"<h2>([^<]*)</h2>", before) == PAGE_HEADINGS,
+             re.findall(r"<h2>([^<]*)</h2>", before))
+    suite.ok("%s the implementer's sections render in the fixed order" % profile,
+             re.findall(r"<h2>([^<]*)</h2>", inside) == DETAIL_HEADINGS,
+             re.findall(r"<h2>([^<]*)</h2>", inside))
+    suite.ok("%s a step carries its kind" % profile,
+             '<span class="chip t-idle">mechanical</span>' in inside)
+    suite.ok("%s an opened details stays open across a refresh" % profile,
+             'querySelectorAll("details")' in body and "node.open = true" in body)
+
+    back = run(script, "items", page)
+    returned = json.loads(back.stdout) if back.returncode == 0 else None
+    suite.ok("%s items hands back the full document" % profile, returned == plan,
+             back.stderr)
+    suite.ok("%s no hint reaches the embedded plan" % profile,
+             returned is not None and "hint" not in set(walk_keys(returned)))
+
     text = run(script, source, "--text")
-    suite.ok("%s --text renders" % profile, text.returncode == 0, text.stderr)
-    order = [text.stdout.find("## %s" % heading) for heading in HEADINGS
-             if "## %s" % heading in text.stdout]
-    suite.ok("%s --text keeps the order" % profile, order == sorted(order), order)
+    suite.ok("%s --text renders the full plan" % profile, text.returncode == 0, text.stderr)
+    out = text.stdout
+    headings = re.findall(r"^##+ (.*)$", out, re.MULTILINE)
+    suite.ok("%s --text carries every section in the fixed order" % profile,
+             headings == PAGE_HEADINGS + [SUMMARY] + DETAIL_HEADINGS, headings)
+    missing = [path for path in leaves if tag(path) not in out]
+    suite.ok("%s --text carries every field" % profile, not missing, missing)
+    suite.ok("%s --text closes the approving block on After the merge" % profile,
+             "\n**After the merge:** %s" % tag("after_merge") in out)
     suite.ok("%s --text carries no html" % profile,
-             "<code>" not in text.stdout and "<a " not in text.stdout)
+             "<code>" not in out and "<a " not in out and "<table" not in out
+             and "<details" not in out)
+    row = [line for line in out.splitlines() if line.startswith("| left")]
+    suite.ok("%s a | and a line break in a cell keep the row's three columns" % profile,
+             len(row) == 1 and len(re.findall(r"(?<!\\)\|", row[0])) == 4
+             and row[0].startswith("| left \\| right next |"), row)
+
+
+def check_schema(suite, profile, script, work, schema):
+    found = list(hints(schema))
+    bare = [path for path, hint in found if not (isinstance(hint, str) and hint.strip())]
+    suite.ok("%s every field in the schema carries a hint" % profile,
+             found and not bare, bare)
+    stated = " ".join(hint for _, hint in found if isinstance(hint, str))
+    for rule in PROSE_RULES:
+        suite.ok("%s the hints state %r" % (profile, rule), rule in stated)
+    broken = copy.deepcopy(PLAN)
+    broken.pop("after_merge")
+    broken["approving"] = []
+    broken["steps"][0]["kind"] = "easy"
+    broken["hint"] = "x"
+    done = run(script, write(os.path.join(work, "several.json"), broken),
+               os.path.join(work, "several.html"))
+    listed = [line.strip() for line in done.stderr.splitlines()[1:]]
+    suite.ok("%s several faults in one plan are all listed" % profile,
+             done.returncode == 2 and len(listed) == 4
+             and any("after_merge is required" in line for line in listed)
+             and any("approving needs at least 1 entry" in line for line in listed)
+             and any("steps[0].kind" in line for line in listed)
+             and any("hint is not a plan field" in line for line in listed),
+             done.stderr)
+    leaked = [hint for _, hint in found if hint and hint in done.stderr]
+    suite.ok("%s no hint text reaches a refusal" % profile, not leaked, leaked)
 
 
 def check_refusals(suite, profile, script, work):
-    capped = copy.deepcopy(PLAN)
-    capped["title"] = "x" * 90
-    page = os.path.join(work, "capped.html")
-    done = run(script, write(os.path.join(work, "capped.json"), capped), page)
-    suite.ok("%s a value at its cap is accepted" % profile, done.returncode == 0,
-             done.stderr)
+    for label, change in AT_CAP:
+        capped = copy.deepcopy(PLAN)
+        change(capped)
+        done = run(script, write(os.path.join(work, "capped.json"), capped),
+                   os.path.join(work, "capped.html"))
+        suite.ok("%s %s is accepted" % (profile, label), done.returncode == 0,
+                 done.stderr)
     for label, change, field in REFUSED:
         source = os.path.join(work, "refused.json")
         if isinstance(change, str):
@@ -190,9 +415,6 @@ def check_refusals(suite, profile, script, work):
         suite.ok("%s %s writes no page" % (profile, label), not os.path.exists(page))
         suite.ok("%s %s names %s" % (profile, label, field), field in done.stderr,
                  done.stderr)
-    schema = run(script, "schema")
-    suite.ok("%s schema prints the fields" % profile,
-             schema.returncode == 0 and "title" in json.loads(schema.stdout or "{}"))
     suite.ok("%s rules answers" % profile, run(script, "rules").returncode == 0)
 
 
@@ -210,9 +432,20 @@ def main():
                  os.access(script, os.X_OK), script)
         if not os.access(script, os.X_OK):
             continue
+        printed = run(script, "schema")
+        try:
+            schema = json.loads(printed.stdout)
+        except ValueError:
+            schema = None
+        suite.ok("%s schema prints the fields as JSON" % profile,
+                 printed.returncode == 0 and isinstance(schema, dict) and "title" in schema,
+                 printed.stderr or printed.stdout[:200])
         with tempfile.TemporaryDirectory(prefix="check-render-plan-") as work:
             check_page(suite, profile, script, work)
             check_refusals(suite, profile, script, work)
+            if isinstance(schema, dict):
+                check_full(suite, profile, script, work, schema)
+                check_schema(suite, profile, script, work, schema)
     if suite.failures:
         print("check-render-plan: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1

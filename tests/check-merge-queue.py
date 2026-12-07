@@ -1425,31 +1425,36 @@ def check_overflow(problems, base, merge_claim):
     origin, work, shas = plant(base)
     store, environment = stubs(base)
     environment["MERGE_CLAIM"] = merge_claim
-    pushed = git("push", "-q", origin, "%s:refs/claims/%s/q/%d-5"
-                 % (shas[0], NAMESPACE, 10 ** 20), cwd=work)
-    if pushed.returncode != 0:
-        problems.append("overflow: could not plant a claim stamped 10**20: %s"
-                        % pushed.stderr.strip())
-        return 0
-    fixture(store, {"p5": request(5, shas[0])})
+    stamps = ((5, shas[0], 10 ** 20, "10**20"), (6, shas[1], 10 ** 18, "10**18"))
+    for number, sha, stamp, label in stamps:
+        pushed = git("push", "-q", origin, "%s:refs/claims/%s/q/%d-%d"
+                     % (sha, NAMESPACE, stamp, number), cwd=work)
+        if pushed.returncode != 0:
+            problems.append("overflow: could not plant a claim stamped %s: %s"
+                            % (label, pushed.stderr.strip()))
+            return 0
+    fixture(store, {"p%d" % number: request(number, sha) for number, sha, _, _ in stamps})
     done, out = render(environment, base, "x/y", origin)
     page = (read_bytes(out) or b"").decode("utf-8", "replace")
-    row = re.search(r'<tr class="s-[^"]*">(?:(?!</tr>).)*#5(?:(?!</tr>).)*</tr>',
-                    page, re.DOTALL)
     if done.returncode != 0 or "Traceback" in done.stderr:
-        problems.append("overflow: a claim stamped 10**20 exited %d: %s"
+        problems.append("overflow: claims stamped 10**20 and 10**18 exited %d: %s"
                         % (done.returncode, done.stderr.strip()[-300:]))
         return 0
-    if not row:
-        problems.append("overflow: the page has no row for the claim stamped "
-                        "10**20")
-        return 0
-    if ('data-label="Waiting">—</td>' not in row.group(0)
-            or "<time" in row.group(0) or "since" in row.group(0)):
-        problems.append("overflow: the row for a claim stamped 10**20 shows "
-                        "wait text: %r" % row.group(0)[-200:])
-        return 0
-    return 1
+    checked = 0
+    for number, _, _, label in stamps:
+        row = re.search(r'<tr class="s-[^"]*">(?:(?!</tr>).)*#%d(?:(?!</tr>).)*</tr>'
+                        % number, page, re.DOTALL)
+        if not row:
+            problems.append("overflow: the page has no row for the claim stamped %s"
+                            % label)
+            continue
+        if ('data-label="Waiting">—</td>' not in row.group(0)
+                or "<time" in row.group(0) or "since" in row.group(0)):
+            problems.append("overflow: the row for a claim stamped %s shows "
+                            "wait text: %r" % (label, row.group(0)[-200:]))
+            continue
+        checked += 1
+    return checked
 
 
 def check_absent(problems, base, merge_claim):

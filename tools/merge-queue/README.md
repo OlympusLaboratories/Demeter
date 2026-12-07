@@ -161,6 +161,7 @@ tests do.
 Set `PAGE_KIT` to a directory holding `pagekit.py` to use that copy and no other:
 when it is set, neither `~/.claude/scripts` nor the fallback is tried. With no kit
 in any place it tried, every command that renders exits `4` and names the places.
+Re-run the installer to link the kit, then run the command again.
 
 ## Statuses come from the forge, and `merged` comes from its merge history
 

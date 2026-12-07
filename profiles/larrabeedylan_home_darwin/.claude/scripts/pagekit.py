@@ -268,6 +268,14 @@ ol.rail { list-style: none; display: flex; margin: 24px 0 8px; padding: 4px 2px 
 .ask { border: 1px solid var(--flight-line); background: var(--flight-bg);
   border-radius: 12px; padding: 4px 16px 10px; margin: 24px 0 0; }
 .ask h2 { margin: 12px 0 10px; color: var(--flight); }
+.approve { border: 1px solid var(--rule); border-left: 4px solid var(--accent);
+  background: var(--surface); border-radius: 12px; padding: 4px 16px 14px; margin: 24px 0 0; }
+.approve h2 { margin: 12px 0 10px; }
+.approve .after { margin: 12px 0 0; max-width: 70ch; }
+main section > p { margin: 0 0 10px; max-width: 70ch; }
+details.detail { margin: 40px 0 0; border-top: 1px solid var(--rule); padding-top: 6px; }
+details.detail > summary { cursor: pointer; font-weight: 650; padding: 12px 0; }
+ol.steps h3 .chip { margin-left: 8px; vertical-align: 1px; }
 ol.steps { list-style: none; margin: 0; padding: 0; }
 ol.steps > li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr);
   gap: 0 14px; padding: 0 0 22px; }
@@ -327,6 +335,7 @@ table.changes td.why { color: var(--muted); }
   table.changes tr { padding: 10px 0; border-bottom: 1px solid var(--rule); }
   table.changes td.path { width: 100%; }
   table.changes td::before { content: none; }
+  table.pairs tr { padding: 10px 0; border-bottom: 1px solid var(--rule); }
 }
 @media print { .dock { display: none; } }
 """
@@ -375,7 +384,13 @@ SCRIPT = """
     var parsed = new DOMParser().parseFromString(text, "text/html");
     var fresh = parsed.querySelector("main");
     if (!fresh) { throw new Error("the reply carried no page"); }
+    var opened = Array.prototype.map.call(main.querySelectorAll("details"), function (node) {
+      return node.open;
+    });
     main.innerHTML = fresh.innerHTML;
+    main.querySelectorAll("details").forEach(function (node, index) {
+      if (opened[index]) { node.open = true; }
+    });
     parsed.querySelectorAll('script[type="application/json"][id]').forEach(function (block) {
       var here = document.getElementById(block.id);
       if (here) { here.textContent = block.textContent; }

@@ -127,6 +127,7 @@ run-checklist.py, checked over every profile copy:
   tick --run <field>=<value>                  sets a run field
   tick --run with an unknown field            exits non-zero
   tick --publish                              publishes as an update
+  publish, tick, add and reconcile --at       each passes --at to the page it publishes
   publish                                     records url and hash into the items file
   render then items                           round-trips byte for byte
   an unknown state                            exits non-zero
@@ -992,6 +993,7 @@ def check_profile(suite, profile, work):
     check_basecheck_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_claim(suite, tag, script, work)
     check_tick(suite, tag, script, work, full.stdout)
+    check_at_passthrough(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
     check_sequence(suite, tag, script, work)
@@ -1635,6 +1637,33 @@ def check_tick(suite, tag, script, work, seed_text):
     sent = open(log, encoding="utf-8").read().splitlines()
     suite.ok("%s the recorded hash becomes --update without being passed" % tag,
              "--update" in sent and "tick99" in sent, "got %s" % sent)
+
+
+def check_at_passthrough(suite, tag, script, work, seed_text):
+    fake = write(os.path.join(work, "at-publisher.sh"),
+                 "#!/bin/sh\necho https://store.invalid/at1\n")
+    os.chmod(fake, 0o755)
+    environment = dict(os.environ, PUBLISH_ARTIFACT=fake)
+    url = "https://forge.invalid/owner/name/pull/7"
+    cases = (
+        ("publish", ()),
+        ("tick", ("plan=done", "--publish")),
+        ("add", ("docs", "Update the runbook", "--publish")),
+        ("reconcile", ("--url", url, "--state", "open", "--review", "APPROVED",
+                       "--checks-total", "3", "--publish")),
+    )
+    for command, extra in cases:
+        path = write(os.path.join(work, "at-%s.json" % command), seed_text)
+        if command == "reconcile":
+            run(script, "tick", path, "plan=done", "--run", "change_request=" + url)
+        page = os.path.join(work, "at-%s.html" % command)
+        done = run(script, command, path, *extra, "--out", page, "--at", "1765000000",
+                   env=environment)
+        suite.exits("%s %s --at" % (tag, command), 0, done)
+        body = open(page, encoding="utf-8").read() if os.path.exists(page) else ""
+        suite.ok("%s %s passes --at to the page it publishes" % (tag, command),
+                 'id="stamp" data-at="1765000000"' in body,
+                 body[body.find('id="stamp"'):][:120] or "no page written")
 
 
 def check_over_http(suite, tag, script, page, want):
