@@ -345,7 +345,7 @@ So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and p
 
 - The worktree's absolute path, and the problem statement with Step 1b's findings.
 - Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
-- It explores, then returns the plan and any open questions as text. It never publishes, asks the user, ticks the checklist or pings.
+- It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with any open questions in its `questions` field and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
 - It makes no git write: no commit, push, stage, stash or checkout.
 - It writes no code comments, by the rule in Step 4, and it invokes the `ponytail` skill.
 - It reads Steps 3 and 4 of `~/.claude/skills/fix-freeform/SKILL.md` and follows their exploration and implementation rules. The spawn, publish, gate and task-list instructions in them are this session's, never its own.
@@ -363,12 +363,18 @@ Carry Step 1b's findings with you — the restatement, anything the code already
    **Do not trust a call-site count, and do not stop at the obvious grep.** Grepping for a constructor misses call sites that go through a test helper: `rg 'Owner\('` found nine, while two more reached the model as `owner(fetch=..., transform=...)` via the `owner()` factory in `tests/conftest.py`, and only the type-checker caught them. When deleting a field or parameter, also grep for the *lowercase helper* and any `**kwargs` forwarder — or treat the first typecheck run as part of discovery rather than as verification.
 
    **`rg -r` is `--replace`, not "recursive".** `rg -rn 'foo-bar' .` silently rewrites every match to `n` in the output. ripgrep is recursive by default; never pass `-r`.
-2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order. Write each step literally enough that a smaller model could carry it out with no judgement of its own: the exact paths, the exact edit, and the command that shows it worked. Tag each step `mechanical` or `judgement`. A step is mechanical only when the plan states the exact old and new text, or the exact command, so the executor decides nothing: one quoted edit repeated across files or profile copies, a symbol rename listed by path, or a block quoted verbatim. Anything else is judgement, including an edit whose shape differs between sites, and a step in doubt is judgement. End the plan with a `Done when:` line that names the exact verification commands and the result each must give.
+2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order. **The plan has two readers, and each field is written for one of them.** The user decides on `approving`, `after_merge`, `problem`, `approach`, `decisions`, `out_of_scope` and `verification` without having seen the code: write those in plain words, the problem before the fix, by each field's `hint` in `render-plan.py schema`. The page folds `steps` and `files` away for the implementer, and only those carry the executor's detail. Write each entry in `steps` literally enough that a smaller model could carry it out with no judgement of its own: the exact paths, the exact edit, and the command that shows it worked. Tag each step `mechanical` or `judgement` in its `kind` field. A step is mechanical only when the plan states the exact old and new text, or the exact command, so the executor decides nothing: one quoted edit repeated across files or profile copies, a symbol rename listed by path, or a block quoted verbatim. Anything else is judgement, including an edit whose shape differs between sites, and a step in doubt is judgement. The plan's `Done when:` line is its `verification` list: each exact verification command as `check`, and the result it must give as `expected`.
 3. **Confirm the branch mode still holds.** If exploration shows the change reaches a `*.tf` file, or any other Step 2b condition, say so in the plan and escalate before implementing (Step 2e).
 4. **Ask clarifying questions** — if the problem statement is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan.
-5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
+5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish: the output of `~/.claude/scripts/render-plan.py <plan>.json --text`, unchanged. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
 
-**Publish the plan first, so the gate can hand over a link to the whole thing.** Render the plan as a self-contained HTML page, then publish it and record its URL on the run checklist in one command:
+**Publish the plan first, so the gate can hand over a link to the whole thing.** Save the implementer's JSON as `<plan>.json` in the scratch directory, and render the page with the script, never by hand:
+
+```bash
+~/.claude/scripts/render-plan.py <plan>.json <plan>.html
+```
+
+The same JSON renders the same page on every run and every machine, with the sections in one fixed order. A plan the schema refuses exits `2` and names each field at fault: send those lines to the implementer, and render its corrected JSON. Never shorten or reword a refused value yourself. Then publish the page and record its URL on the run checklist in one command:
 
 ```bash
 URL=$(~/.claude/scripts/publish-artifact.sh <plan>.html \
@@ -398,7 +404,7 @@ It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is
 
 **The question itself carries no plan.** One line naming the change, then `Approve` and `Change something`, and nothing else. State the branch mode in the plan: which branch the work will land on, and whether an escalation fired.
 
-**A revision replaces the plan page and never publishes a second one.** The user holds the first link, and the checklist carries it. Read `run.plan_page` out of the items file rather than from context, since a compaction may have dropped it, and republish the revised HTML over it:
+**A revision replaces the plan page and never publishes a second one.** The user holds the first link, and the checklist carries it. Read `run.plan_page` out of the items file rather than from context, since a compaction may have dropped it, render the implementer's revised JSON with `render-plan.py` again, and republish that page over it:
 
 ```bash
 ~/.claude/scripts/publish-artifact.sh <plan>.html \
@@ -452,7 +458,7 @@ Then send the approval to `implementer` with `SendMessage`.
 
 The implementer executes the approved plan by these rules, and this session keeps the task list:
 - The implementer keeps every `judgement` step. It may hand the `mechanical` steps to one executor: the `Agent` tool with `subagent_type: "general-purpose"` and `model: "sonnet"`, given those steps' literal text as its brief. The brief names every path the executor may touch and forbids touching any other. It forbids every git write, restates the no-comments rule below and the `Advisor said:` rule, and tells the executor to stop and report a step that does not apply as written rather than guess. When the executor returns, the implementer reads `git diff` against the plan and its `Done when:` line. It sends one correction with `SendMessage` or makes the fix itself, and never starts a second round. Its own report lists every path the executor changed, so each one is staged. Where the `Agent` tool is unavailable, it makes the mechanical edits itself.
-- The implementer runs every `Done when:` command and reports each command with its exit status. This session does not tick `implement` done without that report.
+- The implementer runs every `Done when:` command, the plan's `verification` entries, and reports each command with its exit status. This session does not tick `implement` done without that report.
 - Use `TodoWrite` to track implementation tasks.
 - Write clean, minimal code that follows existing codebase patterns.
 - **Add no comments to the code you write or change**, by the global rule in `~/.claude/CLAUDE.md` restated here: no explanatory comment, banner, new docstring, `TODO` or commented-out code, and never a reference back to the request (`// as asked`, `# per the request`); machine-read directives stay allowed, and explanation goes in the commit message and PR description. Leave existing comments alone unless your change makes one untrue; then correct or delete it. **A comment-dense file is no exception**: decide before the first line that the new code carries none, and say so in the summary so the user can reverse it in one word.

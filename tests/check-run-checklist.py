@@ -127,6 +127,7 @@ run-checklist.py, checked over every profile copy:
   tick --run <field>=<value>                  sets a run field
   tick --run with an unknown field            exits non-zero
   tick --publish                              publishes as an update
+  publish, tick, add and reconcile --at       each passes --at to the page it publishes
   publish                                     records url and hash into the items file
   render then items                           round-trips byte for byte
   an unknown state                            exits non-zero
@@ -653,6 +654,15 @@ def check_profile(suite, profile, work):
              "env(safe-area-inset-bottom" in body)
     suite.ok("%s the page carries a machine-readable stamp to age" % tag,
              'id="stamp" data-at="' in body)
+    pinned = os.path.join(work, "pinned.html")
+    suite.exits("%s render --at" % tag, 0, run(script, "render", seed, pinned,
+                                               "--at", "1765000000"))
+    pinned_body = open(pinned, encoding="utf-8").read()
+    suite.ok("%s --at fixes the instant the page ages from" % tag,
+             'id="stamp" data-at="1765000000"' in pinned_body)
+    suite.ok("%s --at with no --stamp stamps that instant in UTC" % tag,
+             '<time datetime="2025-12-06T05:46:40Z" data-local>2025-12-06 05:46 UTC</time>'
+             in pinned_body, pinned_body[pinned_body.find('id="stamp"'):][:200])
     suite.ok("%s refreshing swaps rather than reloads" % tag,
              "fetch(location.href" in body and "DOMParser" in body)
     suite.ok("%s a failed refresh falls back to a reload" % tag,
@@ -983,6 +993,7 @@ def check_profile(suite, profile, work):
     check_basecheck_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_claim(suite, tag, script, work)
     check_tick(suite, tag, script, work, full.stdout)
+    check_at_passthrough(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
     check_sequence(suite, tag, script, work)
@@ -1626,6 +1637,33 @@ def check_tick(suite, tag, script, work, seed_text):
     sent = open(log, encoding="utf-8").read().splitlines()
     suite.ok("%s the recorded hash becomes --update without being passed" % tag,
              "--update" in sent and "tick99" in sent, "got %s" % sent)
+
+
+def check_at_passthrough(suite, tag, script, work, seed_text):
+    fake = write(os.path.join(work, "at-publisher.sh"),
+                 "#!/bin/sh\necho https://store.invalid/at1\n")
+    os.chmod(fake, 0o755)
+    environment = dict(os.environ, PUBLISH_ARTIFACT=fake)
+    url = "https://forge.invalid/owner/name/pull/7"
+    cases = (
+        ("publish", ()),
+        ("tick", ("plan=done", "--publish")),
+        ("add", ("docs", "Update the runbook", "--publish")),
+        ("reconcile", ("--url", url, "--state", "open", "--review", "APPROVED",
+                       "--checks-total", "3", "--publish")),
+    )
+    for command, extra in cases:
+        path = write(os.path.join(work, "at-%s.json" % command), seed_text)
+        if command == "reconcile":
+            run(script, "tick", path, "plan=done", "--run", "change_request=" + url)
+        page = os.path.join(work, "at-%s.html" % command)
+        done = run(script, command, path, *extra, "--out", page, "--at", "1765000000",
+                   env=environment)
+        suite.exits("%s %s --at" % (tag, command), 0, done)
+        body = open(page, encoding="utf-8").read() if os.path.exists(page) else ""
+        suite.ok("%s %s passes --at to the page it publishes" % (tag, command),
+                 'id="stamp" data-at="1765000000"' in body,
+                 body[body.find('id="stamp"'):][:120] or "no page written")
 
 
 def check_over_http(suite, tag, script, page, want):

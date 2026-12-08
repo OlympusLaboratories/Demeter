@@ -21,6 +21,17 @@ CLAIM_SCRIPT = os.environ.get("MERGE_CLAIM",
 PUBLISH_SCRIPT = os.environ.get("PUBLISH_ARTIFACT",
                                 os.path.join(HOME, ".claude", "scripts",
                                              "publish-artifact.sh"))
+if os.environ.get("PAGE_KIT"):
+    KIT_DIRS = [os.environ["PAGE_KIT"]]
+else:
+    KIT_DIRS = [os.path.join(HOME, ".claude", "scripts"),
+                os.environ.get("PAGE_KIT_FALLBACK",
+                               os.path.dirname(os.path.realpath(PUBLISH_SCRIPT)))]
+sys.path[:0] = KIT_DIRS
+try:
+    import pagekit
+except ImportError:
+    pagekit = None
 CACHE_DIR = os.environ.get("QUEUE_CACHE", os.path.join(HOME, ".claude", "merge-queue"))
 GH = os.environ.get("GH", "gh")
 TIMEOUT = int(os.environ.get("QUEUE_TIMEOUT", "60"))
@@ -56,6 +67,22 @@ STATUS_LABEL = {
     "ready": "ready",
 }
 
+STATUS_TONE = {
+    "abandoned": "alarm",
+    "unknown": "idle",
+    "merged": "ok",
+    "closed": "skip",
+    "conflict": "alarm",
+    "failing": "alarm",
+    "blocked": "alarm",
+    "draft": "skip",
+    "rebased": "flight",
+    "behind": "flight",
+    "merging": "flight",
+    "checking": "flight",
+    "ready": "ok",
+}
+
 BENIGN = ("SUCCESS", "NEUTRAL", "SKIPPED")
 
 QUERY_HEAD = """query($owner:String!,$repo:String!){
@@ -77,18 +104,6 @@ QUERY_FRAGMENT = """fragment entry on PullRequest{
       ... on StatusContext{context state}}}}}}}
 }
 """ % CHECKS
-
-ICON = ("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg"
-        "%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height"
-        "%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230b0e11%22%2F%3E%3Cg%20transform"
-        "%3D%22translate(32%2032)%20scale(0.86)%20translate(-32%20-32)%22%3E%3Cpath"
-        "%20d%3D%22M10%2032h44%22%20stroke%3D%22%232f8f5f%22%20stroke-width%3D%224"
-        "%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2214%22%20cy%3D"
-        "%2232%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2232"
-        "%22%20cy%3D%2232%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle"
-        "%20cx%3D%2250%22%20cy%3D%2232%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F"
-        "%3E%3C%2Fg%3E%3C%2Fsvg%3E")
-
 
 class Unreadable(Exception):
     pass
@@ -295,17 +310,16 @@ def escape(text):
     return html.escape(str(text or ""), quote=True)
 
 
-def ago(epoch):
+def waited(epoch):
     if not isinstance(epoch, int):
         return ""
-    seconds = max(0, int(time.time()) - epoch)
-    if seconds < 90:
-        return "just now"
-    minutes = seconds // 60
-    if minutes < 60:
-        return "%dm" % minutes
-    hours = minutes // 60
-    return "%dh" % hours if hours < 36 else "%dd" % (hours // 24)
+    try:
+        moment = time.gmtime(epoch)
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return '<time datetime="%s" data-age="%d">%s</time>' % (
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", moment), epoch,
+        time.strftime("since %Y-%m-%d %H:%M UTC", moment))
 
 
 def node_label(node):
@@ -321,13 +335,14 @@ def rail_html(nodes):
     cells = []
     for node in nodes:
         label = escape(node_label(node))
-        inner = ('<span class="pr">%s</span>'
-                 '<span class="pill">%s</span>' % (label,
-                                                   escape(STATUS_LABEL[node["status"]])))
+        tone = STATUS_TONE[node["status"]]
+        inner = ('<span class="pr">%s</span>%s'
+                 % (label, pagekit.chip(tone, STATUS_LABEL[node["status"]])))
         if node["url"]:
             inner = '<a href="%s">%s</a>' % (escape(node["url"]), inner)
-        cells.append('<li class="car s-%s"><span class="dot"></span>%s</li>'
-                     % (escape(node["status"]), inner))
+        cells.append('<li class="car s-%s k-%s">%s%s</li>'
+                     % (escape(node["status"]), tone,
+                        pagekit.node(node["position"] or "·"), inner))
     return '<ol class="rail">%s</ol>' % "".join(cells)
 
 
@@ -347,19 +362,20 @@ def rows_html(nodes):
         if node["url"]:
             label = '<a href="%s">%s</a>' % (escape(node["url"]), label)
         title = escape(node["title"]) or "<em>no title</em>"
-        waited = escape(ago(node["epoch"]))
+        since = waited(node["epoch"])
         head = escape(node["head"] or node["sha"])
         rows.append('<tr class="s-%s">'
                     '<td class="n" data-label="Place">%s</td>'
-                    '<td data-label="State"><span class="badge">%s</span>%s</td>'
+                    '<td data-label="State">%s%s</td>'
                     '<td class="ob" data-label="Change request">%s'
                     '<span class="subject">%s</span></td>'
                     '<td data-label="Head"><code>%s</code></td>'
                     '<td class="wait" data-label="Waiting">%s</td></tr>'
                     % (escape(node["status"]),
                        escape(node["position"] if node["position"] else "—"),
-                       escape(STATUS_LABEL[node["status"]]), clipped_checks(node),
-                       label, title, head, waited or "—"))
+                       pagekit.chip(STATUS_TONE[node["status"]],
+                                    STATUS_LABEL[node["status"]]),
+                       clipped_checks(node), label, title, head, since or "—"))
     return "\n".join(rows)
 
 
@@ -392,250 +408,40 @@ def holder_fact(nodes):
     return "nobody holds the mutex"
 
 
-PAGE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>%(title)s</title>
-<link rel="icon" type="image/svg+xml" href="%(icon)s">
-<style>
-  :root {
-    color-scheme: light dark;
-    --bg: #fbfaf8; --fg: #1b1a18; --muted: #605c56; --rule: #ddd8d0; --card: #fff;
-    --accent: #7a4e22; --ok: #2f6b3a; --flight: #8a5a12; --skip: #6a6a6a;
-    --alarm-fg: #8c2222; --alarm-br: #d98a8a;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17161a; --fg: #eceaf0; --muted: #a39fab; --rule: #343040; --card: #201e26;
-      --accent: #d9a86b; --ok: #7fc08c; --flight: #e0b060; --skip: #8d8a95;
-      --alarm-fg: #f0a8a8; --alarm-br: #7d3236;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    padding: 0 16px calc(84px + env(safe-area-inset-bottom, 0px));
-    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
-  }
-  main { max-width: 940px; margin: 0 auto; }
-  header { padding: 32px 0 14px; }
-  .kicker { font-size: 12.5px; letter-spacing: .09em; text-transform: uppercase;
-            color: var(--accent); font-weight: 650; }
-  h1 { font-size: 24px; line-height: 1.26; margin: 8px 0 8px; font-weight: 650; }
-  h2 { font-size: 16px; margin: 28px 0 6px; font-weight: 650; }
-  .facts { color: var(--muted); font-size: 14px; margin: 0; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
-         background: var(--card); border: 1px solid var(--rule); border-radius: 4px;
-         padding: 1px 4px; }
-  .meta { color: var(--muted); font-size: 13px; margin: 14px 0 20px; }
-  .empty { color: var(--muted); border: 1px solid var(--rule); background: var(--card);
-           border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
-  .caveat { color: var(--muted); font-size: 13px; margin: 2px 0 10px; }
-  ol.rail { list-style: none; display: flex; gap: 0; margin: 20px 0 10px; padding: 0;
-            overflow-x: auto; scrollbar-width: thin; }
-  .car { flex: 0 0 auto; position: relative; padding: 0 20px 0 0; min-width: 132px; }
-  .car .dot { display: block; width: 13px; height: 13px; border-radius: 999px;
-              border: 2px solid var(--rule); background: var(--card); margin: 0 0 9px; }
-  .car::before { content: ""; position: absolute; left: 6px; right: 0; top: 5px;
-                 height: 3px; background: var(--rule); z-index: -1; }
-  .car:last-child::before { right: calc(100%% - 7px); }
-  .car a { color: inherit; text-decoration: none; display: block; }
-  .car .pr { display: block; font-weight: 650; font-size: 15px; }
-  .car .pill { display: block; color: var(--muted); font-size: 12.5px; }
-  .car.s-merging .dot, .car.s-rebased .dot, .car.s-behind .dot {
-    border-color: var(--flight); background: var(--flight); }
-  .car.s-ready .dot { border-color: var(--ok); background: var(--ok); }
-  .car.s-conflict .dot, .car.s-failing .dot, .car.s-blocked .dot,
-  .car.s-abandoned .dot { border-color: var(--alarm-br); background: var(--alarm-br); }
-  .car a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .wrap { overflow-x: auto; }
-  table { width: 100%%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--rule);
-           vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
-       color: var(--muted); font-weight: 650; }
-  td.n { color: var(--muted); font-variant-numeric: tabular-nums; width: 2.8em; }
-  td.ob { font-weight: 560; }
-  .subject { display: block; font-weight: 400; color: var(--muted);
-             font-size: 13px; }
-  .trunc { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
-  .when { display: block; font-size: 12.5px; }
-  .badge { display: inline-block; font-size: 11.5px; text-transform: uppercase;
-           letter-spacing: .05em; font-weight: 650; padding: 2px 7px;
-           border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
-  tr.s-ready .badge { color: var(--ok); }
-  tr.s-merging .badge, tr.s-rebased .badge, tr.s-checking .badge,
-  tr.s-behind .badge { color: var(--flight); }
-  tr.s-conflict .badge, tr.s-failing .badge, tr.s-blocked .badge,
-  tr.s-abandoned .badge { color: var(--alarm-fg); }
-  tr.s-merged .badge, tr.s-closed .badge, tr.s-unknown .badge,
-  tr.s-draft .badge { color: var(--skip); }
-  .landed ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
-  .landed li { margin: 0 0 3px; }
-  a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 2px; }
-  footer { margin-top: 32px; color: var(--muted); font-size: 13px; }
-  .dock { position: fixed; z-index: 30; display: flex; align-items: center; gap: 8px;
-          right: calc(14px + env(safe-area-inset-right, 0px));
-          bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
-  .dock .ago { background: var(--card); border: 1px solid var(--rule);
-               border-radius: 999px; color: var(--muted); font-size: 12.5px;
-               padding: 6px 11px; white-space: nowrap;
-               box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
-  .dock .ago:empty { display: none; }
-  .dock button { min-width: 44px; min-height: 44px; border-radius: 999px;
-                 cursor: pointer; background: var(--card); color: var(--fg);
-                 border: 1px solid var(--rule); font: 600 14px/1 inherit;
-                 padding: 0 16px; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
-  .dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .dock button[aria-busy="true"] { color: var(--muted); }
-  @media (max-width: 760px) {
-    .wrap { overflow-x: visible; }
-    table, tbody, tr, td { display: block; width: 100%%; }
-    thead { position: absolute; width: 1px; height: 1px; overflow: hidden;
-            clip: rect(0 0 0 0); }
-    tr { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px 4px;
-         margin: 0 0 12px; position: relative; }
-    td { border: 0; padding: 3px 0 7px 0; overflow-wrap: anywhere; }
-    td::before { content: attr(data-label); display: block; font-size: 11px;
-                 text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
-                 font-weight: 650; margin: 0 0 2px; }
-    td.n { position: absolute; top: 10px; right: 12px; width: auto; padding: 0;
-           font-size: 12px; }
-    td.n::before { content: none; }
-    td[data-label="State"]::before { content: none; }
-    td.wait { border-top: 1px solid var(--rule); padding-top: 7px; }
-  }
-  @media print { .dock { display: none; } }
-</style>
-</head>
-<body>
-<main>
-<header>
-  <div class="kicker">Merge queue</div>
-  <h1>%(slug)s</h1>
-  <p class="facts">%(facts)s</p>
-</header>
-
-%(rail)s
-
-<div class="wrap">
-<table>
-  <thead><tr><th>Place</th><th>State</th><th>Change request</th><th>Head</th>
-  <th>Waiting</th></tr></thead>
-  <tbody>
-%(rows)s
-  </tbody>
-</table>
-</div>
-
-%(landed)s
-
-<p class="meta" id="stamp" data-at="%(at)s">updated %(stamp)s</p>
-<footer>Runs and watchers rewrite this page as the queue moves. A snapshot that
-matches the last one written here is not published again, so the stamp above is when
-the queue last changed, not when anything last looked.</footer>
-</main>
-
-<div class="dock">
-  <span class="ago" id="ago" aria-live="polite"></span>
-  <button type="button" id="refresh">Refresh</button>
-</div>
-
-<script type="application/json" id="merge-queue">
-%(json)s
-</script>
-<script>
-(function () {
-  var main = document.querySelector("main");
-  var button = document.getElementById("refresh");
-  var ago = document.getElementById("ago");
-  if (!main || !button || !ago) { return; }
-
-  function since() {
-    var stamp = document.getElementById("stamp");
-    var at = stamp ? parseFloat(stamp.getAttribute("data-at")) : NaN;
-    if (!isFinite(at)) { return ""; }
-    var seconds = Math.max(0, Date.now() / 1000 - at);
-    if (seconds < 50) { return "just now"; }
-    var minutes = Math.round(seconds / 60);
-    if (minutes < 60) { return minutes + "m ago"; }
-    var hours = Math.round(minutes / 60);
-    if (hours < 36) { return hours + "h ago"; }
-    return Math.round(hours / 24) + "d ago";
-  }
-
-  function paint() { ago.textContent = since(); }
-
-  function swap(text) {
-    var parsed = new DOMParser().parseFromString(text, "text/html");
-    var fresh = parsed.querySelector("main");
-    if (!fresh) { throw new Error("the reply carried no queue"); }
-    var block = parsed.getElementById("merge-queue");
-    var here = document.getElementById("merge-queue");
-    main.innerHTML = fresh.innerHTML;
-    if (block && here) { here.textContent = block.textContent; }
-    if (parsed.title) { document.title = parsed.title; }
-  }
-
-  var busy = false;
-  function refresh(manual) {
-    if (busy) { return; }
-    busy = true;
-    button.setAttribute("aria-busy", "true");
-    if (manual) { ago.textContent = "checking"; }
-    fetch(location.href, { cache: "no-store", credentials: "same-origin" })
-      .then(function (reply) {
-        if (!reply.ok) { throw new Error("the store answered " + reply.status); }
-        return reply.text();
-      })
-      .then(function (text) {
-        swap(text);
-        busy = false;
-        button.removeAttribute("aria-busy");
-        paint();
-      })
-      .catch(function () {
-        busy = false;
-        button.removeAttribute("aria-busy");
-        if (manual) { location.reload(); return; }
-        ago.textContent = "unreachable";
-      });
-  }
-
-  button.addEventListener("click", function () { refresh(true); });
-  paint();
-  setInterval(paint, 20000);
-  setInterval(function () { refresh(false); }, 60000);
-})();
-</script>
-</body>
-</html>
-"""
-
-
 def render(document, stamp=None, at=None):
+    at = int(time.time()) if at is None else at
     if stamp is None:
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
-    if at is None:
-        at = int(time.time())
+        stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at))
     nodes = document["nodes"]
     facts = ["namespace <code>%s</code>" % escape(document["namespace"])]
     facts.append("%d in the queue" % document["depth"])
     facts.append(escape(holder_fact(nodes)))
-    return PAGE % {
-        "title": "%s merge queue" % document["slug"],
-        "icon": ICON,
-        "slug": escape(document["slug"]),
-        "facts": " · ".join(facts),
-        "rail": rail_html(nodes),
-        "rows": rows_html(nodes),
-        "landed": landed_html(document),
-        "stamp": escape(stamp),
-        "at": at,
-        "json": json.dumps(document, indent=2).replace("<", "\\u003c"),
-    }
+    body = "\n".join([
+        '<div class="head">',
+        "  <h1>%s</h1>" % escape(document["slug"]),
+        '  <p class="facts">%s</p>' % " · ".join(facts),
+        "</div>",
+        rail_html(nodes),
+        '<div class="wrap">',
+        "<table>",
+        "  <thead><tr><th>Place</th><th>State</th><th>Change request</th><th>Head</th>"
+        "<th>Waiting</th></tr></thead>",
+        "  <tbody>",
+        rows_html(nodes),
+        "  </tbody>",
+        "</table>",
+        "</div>",
+        landed_html(document),
+        '<p class="meta" id="stamp" data-at="%d">updated <time datetime="%s" '
+        'data-local>%s</time></p>' % (at, time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                       time.gmtime(at)), escape(stamp)),
+        "<footer>Runs and watchers rewrite this page as the queue moves. A snapshot "
+        "that matches the last one written here is not published again, so the stamp "
+        "above is when the queue last changed, not when anything last looked.</footer>",
+    ])
+    return pagekit.page("queue", "%s merge queue" % document["slug"], body,
+                        [("merge-queue", json.dumps(document, indent=2, sort_keys=True)
+                          .replace("<", "\\u003c"))])
 
 
 def cache_path(slug):
@@ -767,8 +573,8 @@ def resolve_namespace():
     return namespace, 0
 
 
-def write_page(document, out):
-    body = render(document)
+def write_page(document, out, at=None):
+    body = render(document, at=at)
     path = out
     if not path:
         handle, path = tempfile.mkstemp(prefix="merge-queue-", suffix=".html")
@@ -785,10 +591,21 @@ def check_slug(slug):
     return True
 
 
+def kit_missing():
+    if pagekit is not None:
+        return 0
+    print("QUEUE ERROR pagekit.py is not in %s. the page's markup and styles live "
+          "there; re-run install.sh to link it, or set PAGE_KIT to the directory "
+          "holding it" % " or ".join(KIT_DIRS), file=sys.stderr)
+    return BROKEN
+
+
 def cmd_render(args):
     namespace, code = resolve_namespace()
     if code:
         return code
+    if kit_missing():
+        return BROKEN
     if not check_slug(args.slug):
         return 2
     try:
@@ -796,7 +613,7 @@ def cmd_render(args):
     except Unreadable as error:
         print("QUEUE ERROR %s" % error, file=sys.stderr)
         return 1
-    print(write_page(document, args.out))
+    print(write_page(document, args.out, args.at))
     return 0
 
 
@@ -804,6 +621,8 @@ def cmd_publish(args):
     namespace, code = resolve_namespace()
     if code:
         return code
+    if kit_missing():
+        return BROKEN
     if not check_slug(args.slug):
         return 2
     page = clean_url(args.page)
@@ -846,6 +665,8 @@ def cmd_register(args):
     namespace, code = resolve_namespace()
     if code:
         return code
+    if kit_missing():
+        return BROKEN
     worst = 0
     seen = set()
     for slug in args.slugs:
@@ -1030,9 +851,20 @@ every subprocess is bounded
   with no token blocks on a prompt forever. the watcher calls publish inline in
   its poll loop, where one stalled child stops it reporting anything at all.
 
+the page is a pure function of the snapshot and its instant
+
+  the markup and the styles come from pagekit.py, shared with the run
+  checklist and the plan page. PAGE_KIT names its directory outright; unset,
+  ~/.claude/scripts is tried, then the directory publish-artifact.sh resolves
+  to through its symlink (PAGE_KIT_FALLBACK overrides that second place). a
+  missing kit is exit 4 rather than a page in some other style. no relative time is written into the html: each
+  row carries its epoch and the browser ages it, so `render --at <epoch>` gives
+  the same bytes for the same snapshot on any machine, locale or time zone.
+
 environment overrides, for the checker
 
-  SKILL_ENV MERGE_CLAIM PUBLISH_ARTIFACT GH QUEUE_CACHE QUEUE_TIMEOUT
+  SKILL_ENV MERGE_CLAIM PUBLISH_ARTIFACT GH QUEUE_CACHE QUEUE_TIMEOUT PAGE_KIT
+  PAGE_KIT_FALLBACK
 """ % CHECKS
 
 
@@ -1046,6 +878,7 @@ def main():
     one.add_argument("slug")
     one.add_argument("--remote", default="")
     one.add_argument("--out", default="")
+    one.add_argument("--at", type=int, default=None)
 
     two = subs.add_parser("publish")
     two.add_argument("slug")

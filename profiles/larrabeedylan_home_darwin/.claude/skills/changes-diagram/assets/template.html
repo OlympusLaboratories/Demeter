@@ -2,51 +2,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230b0e11%22%2F%3E%3Cg%20transform%3D%22translate(32%2032)%20scale(0.86)%20translate(-32%20-32)%22%3E%3Cpath%20d%3D%22M32%2020%2018%2042M32%2020%2046%2042%22%20stroke%3D%22%232f8f5f%22%20stroke-width%3D%224%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2214%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2248%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3Ccircle%20cx%3D%2248%22%20cy%3D%2248%22%20r%3D%227%22%20fill%3D%22%235ef2a0%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* Layout: header summary, then a pannable call-flow canvas beside a detail panel (stacked on phones). */
-:root {
-  --bg: #f4f6f8;
-  --surface: #ffffff;
-  --ink: #17202b;
-  --muted: #5b6876;
-  --rule: #d3dae2;
-  --ctx: #8b97a4;
-  --add: #18794a;
-  --add-bg: #e2f3e9;
-  --del: #c13a32;
-  --del-bg: #fbe7e5;
-  --warn: #9a5b00;
-  --warn-bg: #fcefd6;
-  --accent: #2357c6;
-  --module-fill: rgba(35, 87, 198, 0.035);
-  --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --font-code: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f1419; --surface: #161d25; --ink: #e5eaf0; --muted: #94a2b1; --rule: #2b3542;
-    --ctx: #6d7a88; --add: #4cc38a; --add-bg: #12301f; --del: #f0766c; --del-bg: #3b1c1a;
-    --warn: #f0b45a; --warn-bg: #3a2a10; --accent: #7ea6ff; --module-fill: rgba(126, 166, 255, 0.05);
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f1419; --surface: #161d25; --ink: #e5eaf0; --muted: #94a2b1; --rule: #2b3542;
-  --ctx: #6d7a88; --add: #4cc38a; --add-bg: #12301f; --del: #f0766c; --del-bg: #3b1c1a;
-  --warn: #f0b45a; --warn-bg: #3a2a10; --accent: #7ea6ff; --module-fill: rgba(126, 166, 255, 0.05);
-  color-scheme: dark;
-}
+/*PAGE_TOKENS*/
+.bar-in { max-width: 1480px; }
 * { box-sizing: border-box; }
-body {
-  background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.45;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 20px 32px;
-}
-.wrap { max-width: 1480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
+.wrap { max-width: 1480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px;
+  padding: 20px max(16px, env(safe-area-inset-right, 0px)) 32px max(16px, env(safe-area-inset-left, 0px)); }
 header { display: flex; flex-direction: column; gap: 8px; }
 .eyebrow { font-family: var(--font-code); font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .eyebrow b { color: var(--ink); font-weight: 500; }
@@ -91,14 +54,14 @@ body.no-scroll { overflow: hidden; }
 aside { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-height: min(78vh, 860px); overflow: auto; }
 @media (max-width: 980px) { aside { max-height: none; } }
 aside h2 { font-size: 15px; margin: 0; font-family: var(--font-code); font-weight: 600; overflow-wrap: anywhere; }
-aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+aside h3 { font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
 .kv { font-family: var(--font-code); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.pill { display: inline-block; font: 600 10.5px var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; border: 1px solid; }
+.pill { display: inline-block; font: 600 11.5px var(--font-ui); padding: 2px 8px; border-radius: 99px; border: 1px solid; }
 .pill.added { color: var(--add); background: var(--add-bg); }
 .pill.removed { color: var(--del); background: var(--del-bg); }
 .pill.modified { color: var(--accent); background: var(--bg); }
 .pill.context { color: var(--muted); background: var(--bg); }
-.pill.warn { color: var(--warn); background: var(--warn-bg); }
+.pill.warn { color: var(--flight); background: var(--flight-bg); }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sig { font-family: var(--font-code); font-size: 12px; background: var(--bg); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; }
 .doc { color: var(--muted); font-size: 13px; }
@@ -128,10 +91,11 @@ svg text { font-family: var(--font-code); }
 @media (prefers-reduced-motion: no-preference) { .node, .edge { transition: opacity 120ms ease; } }
 </style>
 
+<!--PAGE_BAR-->
 <div class="wrap">
   <header>
-    <div class="eyebrow" id="eyebrow"></div>
     <h1 id="title"></h1>
+    <div class="eyebrow" id="eyebrow"></div>
     <div class="stats" id="stats"></div>
   </header>
 
@@ -353,7 +317,8 @@ const ViewMath = (() => {
 
   // Sizing
   const ctx = document.createElement("canvas").getContext("2d");
-  const textW = (s, size, weight = 500) => { ctx.font = `${weight} ${size}px "IBM Plex Mono", ui-monospace, monospace`; return ctx.measureText(s).width; };
+  const codeFont = getComputedStyle(document.documentElement).getPropertyValue("--font-code").trim() || "monospace";
+  const textW = (s, size, weight = 500) => { ctx.font = `${weight} ${size}px ${codeFont}`; return ctx.measureText(s).width; };
   const MAX_NAME = 46;
   const label = (n) => n.qual.length > MAX_NAME ? n.qual.slice(0, MAX_NAME - 1) + "…" : n.qual;
   const maxChange = Math.max(1, ...DATA.nodes.map((n) => n.added + n.removed));
@@ -518,8 +483,8 @@ const ViewMath = (() => {
     }
     if (n.orphaned) {
       const bw = 62, bx = x + w - bw - 8, byy = ctxNode ? y + 7 : y + 30;
-      el("rect", { x: bx, y: byy, width: bw, height: 15, rx: 7.5, fill: "var(--warn-bg)", stroke: "var(--warn)", "stroke-width": 1 }, grp);
-      const t = el("text", { x: bx + bw / 2, y: byy + 11, "font-size": 9.5, "font-weight": 600, "text-anchor": "middle", fill: "var(--warn)" }, grp);
+      el("rect", { x: bx, y: byy, width: bw, height: 15, rx: 7.5, fill: "var(--flight-bg)", stroke: "var(--flight)", "stroke-width": 1 }, grp);
+      const t = el("text", { x: bx + bw / 2, y: byy + 11, "font-size": 9.5, "font-weight": 600, "text-anchor": "middle", fill: "var(--flight)" }, grp);
       t.textContent = "UNUSED";
     }
     grp.addEventListener("click", (ev) => { ev.stopPropagation(); select(n.id); });

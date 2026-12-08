@@ -83,6 +83,9 @@ Demeter/
     check-watcher-cwd-rule.py # autopilot Step 5's watcher runs from outside the worktree; `rules` prints it
     check-scoped-variant-rule.py # the scoped-variant rule agrees across its three files; `rules` prints it
     check-verdict-provenance-rule.py # a review's commit_sha is not the commit its verdict was on; `rules` prints it
+    check-render-plan.py    # render-plan.py: schema caps refuse, fixed section order, hostile text inert, items round trip; `rules` prints it
+    check-page-determinism.py # plan, checklist, queue and diagram render byte-identical across hash seeds, time zones and locales; `rules` prints it
+    check-page-theme.py     # pagekit.py: token parity, 4.5:1 text contrast, system fonts, icons, no style in a renderer; `rules` prints it
     check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it; `rules` prints it
     check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
     check-claude-md-size.py # every auto-loaded CLAUDE.md stays under a 100k-char budget; `rules` prints it
@@ -131,6 +134,8 @@ Demeter/
         scripts/          # Helper scripts used by skills
           skill-env.sh    # the per-machine seam; `check` prints what a skill will see
           publish-artifact.sh # publishes HTML to the self-hosted store; exits 3 if absent
+          pagekit.py          # the design system every published page is drawn from
+          render-plan.py      # validates a plan's JSON and renders the plan page; `schema`, `rules`
           run-checklist.py    # renders and publishes a fix/autopilot run's checklist; `rules` prints it
 ```
 
@@ -236,6 +241,7 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **The base check skips its agent only on a proven prose-only overlap**: `autopilot` Step 9 skips the agent only when every shared path is on the prose allowlist (`README*`, `CHANGELOG*`, `AGENTS.md`, `CLAUDE.md`, `docs/`), the symbol grep is empty, no side adds a test, checker or CI file while the other touches a path outside the allowlist, and the suite is green on the merged tree. Everything else is code, `SKILL.md` included. An empty intersection alone never earns the skip, and a suite that cannot run is not green. Record `through <base tip sha>` on `basecheck`; a re-entry pays only for later commits. Step 9 names no repo path; `tests/check-profile-transform.sh` puts the drift check in the suite. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A page the user is told to refresh must be worth refreshing**: the run checklist's refresh control fetches its own URL and swaps the body in place, touches no browser storage, and falls back to a plain reload when the fetch throws. Items link to their artefact, derived from run fields unless an item's `link` overrides; links are `http(s)`-only. Script tags must balance, with exactly one checklist block. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A self-contained page does not own the chrome around it**: every published page declares its own inline `data:image/` icon link. `publish-artifact.sh` injects one by `--purpose` into a **copy** when none is declared, and does nothing without `--purpose`. The wrong-icon capture comes from the store's manifest `"scope": "/"`, which is not fixable in this repo. → `profiles/<p>/.claude/skills/AGENTS.md`
+- **Every published page is rendered by a script from one design system**: a page is a pure function of its input, never written freehand. The plan is JSON rendered by `render-plan.py`, which refuses a value over its cap with exit `2`. Stamps are UTC and `--at` pins them, ages are computed in the browser, and every set is sorted before it is iterated. Styles come only from `scripts/pagekit.py`, kept byte-identical across profiles. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A stack's order was recorded where nothing could read it**: a stack is one checklist with ordered **stages**, seeded by `--stack 'a|b'`. Only `--stack` suffixes item ids (`open@1`). Stage items match on base id via `reconcile --stage` and the watcher's `--stage`; `arm` and the swarm stay one shared item, deploy is one per member. The session marker carries every stage's branch, and `after` must name an earlier stage. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A cross-repo sequence lived in the agent's context**: a stage carries `slug` (forge `owner/name`) and `path` (`~`-relative main checkout). An item's `after` names earlier items, and `tick` refuses it while any is open; stacks seed `merge@N` after `merge@N-1`. `actor: user` marks the user's steps, and `run-checklist.py add` puts unseeded steps in order. **Next** is informational: `standing()` verdicts are unchanged and no hold is added. Re-seed with `template --carry`. `stack.json` stays as a mirror and the page wins. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **Never yielding is the silent half of never blocking**: end a turn only when a workflow, a `Monitor` or a scheduled wakeup will cause the next one. With an empty queue and budget intact, do the next item **in that turn**. When everything left is blocked, say so explicitly and pause. → `profiles/<p>/.claude/skills/AGENTS.md`
