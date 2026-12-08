@@ -2,7 +2,6 @@
 
 import argparse
 import glob
-import html
 import json
 import os
 import re
@@ -12,6 +11,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import pagekit
 
 STATES = ("pending", "in-flight", "done", "skipped")
 OPEN_STATES = ("pending", "in-flight")
@@ -569,7 +571,7 @@ def extract(location):
 
 
 def escape(text):
-    return html.escape(text, quote=True)
+    return pagekit.escape(text)
 
 
 def link_fact(url, label=""):
@@ -650,12 +652,13 @@ def next_html(items):
     return '<p class="next">%s</p>' % " · ".join(parts)
 
 
-def render(document, stamp=None):
+def render(document, stamp=None, at=None):
     run = document["run"]
     items = document["items"]
     verdict, sentence, _ = standing(items)
+    at = int(time.time()) if at is None else at
     if stamp is None:
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
+        stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(at))
 
     counts = {state: 0 for state in STATES}
     for entry in items:
@@ -709,264 +712,61 @@ def render(document, stamp=None):
             obligation = '<a href="%s">%s</a>' % (escape(destination), obligation)
         rows.append(
             "<tr class=\"s-%s\">"
-            "<td class=\"n\">%d</td>"
-            "<td data-label=\"State\"><span class=\"badge\">%s</span></td>"
+            "<td class=\"n\">%s</td>"
+            "<td data-label=\"State\">%s</td>"
             "<td class=\"ob\" data-label=\"Obligation\">%s%s</td>"
-            "<td data-label=\"Skill\">%s</td>"
-            "<td data-label=\"Applies to\">%s</td>"
-            "<td class=\"wait\" data-label=\"Waiting on\">%s</td>"
+            "<td%s data-label=\"Skill\">%s</td>"
+            "<td%s data-label=\"Applies to\">%s</td>"
+            "<td class=\"wait%s\" data-label=\"Waiting on\">%s</td>"
             "</tr>" % (
                 entry["state"],
-                index,
-                escape(STATE_LABEL[entry["state"]]),
+                pagekit.node(index),
+                pagekit.chip(STATE_TONE[entry["state"]],
+                             STATE_LABEL[entry["state"]].capitalize()),
                 obligation,
                 ('<span class="note">%s</span>' % detail) if detail else "",
+                ' class="nil"' if doer == "—" else "",
                 doer,
+                "" if entry["target"] else ' class="nil"',
                 escape(entry["target"]) if entry["target"] else "—",
+                " nil" if waiting == "—" else "",
                 waiting,
             )
         )
 
-    return PAGE % {
-        "title": escape(run["title"] or "Run checklist"),
-        "facts": " · ".join(facts) if facts else "no run identity recorded",
-        "verdict": verdict,
-        "verdict_label": {"armed": "Armed",
-                          "stalled": "Nothing armed",
-                          "complete": "Complete"}[verdict],
-        "sentence": escape(sentence),
-        "next": next_html(items),
-        "tally": escape(tally),
-        "stamp": escape(stamp),
-        "at": "%d" % time.time(),
-        "icon": ICON,
-        "rows": "\n".join(rows),
-        "json": dump(document),
-    }
+    iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+    body = "\n".join([
+        '<div class="head">',
+        "  <h1>%s</h1>" % escape(run["title"] or "Run checklist"),
+        '  <p class="facts">%s</p>' % (" · ".join(facts) if facts
+                                       else "no run identity recorded"),
+        "</div>",
+        '<div class="state %s">' % verdict,
+        '  <p class="verdict">%s</p>' % VERDICT_LABEL[verdict],
+        "  <p>%s</p>" % escape(sentence),
+        "  %s" % next_html(items),
+        "</div>",
+        '<p class="meta" id="stamp" data-at="%d">%s · updated '
+        '<time datetime="%s" data-local>%s</time></p>' % (at, escape(tally), iso,
+                                                          escape(stamp)),
+        '<div class="wrap">',
+        '<table class="spine">',
+        "  <thead><tr><th>Step</th><th>State</th><th>Obligation</th><th>Skill</th>"
+        "<th>Applies to</th><th>Waiting on</th></tr></thead>",
+        "  <tbody>",
+        "\n".join(rows),
+        "  </tbody>",
+        "</table>",
+        "</div>",
+        "<footer>The run rewrites this page in place at every step boundary. Refresh "
+        "keeps your place on the page.</footer>",
+    ])
+    return pagekit.page("tasks", run["title"] or "Run checklist", body,
+                        [(BLOCK_ID, dump(document))])
 
 
-ICON = (
-    "data:image/svg+xml,"
-    "%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064"
-    "%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22"
-    "%230b0e11%22%2F%3E%3Cg%20transform%3D%22translate(32%2032)%20scale(0.86)%20"
-    "translate(-32%20-32)%22%3E%3Cpath%20d%3D%22M13%2022l5%205%209-10M13%2042l5%205%209-10"
-    "%22%20fill%3D%22none%22%20stroke%3D%22%235ef2a0%22%20stroke-width%3D%224.5%22%20"
-    "stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22M35"
-    "%2022h17M35%2042h17%22%20stroke%3D%22%232f8f5f%22%20stroke-width%3D%224.5%22%20"
-    "stroke-linecap%3D%22round%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"
-)
-
-
-PAGE = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0e11">
-<link rel="icon" type="image/svg+xml" href="%(icon)s">
-<title>%(title)s</title>
-<style>
-  :root {
-    color-scheme: light dark;
-    --bg: #fbfaf8; --fg: #1b1a18; --muted: #605c56; --rule: #ddd8d0; --card: #fff;
-    --accent: #7a4e22; --ok: #2f6b3a; --flight: #8a5a12; --skip: #6a6a6a;
-    --alarm-bg: #fdecec; --alarm-br: #d98a8a; --alarm-fg: #8c2222;
-    --armed-bg: #eef5ee; --armed-br: #9dc0a3;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17161a; --fg: #eceaf0; --muted: #a39fab; --rule: #343040; --card: #201e26;
-      --accent: #d9a86b; --ok: #7fc08c; --flight: #e0b060; --skip: #8d8a95;
-      --alarm-bg: #33191b; --alarm-br: #7d3236; --alarm-fg: #f0a8a8;
-      --armed-bg: #1c2a1e; --armed-br: #3f6245;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    padding: 0 16px calc(84px + env(safe-area-inset-bottom, 0px));
-    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
-  }
-  main { max-width: 940px; margin: 0 auto; }
-  header { padding: 32px 0 14px; }
-  .kicker { font-size: 12.5px; letter-spacing: .09em; text-transform: uppercase;
-            color: var(--accent); font-weight: 650; }
-  h1 { font-size: 24px; line-height: 1.26; margin: 8px 0 8px; font-weight: 650; }
-  .facts { color: var(--muted); font-size: 14px; margin: 0; }
-  .facts code { font-size: 13px; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;
-         background: var(--card); border: 1px solid var(--rule); border-radius: 4px; padding: 1px 4px; }
-  .state { border-radius: 8px; border: 1px solid var(--rule); background: var(--card);
-           padding: 13px 16px; margin: 18px 0 8px; }
-  .state .head { font-weight: 680; font-size: 15.5px; }
-  .state p { margin: 4px 0 0; font-size: 14px; }
-  .state p.next { font-weight: 600; }
-  .state.stalled { background: var(--alarm-bg); border-color: var(--alarm-br); }
-  .state.stalled .head { color: var(--alarm-fg); }
-  .state.armed { background: var(--armed-bg); border-color: var(--armed-br); }
-  .meta { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
-  .wrap { overflow-x: auto; }
-  table { width: 100%%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--rule);
-           vertical-align: top; }
-  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
-       color: var(--muted); font-weight: 650; }
-  td.n { color: var(--muted); font-variant-numeric: tabular-nums; width: 2.2em; }
-  td.ob { font-weight: 560; }
-  .note { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
-  .badge { display: inline-block; font-size: 11.5px; text-transform: uppercase;
-           letter-spacing: .05em; font-weight: 650; padding: 2px 7px; border-radius: 999px;
-           border: 1px solid currentColor; white-space: nowrap; }
-  tr.s-done .badge { color: var(--ok); }
-  @media (max-width: 760px) {
-    .wrap { overflow-x: visible; }
-    table, tbody, tr, td { display: block; width: 100%%; }
-    thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-    tr { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px 4px;
-         margin: 0 0 12px; position: relative; }
-    td { border: 0; padding: 3px 0 7px 0; overflow-wrap: anywhere; }
-    td::before { content: attr(data-label); display: block; font-size: 11px;
-                 text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
-                 font-weight: 650; margin: 0 0 2px; }
-    td.n { position: absolute; top: 10px; right: 12px; width: auto; padding: 0;
-           font-size: 12px; }
-    td.n::before { content: none; }
-    td[data-label="State"]::before { content: none; }
-    td.wait { border-top: 1px solid var(--rule); padding-top: 7px; }
-    tr.stagerow { border: 0; border-radius: 0; padding: 0; margin: 18px 0 10px; }
-    td.stagecell { border-bottom: 0; padding: 0; }
-    td.stagecell::before { content: none; }
-  }
-  tr.s-in-flight .badge { color: var(--flight); }
-  tr.s-skipped .badge { color: var(--skip); }
-  tr.s-pending .badge { color: var(--muted); }
-  tr.s-done td.ob, tr.s-skipped td.ob { color: var(--muted); font-weight: 400; }
-  footer { margin-top: 32px; color: var(--muted); font-size: 13px; }
-  td.stagecell { border-bottom: 1px solid var(--rule); padding: 20px 10px 7px; }
-  tr.stagerow:first-child td.stagecell { padding-top: 6px; }
-  .slabel { display: block; font-weight: 680; font-size: 15px; }
-  .smeta { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
-  a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 2px; }
-  td.ob a { text-decoration-thickness: 1px; }
-  .dock { position: fixed; z-index: 30; display: flex; align-items: center; gap: 8px;
-          right: calc(14px + env(safe-area-inset-right, 0px));
-          bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
-  .dock .ago { background: var(--card); border: 1px solid var(--rule); border-radius: 999px;
-               color: var(--muted); font-size: 12.5px; padding: 6px 11px; white-space: nowrap;
-               box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
-  .dock .ago:empty { display: none; }
-  .dock button { min-width: 44px; min-height: 44px; border-radius: 999px; cursor: pointer;
-                 background: var(--card); color: var(--fg); border: 1px solid var(--rule);
-                 font: 600 14px/1 inherit; padding: 0 16px;
-                 box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
-  .dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .dock button[aria-busy="true"] { color: var(--muted); }
-  @media (prefers-reduced-motion: no-preference) {
-    .dock button { transition: transform .12s ease; }
-    .dock button:active { transform: scale(.96); }
-  }
-  @media print { .dock { display: none; } }
-</style>
-</head>
-<body>
-<main>
-<header>
-  <div class="kicker">Run checklist</div>
-  <h1>%(title)s</h1>
-  <p class="facts">%(facts)s</p>
-</header>
-
-<div class="state %(verdict)s">
-  <div class="head">%(verdict_label)s</div>
-  <p>%(sentence)s</p>
-  %(next)s
-</div>
-<p class="meta" id="stamp" data-at="%(at)s">%(tally)s · updated %(stamp)s</p>
-
-<div class="wrap">
-<table>
-  <thead><tr><th></th><th>State</th><th>Obligation</th><th>Skill</th><th>Applies to</th><th>Waiting on</th></tr></thead>
-  <tbody>
-%(rows)s
-  </tbody>
-</table>
-</div>
-
-<footer>The run rewrites this page in place at every step boundary. Refresh keeps your place on the page.</footer>
-</main>
-
-<div class="dock">
-  <span class="ago" id="ago" aria-live="polite"></span>
-  <button type="button" id="refresh">Refresh</button>
-</div>
-
-<script type="application/json" id="checklist">
-%(json)s
-</script>
-<script>
-(function () {
-  var main = document.querySelector("main");
-  var button = document.getElementById("refresh");
-  var ago = document.getElementById("ago");
-  if (!main || !button || !ago) { return; }
-
-  function since() {
-    var stamp = document.getElementById("stamp");
-    var at = stamp ? parseFloat(stamp.getAttribute("data-at")) : NaN;
-    if (!isFinite(at)) { return ""; }
-    var seconds = Math.max(0, Date.now() / 1000 - at);
-    if (seconds < 50) { return "just now"; }
-    var minutes = Math.round(seconds / 60);
-    if (minutes < 60) { return minutes + "m ago"; }
-    var hours = Math.round(minutes / 60);
-    if (hours < 36) { return hours + "h ago"; }
-    return Math.round(hours / 24) + "d ago";
-  }
-
-  function paint() { ago.textContent = since(); }
-
-  function swap(text) {
-    var parsed = new DOMParser().parseFromString(text, "text/html");
-    var fresh = parsed.querySelector("main");
-    if (!fresh) { throw new Error("the reply carried no checklist"); }
-    var block = parsed.getElementById("checklist");
-    var here = document.getElementById("checklist");
-    main.innerHTML = fresh.innerHTML;
-    if (block && here) { here.textContent = block.textContent; }
-    if (parsed.title) { document.title = parsed.title; }
-  }
-
-  var busy = false;
-  function refresh() {
-    if (busy) { return; }
-    busy = true;
-    button.setAttribute("aria-busy", "true");
-    ago.textContent = "checking";
-    fetch(location.href, { cache: "no-store", credentials: "same-origin" })
-      .then(function (reply) {
-        if (!reply.ok) { throw new Error("the store answered " + reply.status); }
-        return reply.text();
-      })
-      .then(function (text) {
-        swap(text);
-        busy = false;
-        button.removeAttribute("aria-busy");
-        paint();
-      })
-      .catch(function () {
-        location.reload();
-      });
-  }
-
-  button.addEventListener("click", refresh);
-  paint();
-  setInterval(paint, 20000);
-})();
-</script>
-</body>
-</html>
-"""
+VERDICT_LABEL = {"armed": "Armed", "stalled": "Nothing armed", "complete": "Complete"}
+STATE_TONE = {"pending": "idle", "in-flight": "flight", "done": "ok", "skipped": "skip"}
 
 
 def write(path, text):
@@ -1045,7 +845,7 @@ def cmd_template(args):
 
 def cmd_render(args):
     document = read_document(args.items)
-    write(args.out, render(document, stamp=args.stamp))
+    write(args.out, render(document, stamp=args.stamp, at=args.at))
     print(args.out)
     return 0
 
@@ -1055,9 +855,9 @@ def cmd_items(args):
     return 0
 
 
-def send(document, page, update, stamp):
+def send(document, page, update, stamp, at=None):
     run = document["run"]
-    write(page, render(document, stamp=stamp))
+    write(page, render(document, stamp=stamp, at=at))
     command = [PUBLISH_SCRIPT, page, "--purpose", "tasks", "--expires", EXPIRES,
                "--title", run["title"] or "Run checklist",
                "--description", "run checklist"]
@@ -1125,13 +925,13 @@ def open_in_browser(url):
     print("opened %s in the browser" % url, file=sys.stderr)
 
 
-def publish(document, items_path, update, out, stamp):
+def publish(document, items_path, update, out, stamp, at=None):
     run = document["run"]
     minted = not (run["url"] or update)
     page = out or os.path.join(
         os.environ.get("TMPDIR", "/tmp"), "run-checklist-%d.html" % os.getpid())
 
-    status, url = send(document, page, update or run["hash"], stamp)
+    status, url = send(document, page, update or run["hash"], stamp, at)
     if status != 0:
         print("page=%s" % page)
         return status
@@ -1143,7 +943,7 @@ def publish(document, items_path, update, out, stamp):
         if items_path and items_path != "-":
             write(items_path, dump(document) + "\n")
             print("recorded the page identity in %s" % items_path)
-        status, url = send(document, page, digest, stamp)
+        status, url = send(document, page, digest, stamp, at)
         if status != 0:
             print("published, but the page does not carry its own identity: "
                   "url=%s hash=%s page=%s" % (run["url"], digest, page), file=sys.stderr)
@@ -1164,7 +964,7 @@ def cmd_open(args):
 
 def cmd_publish(args):
     document = read_document(args.items)
-    status = publish(document, args.items, args.update, args.out, args.stamp)
+    status = publish(document, args.items, args.update, args.out, args.stamp, args.at)
     mark_outstanding(document)
     return status
 
@@ -1589,7 +1389,7 @@ def cmd_reconcile(args):
     print(next_line(document["items"]))
     if not args.publish:
         return 0
-    return publish(document, args.items, args.update, args.out, args.stamp)
+    return publish(document, args.items, args.update, args.out, args.stamp, args.at)
 
 
 def apply_run_fields(document, assignments):
@@ -1637,7 +1437,7 @@ def cmd_tick(args):
     print(next_line(document["items"]))
     if not args.publish:
         return 0
-    return publish(document, args.items, args.update, args.out, args.stamp)
+    return publish(document, args.items, args.update, args.out, args.stamp, args.at)
 
 
 ADD_REFUSED_ID = re.compile(r"[\s:=,]")
@@ -1687,7 +1487,7 @@ def cmd_add(args):
     print(next_line(document["items"]))
     if not args.publish:
         return 0
-    return publish(document, args.items, args.update, args.out, args.stamp)
+    return publish(document, args.items, args.update, args.out, args.stamp, args.at)
 
 
 def cmd_arm(args):
@@ -2025,6 +1825,12 @@ what it guarantees, and what each one is written against:
   too, which the page ages into "7m ago" - the absolute stamp alone does not
   answer the question a refresh is asking
 
+  the page is a pure function of the items, --stamp and --at. --at fixes the
+  instant, the stamp defaults to that instant in UTC and the browser shows it
+  in local time, so two renders of one document with one --at are the same
+  bytes on any machine, locale or time zone. the markup and the styles come
+  from pagekit.py, shared with the plan and merge-queue pages
+
   render then items round-trips byte-for-byte, so re-reading the artifact hands
   the run its obligations as data rather than prose to parse
 
@@ -2276,6 +2082,7 @@ def main():
     page.add_argument("items")
     page.add_argument("out")
     page.add_argument("--stamp", default=None)
+    page.add_argument("--at", type=int, default=None)
     page.set_defaults(func=cmd_render)
 
     back = sub.add_parser("items", help="print the document embedded in a page")
@@ -2287,6 +2094,7 @@ def main():
     send.add_argument("--update", default="")
     send.add_argument("--out", default="")
     send.add_argument("--stamp", default=None)
+    send.add_argument("--at", type=int, default=None)
     send.set_defaults(func=cmd_publish)
 
     show = sub.add_parser("open", help="open a published page in the browser")
@@ -2307,6 +2115,7 @@ def main():
     mark.add_argument("--update", default="")
     mark.add_argument("--out", default="")
     mark.add_argument("--stamp", default=None)
+    mark.add_argument("--at", type=int, default=None)
     mark.set_defaults(func=cmd_tick)
 
     grow = sub.add_parser(
@@ -2330,6 +2139,7 @@ def main():
     grow.add_argument("--update", default="")
     grow.add_argument("--out", default="")
     grow.add_argument("--stamp", default=None)
+    grow.add_argument("--at", type=int, default=None)
     grow.set_defaults(func=cmd_add)
 
     sync = sub.add_parser(
@@ -2360,6 +2170,7 @@ def main():
     sync.add_argument("--update", default="")
     sync.add_argument("--out", default="")
     sync.add_argument("--stamp", default=None)
+    sync.add_argument("--at", type=int, default=None)
     sync.set_defaults(func=cmd_reconcile)
 
     again = sub.add_parser(

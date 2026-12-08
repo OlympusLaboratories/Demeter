@@ -17,7 +17,7 @@ The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md`; r
 Bundled files (paths relative to this skill's directory):
 
 - `scripts/build_changes_graph.py` — diffs a base ref against the working tree and writes the graph JSON.
-- `scripts/render_page.py` — injects that JSON into the template.
+- `scripts/render_page.py` — injects that JSON, the title, and the shared colours and bar from `~/.claude/scripts/pagekit.py` into the template.
 - `assets/template.html` — the page itself. Generic; it reads `nodes`, `edges`, `modules` and `files` and ignores anything else.
 
 ## Step 1: Read the environment
@@ -98,19 +98,10 @@ The JSON records what was used in `py_root` and `package`, so Step 5 can check t
 ## Step 4: Render the page
 
 ```bash
-python3 <skill>/scripts/render_page.py <out>/graph.json <skill>/assets/template.html <out>/<branch>.html
+python3 <skill>/scripts/render_page.py <out>/graph.json <skill>/assets/template.html <out>/<branch>.html --title "<title>"
 ```
 
-The template ships a fixed `<title>`, and a published page takes its name from that tag in preference to any title passed at publish time. Retitle the **rendered copy** (never the template, which is shared by every run):
-
-```bash
-python3 - <out>/<branch>.html "<title>" <<'PY'
-import html, re, sys
-path, title = sys.argv[1], sys.argv[2]
-page = open(path).read()
-open(path, "w").write(re.sub(r"<title>.*?</title>", lambda m: "<title>%s</title>" % html.escape(title), page, count=1))
-PY
-```
+A published page takes its name from the `<title>` tag in preference to any title passed at publish time, so always pass `--title`. The script writes it into the **rendered copy**, never the template, which every run shares. The same graph and title render the same page on every run.
 
 ## Step 5: Sanity-check the JSON, not the HTML
 
@@ -170,7 +161,7 @@ Try each in that order and stop at the first that works. Say which one published
 
 ### `local`, or everything above failed
 
-Write the HTML to the scratchpad and print its **absolute path** so the user can `open` it. The page is fully self-contained apart from two CDN assets (fonts and the layout engine), so it renders from the filesystem.
+Write the HTML to the scratchpad and print its **absolute path** so the user can `open` it. The page is fully self-contained apart from one CDN asset (the layout engine), so it renders from the filesystem.
 
 **Never hard-fail this step.** A diagram sitting in a local file is a success with a caveat; an exception is a wasted run.
 
@@ -202,4 +193,4 @@ Then the one line about reach, **in the chat reply and nowhere else**: **the pag
 - **Only changed files become boxes in `files` mode.** An unchanged file both of them import is not drawn, so two files that are related through it look unrelated.
 - **Binary files** appear as boxes with no line counts and no diff, labelled `binary file`.
 - **When every changed file is a test**, `files` mode puts them all on the main chart rather than leaving it empty and hiding everything behind the Tests tab.
-- **Layout uses elkjs 0.9.3 from jsDelivr**, and the fonts come from Google Fonts. Both load over the network; the rest of the page is self-contained.
+- **Layout uses elkjs 0.9.3 from jsDelivr**, which loads over the network. The fonts are system faces, so the rest of the page is self-contained.
