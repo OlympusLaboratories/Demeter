@@ -69,6 +69,7 @@ def load(profile, directory):
     module.turn_seconds = lambda path: 5.0
     module.shorten = lambda raw, kind, config: (raw, "already short")
     module.log = lambda message: None
+    module.restate_gate = lambda payload: None
     return module
 
 

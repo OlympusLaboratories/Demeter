@@ -16,7 +16,7 @@ POLL = 0.05
 MARKER_TTL = 86400
 DISABLERS = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "NOTIFY_SUMMARIZING")
 CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-RESTATEMENT = re.compile(r"^[^\w\n]*Advisor said:", re.M | re.ASCII)
+RESTATEMENT = re.compile(r"(?<![^\n])[^\w\n]*Advisor said:", re.ASCII)
 REASON = (
     "You called the advisor, and no visible text block starting `Advisor said:` follows it"
     " in your transcript. The user can read encrypted advice only through that line. Start"
@@ -115,11 +115,6 @@ def held(call_id):
     return bool(path) and os.path.exists(path)
 
 
-def unanswered(call):
-    return bool(call and call["result"] == "advisor_redacted_result"
-                and not call["restated"] and not held(call["id"]))
-
-
 def final_on_disk(records, final):
     texts = [(block.get("text") or "").strip() for block in blocks(records)
              if block.get("type") == "text"]
@@ -193,8 +188,6 @@ def judge(payload):
             return None, "skip: no tool_use_id (%s)" % source
         barrier = '"%s"' % payload["tool_use_id"]
         if barrier not in chunk:
-            if not unanswered(newest_call(replies(chunk, sidechain))):
-                return None, "ok: nothing pending on disk (%s)" % source
             chunk = wait_for(path, lambda text: barrier in text, BARRIER_WAIT)
             if chunk is None:
                 return None, "skip: tool call not on disk after %ss (%s)" % (BARRIER_WAIT, source)

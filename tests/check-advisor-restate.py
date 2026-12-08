@@ -51,6 +51,10 @@ FIXTURES = (
     ("_Advisor said: test first.", False),
     ("1. Advisor said: test first.", False),
     ("advisor said: test first.", False),
+    ("Done.\rAdvisor said: test first.", False),
+    ("Done.\N{LINE SEPARATOR}Advisor said: test first.", False),
+    ("Done.\N{PARAGRAPH SEPARATOR}Advisor said: test first.", False),
+    ("Done.\r\nAdvisor said: test first.", True),
 )
 NODE_DRIVER = (
     "const [source, flags, lines] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
@@ -63,21 +67,28 @@ RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
   the advisor's reply reaches the client encrypted, so the user reads advice
   only through a visible text block with a line that starts `Advisor said:`.
   the hook reminds an agent that called the advisor and wrote no such line:
-  as a PostToolUse block in a main session or a subagent, and as a Stop hold
-  in a main session.
+  as a PostToolUse block in a main session or a subagent, registered on
+  PostToolUse alone. at a main session's Stop, notify.py loads the hook from
+  its own directory and runs judge() after its own gates, so one process
+  decides between a hold and a push: a hold prints the block and sends
+  nothing, and a missing hook leaves notify.py as it was.
 
   credited: a line that starts `Advisor said:` after non-word characters, at
   the start of a text block or in the middle of one, or in the Stop payload's
-  last_assistant_message. never credited: "Implementer's advisor said:" or the
+  last_assistant_message. a line starts at the start of the text or after a
+  newline, never after a carriage return, U+2028 or U+2029, so python and
+  javascript agree. never credited: "Implementer's advisor said:" or the
   phrase in the middle of a line. only the newest advisor call is judged, and
   only an advisor_redacted_result is owed a restatement.
 
-  lag may delay a hold but never cause one. a PostToolUse waits for its own
-  tool_use_id to reach the transcript, only while a call is pending and for at
-  most BARRIER_WAIT, and a barrier that never lands skips. a Stop waits at
-  most STOP_WAIT for its final message.
+  lag may delay a hold but never cause one on PostToolUse. the advisor call,
+  its result and the tool_use land in one write, so a PostToolUse whose own
+  tool_use_id is not on disk waits for it, for at most BARRIER_WAIT, and a
+  barrier that never lands skips. a Stop waits at most STOP_WAIT for its final
+  message, then judges what is on disk.
 
-  bounds: one hold per advisor call id, claimed by an exclusive-create marker.
+  bounds: one hold per advisor call id, claimed by an exclusive-create marker,
+  and each claim drops markers older than MARKER_TTL and keeps the rest.
   an unsafe call id or an unwritable marker never holds. an sdk entrypoint
   (read from the transcript, else CLAUDE_CODE_ENTRYPOINT), a disabled advisor,
   a subagent Stop and every other event are skipped. bad stdin and a crash
@@ -92,7 +103,7 @@ RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
     the pattern equals agent-watch's RESTATEMENT_LINE in source and flags, and
       python and node agree on every fixture line
     every shipped settings.json registers the hook once on PostToolUse with no
-      matcher, and once on Stop; a profile with no settings.json is named
+      matcher, and never on Stop; a profile with no settings.json is named
     install.sh probes the hook with --check under a bare PATH
 
   the profile list is derived through profile_discovery, never written down."""
@@ -185,13 +196,27 @@ def verdict(module, payload, holds, fragment):
     return None
 
 
-def timed(limit, check):
+def timed(low, high, check):
     started = time.time()
     problem = check()
     spent = time.time() - started
-    if not problem and spent > limit:
-        problem = "took %.2fs, over the %.2fs bound" % (spent, limit)
+    if not problem and not low <= spent <= high:
+        problem = "took %.2fs, outside %.2fs to %.2fs" % (spent, low, high)
     return problem
+
+
+def append(path, records):
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(record) + "\n" for record in records))
+
+
+def landing(path, records, check):
+    timer = threading.Timer(0.1, append, (path, records))
+    timer.start()
+    try:
+        return check()
+    finally:
+        timer.join()
 
 
 def drive_main(module, text):
@@ -207,6 +232,22 @@ def run_file(module, argv, stdin, home):
     os.makedirs(home, exist_ok=True)
     return subprocess.run([module.__file__] + argv, input=stdin, capture_output=True,
                           text=True, env=dict(BARE, HOME=home))
+
+
+def run_notify(module, payload, with_hook=True):
+    home = os.path.join(module.scratch, "home")
+    hooks = os.path.join(home, ".claude", "hooks")
+    os.makedirs(hooks)
+    os.symlink(os.path.join(os.path.dirname(module.__file__), "notify.py"),
+               os.path.join(hooks, "notify.py"))
+    if with_hook:
+        os.symlink(module.__file__, os.path.join(hooks, "advisor-restate.py"))
+    done = subprocess.run([os.path.join(hooks, "notify.py")], input=json.dumps(payload),
+                          capture_output=True, text=True, env=dict(BARE, HOME=home))
+    state = os.path.join(home, ".claude", "notify-state")
+    notify_log = read(os.path.join(state, "notify.log"))
+    sent = bool(re.search(r"^\S+ Stop (?!held)", notify_log, re.M))
+    return done, sent, notify_log, read(os.path.join(state, "advisor-restate.log"))
 
 
 def case_an_unrestated_call_holds_once(module):
@@ -238,7 +279,7 @@ def case_a_restatement_mid_block_is_credited(module):
 def case_the_final_message_is_credited_without_waiting(module):
     module.STOP_WAIT = 5.0
     payload = stop(module, advice(), "Advisor said: test first.")
-    return timed(1.0, lambda: verdict(module, payload, False, CALL + " restated"))
+    return timed(0, 1.0, lambda: verdict(module, payload, False, CALL + " restated"))
 
 
 def case_an_attributed_restatement_still_holds(module):
@@ -261,7 +302,8 @@ def case_a_newer_call_is_judged_on_its_own(module):
 
 def case_a_barrier_that_never_lands_never_holds(module):
     payload = post(module, advice(), "toolu_absent")
-    return timed(WAIT + 1.0, lambda: verdict(module, payload, False, "not on disk")) or no_marker(module)
+    problem = timed(WAIT, WAIT + 1.0, lambda: verdict(module, payload, False, "not on disk"))
+    return problem or no_marker(module)
 
 
 def case_a_payload_without_a_tool_use_id_never_holds(module):
@@ -273,32 +315,31 @@ def case_a_payload_without_a_tool_use_id_never_holds(module):
 def case_a_late_barrier_is_waited_for(module):
     module.BARRIER_WAIT = 5.0
     payload = post(module, advice())
-
-    def land():
-        with open(payload["transcript_path"], "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(tool()[0]) + "\n")
-
-    timer = threading.Timer(0.1, land)
-    timer.start()
-    try:
-        return verdict(module, payload, True, "held: " + CALL)
-    finally:
-        timer.join()
+    return landing(payload["transcript_path"], tool(),
+                   lambda: verdict(module, payload, True, "held: " + CALL))
 
 
-def case_nothing_pending_does_not_wait(module):
+def case_a_call_written_with_its_barrier_holds(module):
     module.BARRIER_WAIT = 5.0
-    payload = post(module, said("Hello."), "toolu_absent")
-    return timed(1.0, lambda: verdict(module, payload, False, "nothing pending"))
+    payload = post(module, said("Hello."))
+    return landing(payload["transcript_path"], advice() + tool(),
+                   lambda: verdict(module, payload, True, "held: " + CALL))
 
 
 def case_an_unrestated_stop_holds(module):
     return verdict(module, stop(module, advice() + said("Done."), "Done."), True, "held: " + CALL)
 
 
-def case_a_final_message_that_never_lands_is_bounded(module):
+def case_a_restatement_landing_after_stop_starts_is_credited(module):
+    module.STOP_WAIT = 5.0
     payload = stop(module, advice(), "Done.")
-    return timed(WAIT + 1.0, lambda: verdict(module, payload, True, "held: " + CALL))
+    return landing(payload["transcript_path"], said("Advisor said: test first.") + said("Done."),
+                   lambda: verdict(module, payload, False, CALL + " restated"))
+
+
+def case_a_final_message_that_never_lands_ends_the_wait(module):
+    payload = stop(module, advice(), "Done.")
+    return timed(WAIT, WAIT + 1.0, lambda: verdict(module, payload, True, "held: " + CALL))
 
 
 def case_a_subagent_transcript_is_derived(module):
@@ -362,6 +403,18 @@ def case_an_unwritable_marker_never_holds(module):
     return verdict(module, post(module, advice() + tool()), False, "marker not written")
 
 
+def case_a_claim_drops_only_markers_past_the_ttl(module):
+    os.makedirs(module.MARKERS)
+    now = time.time()
+    for name, age in (("srvtoolu_old", module.MARKER_TTL + 60), ("srvtoolu_recent", module.MARKER_TTL - 60)):
+        path = os.path.join(module.MARKERS, name)
+        open(path, "w").close()
+        os.utime(path, (now - age, now - age))
+    problem = verdict(module, post(module, advice() + tool()), True, "held: " + CALL)
+    left = sorted(os.listdir(module.MARKERS))
+    return problem or (None if left == sorted([CALL, "srvtoolu_recent"]) else "markers left: %s" % left)
+
+
 def case_an_unsafe_call_id_never_holds(module):
     records = advice(call="../escape") + tool()
     return verdict(module, post(module, records), False, "unclaimable id")
@@ -408,6 +461,41 @@ def case_check_runs_under_a_bare_path(module):
     if done.returncode != 0 or done.stdout.strip() != "advisor-restate: ok":
         return "exited %d, printed %r, stderr %r" % (done.returncode, done.stdout, done.stderr)
     return None
+
+
+def case_notify_holds_at_stop_and_sends_nothing(module):
+    payload = dict(stop(module, advice() + said("Done."), "Done."), cwd=module.scratch)
+    done, sent, notify_log, restate_log = run_notify(module, payload)
+    try:
+        decision = json.loads(done.stdout)
+    except ValueError:
+        return "exited %d, printed %r, stderr %r" % (done.returncode, done.stdout, done.stderr)
+    if done.returncode != 0 or decision != {"decision": "block", "reason": module.REASON}:
+        return "exited %d, printed %r" % (done.returncode, decision)
+    if sent:
+        return "handle() ran beside the hold: %r" % notify_log
+    return None if "Stop main held: " + CALL in restate_log else "the hold is not logged: %r" % restate_log
+
+
+def case_notify_sends_when_the_advice_was_restated(module):
+    final = "Advisor said: test first."
+    payload = dict(stop(module, advice() + said(final), final), cwd=module.scratch)
+    done, sent, notify_log, restate_log = run_notify(module, payload)
+    if done.returncode != 0 or done.stdout.strip():
+        return "exited %d, printed %r, stderr %r" % (done.returncode, done.stdout, done.stderr)
+    if not sent:
+        return "handle() never ran: %r" % notify_log
+    return None if CALL + " restated" in restate_log else "the outcome is not logged: %r" % restate_log
+
+
+def case_notify_without_the_hook_behaves_as_before(module):
+    payload = dict(stop(module, advice() + said("Done."), "Done."), cwd=module.scratch)
+    done, sent, notify_log, _ = run_notify(module, payload, with_hook=False)
+    if done.returncode != 0 or done.stdout.strip():
+        return "exited %d, printed %r, stderr %r" % (done.returncode, done.stdout, done.stderr)
+    if not sent:
+        return "handle() never ran: %r" % notify_log
+    return None if "advisor restatement not judged" in notify_log else "the miss is not logged: %r" % notify_log
 
 
 def case_the_pattern_agrees_with_python_fixtures(module):
@@ -477,10 +565,10 @@ def pattern_agreement():
             continue
         if pattern.group(1) != source:
             problems.append("  %s: source %r, agent-watch %r" % (profile, pattern.group(1), source))
-        if set(re.findall(r"re\.(\w+)", pattern.group(2))) != {"M", "ASCII"}:
-            problems.append("  %s: flags %s, expected re.M | re.ASCII" % (profile, pattern.group(2)))
-    if set(flags) != {"g", "m"}:
-        problems.append("  agent-watch flags %r, expected gm" % flags)
+        if set(re.findall(r"re\.(\w+)", pattern.group(2))) != {"ASCII"}:
+            problems.append("  %s: flags %s, expected re.ASCII" % (profile, pattern.group(2)))
+    if flags != "g":
+        problems.append("  agent-watch flags %r, expected g" % flags)
     node = shutil.which("node")
     if node is None:
         problems.append("  no node on PATH, so agent-watch's pattern could not be driven")
@@ -510,14 +598,14 @@ def registrations():
         except ValueError as error:
             problems.append("  %s: settings.json does not parse: %s" % (profile, error))
             continue
-        for event in ("PostToolUse", "Stop"):
+        for event, expected in (("PostToolUse", 1), ("Stop", 0)):
             entries = [entry for entry in hooks.get(event) or []
                        if any(str(hook.get("command", "")).endswith("/advisor-restate.py")
                               for hook in entry.get("hooks") or [])]
-            if len(entries) != 1:
-                problems.append("  %s: %s registers the hook %d times, expected once"
-                                % (profile, event, len(entries)))
-            elif event == "PostToolUse" and entries[0].get("matcher") not in (None, "", "*"):
+            if len(entries) != expected:
+                problems.append("  %s: %s registers the hook %d times, expected %d"
+                                % (profile, event, len(entries), expected))
+            elif entries and entries[0].get("matcher") not in (None, "", "*"):
                 problems.append("  %s: the PostToolUse matcher %r narrows the hook"
                                 % (profile, entries[0]["matcher"]))
     return reached, bare, problems
@@ -569,7 +657,7 @@ def main():
     report("the pattern equals agent-watch's RESTATEMENT_LINE, and python and node agree on %d "
            "fixture lines" % len(FIXTURES), patterns)
     reached, bare, registered = registrations()
-    report("registered on PostToolUse and Stop in %s; no settings.json in %s"
+    report("registered on PostToolUse and not on Stop in %s; no settings.json in %s"
            % (", ".join(reached) or "no profile", ", ".join(bare) or "no profile"),
            registered + ([] if reached else ["  no profile ships a settings.json"]))
     probe = installer_probe()

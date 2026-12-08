@@ -2,7 +2,8 @@ import type { AgentEvent, AgentNode } from './model';
 import { formatCount } from './summarize';
 import { type TranscriptLine, type UsageIteration, blocksOf } from './transcript';
 
-const RESTATEMENT_LINE = /^[^\w\n]*Advisor said:/gm;
+const RESTATEMENT_LINE = /(?<![^\n])[^\w\n]*Advisor said:/g;
+const LABEL_ONLY = /^[^\w\n]*Advisor said:[^\w\n]*$/;
 const ENCRYPTED_NOTE = 'Advice is encrypted: the advisor model returned it for the agent alone to read.';
 const NOT_RESTATED = 'The agent did not restate it.';
 
@@ -25,7 +26,9 @@ interface Consultation {
 
 function restatementIn(text: string): string | undefined {
   const last = [...text.matchAll(RESTATEMENT_LINE)].pop();
-  return last?.index === undefined ? undefined : text.slice(last.index).split(/\n\s*\n/)[0];
+  if (last?.index === undefined) return undefined;
+  const [first = '', next] = text.slice(last.index).split(/\n\s*\n/);
+  return LABEL_ONLY.test(first) && next ? `${first}\n\n${next}` : first;
 }
 
 function tokensIn(usage: UsageIteration | undefined): number {
