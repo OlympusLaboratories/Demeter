@@ -790,7 +790,7 @@ Each profile's shell config also defines `go` (worktree-aware `git checkout` —
 
 ### Hooks
 
-`.claude/hooks/` is linked into `~/.claude/hooks/`, and each profile's `settings.json` registers the hooks that run from there. Two hooks live there today:
+`.claude/hooks/` is linked into `~/.claude/hooks/`, and each profile's `settings.json` registers the hooks that run from there. Three hooks live there today:
 
 **`link-worktree-session.py`** (`PreToolUse` on `EnterWorktree`, `SessionStart`, `CwdChanged`, `Stop`) — makes every session in a repo visible from the main checkout's window, wherever it runs, so reloading the editor (which on a Remote-SSH box happens on every disconnect) never loses a worktree session.
 
@@ -803,6 +803,8 @@ Claude Code files a transcript under `~/.claude/projects/<slug of the session's 
 ```
 
 Claude Code spawns hooks with a **bare `PATH`**, not the one your shell builds, so a `#!/usr/bin/env python3` hook that works perfectly when you run it yourself can still fail on every real session — and it fails invisibly, with no session ever appearing where you expect it. The installer therefore probes the hook under `env -i PATH=/usr/bin:/bin` and tells you when a system `python3` is missing, rather than assuming that linking the file was enough. A python3 that exists only under mise or a venv will not do.
+
+**`advisor-restate.py`** (`PostToolUse`, `Stop`) — the advisor's reply reaches you encrypted, so you can read it only when the agent writes a line that starts `Advisor said:`. When the newest advisor call has no such line after it, the hook blocks once per call and tells the agent to write it. It never holds a subagent's `Stop` or a headless `sdk` session. The installer probes it under the same bare `PATH`. Its log is `~/.claude/notify-state/advisor-restate.log`.
 
 ### Notifications
 

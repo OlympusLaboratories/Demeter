@@ -66,7 +66,9 @@ own — a workflow or a phase band — and on an agent that has not answered yet
 it made. The child's second line counts the calls and the advisor's tokens in and out, and
 its kicker names the advisor model. Open it for one entry per consultation, with the time,
 the tokens and the advice. Advice from an advisor that encrypts it shows as encrypted,
-followed by the agent's own `Advisor said:` restatement when the agent wrote one. The
+followed by the agent's own restatement: the paragraph that starts `Advisor said:` at the
+start of any line of a later text block. When the agent wrote none, the entry says so and
+shows the agent's summarized thinking from right after the advice instead. The
 child runs while a call in a live transcript has no result yet, and fails when the last
 call returned an error. It never changes its parent's status.
 

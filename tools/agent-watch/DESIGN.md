@@ -113,6 +113,13 @@ first-children auto-expand in `store.ts`, so a finished agent stays collapsed af
 consultation. Every advisor seen on this machine returned encrypted advice. No real
 transcript here has caught a call in flight, so `running` is covered by tests only.
 
+A restatement is any line that starts `Advisor said:` in a later text block, because agents
+write it inside a paragraph or a final report as often as at the start of a block. Most
+agents go from the advice straight to a tool call with no visible text, so an unrestated
+call falls back to the summarized `thinking` block that directly follows its result in
+the same message. `hooks/advisor-restate.py` in each profile uses the same line pattern,
+pinned by `tests/check-advisor-restate.py`.
+
 ### Parent → child linkage
 
 This is the part that makes a tree view cheap. A subagent's `.meta.json` carries the
