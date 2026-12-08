@@ -123,6 +123,104 @@ describe('buildAdvisorNode', () => {
     expect(events[1]?.result).not.toContain('restatement');
   });
 
+  const restatedBy = (text: string): string | undefined => {
+    const lines = [
+      ...consultation('msg_1', 'srv_1'),
+      userResult('t-srv_1'),
+      turn('msg_2', [{ type: 'text', text }]),
+    ];
+    return buildAdvisorNode('session:s', lines, false)?.events[0]?.result;
+  };
+
+  it('credits a restatement that starts a line inside a text block', () => {
+    expect(restatedBy('Done.\n\nAdvisor said: x\n\nNext I run the suite.')).toContain(
+      "The agent's restatement:\nAdvisor said: x",
+    );
+    expect(restatedBy('Done.\n\nAdvisor said: x\n\nNext I run the suite.')).not.toContain('Next I run');
+  });
+
+  it('credits a restatement wrapped in markdown', () => {
+    expect(restatedBy('**Advisor said:** x')).toContain("The agent's restatement:\n**Advisor said:** x");
+  });
+
+  it("never credits a relayed implementer's advice", () => {
+    expect(restatedBy("Implementer's advisor said: x")).not.toContain('restatement');
+  });
+
+  it('starts a line only after a newline, never after a carriage return or a line separator', () => {
+    expect(restatedBy('Done.\rAdvisor said: x')).not.toContain('restatement');
+    expect(restatedBy('Done. Advisor said: x')).not.toContain('restatement');
+    expect(restatedBy('Done.\r\nAdvisor said: x')).toContain("The agent's restatement:\nAdvisor said: x");
+  });
+
+  it('shows the paragraph after a label that stands alone', () => {
+    expect(restatedBy('Advisor said:\n\n- test first\n- keep the fix small\n\nNext I run the suite.')).toContain(
+      "The agent's restatement:\nAdvisor said:\n\n- test first\n- keep the fix small",
+    );
+    expect(restatedBy('Advisor said:\n\n- test first\n\nNext I run the suite.')).not.toContain('Next I run');
+  });
+
+  it('stops at the blank line when the label line carries the advice', () => {
+    const result = restatedBy('Advisor said: test first.\n\n- not part of it');
+
+    expect(result).toContain("The agent's restatement:\nAdvisor said: test first.");
+    expect(result).not.toContain('not part of it');
+  });
+
+  it('shows the last restatement when one text block holds two', () => {
+    const result = restatedBy('Advisor said: an early draft.\nAdvisor said: the advice as given.');
+
+    expect(result).toContain("The agent's restatement:\nAdvisor said: the advice as given.");
+    expect(result).not.toContain('an early draft');
+  });
+
+  it('shows the thinking written right after unrestated advice', () => {
+    const lines = [
+      turn('msg_1', [call('srv_1')]),
+      turn('msg_1', [redacted('srv_1')]),
+      turn('msg_1', [{ type: 'thinking', thinking: 'Advisor wants a failing test first.' }]),
+      turn('msg_1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }]),
+    ];
+    const result = buildAdvisorNode('session:s', lines, false)?.events[0]?.result;
+
+    expect(result).toContain('did not restate');
+    expect(result).toContain("The agent's thinking right after the advice (summarized):\nAdvisor wants a failing test first.");
+  });
+
+  it('shows no thinking that another block separates from the advice', () => {
+    for (const between of [{ type: 'text', text: 'Reading the parser.' }, { type: 'tool_use', id: 't0', name: 'Read', input: {} }]) {
+      const lines = [
+        turn('msg_1', [call('srv_1')]),
+        turn('msg_1', [redacted('srv_1')]),
+        turn('msg_1', [between]),
+        turn('msg_1', [{ type: 'thinking', thinking: 'Advisor wants a failing test first.' }]),
+      ];
+      const result = buildAdvisorNode('session:s', lines, false)?.events[0]?.result;
+
+      expect(result).toContain('did not restate');
+      expect(result).not.toContain('thinking');
+    }
+  });
+
+  it('shows no thinking from another message', () => {
+    const lines = [
+      turn('msg_1', [call('srv_1')]),
+      turn('msg_1', [redacted('srv_1')]),
+      turn('msg_2', [{ type: 'thinking', thinking: 'Advisor wants a failing test first.' }]),
+    ];
+    const result = buildAdvisorNode('session:s', lines, false)?.events[0]?.result;
+
+    expect(result).toContain('did not restate');
+    expect(result).not.toContain('thinking');
+  });
+
+  it('says the agent did not restate encrypted advice when nothing follows it', () => {
+    const result = buildAdvisorNode('session:s', consultation('msg_1', 'srv_1'), false)?.events[0]?.result;
+
+    expect(result).toContain('did not restate');
+    expect(result).not.toContain('thinking');
+  });
+
   it('runs while the last call has no result and the transcript is live', () => {
     const lines = [turn('msg_1', [call('srv_1')], { iterations: [{ type: 'message' }] })];
     const live = buildAdvisorNode('session:s', lines, true);
