@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import calendar
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -55,6 +56,7 @@ CLAUDE_CONFIG = os.path.join(HOME, ".claude.json")
 PROFILE_SETTINGS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "settings.json")
 ADVISOR_STAMPS = os.path.join(STATE, "advisor.json")
+RESTATE_HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "advisor-restate.py")
 ADVISOR_PUSH_EVERY = 24 * 3600
 ADVISOR_DISABLERS = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", SUMMARY_GUARD)
 ADVISOR_HOLD = (
@@ -1540,6 +1542,19 @@ def advisor_gate(payload):
     return hold, notice
 
 
+def restate_gate(payload):
+    try:
+        spec = importlib.util.spec_from_file_location("advisor_restate", RESTATE_HOOK)
+        restate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(restate)
+        reason, outcome = restate.judge(payload)
+        restate.log("Stop", payload.get("agent_id") or "main", outcome)
+        return reason
+    except Exception as error:
+        log("advisor restatement not judged: %r" % (error,))
+        return None
+
+
 def stamp_advisor(cause, now):
     stamps = read_json(ADVISOR_STAMPS, {})
     stamps = stamps if isinstance(stamps, dict) else {}
@@ -2135,6 +2150,10 @@ def main():
     hold, notice = advisor_gate(payload)
     if hold:
         print(json.dumps({"decision": "block", "reason": hold, "systemMessage": notice}))
+        return 0
+    hold = restate_gate(payload) if payload.get("hook_event_name") == "Stop" else None
+    if hold:
+        print(json.dumps({"decision": "block", "reason": hold}))
         return 0
     log("%s %s" % (payload.get("hook_event_name"), handle(payload)))
     if notice:

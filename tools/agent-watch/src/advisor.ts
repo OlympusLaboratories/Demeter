@@ -2,8 +2,10 @@ import type { AgentEvent, AgentNode } from './model';
 import { formatCount } from './summarize';
 import { type TranscriptLine, type UsageIteration, blocksOf } from './transcript';
 
-const RESTATEMENT_PREFIX = 'Advisor said:';
+const RESTATEMENT_LINE = /(?<![^\n])[^\w\n]*Advisor said:/g;
+const LABEL_ONLY = /^[^\w\n]*Advisor said:[^\w\n]*$/;
 const ENCRYPTED_NOTE = 'Advice is encrypted: the advisor model returned it for the agent alone to read.';
+const NOT_RESTATED = 'The agent did not restate it.';
 
 interface AdvisorResult {
   type?: string;
@@ -19,6 +21,14 @@ interface Consultation {
   usage?: UsageIteration;
   result?: AdvisorResult;
   restatement?: string;
+  thought?: string;
+}
+
+function restatementIn(text: string): string | undefined {
+  const last = [...text.matchAll(RESTATEMENT_LINE)].pop();
+  if (last?.index === undefined) return undefined;
+  const [first = '', next] = text.slice(last.index).split(/\n\s*\n/);
+  return LABEL_ONLY.test(first) && next ? `${first}\n\n${next}` : first;
 }
 
 function tokensIn(usage: UsageIteration | undefined): number {
@@ -41,8 +51,9 @@ function adviceText(call: Consultation): string | undefined {
   if (!result) return undefined;
   if (result.type === 'advisor_result') return result.text ?? '';
   if (result.type !== 'advisor_redacted_result') return `Advisor error: ${result.error_code ?? result.type ?? 'unknown'}`;
-  if (!call.restatement) return ENCRYPTED_NOTE;
-  return `${ENCRYPTED_NOTE}\n\nThe agent's restatement:\n${call.restatement}`;
+  if (call.restatement) return `${ENCRYPTED_NOTE}\n\nThe agent's restatement:\n${call.restatement}`;
+  if (!call.thought) return `${ENCRYPTED_NOTE} ${NOT_RESTATED}`;
+  return `${ENCRYPTED_NOTE} ${NOT_RESTATED}\n\nThe agent's thinking right after the advice (summarized):\n${call.thought}`;
 }
 
 function clockTime(timestamp: string | undefined): string | undefined {
@@ -63,6 +74,7 @@ export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], pare
   let lastMessageId: string | undefined;
   let lastUserIndex = -1;
   let restating: Consultation | undefined;
+  let justAnswered: Consultation | undefined;
 
   lines.forEach((line, index) => {
     if (line.type === 'user') lastUserIndex = index;
@@ -74,6 +86,11 @@ export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], pare
     if (messageId && iterations) usageByMessage.set(messageId, iterations);
 
     for (const block of blocksOf(line)) {
+      const answered = justAnswered;
+      justAnswered = undefined;
+      if (answered && block.type === 'thinking' && answered.messageId === messageId && block.thinking?.trim()) {
+        answered.thought = block.thinking.trim();
+      }
       if (block.type === 'tool_use' && messageId) withClientTools.add(messageId);
       if (block.type === 'server_tool_use' && block.name === 'advisor' && block.id) {
         if (calls.has(block.id)) continue;
@@ -84,10 +101,14 @@ export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], pare
         const call = calls.get(block.tool_use_id);
         if (call && typeof block.content === 'object' && block.content !== null) {
           call.result = block.content as AdvisorResult;
+          justAnswered = call;
         }
-      } else if (block.type === 'text' && restating && block.text?.trimStart().startsWith(RESTATEMENT_PREFIX)) {
-        restating.restatement = block.text;
-        restating = undefined;
+      } else if (block.type === 'text' && restating) {
+        const restatement = restatementIn(block.text ?? '');
+        if (restatement) {
+          restating.restatement = restatement;
+          restating = undefined;
+        }
       }
     }
   });

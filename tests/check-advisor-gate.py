@@ -108,6 +108,7 @@ def load(profile, scratch):
         return 900, None
 
     module.send = record
+    module.restate_gate = lambda payload: None
     return module
 
 

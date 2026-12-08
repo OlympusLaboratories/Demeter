@@ -780,6 +780,11 @@ main() {
     fi
   fi
 
+  local restate_hook="$claude_dst/hooks/advisor-restate.py"
+  if [[ -x "$restate_hook" ]] && ! env -i HOME="$HOME" PATH="/usr/bin:/bin" "$restate_hook" --check >/dev/null 2>&1; then
+    fail_step "The advisor restatement hook $restate_hook cannot run with a bare PATH. Install a system python3, then re-run this installer."
+  fi
+
   local env_script="$claude_dst/scripts/skill-env.sh"
   local env_example="$claude_src/environment.json.example"
   local env_config="$claude_dst/environment.json"
