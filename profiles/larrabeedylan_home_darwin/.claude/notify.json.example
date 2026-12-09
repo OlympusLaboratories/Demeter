@@ -4,13 +4,7 @@
     "webhook_url": "REPLACE_ME",
     "bot_token": "",
     "channel": "",
-    "mention": "",
-    "mention_levels": [
-      "stop",
-      "question",
-      "permission",
-      "failure"
-    ]
+    "mention": ""
   },
   "host_label": "",
   "min_turn_seconds": 60,

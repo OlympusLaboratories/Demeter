@@ -9,7 +9,6 @@ CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".claude", "notify.json")
 DM_CACHE = os.path.join(os.path.expanduser("~"), ".claude", "notify-state", "slack-dm.json")
 POST_TIMEOUT = 20
 PUSH_LIMIT = 140
-MENTION_LEVELS = ("stop", "question", "permission", "failure")
 
 GLYPHS = {
     "stop": "✅",
@@ -52,10 +51,7 @@ def config():
     mention = usable(settings.get("mention"))
     if not mention and channel[:1] in ("U", "W"):
         mention = channel
-    levels = settings.get("mention_levels")
-    if not isinstance(levels, list):
-        levels = list(MENTION_LEVELS)
-    return token, channel, webhook, mention, [str(x) for x in levels]
+    return token, channel, webhook, mention
 
 
 def post(url, payload, headers):
@@ -160,9 +156,9 @@ def blocks_for(envelope, mention=""):
 
 
 def send(envelope):
-    token, channel, webhook, mention, levels = config()
+    token, channel, webhook, mention = config()
     text = push_text(envelope)
-    at = mention if mention and envelope.get("level") in levels else ""
+    at = "" if envelope.get("thread") else mention
     text = with_mention(text, at)
     blocks = blocks_for(envelope, at)
     if token:
@@ -188,12 +184,12 @@ def send(envelope):
 
 
 def check():
-    token, channel, webhook, mention, levels = config()
+    token, channel, webhook, mention = config()
     if token:
         target = resolve(token, channel)
         route = "bot token to %s (threaded)" % target
         if mention:
-            route += ", mentioning <@%s> on %s" % (mention, "/".join(levels))
+            route += ", mentioning <@%s> on each thread's first message" % mention
         if target != channel:
             route += ", the DM with %s" % channel
     else:
