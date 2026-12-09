@@ -100,3 +100,19 @@ read_extension_list() {
   [[ -f "$list_file" ]] || return 0
   sed -e 's/#.*//' -e 's/[[:space:]]//g' "$list_file" | grep -v '^$' || true
 }
+
+machine_wrapper_setting() {
+  python3 -c "
+import json, sys
+print(json.load(open(sys.argv[1])).get('claudeCode.claudeProcessWrapper', ''))
+" "$1" 2>/dev/null
+}
+
+render_machine_settings() {
+  python3 -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+d['claudeCode.claudeProcessWrapper'] = sys.argv[2]
+print(json.dumps(d, indent=4))
+" "$1" "$2"
+}

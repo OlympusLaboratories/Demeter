@@ -1057,6 +1057,8 @@ correct absolute path:
 | macOS | `vscode/settings.json` | `/Users/dylanlarrabee/Demeter/vscode/claude-wrapper.sh` |
 | Linux / rdev | `vscode/machine-settings.json` → `~/.vscode-server/data/Machine/settings.json` | `/home/dylanlarrabee/Demeter/vscode/claude-wrapper.sh` |
 
+On Linux the installer checks the committed path against the clone it runs from. When they match it symlinks `machine-settings.json` as before. When they differ (the clone is not at `~/Demeter`, or the user is not `dylanlarrabee`) it writes a real `~/.vscode-server/data/Machine/settings.json` with the wrapper path set to this clone, backing up what was there. When the wrapper file is missing or not executable it fails the run and names `git pull`. That generated file is not a symlink, so `uninstall.sh` does not remove it.
+
 Get the path wrong and **Claude Code does not launch at all** in the editor — a far worse
 failure than the other machine-specific absolute path in that file
 (`claudemeter.debugLogFile`, where a wrong value merely costs a log). If the repo ever
