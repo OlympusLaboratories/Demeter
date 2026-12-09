@@ -589,12 +589,12 @@ The installer seeds `environment.json` from the profile's committed `environment
 | `fix_autopilot` | `--autopilot` | `true` | `true` |
 | `fix_branch` | `--branch` | `new` | `new` |
 | `fix_quick_description` | `--quick-description` | `false` — full panel | `true` — written inline |
-| `fix_diagram` | `--diagram` | `true` | `false` |
+| `fix_diagram` | `--diagram` | `false` | `false` |
 | `fix_review` | `--review` | `true` | `false` |
 | `fix_merge` | `--merge` | `false` — stop at ready | `true` — merge it |
 | `fix_max_rounds` | `--max-rounds` | `3` | `3` |
 
-The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel, the diagram and the review swarm all exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no diagram, no swarm — and the run merges itself, because there is nobody to wait for.
+The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel and the review swarm both exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no swarm — and the run merges itself, because there is nobody to wait for. By default no machine draws a diagram: pass `--diagram` to get one.
 
 Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/scripts/skill-env.sh check` prints what an unflagged run will actually do on the machine you are sitting at.
 
