@@ -63,8 +63,9 @@ count of the sent text from a count of the response.
                       api_post is stubbed to return each shape and to record
                       the payload it was handed; emit is captured.
   the shell adapter   run under bash with a stub curl earlier on PATH and HOME
-                      pointed at a planted .claude/.mcp.json, which is where
-                      the script reads its token before dispatching. The stub
+                      pointed at a planted .claude/.mcp.json, the fallback the
+                      script reads its token from before dispatching when
+                      ~/.secrets has no GitLab line, as on rdev. The stub
                       records the body it was given -- resolving curl's own
                       @file form -- and prints the canned response. That drives
                       the shipped pipeline including the real embedded snippet,

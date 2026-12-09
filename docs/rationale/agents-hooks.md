@@ -181,7 +181,7 @@ every ping from a `fix-*` run labelled itself with the **branch** — a thread r
 
 ### Away mode is a file, not an environment variable
 
-`~/.claude/notify-state/away.json`, because hooks do not inherit your shell's environment — the same reason `github-api.sh` reads its token from `.mcp.json` rather than `~/.secrets`. It drops the `min_turn_seconds` gate and nothing else. `away`/`back` in `shell/terminal.zsh` are thin wrappers over `notify.py --away`, guarded on the hook existing
+`~/.claude/notify-state/away.json`, because hooks do not inherit your shell's environment — the same reason `github-api.sh` reads its token from the file `~/.secrets` rather than from the environment. It drops the `min_turn_seconds` gate and nothing else. `away`/`back` in `shell/terminal.zsh` are thin wrappers over `notify.py --away`, guarded on the hook existing
 
 ### A `U…` id is not a DM channel
 

@@ -8,6 +8,7 @@ A shared dotfile repo. Each machine setup lives in its own profile directory und
 Demeter/
 ├── install.sh          # interactive symlink installer
 ├── uninstall.sh        # removes symlinks / restores a clean state
+├── migrate-credentials.sh  # moves both forge tokens from ~/.claude/.mcp.json to ~/.secrets
 ├── _starter/           # copy this to get started
 │   └── .bash_profile
 ├── _vendor/skills.txt  # third-party skills install.sh fetches at their latest version
@@ -164,11 +165,54 @@ The list is honoured by the dotfile loop, both `.claude/` loops,
 `fable-consent` step gates. A new installer step that checks none of them will fire on a box
 with no editor.
 
+### Forge tokens
+
+The forge helpers read their tokens from `~/.secrets` through `scripts/forge-token.py`.
+It parses the line and never runs the file.
+
+- GitHub is `GITHUB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is
+  required.
+- GitLab is `GITLAB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is
+  optional because `gitlab-api.sh` falls back to `~/.claude/.mcp.json`.
+
+```bash
+export GITHUB_PERSONAL_ACCESS_TOKEN="<token>"
+export GITLAB_PERSONAL_ACCESS_TOKEN="<token>"
+```
+
+Write the value in double quotes, in single quotes or bare. A double-quoted or bare value
+that uses `$`, a backtick or a backslash is refused, because reading it would mean running
+it. `gitlab-api.sh` then falls back to `~/.claude/.mcp.json`.
+`forge-watch/watch.sh` hands the GitHub token to `gh` as `GH_TOKEN`, unless `GH_TOKEN` or
+`GITHUB_TOKEN` is already set.
+
+To move tokens that are already in `~/.claude/.mcp.json`, run `migrate-credentials.sh`
+from the repository root. Without `--apply` it prints what it would move and changes
+nothing:
+
+```bash
+./migrate-credentials.sh
+```
+
+Then move them:
+
+```bash
+./migrate-credentials.sh --apply
+```
+
+It copies `GITHUB_PERSONAL_ACCESS_TOKEN` from `mcpServers.github.env` and
+`GITLAB_PERSONAL_ACCESS_TOKEN` from `mcpServers.gitlab.env` into `~/.secrets` as export
+lines. It creates `~/.secrets` at mode 600 and sets an existing one to 600. It skips a
+name that `~/.secrets` already sets, and leaves that name in `.mcp.json`. It removes a
+key from `.mcp.json` only after its line reads back, and rewrites the file at mode 600.
+It never prints a value. On an rdev box, where `~/.config/nvim/mcp.json` exists, it
+does nothing. A second run changes nothing.
+
 ### The MCP token file on rdev
 
-`~/.claude/.mcp.json` is the one file holding every MCP server's token. Nothing in
-this repo contains it and nothing ever should, so on an ordinary machine you write
-it by hand once and the installer leaves it alone.
+`~/.claude/.mcp.json` holds MCP server tokens. Nothing in this repo contains it and
+nothing ever should. An ordinary machine needs none for the forge helpers, which read
+`~/.secrets` (see *Forge tokens* above), and the installer leaves one you write alone.
 
 An rdev instance cannot work that way. The instances are disposable, so anything
 written by hand is gone the next time you are handed a fresh one. rdev carries files
@@ -176,15 +220,16 @@ across instances from GCP, but only at an **allowlisted set of paths**, and
 `~/.claude/.mcp.json` is not one of them — so the token file is persisted at a path
 that is: `~/.config/nvim/mcp.json`. That name is a constraint of the persistence
 service and an otherwise unused slot. **There is no nvim integration here, and no
-nvim plugin reads or writes it.** `grep -rn nvim` across this repo hits exactly one
-line, and it is the installer step below.
+nvim plugin reads or writes it.** Outside the docs, `grep -rn nvim` across this repo
+hits the installer step below, and `migrate-credentials.sh` with its checker, which
+test for the path only to recognise an rdev box.
 
 The chain, on a fresh instance:
 
 1. rdev's persisted-files service restores the token file from GCP to
    `~/.config/nvim/mcp.json`, before any of this repo runs.
 2. Installer step 10 copies it to `~/.claude/.mcp.json` at mode 600.
-3. Everything that needs an MCP token reads it there — `gitlab-api.sh` among them,
+3. `gitlab-api.sh` finds no GitLab line in `~/.secrets` and falls back to that file,
    which is why a new instance has working forge access without you doing anything.
 
 **The copy is unconditional, and that is the point.** The two seeding steps above it
@@ -557,7 +602,7 @@ everything already.
 
 Third-party skills are listed in [_vendor/skills.txt](_vendor/skills.txt) and fetched from their authors on every install run, so they run unreviewed at whatever upstream HEAD holds. The profile `CLAUDE.md` says which one an agent uses when. The `astryx` command the Astryx skill calls comes from [mise/global.toml](mise/global.toml).
 
-Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.claude/.mcp.json`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and a `GITHUB_PERSONAL_ACCESS_TOKEN` instead). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`.
+Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.secrets` through `forge-token.py`, falling back to `~/.claude/.mcp.json`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and the `GITHUB_PERSONAL_ACCESS_TOKEN` line in `~/.secrets` instead — see [Forge tokens](#forge-tokens)). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`.
 
 `docs-humanize` is the one swarm that writes outside the repo: it rebuilds an AI-written Notion page, markdown file or Linear ticket into something a person can read, and the rewrite is only pasted back after an explicit yes — a Notion page the user does not own gets a suggested edit rather than an overwrite, a Linear ticket keeps its title, and the original is saved to the session scratchpad first.
 

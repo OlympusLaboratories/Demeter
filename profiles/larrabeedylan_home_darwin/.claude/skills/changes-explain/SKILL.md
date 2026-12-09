@@ -37,7 +37,7 @@ If the URL doesn't look like a GitHub PR URL, warn the user and stop.
 ## Step 2: Load the PR Context
 
 <!-- profile-only: home -->
-Use `~/.claude/scripts/github-api.sh` to fetch PR data. This script reads the GitHub token from the `GITHUB_PERSONAL_ACCESS_TOKEN` environment variable, so the token never enters conversation context. Owner, repo, and PR number are passed as separate plain arguments (no URL-encoding needed).
+Use `~/.claude/scripts/github-api.sh` to fetch PR data. This script reads `GITHUB_PERSONAL_ACCESS_TOKEN` from its export line in `~/.secrets` through `forge-token.py`, so the token never enters conversation context. Owner, repo, and PR number are passed as separate plain arguments (no URL-encoding needed).
 <!-- end profile-only -->
 
 Make all four calls **in parallel in a single message**:
