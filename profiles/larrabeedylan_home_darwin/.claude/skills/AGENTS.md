@@ -20,7 +20,7 @@ Two facts those four skills depend on: a workflow reports `completed` even when 
 
 ## GitHub Data
 
-PR-related skills (`changes-explain`, `fix-feedback`, `fix-linear`, `fix-freeform`) name `~/.claude/scripts/github-api.sh` directly; `autopilot` reaches it through `skill-env.sh`'s `api_script` instead, which is the form a new skill should copy. It reads the token from `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment, so it never enters conversation context, and takes owner, repo, and PR number as plain arguments. Run it with `help` to get every command and its arguments, generated from the script's own source.
+PR-related skills (`changes-explain`, `fix-feedback`) name `~/.claude/scripts/github-api.sh` directly; `autopilot`, `fix-linear` and `fix-freeform` reach it through `skill-env.sh`'s `api_script` instead, which is the form a new skill should copy. The work profiles link this `github-api.sh` and this `fix-feedback`, the latter as `fix-feedback/github.md`, for their GitHub repositories. It reads the token from `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment, so it never enters conversation context, and takes owner, repo, and PR number as plain arguments. Run it with `help` to get every command and its arguments, generated from the script's own source.
 
 `fix-feedback` is the only one that **writes** through it, and both writes are gated on an explicit yes in chat: Step 3b opens one new comment per unique review-swarm finding (`create-diff-comment` — body over stdin; anchors to the diff line, retrying as a file-level and then a general comment when GitHub rejects the anchor), and Step 7b replies into an existing thread (`reply-to-thread`). `pr-for-branch` finds the PR when only the branch is known — its arguments accept `-` to derive owner and repo from `origin` and the branch from `HEAD`. Note that `create-diff-comment` returns a REST comment id, not the GraphQL thread ID `reply-to-thread` needs; re-run `pr-reviews` to pick that up.
 
@@ -55,6 +55,13 @@ config degrades to working defaults instead of breaking a run.
 Empty `review_bots` means treat every non-operational bot thread as real feedback; empty
 `iac_bot` disables the apply-before-merge gate; empty `review_job` means a review cannot be
 re-triggered and the skill must say so rather than retry something that does not exist.
+
+`environment.json` may also carry a `by_host` object keyed by remote host. In a repository
+whose default remote points at a listed host, that host's block is merged over everything
+else, empty values included, so one machine can work a second forge while every other
+repository reads exactly what it did before. `check` prints a `host:` line when a block
+applied, and `get api_script` prints the path with `~` expanded, because `$(...)` never
+expands a leading `~`.
 
 A skill added here that touches the forge, a reviewer, or an artifact store reads these
 values rather than naming anything. The example file is committed; the real one is seeded

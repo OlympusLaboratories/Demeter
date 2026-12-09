@@ -36,7 +36,7 @@ is what the original run already printed (`wrote profiles/…/AGENTS.md`) and re
 past. **It is gated on `--apply`**, so a bare `derive <allowlisted path>` still prints to
 stdout — that read-only inspection is how you decide whether an entry should be retired,
 and refusing it would remove the tool you need to clear the refusal. **The guard runs
-before the source read**, since `scripts/github-api.sh` is home-only and reading first
+before the source read**, since a guarded path can be missing from `work_darwin` and reading first
 answers `cannot read …` — true, and silent about the real reason. **`WORK_PAIR_EXEMPT` is
 not consulted**, because `derive` only ever writes `home_darwin` and that table governs
 `work_darwin` against `work_linux`. And **`--force` prints what it replaced** — the

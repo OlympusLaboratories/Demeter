@@ -32,7 +32,7 @@ Two facts those four skills depend on: a workflow reports `completed` even when 
 
 ## GitLab Data
 
-MR-related skills (`changes-explain`, `fix-feedback`, `fix-linear`, `fix-freeform`, `reflect-week`) name `~/.claude/scripts/gitlab-api.sh` directly; `autopilot` reaches it through `skill-env.sh`'s `api_script` instead, which is the form a new skill should copy. The script reads the GitLab token from `~/.claude/.mcp.json` so tokens never enter conversation context. Run it with `help` to get every subcommand and its arguments, generated from the script's own source.
+MR-related skills (`changes-explain`, `fix-feedback`, `reflect-week`) name `~/.claude/scripts/gitlab-api.sh` directly; `autopilot`, `fix-linear` and `fix-freeform` reach it through `skill-env.sh`'s `api_script` instead, which is the form a new skill should copy. In a GitHub repository `fix-feedback` hands over to `fix-feedback/github.md`, a link to the home copy, because its commands and thread ids are GitLab's; `scripts/github-api.sh` is a link to the home copy too. The script reads the GitLab token from `~/.claude/.mcp.json` so tokens never enter conversation context. Run it with `help` to get every subcommand and its arguments, generated from the script's own source.
 
 `fix-feedback` is the only one that **writes** through it, and both writes are gated on an explicit yes in chat: Step 3b opens one new anchored discussion per unique review-swarm finding (`create-diff-comment` — body over stdin, so the single-quote rule that governs `reply-to-thread` does not apply; falls back to an unanchored note when the line sits outside the MR diff or the commit is unpushed), and Step 7b replies into an existing thread (`reply-to-thread`). `mr-for-branch` finds the MR when only the branch is known — both its arguments accept `-` to derive the project from `origin` and the branch from `HEAD`.
 
@@ -71,6 +71,13 @@ config degrades to working defaults instead of breaking a run.
 Empty `review_bots` means treat every non-operational bot thread as real feedback; empty
 `iac_bot` disables the apply-before-merge gate; empty `review_job` means a review cannot be
 re-triggered and the skill must say so rather than retry something that does not exist.
+
+`environment.json` may also carry a `by_host` object keyed by remote host. In a repository
+whose default remote points at a listed host, that host's block is merged over everything
+else, empty values included, so one machine can work a second forge while every other
+repository reads exactly what it did before. `check` prints a `host:` line when a block
+applied, and `get api_script` prints the path with `~` expanded, because `$(...)` never
+expands a leading `~`.
 
 A skill added here that touches the forge, a reviewer, or an artifact store reads these
 values rather than naming anything. The example file is committed; the real one is seeded

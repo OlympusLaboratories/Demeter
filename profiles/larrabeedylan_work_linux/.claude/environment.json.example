@@ -25,5 +25,25 @@
   "fix_diagram": false,
   "fix_review": true,
   "fix_merge": false,
-  "fix_max_rounds": 3
+  "fix_max_rounds": 3,
+
+  "by_host": {
+    "github.com": {
+      "forge": "github",
+      "api_script": "~/.claude/scripts/github-api.sh",
+      "change_request": "pull request",
+      "change_request_short": "PR",
+      "change_request_url_re": "/pull/(\\d+)",
+      "review_bots": [],
+      "review_job": "",
+      "operational_bots": [],
+      "iac_bot": "",
+      "iac_plan_marker": "",
+      "iac_apply_marker": "",
+      "require_human_approval": false,
+      "fix_quick_description": true,
+      "fix_review": false,
+      "fix_merge": false
+    }
+  }
 }
