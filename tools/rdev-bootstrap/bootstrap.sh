@@ -7,7 +7,8 @@ REPOS=(
   "tlaloc|https://gitlab.com/gridmatic/tlaloc.git"
   "tlaloc-env|https://gitlab.com/gridmatic/tlaloc-env.git"
   "ftl-platform|https://gitlab.com/gridmatic/foundation/ftl-platform.git"
-  "ftl-poc|https://gitlab.com/gridmatic/foundation/ftl-poc.git"
+  "gridops|git@gitlab.com:gridmatic/foundation/gridops.git"
+  "ftl-rules|git@gitlab.com:gridmatic/foundation/ftl-rules.git"
 )
 
 MISE_CONFIGS=(
