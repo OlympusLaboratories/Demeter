@@ -77,6 +77,13 @@ forge-watch's terminal-state classification
   the README's Monitor filter carries TERMINAL, CHECKS and MERGE, and every
       alternative in it is a prefix watch.sh still emits
   a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
+  gh is handed GITHUB_PERSONAL_ACCESS_TOKEN as GH_TOKEN from forge-token.py,
+      driven through a stub reader so the real ~/.secrets is never read
+  a GH_TOKEN or GITHUB_TOKEN already set is kept
+  a reader that fails hands gh nothing, and the watch polls on gh's own login
+  watch.sh uses no associative array, mapfile or readarray, because macOS's
+      /bin/bash is 3.2 and rejects them; where /bin/bash exists one fixture runs
+      under it and must still say an unchanged line exactly once
 
 How the query and the jq program are covered, since the stub bypasses both. The
 `gh` stub prints the unit-separated line itself, so a fixture can say nothing about
@@ -187,9 +194,21 @@ PASS=0
 FAIL=0
 STUB_DIR="$(mktemp -d)"
 trap 'rm -rf "$STUB_DIR"' EXIT
+unset GH_TOKEN GITHUB_TOKEN
+
+cat >"$STUB_DIR/forge-token" <<'STUB'
+#!/usr/bin/env bash
+[[ -n "${STUB_TOKEN:-}" ]] || exit 1
+printf '%s' "$STUB_TOKEN"
+STUB
+chmod +x "$STUB_DIR/forge-token"
+export FORGE_TOKEN="$STUB_DIR/forge-token"
 
 cat >"$STUB_DIR/gh" <<'STUB'
 #!/usr/bin/env bash
+if [[ -n "${STUB_TOKEN_LOG:-}" ]]; then
+  printf '%s\n' "${GH_TOKEN:-}" >> "$STUB_TOKEN_LOG"
+fi
 if [[ -n "${STUB_FAIL:-}" ]]; then
   echo "gh: stubbed failure" >&2
   exit 1
@@ -716,6 +735,60 @@ RESP
   refute "nor an approval's stamp" "$JOUT" "09:00:00"
 else
   printf '  --   jq is absent, so the extracted program was not driven; the static pins above stand alone\n'
+fi
+
+TOKEN_LOG="$STUB_DIR/token-log"
+rm -f "$TOKEN_LOG"
+out="$(STUB_TOKEN=from-secrets STUB_TOKEN_LOG="$TOKEN_LOG" STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 \
+  PATH="$STUB_DIR:$PATH" "$WATCH" acme repo 7 2>&1)"
+check "gh is handed the token forge-token.py reads" "$(cat "$TOKEN_LOG" 2>/dev/null)" "from-secrets"
+
+rm -f "$TOKEN_LOG"
+out="$(GH_TOKEN=preset STUB_TOKEN=from-secrets STUB_TOKEN_LOG="$TOKEN_LOG" STUB_OUT="$PR_OPEN" \
+  MAX_POLLS=1 SLEEP=0 PATH="$STUB_DIR:$PATH" "$WATCH" acme repo 7 2>&1)"
+check "a GH_TOKEN already set is kept" "$(cat "$TOKEN_LOG" 2>/dev/null)" "preset"
+refute "and is not replaced by the one forge-token.py reads" "$(cat "$TOKEN_LOG" 2>/dev/null)" "from-secrets"
+
+rm -f "$TOKEN_LOG"
+out="$(GITHUB_TOKEN=preset STUB_TOKEN=from-secrets STUB_TOKEN_LOG="$TOKEN_LOG" STUB_OUT="$PR_OPEN" \
+  MAX_POLLS=1 SLEEP=0 PATH="$STUB_DIR:$PATH" "$WATCH" acme repo 7 2>&1)"
+refute "a GITHUB_TOKEN already set leaves GH_TOKEN alone" "$(cat "$TOKEN_LOG" 2>/dev/null)" "from-secrets"
+
+rm -f "$TOKEN_LOG"
+out="$(STUB_TOKEN_LOG="$TOKEN_LOG" STUB_OUT="$PR_OPEN" MAX_POLLS=1 SLEEP=0 \
+  PATH="$STUB_DIR:$PATH" "$WATCH" acme repo 7 2>&1)"
+check "a forge-token.py that fails still lets the watch poll on gh's own login" "$out" \
+  "poll budget reached after 1 poll(s)"
+if [[ -z "$(tr -d '\n' < "$TOKEN_LOG" 2>/dev/null)" ]]; then
+  printf '  ok   — and gh is handed no token\n'
+  PASS=$((PASS + 1))
+else
+  printf '  fail — a forge-token.py that fails still handed gh a token\n'
+  FAIL=$((FAIL + 1))
+fi
+
+if grep -nE '(declare|local|typeset)[[:space:]]+-[[:alpha:]]*A|mapfile|readarray' "$WATCH" >/dev/null; then
+  printf '  fail — watch.sh uses a bash 4 feature, which macOS'"'"'s /bin/bash 3.2 rejects\n'
+  grep -nE '(declare|local|typeset)[[:space:]]+-[[:alpha:]]*A|mapfile|readarray' "$WATCH" | sed 's/^/         /'
+  FAIL=$((FAIL + 1))
+else
+  printf '  ok   — watch.sh uses no associative array, mapfile or readarray\n'
+  PASS=$((PASS + 1))
+fi
+
+if [[ -x /bin/bash ]]; then
+  SYSTEM_BASH="$(/bin/bash -c 'printf %s "$BASH_VERSION"')"
+  out="$(STUB_OUT="$PR_OPEN"$'\nCHECK\037a\037COMPLETED\037FAILURE' MAX_POLLS=2 SLEEP=0 \
+    PATH="$STUB_DIR:$PATH" /bin/bash "$WATCH" acme repo 7 2>&1)"
+  check "watch.sh runs under /bin/bash $SYSTEM_BASH" "$out" "poll budget reached after 2 poll(s)"
+  if [[ "$(grep -c 'CHECK a FAILURE' <<<"$out")" == "1" ]]; then
+    printf '  ok   — and says an unchanged line once there\n'
+    PASS=$((PASS + 1))
+  else
+    printf '  fail — under /bin/bash %s an unchanged line was not said exactly once\n' "$SYSTEM_BASH"
+    printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"
+    FAIL=$((FAIL + 1))
+  fi
 fi
 
 README="$REPO/tools/forge-watch/README.md"

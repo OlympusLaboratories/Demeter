@@ -63,9 +63,9 @@ count of the sent text from a count of the response.
                       api_post is stubbed to return each shape and to record
                       the payload it was handed; emit is captured.
   the shell adapter   run under bash with a stub curl earlier on PATH and HOME
-                      pointed at a planted .claude/.mcp.json, which is where
-                      the script reads its token before dispatching. The stub
-                      records the body it was given -- resolving curl's own
+                      pointed at a planted ~/.secrets holding the GitLab line
+                      the script reads its token from before dispatching. The
+                      stub records the body it was given -- resolving curl's own
                       @file form -- and prints the canned response. That drives
                       the shipped pipeline including the real embedded snippet,
                       so there is no anchor span here to drift.
@@ -217,10 +217,9 @@ def check_python(path):
 def drive_bash(path, argv, response, stdin_text=None):
     with tempfile.TemporaryDirectory() as scratch:
         home = os.path.join(scratch, 'home')
-        os.makedirs(os.path.join(home, '.claude'))
-        with open(os.path.join(home, '.claude', '.mcp.json'), 'w') as handle:
-            json.dump({'mcpServers': {'gitlab': {
-                'env': {'GITLAB_PERSONAL_ACCESS_TOKEN': 'stub-token'}}}}, handle)
+        os.makedirs(home)
+        with open(os.path.join(home, '.secrets'), 'w') as handle:
+            handle.write('export GITLAB_PERSONAL_ACCESS_TOKEN="stub-token"\n')
 
         binned = os.path.join(scratch, 'bin')
         os.makedirs(binned)

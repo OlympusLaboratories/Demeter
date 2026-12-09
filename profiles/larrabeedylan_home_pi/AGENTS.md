@@ -164,7 +164,7 @@ both guarded, and sat on a green, approved pull request until a human noticed.
 | `jq` | Only `gh --jq` — gh's own built-in — works. An example using the external binary fails on every single invocation, and `2>/dev/null` makes that look like an empty result |
 | `mise` | A bare `make <target>` fails in any repo whose Makefile routes through `mise exec --`. `make <target> MISE=` is the way round it |
 | a current `gh` | The installed build is older than the Mac's, so `--json` support differs per subcommand — `gh pr checks --json` is the one already observed missing |
-| `GITHUB_PERSONAL_ACCESS_TOKEN` | `github-api.sh` exits when it is unset, so every forge call has to go through `gh`, including `gh api graphql` for replying to and resolving review threads. Its `help` still works, because the token read happens after the dispatch |
+| `GITHUB_PERSONAL_ACCESS_TOKEN` | `github-api.sh` exits when `~/.secrets` has no export line for it, so every forge call has to go through `gh`, including `gh api graphql` for replying to and resolving review threads. Its `help` still works, because the token read happens after the dispatch |
 
 **This table is for whoever writes a skill, not for a session running one.** A phone
 session loads `/home/jarvis/remote-root/CLAUDE.md`, which Gaia owns, so the

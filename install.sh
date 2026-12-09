@@ -815,12 +815,14 @@ main() {
     fi
   fi
 
-  local staged_mcp="$home/.config/nvim/mcp.json"
-  if [[ -f "$staged_mcp" ]]; then
-    bold "Installing staged MCP config ..."
-    mkdir -p "$claude_dst"
-    install -m 600 "$staged_mcp" "$claude_dst/.mcp.json"
-    success "Installed: $claude_dst/.mcp.json"
+  local staged_secrets="$home/.config/nvim/.secrets"
+  if [[ -f "$staged_secrets" ]]; then
+    bold "Installing staged secrets ..."
+    if install -m 600 "$staged_secrets" "$home/.secrets"; then
+      success "Installed: $home/.secrets"
+    else
+      fail_step "Staged secrets not installed to $home/.secrets. Retry with: $(shell_command install -m 600 "$staged_secrets" "$home/.secrets")"
+    fi
   fi
 
   if ! should_skip "fable-consent" "$machine" && command -v python3 >/dev/null 2>&1; then

@@ -36,7 +36,7 @@ If the URL doesn't look like a GitLab MR URL, warn the user and stop.
 ## Step 2: Load the MR Context
 
 <!-- profile-only: work -->
-Use `~/.claude/scripts/gitlab-api.sh` to fetch MR data. This script reads the GitLab token securely from `~/.claude/.mcp.json` and keeps it out of conversation context.
+Use `~/.claude/scripts/gitlab-api.sh` to fetch MR data. This script reads `GITLAB_PERSONAL_ACCESS_TOKEN` from its export line in `~/.secrets` through `forge-token.py` and keeps it out of conversation context.
 
 The script accepts a **URL-encoded** project path (e.g., `gridmatic%2Ftlaloc-env`). URL-encode the `project_id` by replacing `/` with `%2F`.
 <!-- end profile-only -->
