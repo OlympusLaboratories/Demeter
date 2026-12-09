@@ -817,11 +817,14 @@ main() {
 
   local staged_secrets="$home/.config/nvim/.secrets"
   if [[ -f "$staged_secrets" ]]; then
-    bold "Installing staged secrets ..."
-    if install -m 600 "$staged_secrets" "$home/.secrets"; then
-      success "Installed: $home/.secrets"
+    bold "Merging staged secrets into $home/.secrets ..."
+    local secrets_out=""
+    if ! command -v python3 >/dev/null 2>&1; then
+      fail_step "Staged secrets not merged into $home/.secrets: python3 is not installed. Install python3, then re-run this installer."
+    elif secrets_out="$(python3 "$REPO_DIR/lib/merge-staged-secrets.py" "$staged_secrets" "$home/.secrets" 2>&1)"; then
+      success "  Secrets: $secrets_out"
     else
-      fail_step "Staged secrets not installed to $home/.secrets. Retry with: $(shell_command install -m 600 "$staged_secrets" "$home/.secrets")"
+      fail_step "Staged secrets not merged into $home/.secrets: $secrets_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/merge-staged-secrets.py" "$staged_secrets" "$home/.secrets")"
     fi
   fi
 
