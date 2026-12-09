@@ -106,7 +106,8 @@ def question_payload():
         "session_id": SESSION,
         "cwd": REPO,
         "transcript_path": None,
-        "tool_input": {"questions": [{"question": "Approve the plan?"}]}
+        "tool_input": {"questions": [{"question": "Approve the plan?", "options": [
+            {"label": "Approve"}, {"label": "Change something"}]}]}
     }
 
 
@@ -130,12 +131,47 @@ def asked():
             {"type": "tool_use", "id": CALL, "name": "AskUserQuestion", "input": {}}]}}
 
 
+def ran_a_tool():
+    return {"type": "assistant", "message": {
+        "id": "msg_2", "role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_01TICK", "name": "Bash", "input": {}}]}}
+
+
+def tool_result():
+    return {"type": "user", "toolUseResult": {"stdout": "ok", "stderr": ""}, "message": {
+        "role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_01TICK", "content": "ok"}]}}
+
+
+def sidechain():
+    return dict(said("Read the hook and the checklist script; both need a change."),
+                isSidechain=True)
+
+
+def meta():
+    return {"type": "user", "isMeta": True, "message": {
+        "role": "user", "content": "<system-reminder>Checklist updated.</system-reminder>"}}
+
+
 def linked_question(module, *records):
     path = os.path.join(os.path.dirname(module.session_path(SESSION)), "transcript.jsonl")
     with open(path, "w", encoding="utf-8") as handle:
         for record in records:
             handle.write(json.dumps(record) + "\n")
     return dict(question_payload(), transcript_path=path, tool_use_id=CALL)
+
+
+def let_through(module, *records):
+    logged = []
+    module.log = logged.append
+    arm(module, gate_pending=pending())
+    if module.plan_gate(linked_question(module, *records)):
+        return "was refused"
+    if "gate_pending" in state_of(module):
+        return "left the marker pending"
+    if "link check: passed" not in logged:
+        return "was let through without the check passing: %r" % logged
+    return None
 
 
 def case_a_buried_link_refuses_the_question_once(module):
@@ -172,13 +208,59 @@ def case_a_buried_link_refuses_the_question_once(module):
 
 def case_the_link_alone_passes(module):
     for text in ("Plan: " + PLAN, PLAN, "**Plan:** " + PLAN, "[Plan](%s)" % PLAN,
-                 "Here is the plan: " + PLAN, "Plan: %s/" % PLAN):
+                 "Here is the plan: " + PLAN, "Plan: %s/" % PLAN,
+                 "Plan: `%s`" % PLAN, "**Plan: %s**" % PLAN, "**Plan: %s/**" % PLAN,
+                 "`%s`." % PLAN, "**Plan: %s.**" % PLAN):
+        problem = let_through(module, human("fix it"), said(text), asked())
+        if problem:
+            return "the question after %r %s" % (text, problem)
+    return None
+
+
+def case_a_five_word_label_is_refused(module):
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"),
+                              said("Here is the full plan: " + PLAN), asked())
+    if not module.plan_gate(payload):
+        return "a link beside a five-word label was let through"
+    return None
+
+
+def case_records_between_the_link_and_the_question_do_not_count(module):
+    for name, records in (("a tool result", (ran_a_tool(), tool_result())),
+                          ("a sidechain reply", (sidechain(),)),
+                          ("a meta record", (meta(),))):
+        problem = let_through(module, human("fix it"), said("Plan: " + PLAN),
+                              *records, asked())
+        if problem:
+            return "the question after %s %s" % (name, problem)
+    return None
+
+
+def case_only_the_approval_question_is_link_checked(module):
+    for tool_input in (
+            {"questions": [{"question": "Have you reauthenticated?", "options": [
+                {"label": "Yes"}, {"label": "No"}]}]},
+            {"questions": [{"question": "Which store?"}]},
+            {"questions": "Approve"},
+            {"questions": [{"options": [None, {"label": 3}, "Approve"]}]},
+            None):
+        logged = []
+        module.log = logged.append
         arm(module, gate_pending=pending())
-        payload = linked_question(module, human("fix it"), said(text), asked())
+        payload = dict(linked_question(module, human("fix it"), said(BURIED), asked()),
+                       tool_input=tool_input)
         if module.plan_gate(payload):
-            return "the question after %r was refused" % text
+            return "a question with input %r was refused by the link check" % (tool_input,)
         if "gate_pending" in state_of(module):
-            return "the question after %r left the marker pending" % text
+            return "a question with input %r left the marker pending" % (tool_input,)
+        if any(line.startswith("link check") for line in logged):
+            return "a question with input %r was link-checked: %r" % (tool_input, logged)
+    arm(module, gate_pending=pending())
+    payload = dict(linked_question(module, human("fix it"), said(BURIED), asked()),
+                   tool_input={"questions": [{"options": [{"label": " approve "}]}]})
+    if not module.plan_gate(payload):
+        return "an approval question labelled in lower case was not link-checked"
     return None
 
 
@@ -636,6 +718,12 @@ CASES = (
      case_a_buried_link_refuses_the_question_once),
     ("the link alone, with a label of at most four words, lets the question through",
      case_the_link_alone_passes),
+    ("a link beside a five-word label is refused",
+     case_a_five_word_label_is_refused),
+    ("a tool result, a sidechain reply or a meta record after the link does not count",
+     case_records_between_the_link_and_the_question_do_not_count),
+    ("only a question offering Approve is link-checked; any other clears the gate",
+     case_only_the_approval_question_is_link_checked),
     ("only the last text before the question counts",
      case_only_the_last_text_before_the_question_counts),
     ("a link sent before the user's last prompt does not count",
@@ -709,12 +797,17 @@ def main():
         print("  rejection logs, exits 0, and leaves any gate already pending alone.")
         print()
         print("  The question is checked as well as the turn end. With a plan pending,")
-        print("  the PreToolUse hook on AskUserQuestion reads the transcript and REFUSES")
-        print("  the question once when the last text before it, since the user's last")
-        print("  prompt, is not the plan link alone: a label of at most four words")
-        print("  beside it is allowed. A work run published the plan and wrote a")
-        print("  summary with the url as its last line, and the skill text alone did")
-        print("  not stop it. The refusal is hookSpecificOutput.permissionDecision")
+        print("  the PreToolUse hook on an AskUserQuestion offering an Approve option")
+        print("  reads the transcript and REFUSES the question once when the last text")
+        print("  before it, since the user's last prompt, is not the plan link alone: a")
+        print("  label of at most four words beside it is allowed, and five is refused.")
+        print("  A backtick, bold or trailing-slash wrap is still the link alone, and a")
+        print("  tool result, a sidechain reply or a meta record between the link and")
+        print("  the question is not text before it. Any other question clears the gate")
+        print("  unchecked, so a re-auth question is never refused. A work run")
+        print("  published the plan and wrote a summary with the url as its last line,")
+        print("  and the skill text alone did not stop it. The refusal is")
+        print("  hookSpecificOutput.permissionDecision")
         print("  deny on stdout at exit 0, asserted through main() for the block's")
         print("  reason, and a link_held stamp bounds it to once per plan. The check")
         print("  waits up to LINK_WAIT for the question's own tool_use_id to reach the")

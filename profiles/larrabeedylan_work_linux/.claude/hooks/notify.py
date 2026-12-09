@@ -1438,7 +1438,7 @@ def text_before(chunk, call_id):
 
 
 def link_alone(text, url):
-    if url.rstrip("/") not in {found.rstrip("/") for found in urls_in(text)}:
+    if url.rstrip("/") not in {found.rstrip("/`*.,;:") for found in urls_in(text)}:
         return False
     return len(re.findall(r"\w+", URL_RE.sub(" ", text))) <= LINK_LABEL_WORDS
 
@@ -1462,6 +1462,18 @@ def link_check(payload, url):
     return "passed" if link_alone(text, url) else "refused"
 
 
+def asks_for_approval(payload):
+    tool_input = payload.get("tool_input")
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    for question in questions if isinstance(questions, list) else []:
+        options = question.get("options") if isinstance(question, dict) else None
+        for option in options if isinstance(options, list) else []:
+            label = option.get("label") if isinstance(option, dict) else None
+            if isinstance(label, str) and label.strip().lower() == "approve":
+                return True
+    return False
+
+
 def plan_gate(payload):
     if payload.get("agent_id") or payload.get("agent_type"):
         return None
@@ -1480,7 +1492,8 @@ def plan_gate(payload):
 
     event = payload.get("hook_event_name")
     if event == "PreToolUse" and payload.get("tool_name") in QUESTION_TOOLS:
-        if payload.get("tool_name") == LINK_TOOL and not gate.get("link_held"):
+        if (payload.get("tool_name") == LINK_TOOL and not gate.get("link_held")
+                and asks_for_approval(payload)):
             outcome = link_check(payload, gate["url"])
             log("link check: %s" % outcome)
             if outcome == "refused" and merge_state(
