@@ -16,6 +16,8 @@ SENDER = "profiles/%s/.claude/scripts/notify-send.sh"
 MENTION = "UTESTER"
 AT = "<@%s>" % MENTION
 THREAD = "1700000000.000100"
+BOT = ("xoxb-stub", "C0CHANNEL", "", MENTION)
+WEBHOOK = ("", "", "https://webhook.invalid/stub", MENTION)
 
 RULES = """
 notify-send.sh's Slack mention, driven rather than read:
@@ -30,9 +32,14 @@ notify-send.sh's Slack mention, driven rather than read:
                                           mention and never notifies, which is
                                           the one property that must not be lost
                                           to a change about position
-  the level gate still holds              a level outside mention_levels carries
-                                          no mention in either field
-  an empty body still carries it          the glyph-only threaded case
+  only a thread's ROOT carries it         a message with no thread carries it at
+                                          every level, progress included; a reply
+                                          carries it in neither field
+  the empty-bodied root carries it        the header-only first message notify.py
+                                          sends to open a thread: its rendered
+                                          block is the mention alone
+  a webhook message is a root             a webhook cannot thread, so every
+                                          message it posts carries the mention
   one definition of the position          with_mention() exists and no inline
                                           prepend format survives beside it
 
@@ -44,6 +51,11 @@ why the shapes, and why driven:
   reader's own name. the end costs nothing because Slack parses the mention
   anywhere in the rendered block — position is irrelevant to registration, the
   FIELD is not.
+
+  a reply carries no mention because the user observed that Slack notifies
+  every reply in a thread whose root mentions them. that is Slack's behaviour
+  and is not verified here: this pins what the sender posts, not what Slack
+  does with it.
 
   endswith is asserted together with "does not start with", because a
   composition that carries the mention at both ends satisfies endswith alone.
@@ -120,11 +132,11 @@ def section_text(payload):
     return None
 
 
-def drive(module, send_name, config_name, post_name, level, body, thread):
+def drive(module, send_name, config_name, post_name, level, body, thread, config=BOT):
     captured = {}
 
     def fake_config():
-        return ("xoxb-stub", "C0CHANNEL", "", MENTION, ["stop"])
+        return config
 
     def fake_post(url, payload, headers):
         captured["payload"] = payload
@@ -192,26 +204,33 @@ def check(suite, profile):
              '"<@%s> %s"' not in source,
              "an inline prepend is a second definition of the position")
 
-    threaded = drive(module, send_name, config_name, post_name, "stop", "the body", THREAD)
-    appended(suite, profile, "threaded", (threaded or {}).get("text"), "text")
-    appended(suite, profile, "threaded", section_text(threaded or {}), "the rendered block")
-    suite.ok("%s · threaded · the mention reaches the blocks at all" % profile,
-             any(AT in text for text in block_texts(threaded or {})),
-             "a mention only in text never registers and never notifies")
+    for level in ("stop", "progress"):
+        case = "root at %s" % level
+        root = drive(module, send_name, config_name, post_name, level, "the body", None)
+        appended(suite, profile, case, (root or {}).get("text"), "text")
+        appended(suite, profile, case, section_text(root or {}), "the rendered block")
+        suite.ok("%s · %s · the mention reaches the blocks at all" % (profile, case),
+                 any(AT in text for text in block_texts(root or {})),
+                 "a mention only in text never registers and never notifies")
 
-    first = drive(module, send_name, config_name, post_name, "stop", "the body", None)
-    appended(suite, profile, "unthreaded", (first or {}).get("text"), "text")
-    appended(suite, profile, "unthreaded", section_text(first or {}), "the rendered block")
+    anchor = drive(module, send_name, config_name, post_name, "question", "", None)
+    appended(suite, profile, "empty-bodied root", (anchor or {}).get("text"), "text")
+    suite.ok("%s · empty-bodied root · the rendered block is the mention alone" % profile,
+             section_text(anchor or {}) == AT,
+             repr(section_text(anchor or {})))
 
-    bare = drive(module, send_name, config_name, post_name, "stop", "", THREAD)
-    appended(suite, profile, "empty body", (bare or {}).get("text"), "text")
-    appended(suite, profile, "empty body", section_text(bare or {}), "the rendered block")
+    for level, body in (("stop", "the body"), ("question", "")):
+        reply = drive(module, send_name, config_name, post_name, level, body, THREAD)
+        texts = [(reply or {}).get("text") or ""] + block_texts(reply or {})
+        suite.ok("%s · reply at %s · no mention in text or any block" % (profile, level),
+                 not any("<@" in text for text in texts),
+                 repr(texts))
 
-    quiet = drive(module, send_name, config_name, post_name, "progress", "the body", THREAD)
-    texts = [(quiet or {}).get("text") or ""] + block_texts(quiet or {})
-    suite.ok("%s · a level outside mention_levels carries no mention" % profile,
-             not any("<@" in text for text in texts),
-             repr(texts))
+    flat = drive(module, send_name, config_name, post_name, "progress", "the body", None, WEBHOOK)
+    appended(suite, profile, "webhook", (flat or {}).get("text"), "text")
+    suite.ok("%s · webhook · the mention reaches the blocks" % profile,
+             any(AT in text for text in block_texts(flat or {})),
+             repr(block_texts(flat or {})))
 
 
 def main():

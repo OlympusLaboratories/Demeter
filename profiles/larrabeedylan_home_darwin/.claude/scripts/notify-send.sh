@@ -12,7 +12,6 @@ POST_TIMEOUT = 20
 BODY_LIMIT = 3000
 PUSH_LIMIT = 140
 SLACK_BLOCK_LIMIT = 2900
-MENTION_LEVELS = ("stop", "question", "permission", "failure")
 
 GLYPHS = {
     "stop": "✅",
@@ -173,10 +172,7 @@ def slack_config():
     mention = setting(transport, settings, "mention")
     if not mention and channel[:1] in ("U", "W"):
         mention = channel
-    levels = settings.get("mention_levels")
-    if not isinstance(levels, list):
-        levels = list(MENTION_LEVELS)
-    return token, channel, webhook, mention, [str(x) for x in levels]
+    return token, channel, webhook, mention
 
 
 def slack_post(url, payload, headers):
@@ -269,9 +265,9 @@ def blocks_for(envelope, mention=""):
 
 
 def slack_send(envelope):
-    token, channel, webhook, mention, levels = slack_config()
+    token, channel, webhook, mention = slack_config()
     text = push_text(envelope)
-    at = mention if mention and envelope.get("level") in levels else ""
+    at = "" if envelope.get("thread") else mention
     text = with_mention(text, at)
     blocks = blocks_for(envelope, at)
     if token:
@@ -297,13 +293,13 @@ def slack_send(envelope):
 
 
 def slack_route():
-    token, channel, webhook, mention, levels = slack_config()
+    token, channel, webhook, mention = slack_config()
     if not token:
         return "incoming webhook (flat)"
     target = resolve(token, channel)
     route = "bot token to %s (threaded)" % target
     if mention:
-        route += ", mentioning <@%s> on %s" % (mention, "/".join(levels))
+        route += ", mentioning <@%s> on each thread's first message" % mention
     if target != channel:
         route += ", the DM with %s" % channel
     return route

@@ -64,8 +64,7 @@ The installer seeds `~/.claude/notify.json` from the profile's `notify.json.exam
 | `summarize.max_words` | 75 | hard word budget, enforced after the model answers |
 | `summarize.timeout` | 180 | seconds the summarizer may take before falling back to a condense |
 | `summarize.enabled` | `true` | `false` skips the model and always condenses mechanically |
-| `slack.mention` | `slack.channel` when it is a `U…` id | member ID to `<@…>` so a threaded reply still notifies |
-| `slack.mention_levels` | `stop`, `question`, `permission`, `failure` | which levels earn the mention |
+| `slack.mention` | `slack.channel` when it is a `U…` id | member ID to `<@…>` on the first message of each session's thread; replies carry none |
 | `telegram.bot_token_file` | — | path to read the token from, when the box already has one |
 | `telegram.chat_id_file` | — | path to read the chat id from, likewise |
 
