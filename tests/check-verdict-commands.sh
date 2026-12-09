@@ -3,13 +3,11 @@ set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Every profile that ships the GitHub adapter, discovered rather than named. It
-# lives in one profile today because the work profiles ship gitlab-api.sh, which
-# is a separate implementation and not its transform -- check-transform.py has
-# both in PRESENCE_EXEMPT for that reason. Globbing means a second copy is
-# covered the day it appears, and that no copy at all is a failure rather than a
-# silent pass. The pi profile's scripts/ is a symlink into home_darwin, so it
-# ships the same file and is verified under its own name.
+# Every profile that ships the GitHub adapter, discovered rather than named.
+# Globbing means a second copy is covered the day it appears, and that no copy
+# at all is a failure rather than a silent pass. The pi profile's scripts/ is a
+# symlink into home_darwin, so it ships the same file and is verified under its
+# own name.
 SCRIPTS=()
 for candidate in "$REPO"/profiles/*/.claude/scripts/github-api.sh; do
   [[ -e "$candidate" ]] || continue

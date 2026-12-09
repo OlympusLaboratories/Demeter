@@ -65,8 +65,8 @@ TRANSFORM_EXEMPT = {
 PRESENCE_EXEMPT = {
     'scripts/gitlab-api.sh':
         'the GitLab adapter; github-api.sh is a separate implementation, not its transform',
-    'scripts/github-api.sh':
-        'the GitHub adapter; gitlab-api.sh is a separate implementation, not its transform',
+    'skills/fix-feedback/github.md':
+        'a link to the home copy, which the work copy hands over to in a GitHub repository',
     'skills/reflect-week/SKILL.md':
         'reads Slack; work-only by design',
     'skills/reflect-peer/SKILL.md':
