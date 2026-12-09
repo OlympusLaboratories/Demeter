@@ -65,6 +65,37 @@ Neither the seed nor the hook reads per-model overrides in the cached flags. Whe
 running Claude Code process sees the seed before it restarts is unverified. Claude Code
 re-reads the file under its lock before each write, which is why the seed takes that lock.
 
+## `merge-staged-secrets.py` and rdev's staged secrets
+
+rdev restores `~/.config/nvim/.secrets` from GCP on every new instance, and installer step
+10 merges it into `~/.secrets`. The step used to copy the file over `~/.secrets` whole,
+which deleted every line added by hand.
+
+Rules for any change here:
+
+- **Merge by name, never copy.** For each name the staged file sets, replace the first
+  line in `~/.secrets` that sets it, drop every later one, or append the staged line.
+  Every other line keeps its bytes and its place. When a name is set twice in the staged
+  file, the last line wins, as `forge-token.py` reads it. A staged line that sets no
+  variable is ignored.
+- **The staged file wins on every run.** Never gate the step on `! -e`: that is how a
+  rotated token stops propagating.
+- **Parse with the token reader's rules, never source.** The helper loads
+  `forge-token.py` by glob, as `migrate-credentials.sh` does, and uses its `ASSIGNMENT`
+  and `literal()`. A staged line the reader refuses stops the run with nothing written.
+  So does a `~/.secrets` line for a staged name in such a form, because replacing the
+  first line of a multi-line value would leave its tail behind as a broken line.
+- **Write only when the bytes change**, through a temporary file beside `~/.secrets` and
+  a rename, at mode 600. Set the mode to 600 even when no line changes. Refuse a symlink
+  or any other non-regular `~/.secrets`.
+- **Never print a value.** A message names the file, the line number and the variable.
+- **Exit codes are the installer's contract.** `0` is merged or nothing to do, `1` is a
+  refusal with `~/.secrets` untouched, and `2` is a usage error. The installer sends a
+  nonzero exit, and a missing `python3`, to `fail_step`: the token reader needs `python3`
+  too, so a skipped merge would leave an old token with no report.
+- **Test only on planted files.** `tests/check-merge-staged-secrets.py` never touches the
+  real `~/.secrets`.
+
 ## Why the resolvers were hoisted
 
 ### One owner per path family, and the uninstaller sweeps a declared list rather than guessing at trees

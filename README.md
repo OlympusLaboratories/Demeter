@@ -218,7 +218,7 @@ across instances from GCP, but only at an **allowlisted set of paths**, and
 `~/.config/nvim/.secrets`. That name is a constraint of the persistence service and an
 otherwise unused slot. **There is no nvim integration here, and no nvim plugin reads
 or writes it.** Outside the docs, `grep -rn nvim` across this repo hits only
-installer steps 8 and 10.
+installer steps 8 and 10, and `tests/check-merge-staged-secrets.py`, which plants the slot.
 
 Stage the file in `~/.secrets` format, one export line per token:
 
@@ -231,29 +231,40 @@ The chain, on a fresh instance:
 
 1. rdev's persisted-files service restores the staged file from GCP to
    `~/.config/nvim/.secrets`, before any of this repo runs.
-2. Installer step 10 copies it to `~/.secrets` at mode 600.
+2. Installer step 10 merges it into `~/.secrets` by variable name, at mode 600.
 3. The forge helpers read their tokens from `~/.secrets`, which is why a new instance
    has working forge access without you doing anything.
 
-**The copy replaces `~/.secrets` as a whole.** The staged file must hold every line rdev
-needs: a line added to `~/.secrets` by hand is gone at the next install run.
+**The merge goes by variable name.** For each name the staged file sets, step 10
+replaces the first line in `~/.secrets` that sets it, drops any later line for it, or
+appends the staged line. Every other line in `~/.secrets` keeps its place and its bytes,
+and a staged line that sets no variable, such as a comment or an `alias`, is not copied.
+A name removed from the staged file stays in `~/.secrets` until you delete it by hand.
+A line you add to `~/.secrets` by hand now survives every install run.
 
-**The copy is unconditional, and that is the point.** The two seeds above it
+The merge reads both files with `forge-token.py`'s line rules and never runs them. A
+staged line that the token reader would refuse stops the merge, and so does a line in
+`~/.secrets` for a staged name in such a form, such as a value that spans several lines.
+`~/.secrets` is then left as it was, and the installer reports the file, the line
+number and the variable name as a failed step, never the value.
+
+**The merge is unconditional, and that is the point.** The two seeds above it
 (`notify.json.example`, `environment.json.example`) gate on `[[ -f src && ! -e dst ]]`
-because a seed must never replace a file you edit. This copy is the reverse, like
+because a seed must never replace a file you edit. This merge is the reverse, like
 step 8's staged `notify.json` copy: the
-staged copy is the source of truth, so rotating a token means replacing the staged
+staged file is the source of truth for every name it sets, so rotating a token means replacing the staged
 file and letting the next run propagate it. Gate this step on `! -e` and the
 rotation silently stops working — the installer reports success, the old token stays
-in place, and the first thing to notice is a forge call failing much later. `-m 600`
-is deliberate too: it hardens a staged file that arrived at a looser mode.
+in place, and the first thing to notice is a forge call failing much later. Mode 600
+is deliberate too: the merge sets it on `~/.secrets` on every run, even when no line
+changes.
 
 The one residual trap, stated rather than guarded: on a machine that is *not* an
-rdev box, anything that creates `~/.config/nvim/.secrets` would have its contents
-copied over your hand-written `~/.secrets`. Nothing writes that path today, and
-adding a condition to a step whose whole job is to overwrite is how the rotation
+rdev box, anything that creates `~/.config/nvim/.secrets` would have its names
+merged over the same names in your hand-written `~/.secrets`. Nothing writes that path
+today, and adding a condition to a step whose whole job is to overwrite is how the rotation
 path gets broken by a later reader. If an nvim plugin ever does claim that
-filename, move the staged slot rather than gating the copy.
+filename, move the staged slot rather than gating the merge.
 
 ### Fable usage consent
 
