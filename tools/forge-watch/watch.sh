@@ -11,6 +11,7 @@ CHECKLIST_REPO="${CHECKLIST_REPO:-}"
 RUN_CHECKLIST="${RUN_CHECKLIST:-$HOME/.claude/scripts/run-checklist.py}"
 QUEUE="${QUEUE:-}"
 QUEUE_SCRIPT="${QUEUE_SCRIPT:-$HOME/.claude/tools/merge-queue/queue.py}"
+FORGE_TOKEN="${FORGE_TOKEN:-$HOME/.claude/scripts/forge-token.py}"
 MAX_POLLS="${MAX_POLLS:-0}"
 MAX_ERRORS="${MAX_ERRORS:-3}"
 
@@ -39,6 +40,10 @@ Usage: watch.sh <owner> <repo> <pr-number>
                the repository's own, shared by every run, and the url is passed
                rather than looked up so a poll costs no extra call
   QUEUE_SCRIPT   path to queue.py (default ~/.claude/tools/merge-queue/queue.py)
+  FORGE_TOKEN    path to forge-token.py (default ~/.claude/scripts/forge-token.py);
+               when GH_TOKEN and GITHUB_TOKEN are both unset, gh is handed the
+               GITHUB_PERSONAL_ACCESS_TOKEN it reads from ~/.secrets, and gh's own
+               login is used when that read fails
 
 Smoke test before arming a Monitor:
   MAX_POLLS=1 SLEEP=0 watch.sh <owner> <repo> <pr-number>
@@ -111,6 +116,10 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] && forge_token="$("$FORGE_TOKEN" GITHUB_PERSONAL_ACCESS_TOKEN 2>/dev/null)"; then
+  export GH_TOKEN="$forge_token"
+fi
+
 QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
 
 JQ='.data.repository.pullRequest as $pr
@@ -132,7 +141,7 @@ JQ='.data.repository.pullRequest as $pr
      end
    | join("\u001f"))'
 
-declare -A SAID=()
+SAID=$'\n'
 HEAD_KEY=""
 SETTLED=""
 ROUND=0
@@ -193,8 +202,8 @@ sync_queue() {
 
 say_once() {
   local key="$HEAD_KEY|$1"
-  [[ -n "${SAID[$key]:-}" ]] && return 0
-  SAID[$key]=1
+  [[ "$SAID" == *$'\n'"$key"$'\n'* ]] && return 0
+  SAID+="$key"$'\n'
   say "$1"
 }
 

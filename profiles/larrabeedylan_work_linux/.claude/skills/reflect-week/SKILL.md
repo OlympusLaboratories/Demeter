@@ -43,7 +43,7 @@ Read the file `~/.claude/skills/reflect-week/slack-context.md` using the Read to
 
 ## Step 2: Gather GitLab Merge Request Data
 
-Use the helper script at `~/.claude/scripts/gitlab-api.sh`. This script reads the GitLab token securely from `~/.claude/.mcp.json` so the token never appears in prompts.
+Use the helper script at `~/.claude/scripts/gitlab-api.sh`. This script reads `GITLAB_PERSONAL_ACCESS_TOKEN` from its export line in `~/.secrets` through `forge-token.py`, so the token never appears in prompts.
 
 ```bash
 # Get current user

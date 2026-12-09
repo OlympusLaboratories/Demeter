@@ -2,6 +2,8 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EMPTY_HOME="$(mktemp -d)"
+trap 'rm -rf "$EMPTY_HOME"' EXIT
 
 # Every profile that ships the GitHub adapter, discovered rather than named.
 # Globbing means a second copy is covered the day it appears, and that no copy
@@ -90,7 +92,7 @@ for script in "${SCRIPTS[@]}"; do
     fi
 
     checked=$((checked + 1))
-    if GITHUB_PERSONAL_ACCESS_TOKEN="" "$script" "$name" >/dev/null 2>&1; then
+    if HOME="$EMPTY_HOME" GITHUB_PERSONAL_ACCESS_TOKEN="" "$script" "$name" >/dev/null 2>&1; then
       printf '  fail — %s: %s exited 0 with no arguments\n' "$profile" "$name"
       failures=$((failures + 1))
     fi

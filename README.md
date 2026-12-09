@@ -8,6 +8,7 @@ A shared dotfile repo. Each machine setup lives in its own profile directory und
 Demeter/
 ├── install.sh          # interactive symlink installer
 ├── uninstall.sh        # removes symlinks / restores a clean state
+├── migrate-credentials.sh  # moves both forge tokens from ~/.claude/.mcp.json to ~/.secrets
 ├── _starter/           # copy this to get started
 │   └── .bash_profile
 ├── _vendor/skills.txt  # third-party skills install.sh fetches at their latest version
@@ -126,8 +127,8 @@ The directories it sweeps are declared once, as `demeter_link_roots` in `lib/pat
 Two things changed about what it reaches. It now sweeps the four `~/.config` and `~/.vscode-server` roots it used to miss, so an uninstall no longer leaves a machine sourcing repo files. And the `~/` pass now considers **every** symlink there, not only dotfiles — so a convenience link like `~/dotfiles -> ~/Demeter` is removed too, where before it survived. Every removal is printed as it happens.
 
 Your repo files are never touched, and skill data directories are left in place. So
-is `~/.claude/.mcp.json`, which holds your MCP tokens — it is a real file rather than
-a symlink, so the sweep never sees it.
+is `~/.secrets`, which holds your tokens — it is a real file rather than a symlink, so
+the sweep never sees it.
 
 ## Adding Your Dotfiles
 
@@ -164,32 +165,83 @@ The list is honoured by the dotfile loop, both `.claude/` loops,
 `fable-consent` step gates. A new installer step that checks none of them will fire on a box
 with no editor.
 
-### The MCP token file on rdev
+### Forge tokens
 
-`~/.claude/.mcp.json` is the one file holding every MCP server's token. Nothing in
-this repo contains it and nothing ever should, so on an ordinary machine you write
-it by hand once and the installer leaves it alone.
+The forge helpers read their tokens from `~/.secrets` through `scripts/forge-token.py`.
+It parses the line and never runs the file.
+
+- GitHub is `GITHUB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is
+  required.
+- GitLab is `GITLAB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is
+  required wherever `gitlab-api.sh` runs.
+
+```bash
+export GITHUB_PERSONAL_ACCESS_TOKEN="<token>"
+export GITLAB_PERSONAL_ACCESS_TOKEN="<token>"
+```
+
+Write the value in double quotes, in single quotes or bare. A double-quoted or bare value
+that uses `$`, a backtick or a backslash is refused, because reading it would mean running
+it. `forge-watch/watch.sh` hands the GitHub token to `gh` as `GH_TOKEN`, unless `GH_TOKEN` or
+`GITHUB_TOKEN` is already set.
+
+To move tokens that are already in `~/.claude/.mcp.json`, run `migrate-credentials.sh`
+from the repository root. Without `--apply` it prints what it would move and changes
+nothing:
+
+```bash
+./migrate-credentials.sh
+```
+
+Then move them:
+
+```bash
+./migrate-credentials.sh --apply
+```
+
+It copies `GITHUB_PERSONAL_ACCESS_TOKEN` from `mcpServers.github.env` and
+`GITLAB_PERSONAL_ACCESS_TOKEN` from `mcpServers.gitlab.env` into `~/.secrets` as export
+lines. It creates `~/.secrets` at mode 600 and sets an existing one to 600. It skips a
+name that `~/.secrets` already sets, and leaves that name in `.mcp.json`. It removes a
+key from `.mcp.json` only after its line reads back, and rewrites the file at mode 600.
+It never prints a value. A second run changes nothing.
+
+### Forge tokens on rdev
+
+An ordinary machine keeps `~/.secrets` by hand (see *Forge tokens* above), and the
+installer leaves it alone.
 
 An rdev instance cannot work that way. The instances are disposable, so anything
 written by hand is gone the next time you are handed a fresh one. rdev carries files
 across instances from GCP, but only at an **allowlisted set of paths**, and
-`~/.claude/.mcp.json` is not one of them — so the token file is persisted at a path
-that is: `~/.config/nvim/mcp.json`. That name is a constraint of the persistence
-service and an otherwise unused slot. **There is no nvim integration here, and no
-nvim plugin reads or writes it.** `grep -rn nvim` across this repo hits exactly one
-line, and it is the installer step below.
+`~/.secrets` is not one of them — so the file is persisted at a path that is:
+`~/.config/nvim/.secrets`. That name is a constraint of the persistence service and an
+otherwise unused slot. **There is no nvim integration here, and no nvim plugin reads
+or writes it.** Outside the docs, `grep -rn nvim` across this repo hits only
+installer steps 8 and 10.
+
+Stage the file in `~/.secrets` format, one export line per token:
+
+```bash
+export GITHUB_PERSONAL_ACCESS_TOKEN="<token>"
+export GITLAB_PERSONAL_ACCESS_TOKEN="<token>"
+```
 
 The chain, on a fresh instance:
 
-1. rdev's persisted-files service restores the token file from GCP to
-   `~/.config/nvim/mcp.json`, before any of this repo runs.
-2. Installer step 10 copies it to `~/.claude/.mcp.json` at mode 600.
-3. Everything that needs an MCP token reads it there — `gitlab-api.sh` among them,
-   which is why a new instance has working forge access without you doing anything.
+1. rdev's persisted-files service restores the staged file from GCP to
+   `~/.config/nvim/.secrets`, before any of this repo runs.
+2. Installer step 10 copies it to `~/.secrets` at mode 600.
+3. The forge helpers read their tokens from `~/.secrets`, which is why a new instance
+   has working forge access without you doing anything.
 
-**The copy is unconditional, and that is the point.** The two seeding steps above it
-(`notify.json`, `environment.json`) gate on `[[ -f src && ! -e dst ]]` because their
-destinations are files you edit and must never lose. This one is the reverse: the
+**The copy replaces `~/.secrets` as a whole.** The staged file must hold every line rdev
+needs: a line added to `~/.secrets` by hand is gone at the next install run.
+
+**The copy is unconditional, and that is the point.** The two seeds above it
+(`notify.json.example`, `environment.json.example`) gate on `[[ -f src && ! -e dst ]]`
+because a seed must never replace a file you edit. This copy is the reverse, like
+step 8's staged `notify.json` copy: the
 staged copy is the source of truth, so rotating a token means replacing the staged
 file and letting the next run propagate it. Gate this step on `! -e` and the
 rotation silently stops working — the installer reports success, the old token stays
@@ -197,11 +249,11 @@ in place, and the first thing to notice is a forge call failing much later. `-m 
 is deliberate too: it hardens a staged file that arrived at a looser mode.
 
 The one residual trap, stated rather than guarded: on a machine that is *not* an
-rdev box, anything that creates `~/.config/nvim/mcp.json` would have its contents
-copied over a hand-written `~/.claude/.mcp.json`. Nothing writes that path today,
-and adding a condition to a step whose whole job is to overwrite is how the
-rotation path gets broken by a later reader. If an nvim MCP plugin ever does claim
-that filename, move the staged slot rather than gating the copy.
+rdev box, anything that creates `~/.config/nvim/.secrets` would have its contents
+copied over your hand-written `~/.secrets`. Nothing writes that path today, and
+adding a condition to a step whose whole job is to overwrite is how the rotation
+path gets broken by a later reader. If an nvim plugin ever does claim that
+filename, move the staged slot rather than gating the copy.
 
 ### Fable usage consent
 
@@ -557,7 +609,7 @@ everything already.
 
 Third-party skills are listed in [_vendor/skills.txt](_vendor/skills.txt) and fetched from their authors on every install run, so they run unreviewed at whatever upstream HEAD holds. The profile `CLAUDE.md` says which one an agent uses when. The `astryx` command the Astryx skill calls comes from [mise/global.toml](mise/global.toml).
 
-Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.claude/.mcp.json`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and a `GITHUB_PERSONAL_ACCESS_TOKEN` instead). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`.
+Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.secrets` through `forge-token.py`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and the `GITHUB_PERSONAL_ACCESS_TOKEN` line in `~/.secrets` instead — see [Forge tokens](#forge-tokens)). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`.
 
 `docs-humanize` is the one swarm that writes outside the repo: it rebuilds an AI-written Notion page, markdown file or Linear ticket into something a person can read, and the rewrite is only pasted back after an explicit yes — a Notion page the user does not own gets a suggested edit rather than an overwrite, a Linear ticket keeps its title, and the original is saved to the session scratchpad first.
 
@@ -919,7 +971,7 @@ Check it on any machine with `notify.py --test`, which prints the CLI it resolve
 
 #### Setup
 
-The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. On an rdev box the installer first copies `~/.config/nvim/notify.json` (the persisted-files slot, same as `mcp.json`) over `~/.claude/notify.json` on every run, so a staged file replaces any local edits. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
+The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. On an rdev box the installer first copies `~/.config/nvim/notify.json` (the persisted-files slot, same as the staged `.secrets`) over `~/.claude/notify.json` on every run, so a staged file replaces any local edits. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
 
 **Work and home_darwin profiles (Slack).** Two routes, and which you want depends on where the messages should land.
 

@@ -13,6 +13,7 @@ cost.
 | `SLEEP` | `60` | Seconds between polls. Do not go below 60 against a remote forge. |
 | `MAX_POLLS` | `0` | Stop after this many polls. `0` means run until a terminal state. |
 | `MAX_ERRORS` | `3` | Consecutive failed polls before giving up. |
+| `FORGE_TOKEN` | `~/.claude/scripts/forge-token.py` | The reader whose `GITHUB_PERSONAL_ACCESS_TOKEN` `gh` gets as `GH_TOKEN`, when `GH_TOKEN` and `GITHUB_TOKEN` are both unset. A failed read leaves `gh` on its own login. |
 
 ## Smoke-test it before you arm anything
 
@@ -416,9 +417,13 @@ One `gh api graphql` call per poll, with `--jq`, and nothing else.
 - **No `gh <subcommand> --json`.** The Pi's `gh` is an older build and `--json` support
   differs per subcommand; `gh pr checks --json` is the one already observed missing.
   `gh api graphql` is stable across both.
-- **Not `github-api.sh`.** That script needs `GITHUB_PERSONAL_ACCESS_TOKEN` in the
-  environment and exits without it. On the Pi the token lives in `gh`'s own credential
-  store instead, so `gh` works there and the script does not.
+- **Not `github-api.sh`.** That script exits when `~/.secrets` has no
+  `GITHUB_PERSONAL_ACCESS_TOKEN` line. The Pi has none: its token lives in `gh`'s own
+  credential store, so `gh` works there and the script does not. Where the line exists, the
+  watcher hands it to `gh` as `GH_TOKEN` through `forge-token.py`, so both read one token.
+- **No bash 4.** macOS ships `/bin/bash` 3.2, so the script uses no associative array,
+  `mapfile` or `readarray`. `tests/check-forge-watch.sh` refuses all three and runs one
+  fixture under `/bin/bash`.
 
 ## Terminal states are decided by the benign set, never the failing one
 

@@ -41,6 +41,7 @@ Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUD
 | Each pinned rc region has byte-identity and a named rule | The block was pinned in two pieces, and a byte-identity check cannot see an identical edit to every copy |
 | The pinned rc regions leave no gap | Four regions left a window between them covered by nothing, and the drift inside it had already happened |
 | Quota comes from the `claude-usage` cache, never the API, and a window meter's `group` gates the pause | Quota comes from the `claude-usage` cache, never the API; and The pause gate named its meter by id, and the id did not exist on this account, so it had never once fired |
+| rdev's tokens arrive through a persisted slot | The MCP token file is hand-placed everywhere except rdev |
 
 ## Root CLAUDE.md: bullets as they read before this change
 

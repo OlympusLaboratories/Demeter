@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GitLab API helper for eng-snippet command.
-# Reads token from .mcp.json so it never passes through Claude's context.
+# Reads its token through forge-token.py so it never passes through Claude's context.
 set -euo pipefail
 
 GITLAB_URL="https://gitlab.com/api/v4"
@@ -76,7 +76,7 @@ case "${1:-}" in
     ;;
 esac
 
-TOKEN=$(python3 -c "import json; print(json.load(open('$HOME/.claude/.mcp.json'))['mcpServers']['gitlab']['env']['GITLAB_PERSONAL_ACCESS_TOKEN'])")
+TOKEN=$(python3 "$(dirname "$(realpath "$0")")/forge-token.py" GITLAB_PERSONAL_ACCESS_TOKEN)
 
 case "${1:-}" in
   current-user)

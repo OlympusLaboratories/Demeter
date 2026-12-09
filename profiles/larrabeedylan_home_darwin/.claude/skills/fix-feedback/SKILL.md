@@ -87,7 +87,7 @@ If the URL doesn't look like a GitHub PR URL, warn the user and stop. **`--auton
 
 ### 2a. Fetch PR metadata, reviews, and diff in parallel
 
-Use `~/.claude/scripts/github-api.sh` for all three. It reads the token from `GITHUB_PERSONAL_ACCESS_TOKEN` and keeps it out of conversation context. Make all three calls **in parallel in a single message**:
+Use `~/.claude/scripts/github-api.sh` for all three. It reads `GITHUB_PERSONAL_ACCESS_TOKEN` from its export line in `~/.secrets` through `forge-token.py` and keeps it out of conversation context. Make all three calls **in parallel in a single message**:
 
 ```bash
 ~/.claude/scripts/github-api.sh pr-info <owner> <repo> <pr_number>

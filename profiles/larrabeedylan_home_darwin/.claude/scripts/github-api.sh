@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """GitHub API helper for Claude skills.
-Token read from GITHUB_PERSONAL_ACCESS_TOKEN environment variable.
+Token read from GITHUB_PERSONAL_ACCESS_TOKEN in ~/.secrets through forge-token.py.
 
 Usage: github_api.py <command> [args...]
 Run `github_api.py help` for every command and the arguments it takes.
@@ -21,10 +21,12 @@ import urllib.parse
 
 
 def load_token():
-    token = os.environ.get('GITHUB_PERSONAL_ACCESS_TOKEN')
-    if not token:
-        sys.exit('Error: GITHUB_PERSONAL_ACCESS_TOKEN is not set in the environment')
-    return token
+    loader = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'forge-token.py')
+    done = subprocess.run([sys.executable, loader, 'GITHUB_PERSONAL_ACCESS_TOKEN'],
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.exit('Error: ' + done.stderr.strip())
+    return done.stdout
 
 
 def api_get(token, path, params=None):

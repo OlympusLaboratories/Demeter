@@ -14,7 +14,9 @@ every run used to hand-roll its own poll loop. It makes one `gh api graphql` cal
 **no external `jq` and no `gh <subcommand> --json`**, which is not a style choice: phone
 sessions run these same skills on `piserver`, where `jq` is absent and `gh` is old enough
 that `gh pr checks --json` does not exist. A loop built from either fails on every poll
-there, and a `2>/dev/null` around it makes that look like an empty result.
+there, and a `2>/dev/null` around it makes that look like an empty result. It also runs
+under macOS's `/bin/bash` 3.2, so it uses no associative array, `mapfile` or `readarray`;
+`tests/check-forge-watch.sh` refuses all three and runs one fixture under `/bin/bash`.
 
 `merge-queue/queue.py` draws the merge queue `merge-claim.sh` keeps in git refs as one
 public page per repository, and it is here rather than in a profile for the same reason

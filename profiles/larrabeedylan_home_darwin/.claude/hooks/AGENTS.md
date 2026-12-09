@@ -52,7 +52,7 @@ One script per hook under `.claude/hooks/`, duplicated across profiles like `scr
 
 ### `notify.json` keys
 
-The installer seeds `~/.claude/notify.json` from the profile's `notify.json.example` and never overwrites it. These keys tune `notify.py`; the transport setup is in the README's Notifications section.
+The installer seeds `~/.claude/notify.json` from the profile's `notify.json.example` and never overwrites it, except with a staged copy on an rdev box. These keys tune `notify.py`; the transport setup is in the README's Notifications section.
 
 | key | default | |
 |---|---|---|
