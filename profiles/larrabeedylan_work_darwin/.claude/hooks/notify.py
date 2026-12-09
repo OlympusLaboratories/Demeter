@@ -1105,6 +1105,19 @@ def append_change_request(body, transcript_path, state, cwd):
     return (text.rstrip() + "\n" + link).strip(), True
 
 
+def append_checklist_link(body, state):
+    if armed_state(state)[0]:
+        return body, False
+    text = body or ""
+    present = {url.rstrip("/") for url in urls_in(text)}
+    tracked = {str(page.get("url") or "").strip()
+               for _, page in checklist_pages(state.get("checklist_pending"))}
+    missing = [url for url in sorted(tracked - {""}) if url.rstrip("/") not in present]
+    if not missing:
+        return body, False
+    return (text.rstrip() + "\n" + "\n".join(missing)).strip(), True
+
+
 GATE_HOLD = (
     "Do not end this turn yet. A plan was published at %s and nothing has asked"
     " the user to approve it \u2014 publishing a plan is a promise of a question."
@@ -1113,6 +1126,15 @@ GATE_HOLD = (
     " approved, or it needs no approval, run"
     " `~/.claude/hooks/notify.py --gate-clear` and end the turn again."
 )
+LINK_HOLD = (
+    "Do not ask yet. The plan is published at %s, and the message before this"
+    " question is not that link on its own. Send one message that carries only"
+    " `Plan: %s`, then call AskUserQuestion again. This check refuses once per plan."
+)
+LINK_TOOL = "AskUserQuestion"
+LINK_WAIT = 2.0
+LINK_POLL = 0.05
+LINK_LABEL_WORDS = 4
 
 
 CHECKLIST_STALE_STOPS = 3
@@ -1388,6 +1410,58 @@ def drop_expired_gate(path, gate):
     return True
 
 
+def text_before(chunk, call_id):
+    text = None
+    for line in chunk.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("isSidechain"):
+            continue
+        kind = record.get("type")
+        if kind == "user" and not record.get("isMeta") and record.get("toolUseResult") is None:
+            text = None
+            continue
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if kind != "assistant" or not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("id") == call_id:
+                return text or ""
+            if block.get("type") == "text":
+                text = block.get("text") or ""
+    return False
+
+
+def link_alone(text, url):
+    if url.rstrip("/") not in {found.rstrip("/") for found in urls_in(text)}:
+        return False
+    return len(re.findall(r"\w+", URL_RE.sub(" ", text))) <= LINK_LABEL_WORDS
+
+
+def link_check(payload, url):
+    path = payload.get("transcript_path")
+    call_id = payload.get("tool_use_id")
+    if not path or not call_id:
+        return "skipped: no transcript or tool_use_id"
+    deadline = time.time() + LINK_WAIT
+    while True:
+        text = scan_tail(
+            path, lambda chunk: text_before(chunk, call_id) if call_id in chunk else False)
+        if text is not False or time.time() >= deadline:
+            break
+        time.sleep(LINK_POLL)
+    if text is None:
+        return "skipped: transcript unreadable"
+    if text is False:
+        return "skipped: question not on disk after %ss" % LINK_WAIT
+    return "passed" if link_alone(text, url) else "refused"
+
+
 def plan_gate(payload):
     if payload.get("agent_id") or payload.get("agent_type"):
         return None
@@ -1406,6 +1480,12 @@ def plan_gate(payload):
 
     event = payload.get("hook_event_name")
     if event == "PreToolUse" and payload.get("tool_name") in QUESTION_TOOLS:
+        if payload.get("tool_name") == LINK_TOOL and not gate.get("link_held"):
+            outcome = link_check(payload, gate["url"])
+            log("link check: %s" % outcome)
+            if outcome == "refused" and merge_state(
+                    path, {"gate_pending": dict(gate, link_held=time.time())}):
+                return LINK_HOLD % (gate["url"], gate["url"])
         merge_state(path, drop=("gate_pending",))
         log("gate cleared by %s" % payload.get("tool_name"))
         return None
@@ -1995,6 +2075,7 @@ def cmd_ping(args):
         state = {}
     label = session_title(transcript_path, config, state) if session_id else ""
     body, appended = append_change_request(body, transcript_path, state, cwd)
+    body, listed = append_checklist_link(body, state)
 
     envelope = build_envelope(
         level, title, body, repo, branch_label(cwd), session_id, label,
@@ -2015,7 +2096,7 @@ def cmd_ping(args):
               " NOT armed for automatic notifications", file=sys.stderr)
     log("--ping sent %s for %s (%s%s)" % (
         level, repo, "armed" if session_id else "unarmed, no session id",
-        ", link appended" if appended else ""))
+        ", link appended" if appended or listed else ""))
     print("sent %s for %s" % (level, repo))
     return 0
 
@@ -2139,6 +2220,12 @@ def main():
         return 2
     payload = json.load(sys.stdin)
     hold = plan_gate(payload)
+    if hold and payload.get("hook_event_name") == "PreToolUse":
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": hold}}))
+        log("question refused: the plan link was not sent on its own")
+        return 0
     if hold:
         print(json.dumps({"decision": "block", "reason": hold}))
         log("Stop held: a plan was published and no question was asked")

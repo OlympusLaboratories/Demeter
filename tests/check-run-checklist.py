@@ -170,7 +170,18 @@ run-checklist.py, checked over every profile copy:
   a claim item, hostile queue_page            is not a link at all
   every render                                carries the updated-at stamp
   the page                                    loads nothing over the network
-  publish, no store                           passes exit 3 through unchanged
+  publish, no store                           passes exit 3 through unchanged, and prints a
+                                              next= line naming run-checklist.py record
+  publish, no store, url recorded             next= names a republish to that url
+  publish, first time                         next= names the arming ping with the url
+  record <items> <url>                        writes url and hash, opens the page once,
+                                              names the arming ping, and leaves one marker
+                                              record for the page, keyed by its hash
+  record of the same url again                exits 0 and opens nothing
+  record of another url, or not http(s)       exits non-zero and keeps the recorded url
+  tick --run plan_page=<new url>, plan open   calls notify.py --gate-pending once with it;
+                                              the same url, or plan=done in the same
+                                              command, calls nothing
   publish, store present                      sends --purpose tasks, prints url= and hash=
   publish, first time                         two calls: create, then update to embed
                                               its own identity in the page
@@ -239,6 +250,10 @@ autopilot's Step 4b, over every profile shipping its own .claude/skills:
   the Step 4b link paragraph                  is present and is terminated
   it names run.plan_page and run.url          the fields, read out of the items file
   no SKILL.md in the profile                  prescribes `items` against an items file
+  fix-freeform, fix-linear and autopilot      name run-checklist.py record, and carry
+                                              neither `run-checklist.py open <url>` nor
+                                              the ping "in the same tool-call batch as
+                                              the checklist publish"
   the pattern behind that prohibition         matches a planted items-file form and
                                               spares a page one, so a pattern matching
                                               nothing cannot pass it vacuously
@@ -417,6 +432,8 @@ def sandboxed(env):
     env["CLAUDE_CODE_SESSION_ID"] = SANDBOX_SESSION
     env["CLAUDE_SESSION_ID"] = SANDBOX_SESSION
     env.setdefault("RUN_CHECKLIST_OPENER", "true")
+    if env.get("NOTIFY_HOOK") == os.environ.get("NOTIFY_HOOK"):
+        env["NOTIFY_HOOK"] = os.devnull
     return env
 
 
@@ -1718,9 +1735,13 @@ def check_publish(suite, tag, script, work, seed):
                    "#!/bin/sh\necho 'no store here' >&2\nexit 3\n")
     os.chmod(absent, 0o755)
     environment = dict(os.environ, PUBLISH_ARTIFACT=absent)
-    suite.exits("%s publish with no store passes exit 3 through" % tag, 3,
-                run(script, "publish", seed, "--out", os.path.join(work, "p.html"),
-                    "--stamp", "S", env=environment))
+    no_store = environment
+    finished = run(script, "publish", seed, "--out", os.path.join(work, "p.html"),
+                   "--stamp", "S", env=environment)
+    suite.exits("%s publish with no store passes exit 3 through" % tag, 3, finished)
+    suite.ok("%s a publish with no store names the record command next" % tag,
+             "next=publish " in finished.stdout
+             and "run-checklist.py record %s" % seed in finished.stdout, finished.stdout)
 
     log = os.path.join(work, "publisher-args.txt")
     fake = write(os.path.join(work, "publisher.sh"),
@@ -1773,6 +1794,9 @@ def check_publish(suite, tag, script, work, seed):
     shown = opened()
     suite.ok("%s a first publish opens the page once, at its own url" % tag,
              shown == ["https://store.invalid/abc123"], "got %s" % shown)
+    suite.ok("%s a first publish names the arming ping next" % tag,
+             "arming ping with https://store.invalid/abc123" in finished.stdout,
+             finished.stdout)
 
     page = os.path.join(work, "p.html")
     embedded = run(script, "items", page)
@@ -1849,6 +1873,111 @@ def check_publish(suite, tag, script, work, seed):
     suite.exits("%s open with no browser on the machine" % tag, 0, finished)
     suite.ok("%s and says it opened nothing" % tag,
              "no browser to open" in finished.stderr, finished.stderr)
+
+    check_record(suite, tag, script, work, environment, no_store, opened)
+
+
+def check_record(suite, tag, script, work, environment, no_store, opened):
+    fresh = run(script, "template", "--branch", "rec")
+    items = write(os.path.join(work, "record.json"), fresh.stdout)
+    run(script, "publish", items, "--out", os.path.join(work, "rec.html"), "--stamp", "S",
+        env=no_store)
+    artifact = "https://claude.invalid/artifact/r3c0rd"
+
+    finished = run(script, "record", items, artifact, env=environment)
+    suite.exits("%s record" % tag, 0, finished)
+    suite.ok("%s record prints the url and the hash" % tag,
+             "url=%s" % artifact in finished.stdout and "hash=r3c0rd" in finished.stdout,
+             finished.stdout)
+    suite.ok("%s record names the arming ping next" % tag,
+             "arming ping with %s" % artifact in finished.stdout, finished.stdout)
+    recorded = json.loads(open(items, encoding="utf-8").read())["run"]
+    suite.ok("%s record writes the url and hash into the items file" % tag,
+             recorded["url"] == artifact and recorded["hash"] == "r3c0rd", str(recorded))
+    shown = opened()
+    suite.ok("%s the first record opens the page once" % tag, shown == [artifact],
+             "got %s" % shown)
+    marker = os.path.join(SANDBOX_HOME or "", ".claude", "notify-state", "sessions",
+                          SANDBOX_SESSION + ".json")
+    pages = {}
+    if SANDBOX_HOME and os.path.exists(marker):
+        pages = json.load(open(marker)).get("checklist_pending") or {}
+    mine = sorted(key for key, page in pages.items() if page.get("branch") == "rec")
+    suite.ok("%s record leaves one marker record for the page, keyed by its hash" % tag,
+             mine == ["r3c0rd"], "got %s" % mine)
+
+    again = run(script, "record", items, artifact, env=environment)
+    suite.exits("%s record of the same url again" % tag, 0, again)
+    shown = opened()
+    suite.ok("%s a second record opens nothing" % tag, shown == [], "got %s" % shown)
+    suite.ok("%s a second record names no arming ping" % tag,
+             "arming ping" not in again.stdout, again.stdout)
+    suite.exits("%s record of a different url" % tag, 1,
+                run(script, "record", items, "https://claude.invalid/artifact/other",
+                    env=environment))
+    suite.exits("%s record of a url that is not http(s)" % tag, 1,
+                run(script, "record", items, "claude.invalid/artifact/r3c0rd",
+                    env=environment))
+    suite.ok("%s a refused record leaves the recorded url" % tag,
+             json.loads(open(items, encoding="utf-8").read())["run"]["url"] == artifact)
+
+    finished = run(script, "publish", items, "--out", os.path.join(work, "rec.html"),
+                   "--stamp", "S", env=no_store)
+    suite.exits("%s a recorded page with no store still exits 3" % tag, 3, finished)
+    suite.ok("%s and names a republish to the recorded url" % tag,
+             "next=republish " in finished.stdout and artifact in finished.stdout,
+             finished.stdout)
+
+    calls_log = os.path.join(work, "gate-calls.txt")
+    hook = write(os.path.join(work, "fake-notify.py"),
+                 "import sys\nwith open(%r, 'a') as log:\n"
+                 "    log.write(' '.join(sys.argv[1:]) + '\\n')\n" % calls_log)
+    gated = dict(os.environ, NOTIFY_HOOK=hook)
+
+    def gate_calls():
+        if not os.path.exists(calls_log):
+            return []
+        found = open(calls_log, encoding="utf-8").read().splitlines()
+        os.remove(calls_log)
+        return found
+
+    first = "https://claude.invalid/artifact/pl4n"
+    revised = "https://claude.invalid/artifact/pl4n2"
+    for label, plan, url, want in (
+            ("a new plan_page with plan open arms the plan gate",
+             "plan=in-flight:approval of the plan", first, ["--gate-pending %s" % first]),
+            ("the same plan_page again arms nothing",
+             "plan=in-flight:approval of the plan", first, []),
+            ("a revised plan_page with plan open arms the gate again",
+             "plan=in-flight:approval of the revision", revised,
+             ["--gate-pending %s" % revised]),
+            ("a plan_page recorded with plan=done arms nothing",
+             "plan=done", "https://claude.invalid/artifact/pl4n3", [])):
+        finished = run(script, "tick", items, plan, "--run", "plan_page=%s" % url, env=gated)
+        suite.exits("%s tick for: %s" % (tag, label), 0, finished)
+        calls = gate_calls()
+        suite.ok("%s %s" % (tag, label), calls == want, "got %s" % calls)
+
+
+RECORD_SKILLS = ("fix-freeform", "fix-linear", "autopilot")
+RETIRED_PHRASES = ("same tool-call batch as the checklist publish",
+                   "run-checklist.py open <url>")
+
+
+def check_artifact_record(suite, profile):
+    tag = "%s:" % profile
+    for name in RECORD_SKILLS:
+        path = os.path.join(REPO, "profiles", profile, ".claude", "skills", name,
+                            "SKILL.md")
+        if not os.path.isfile(path):
+            suite.ok("%s ships %s/SKILL.md" % (tag, name), False, path)
+            continue
+        text = open(path, encoding="utf-8").read()
+        suite.ok("%s %s names run-checklist.py record" % (tag, name),
+                 "run-checklist.py record" in text,
+                 "the Artifact-tool path has no command to record its url")
+        for phrase in RETIRED_PHRASES:
+            suite.ok("%s %s no longer says %r" % (tag, name, phrase), phrase not in text)
 
 
 NO_BLOCK = "carries no checklist block"
@@ -2245,6 +2374,7 @@ def main():
         check_step_4b(suite, profile)
         check_multi_ticket(suite, profile)
         check_amendment_seed(suite, profile)
+        check_artifact_record(suite, profile)
     for profile in CALLER_PROFILES:
         check_flag_callers(suite, profile)
 
