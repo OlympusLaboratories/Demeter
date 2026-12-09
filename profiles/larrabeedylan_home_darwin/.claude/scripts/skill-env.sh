@@ -35,9 +35,9 @@ DEFAULTS = {
     "require_human_approval": False,
     "fix_autopilot": True,
     "fix_branch": "new",
+    "fix_diagram": False,
 # profile-only: home
     "fix_quick_description": True,
-    "fix_diagram": False,
     "fix_review": False,
     "fix_merge": True,
 # end profile-only

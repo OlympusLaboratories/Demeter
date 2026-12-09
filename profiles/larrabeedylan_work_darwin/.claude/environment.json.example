@@ -22,7 +22,7 @@
   "fix_autopilot": true,
   "fix_branch": "new",
   "fix_quick_description": false,
-  "fix_diagram": true,
+  "fix_diagram": false,
   "fix_review": true,
   "fix_merge": false,
   "fix_max_rounds": 3
