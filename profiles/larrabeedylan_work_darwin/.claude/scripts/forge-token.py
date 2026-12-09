@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import json
 import os
 import re
 import sys
@@ -33,32 +32,17 @@ def from_secrets(name, path):
     return value, value is None
 
 
-def from_mcp(name, server, path):
-    try:
-        with open(path) as handle:
-            value = json.load(handle)["mcpServers"][server]["env"][name]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    return value if isinstance(value, str) else None
-
-
 def secrets_path():
     return os.path.join(os.path.expanduser("~"), ".secrets")
 
 
-def mcp_path():
-    return os.path.join(os.path.expanduser("~"), ".claude", ".mcp.json")
-
-
 def main(argv):
-    if len(argv) not in (2, 4) or (len(argv) == 4 and argv[2] != "--mcp-server"):
-        print("usage: forge-token.py <NAME> [--mcp-server <server>]", file=sys.stderr)
+    if len(argv) != 2:
+        print("usage: forge-token.py <NAME>", file=sys.stderr)
         return 2
     name = argv[1]
     secrets = secrets_path()
     value, refused = from_secrets(name, secrets)
-    if not value and len(argv) == 4:
-        value = from_mcp(name, argv[3], mcp_path())
     if value:
         sys.stdout.write(value)
         return 0

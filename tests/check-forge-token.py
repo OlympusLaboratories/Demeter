@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import json
 import os
 import subprocess
 import sys
@@ -21,10 +20,9 @@ RULES = """both forge tokens are read from one line in ~/.secrets, by one reader
 
 scripts/forge-token.py prints one variable's value from ~/.secrets, and both
 forge helpers call it: github-api.sh for GITHUB_PERSONAL_ACCESS_TOKEN, and
-gitlab-api.sh for GITLAB_PERSONAL_ACCESS_TOKEN with --mcp-server gitlab, which
-lets it fall back to ~/.claude/.mcp.json on an rdev box. For every profile that
-ships its own .claude/scripts, this asserts, from a planted HOME with every
-token variable removed from the environment:
+gitlab-api.sh for GITLAB_PERSONAL_ACCESS_TOKEN. ~/.secrets is the only source.
+For every profile that ships its own .claude/scripts, this asserts, from a
+planted HOME with every token variable removed from the environment:
 
   the reader accepts export NAME="v", NAME='v' and NAME=v
   the last line for a name wins
@@ -33,13 +31,10 @@ token variable removed from the environment:
       and a bare $(touch m) leave m absent, print nothing on stdout and exit 1
   a trailing comment is refused rather than read into the token
   no ~/.secrets exits 1 and names both the file and the variable
-  .mcp.json is read only when --mcp-server names the server
-  ~/.secrets wins over .mcp.json, and a refused line falls back to .mcp.json
-      when --mcp-server names the server
+  a missing name or a second argument is a usage error, exit 2
   github-api.sh's load_token() returns the ~/.secrets value through a symlink,
-      as ~/.claude/scripts links it, and exits when only .mcp.json holds one
-  gitlab-api.sh sends the ~/.secrets value, then the .mcp.json value, and calls
-      no curl at all when neither has one
+      as ~/.claude/scripts links it, and exits naming ~/.secrets without one
+  gitlab-api.sh sends the ~/.secrets value, and calls no curl at all without one
 
 No value is ever printed: each case reports ok or fail by label. Nothing reaches
 the network: github-api.sh is driven through load_token() alone, and gitlab-api.sh
@@ -81,12 +76,6 @@ class Home:
     def secrets(self, text):
         with open(os.path.join(self.home, '.secrets'), 'w') as handle:
             handle.write(text)
-
-    def mcp(self, servers):
-        with open(os.path.join(self.home, '.claude', '.mcp.json'), 'w') as handle:
-            json.dump({'mcpServers': {
-                server: {'env': {name: value}} for server, (name, value) in servers.items()
-            }}, handle)
 
     def env(self):
         environment = {key: value for key, value in os.environ.items() if key not in UNSET}
@@ -180,32 +169,11 @@ def reader_cases(report, reader):
     home.close()
 
     home = Home()
-    home.mcp({'gitlab': (LAB, 'planted-mcp')})
-    plain = home.run([reader, LAB])
-    asked = home.run([reader, LAB, '--mcp-server', 'gitlab'])
-    report.expect('.mcp.json is read only when --mcp-server names the server',
-                  plain.returncode == 1 and plain.stdout == ''
-                  and asked.returncode == 0 and asked.stdout == 'planted-mcp')
-    home.close()
-
-    home = Home()
-    home.secrets('export %s="planted-secrets"\n' % LAB)
-    home.mcp({'gitlab': (LAB, 'planted-mcp')})
-    done = home.run([reader, LAB, '--mcp-server', 'gitlab'])
-    report.expect('~/.secrets wins over .mcp.json', done.returncode == 0 and done.stdout == 'planted-secrets')
-    home.close()
-
-    home = Home()
-    home.secrets('export %s="$(true)"\n' % LAB)
-    home.mcp({'gitlab': (LAB, 'planted-mcp')})
-    done = home.run([reader, LAB, '--mcp-server', 'gitlab'])
-    report.expect('a refused line falls back to .mcp.json when the server is named',
-                  done.returncode == 0 and done.stdout == 'planted-mcp')
-    home.close()
-
-    home = Home()
-    done = home.run([reader])
-    report.expect('a missing name is a usage error', done.returncode == 2)
+    home.secrets('export %s="planted-lab"\n' % LAB)
+    missing = home.run([reader])
+    extra = home.run([reader, LAB, 'gitlab'])
+    report.expect('a missing name or a second argument is a usage error',
+                  missing.returncode == 2 and extra.returncode == 2 and extra.stdout == '')
     home.close()
 
 
@@ -218,9 +186,8 @@ def github_cases(report, adapter):
     home.close()
 
     home = Home()
-    home.mcp({'github': (HUB, 'planted-mcp')})
-    done = home.run([sys.executable, '-c', LOAD_TOKEN, home.link(adapter), 'planted-mcp'])
-    report.expect('github-api.sh never reads .mcp.json',
+    done = home.run([sys.executable, '-c', LOAD_TOKEN, home.link(adapter), ''])
+    report.expect('github-api.sh with no ~/.secrets line exits naming the file',
                   done.returncode != 0 and 'match' not in done.stdout
                   and os.path.join(home.home, '.secrets') in done.stderr)
     home.close()
@@ -232,13 +199,6 @@ def gitlab_cases(report, adapter):
     done = home.run(['bash', home.link(adapter), 'current-user'])
     report.expect('gitlab-api.sh sends the ~/.secrets token',
                   done.returncode == 0 and home.sent() == ['PRIVATE-TOKEN: planted-lab', ''])
-    home.close()
-
-    home = Home()
-    home.mcp({'gitlab': (LAB, 'planted-mcp')})
-    done = home.run(['bash', home.link(adapter), 'current-user'])
-    report.expect('gitlab-api.sh falls back to .mcp.json',
-                  done.returncode == 0 and home.sent() == ['PRIVATE-TOKEN: planted-mcp', ''])
     home.close()
 
     home = Home()

@@ -30,7 +30,6 @@ HOMEs only, with every token variable removed from the environment, this asserts
       is rewritten at 600
   a second --apply changes nothing
   a name ~/.secrets already sets is skipped, and its copy in .mcp.json stays
-  ~/.config/nvim/mcp.json present means rdev: both files byte-identical
   a value that cannot be written as export NAME="value", or a .mcp.json that is
       not JSON, exits 1 with both files byte-identical
   no .mcp.json exits 0 and creates no ~/.secrets
@@ -162,16 +161,6 @@ def cases(checks):
                                                   % (HUB, LAB, LAB_VALUE)).encode()
                   and config['mcpServers']['github']['env'] == {HUB: HUB_VALUE}
                   and LAB not in config['mcpServers']['gitlab']['env'])
-    home.close()
-
-    home = Home()
-    os.makedirs(os.path.join(home.home, '.config', 'nvim'))
-    with open(os.path.join(home.home, '.config', 'nvim', 'mcp.json'), 'w') as handle:
-        handle.write('{}')
-    home.plant_mcp(both())
-    before = home.snapshot()
-    done = checks.run(home, '--apply')
-    checks.expect('an rdev box leaves both files alone', done.returncode == 0 and home.snapshot() == before)
     home.close()
 
     home = Home()

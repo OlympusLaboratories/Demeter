@@ -32,6 +32,10 @@ def load_reader():
     return module
 
 
+def mcp_path():
+    return os.path.join(os.path.expanduser("~"), ".claude", ".mcp.json")
+
+
 def env_block(config, server):
     try:
         block = config["mcpServers"][server]["env"]
@@ -90,13 +94,8 @@ def main(argv):
     apply = argv[1:] == ["--apply"]
     reader = load_reader()
     secrets = reader.secrets_path()
-    mcp = reader.mcp_path()
-    staged = os.path.join(os.path.expanduser("~"), ".config", "nvim", "mcp.json")
+    mcp = mcp_path()
 
-    if os.path.exists(staged):
-        print("%s exists, so this is an rdev box and %s is the installer's copy of it; nothing moved"
-              % (staged, mcp))
-        return 0
     if not os.path.exists(mcp):
         print("%s does not exist; nothing to move" % mcp)
         return 0

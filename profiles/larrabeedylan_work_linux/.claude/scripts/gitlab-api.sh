@@ -76,7 +76,7 @@ case "${1:-}" in
     ;;
 esac
 
-TOKEN=$(python3 "$(dirname "$(realpath "$0")")/forge-token.py" GITLAB_PERSONAL_ACCESS_TOKEN --mcp-server gitlab)
+TOKEN=$(python3 "$(dirname "$(realpath "$0")")/forge-token.py" GITLAB_PERSONAL_ACCESS_TOKEN)
 
 case "${1:-}" in
   current-user)
