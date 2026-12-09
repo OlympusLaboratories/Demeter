@@ -217,8 +217,8 @@ across instances from GCP, but only at an **allowlisted set of paths**, and
 `~/.secrets` is not one of them — so the file is persisted at a path that is:
 `~/.config/nvim/.secrets`. That name is a constraint of the persistence service and an
 otherwise unused slot. **There is no nvim integration here, and no nvim plugin reads
-or writes it.** Outside the docs, `grep -rn nvim` across this repo hits only the
-installer step below.
+or writes it.** Outside the docs, `grep -rn nvim` across this repo hits only
+installer steps 8 and 10.
 
 Stage the file in `~/.secrets` format, one export line per token:
 
@@ -238,9 +238,10 @@ The chain, on a fresh instance:
 **The copy replaces `~/.secrets` as a whole.** The staged file must hold every line rdev
 needs: a line added to `~/.secrets` by hand is gone at the next install run.
 
-**The copy is unconditional, and that is the point.** The two seeding steps above it
-(`notify.json`, `environment.json`) gate on `[[ -f src && ! -e dst ]]` because their
-destinations are files you edit and must never lose. This one is the reverse: the
+**The copy is unconditional, and that is the point.** The two seeds above it
+(`notify.json.example`, `environment.json.example`) gate on `[[ -f src && ! -e dst ]]`
+because a seed must never replace a file you edit. This copy is the reverse, like
+step 8's staged `notify.json` copy: the
 staged copy is the source of truth, so rotating a token means replacing the staged
 file and letting the next run propagate it. Gate this step on `! -e` and the
 rotation silently stops working — the installer reports success, the old token stays
@@ -970,7 +971,7 @@ Check it on any machine with `notify.py --test`, which prints the CLI it resolve
 
 #### Setup
 
-The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. On an rdev box the installer first copies `~/.config/nvim/notify.json` (the persisted-files slot, same as `mcp.json`) over `~/.claude/notify.json` on every run, so a staged file replaces any local edits. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
+The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. On an rdev box the installer first copies `~/.config/nvim/notify.json` (the persisted-files slot, same as the staged `.secrets`) over `~/.claude/notify.json` on every run, so a staged file replaces any local edits. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
 
 **Work and home_darwin profiles (Slack).** Two routes, and which you want depends on where the messages should land.
 
