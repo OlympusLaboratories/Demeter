@@ -764,6 +764,11 @@ main() {
   if [[ -x "$notify_hook" ]]; then
     echo ""
     bold "Setting up notifications ..."
+    local staged_notify="$home/.config/nvim/notify.json"
+    if [[ -f "$staged_notify" ]]; then
+      install -m 600 "$staged_notify" "$notify_config"
+      success "Installed: $notify_config"
+    fi
     if [[ -f "$notify_example" && ! -e "$notify_config" ]]; then
       install -m 600 "$notify_example" "$notify_config"
       success "Created: $notify_config"

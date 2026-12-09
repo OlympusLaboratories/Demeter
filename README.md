@@ -970,7 +970,7 @@ Check it on any machine with `notify.py --test`, which prints the CLI it resolve
 
 #### Setup
 
-The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
+The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. On an rdev box the installer first copies `~/.config/nvim/notify.json` (the persisted-files slot, same as `mcp.json`) over `~/.claude/notify.json` on every run, so a staged file replaces any local edits. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
 
 **Work and home_darwin profiles (Slack).** Two routes, and which you want depends on where the messages should land.
 

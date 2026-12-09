@@ -50,7 +50,10 @@ PUBLISH_SCRIPT = os.environ.get(
     "PUBLISH_ARTIFACT",
     os.path.join(os.path.expanduser("~"), ".claude", "scripts", "publish-artifact.sh"),
 )
+NOTIFY_HOOK = os.environ.get("NOTIFY_HOOK") or os.path.join(
+    os.path.expanduser("~"), ".claude", "hooks", "notify.py")
 ABSENT = 3
+ARM_NEXT = "next=unless this session is already armed, send the arming ping with %s in its body"
 EXPIRES = "30d"
 OPENER = os.environ.get("RUN_CHECKLIST_OPENER")
 OPEN_TIMEOUT = 15
@@ -934,6 +937,12 @@ def publish(document, items_path, update, out, stamp, at=None):
     status, url = send(document, page, update or run["hash"], stamp, at)
     if status != 0:
         print("page=%s" % page)
+        if status == ABSENT and not run["url"]:
+            print("next=publish %s with the Artifact tool, then run: "
+                  "~/.claude/scripts/run-checklist.py record %s <the url it returns>"
+                  % (page, items_path))
+        elif status == ABSENT:
+            print("next=republish %s with the Artifact tool, to %s" % (page, run["url"]))
         return status
 
     digest = url.rstrip("/").rsplit("/", 1)[-1]
@@ -954,11 +963,36 @@ def publish(document, items_path, update, out, stamp, at=None):
     print("url=%s" % run["url"])
     print("hash=%s" % run["hash"])
     print("page=%s" % page)
+    if minted:
+        print(ARM_NEXT % run["url"])
     return 0
 
 
 def cmd_open(args):
     open_in_browser(args.url)
+    return 0
+
+
+def cmd_record(args):
+    url = args.url.strip()
+    if not re.match(r"^https?://\S+$", url):
+        raise ValueError("%r is not an http(s) url" % url)
+    document = read_document(args.items)
+    run = document["run"]
+    if run["url"] and run["url"] != url:
+        raise ValueError("%s already records %s; every later write goes to that url"
+                         % (args.items, run["url"]))
+    first = not run["url"]
+    run["url"] = url
+    run["hash"] = url.rstrip("/").rsplit("/", 1)[-1]
+    write(args.items, dump(document) + "\n")
+    mark_outstanding(document)
+    if first:
+        open_in_browser(url)
+    print("url=%s" % url)
+    print("hash=%s" % run["hash"])
+    if first:
+        print(ARM_NEXT % url)
     return 0
 
 
@@ -1425,14 +1459,31 @@ def apply_run_fields(document, assignments):
     return document
 
 
+def arm_plan_gate(document, before):
+    url = document["run"]["plan_page"]
+    plan = [entry for entry in document["items"] if base_id(entry["id"]) == PLAN_ITEM]
+    if (not url or url == before or not plan
+            or any(entry["state"] in GATE_CLEARED for entry in plan)
+            or not os.path.isfile(NOTIFY_HOOK)):
+        return
+    try:
+        subprocess.run([sys.executable, NOTIFY_HOOK, "--gate-pending", url],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=OPEN_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def cmd_tick(args):
     document = read_document(args.items)
+    before = document["run"]["plan_page"]
     apply_run_fields(document, args.run)
     apply_ticks(document, args.tick)
     document = canonical(document, args.items)
     write(args.items, dump(document) + "\n")
     verdict, sentence, _ = standing(document["items"])
     mark_outstanding(document)
+    arm_plan_gate(document, before)
     print("%s: %s" % (verdict, sentence))
     print(next_line(document["items"]))
     if not args.publish:
@@ -1538,7 +1589,9 @@ run-checklist.py — the run's obligations as a page it can read back.
   render      write the page from a document
   publish     render, then publish or update through publish-artifact.sh;
               the first publish of a page opens it in the browser
-  open        open a url in the browser - for a page the Artifact tool published
+  record      record the url the Artifact tool returned for a page publish
+              could not place, and open it in the browser the first time
+  open        open a url in the browser
   items       print the document embedded in a rendered page, local or published
   arm         rewrite the session's gate marker from the items file, no publish
   rules       this
@@ -2047,6 +2100,25 @@ what it guarantees, and what each one is written against:
   is dropped with a line naming that too. a page whose stages the new template
   does not declare is refused rather than carried: a re-seed that forgot
   --stack would otherwise drop every member's items in silence
+
+  record exists because on a machine with no self-hosted store, publish exits
+  3 before it can record the url, open the browser or print url=, and each of
+  those became a sentence the run had to remember around the Artifact tool,
+  which no script can call. the browser open was skipped on a work run. so
+  the exit-3 publish prints a next= line naming record, and record does all
+  three in one command: it refuses a url that is not http(s) or that differs
+  from the one already recorded, since a second link leaves the user's frozen,
+  and it opens the browser only when no url was recorded before. publish and
+  record print a next= line for the arming ping once the url exists, because
+  the ping sent in the same batch as the publish went out with no link
+
+  tick arms the Stop hook's plan gate when it records a plan_page different
+  from the one already recorded while plan is neither done nor skipped,
+  through notify.py --gate-pending, because publish-artifact.sh arms it only
+  on a successful self-hosted publish and a work run publishes the plan with
+  the Artifact tool. the approval tick carries the same url and arms nothing.
+  a missing hook or a failed call is ignored: the gate is a smoke alarm, and
+  the tick is the record
 """
 
 
@@ -2100,6 +2172,12 @@ def main():
     show = sub.add_parser("open", help="open a published page in the browser")
     show.add_argument("url")
     show.set_defaults(func=cmd_open)
+
+    keep = sub.add_parser(
+        "record", help="record the url the Artifact tool returned, and open it once")
+    keep.add_argument("items")
+    keep.add_argument("url")
+    keep.set_defaults(func=cmd_record)
 
     mark = sub.add_parser(
         "tick", help="set item states and publish the page, in one command")
