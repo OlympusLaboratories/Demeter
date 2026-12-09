@@ -578,6 +578,8 @@ So they are configuration. `~/.claude/scripts/skill-env.sh` holds the per-profil
 
 The installer seeds `environment.json` from the profile's committed `environment.json.example` and never overwrites it. The keys cover the forge and its API helper, what to call a change (`MR` vs `PR`), the AI reviewer usernames and the CI job that re-runs them, the operational bots whose comments are plumbing rather than review, the infrastructure bot and the markers of a finished apply, where diagrams get published, whether a human approval is required to merge, and the `fix_*` defaults below.
 
+**One machine can work two forges.** A `by_host` object in `environment.json` maps a remote host to a block of the same keys. A repository whose default remote points at that host reads the block over everything else, empty values included. The work profiles' example carries a `github.com` block, so a GitHub clone on a work machine opens pull requests through `github-api.sh` and stops at a ready pull request. Every GitLab repository reads exactly what it read before. `check` prints a `host:` line when a block applied, and `tests/check-forge-by-host.py` pins both halves. A machine whose `environment.json` predates the block gains nothing until the block is copied in, since the installer never overwrites that file.
+
 **An empty value means the machine does not have that thing, never "guess".** No `review_bots` means treat every non-operational bot thread as real feedback. No `iac_bot` disables the apply-before-merge gate outright. No `review_job` means a review cannot be re-triggered, and the skill says so instead of retrying something that is not there.
 
 #### What an unflagged fix run does

@@ -63,6 +63,7 @@ Demeter/
     check-worktree-rcs.py   # the worktree regions in every profile rc stay byte-identical; `rules` prints it
     check-wtclean-counts.py # wtclean driven under bash and zsh over planted repos; `rules` prints it
     check-forge-watch.sh    # the watcher's terminal-state classification and stale-verdict ageing; `rules` prints it
+    check-forge-by-host.py  # skill-env.sh applies by_host only where the origin host matches; a non-GitHub profile ships the GitHub adapter and fix-feedback's hand-over; `rules` prints it
     check-diagram-template.py # the diagram page's viewport and view maths; copies byte-identical; `rules` prints it
     check-py-root.py        # changes-diagram's py_root derivation, driven end to end; `rules` prints it
     check-transform-derive.py # the derive guard's refusal, --force report and allowlist liveness; `rules` prints it
@@ -130,6 +131,7 @@ Demeter/
             SKILL.md
             workflow.js   # the four Workflow skills only: the swarm script, passed by path
             fallback.md   # fix-freeform, fix-linear, review-kludge: the rare-path steps, read on demand
+            github.md     # fix-feedback, work profiles only: a link to the home copy, read in a GitHub repository
             amend.md, multi-ticket.md  # autopilot only: a late flag, and a change covering several tickets
         hooks/            # Hook scripts, synced to ~/.claude/hooks/
         scripts/          # Helper scripts used by skills
@@ -230,7 +232,7 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **The diagram's publish target is configuration**: a new external resource must clear the Artifact tool's CSP allowlist or it fails invisibly, a local file is a success, and the self-hosted branch goes through `publish-artifact.sh` rather than discovering a command at runtime. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **The diagram is drawn before the merge, because the merge destroys what it reads**: `autopilot` attaches the diagram at **Step 8b**, after the apply gate and before Step 9 merges, Step 9a deletes the branch and Step 10d removes the worktree. Step 8b is re-entered, so it redraws against the **recorded update hash** and appends a `**Diagram:**` line only when none exists. A post-merge diagram uses `git worktree add --detach <path> <sha>` with `<sha>~1` as the base; **`<sha>~1..<sha>` is refused by name**. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **The diagram page's first reader is a phone, and the page must say so**: the template declares `<meta name="viewport" content="width=device-width">`, opens clamped to an 8px-label floor (never `fit()`), owns pinch under `touch-action: none`, and keeps centre and scale across a resize. `tests/check-diagram-template.py` runs the `<script id="view-math">` block under `node` and pins the three profile copies byte-identical. → `profiles/<p>/.claude/skills/AGENTS.md`
-- **A skill must never hardcode what differs between machines**: `scripts/skill-env.sh` is the seam, and **an empty value means the capability is absent here, never "go and guess"**. → `profiles/<p>/.claude/skills/AGENTS.md`
+- **A skill must never hardcode what differs between machines**: `scripts/skill-env.sh` is the seam, and **an empty value means the capability is absent here, never "go and guess"**. `environment.json`'s `by_host.<host>` block overrides it per repository, keyed on the default remote's host. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **One script reaches the self-hosted artifact store**: `publish-artifact.sh` prints the URL or exits **3** for "no such store here", an ordinary answer, not a failure. Callers pass `--purpose plan|diagram|tasks`, which resolves the folder and makes the page **public**. **`mark_gate` stays `plan`-only**, pinned by `tests/check-publish-artifact.sh`. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A run's obligations live on a published page, not in its context window**: `run-checklist.py` seeds the page from the **resolved flags**. **The URL never changes**: every later write is an `--update`. **"Nothing armed" is computed, never asserted**. A `skipped` item carries a reason and an `in-flight` item a blocker. `/unpause` reads the page before its first write. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **The plan gate holds until a plan exists or the user waives it**: no change is too small for a plan. `run-checklist.py tick` refuses `implement`, `commit`, `describe` or `open` in flight or done while `plan` is `pending` (matched on `base_id`, enforced in `apply_ticks`); only the user's recorded waiver `plan=skipped:<reason>` bypasses it. Where `TodoWrite` is absent, say so in one line and keep the list on the run checklist. → `profiles/<p>/.claude/skills/AGENTS.md`

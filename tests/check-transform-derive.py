@@ -15,7 +15,7 @@ HOME = "profiles/larrabeedylan_home_darwin/.claude"
 
 GUARDED_CONTENT = "skills/AGENTS.md"
 GUARDED_PRESENCE = "scripts/gitlab-api.sh"
-GUARDED_ABSENT_SOURCE = "scripts/github-api.sh"
+GUARDED_ABSENT_SOURCE = "skills/reflect-week/SKILL.md"
 PLAIN = "skills/plain-skill/SKILL.md"
 NO_SOURCE = "skills/absent-skill/SKILL.md"
 

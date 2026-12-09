@@ -214,7 +214,7 @@ mv <items>.next.json <items>.json
 **2. The default branch is protected.** Detect this **before** committing, rather than discovering it when a push is rejected. The forge knows; git does not.
 
 ```bash
-~/.claude/scripts/github-api.sh help
+$(~/.claude/scripts/skill-env.sh get api_script) help
 ```
 
 `help` prints every subcommand the script actually has, each with the arguments it takes. Both are generated from the script's own source, so neither can drift from what is implemented, and it needs no token — it works on a machine with nothing configured yet. If that list includes one reporting protected refs (`protected-refs`), call it with the project path URL-encoded (`group%2Fsubgroup%2Frepo`, derived from `git remote get-url origin`) and look for `DEFAULT_BRANCH` in the result. **If the script carries no such subcommand, the call fails, or no token is configured, you cannot answer the question from here — escalate rather than guess.** An unneeded feature branch costs one `git worktree remove`; a rejected push costs a commit stranded on the branch it was least welcome on, and Step 2e to unpick.
@@ -270,7 +270,7 @@ This path isolates the work in its own **git worktree** — a separate working d
    git worktree list --porcelain
    ```
    If `BRANCH_NAME` (or `WORKTREE_PATH`) is already listed, **enter it** with the `EnterWorktree` tool (`path:` = that worktree's path), merge `origin/<DEFAULT_BRANCH>` (`--no-edit`), then skip to Step 3 — its dependencies are already installed, so skip the install offer below too.
-   **A worktree that already exists may also already have an open pull request** — a previous run can be interrupted after it pushed and opened one (an API rate limit, a killed session). Before re-planning anything, check for one: run `~/.claude/scripts/github-api.sh` with no arguments and use whichever of its subcommands lists pull requests for a branch head. If one is open, its diff, its description and its CI state are the record of what that run completed, and they are read *first* — the work already done is established by reading the pull request, not by re-deriving it from the problem statement. Do not re-implement a change the diff already contains, do not open a second pull request, and do not cut a new branch. Nothing else in 2d assumes this, which is exactly why it has to be checked here.
+   **A worktree that already exists may also already have an open pull request** — a previous run can be interrupted after it pushed and opened one (an API rate limit, a killed session). Before re-planning anything, check for one: run `$(~/.claude/scripts/skill-env.sh get api_script) help` and use whichever of its subcommands lists pull requests for a branch head. If one is open, its diff, its description and its CI state are the record of what that run completed, and they are read *first* — the work already done is established by reading the pull request, not by re-deriving it from the problem statement. Do not re-implement a change the diff already contains, do not open a second pull request, and do not cut a new branch. Nothing else in 2d assumes this, which is exactly why it has to be checked here.
 4. **If the branch exists** (locally or remotely) but has no worktree, add a worktree on it:
    ```bash
    git worktree add <WORKTREE_PATH> <BRANCH_NAME>

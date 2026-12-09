@@ -5,6 +5,8 @@ description: Work through review feedback on a merge request or from a review in
 
 # Feedback — Review Feedback Handler
 
+**In a GitHub repository this copy is the wrong one**, because its commands and thread ids are GitLab's. Run `~/.claude/scripts/skill-env.sh get forge` first. Where it prints `github`, read `~/.claude/skills/fix-feedback/github.md` with the `Read` tool and follow it instead of this file, with the same arguments.
+
 Work through review feedback on the current changes — present each item for selection, then critically evaluate and address the chosen one, debating the suggestion rather than blindly applying it.
 
 The history behind its rules is in Demeter's `docs/rationale/other-skills.md`; read it before changing a rule here.
