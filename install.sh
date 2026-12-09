@@ -989,7 +989,29 @@ main() {
   local machine_settings_src="$REPO_DIR/vscode/machine-settings.json"
   if [[ -f "$machine_settings_src" && "$machine" == "linux" ]] && ! should_skip "vscode" "$machine"; then
     bold "Linking VS Code Remote-SSH machine settings ..."
-    link_file "$machine_settings_src" "$home/.vscode-server/data/Machine/settings.json"
+    local machine_settings_dst="$home/.vscode-server/data/Machine/settings.json"
+    local wrapper_path="$REPO_DIR/vscode/claude-wrapper.sh"
+    local committed_wrapper rendered_settings
+    committed_wrapper="$(machine_wrapper_setting "$machine_settings_src")" || committed_wrapper=""
+    if [[ ! -x "$wrapper_path" ]]; then
+      fail_step "$wrapper_path is missing or not executable, so Claude Code cannot start in the editor. Update the clone with: git -C $(shell_command "$REPO_DIR") pull"
+    elif [[ "$committed_wrapper" == "$wrapper_path" ]]; then
+      link_file "$machine_settings_src" "$home/.vscode-server/data/Machine/settings.json"
+    elif rendered_settings="$(render_machine_settings "$machine_settings_src" "$wrapper_path")"; then
+      warn "vscode/machine-settings.json names ${committed_wrapper:-no wrapper}, not $wrapper_path"
+      mkdir -p "$(dirname "$machine_settings_dst")"
+      if [[ -f "$machine_settings_dst" && ! -L "$machine_settings_dst" && "$(cat "$machine_settings_dst")" == "$rendered_settings" ]]; then
+        success "Already written: $machine_settings_dst"
+      else
+        if [[ -e "$machine_settings_dst" || -L "$machine_settings_dst" ]]; then
+          mv "$machine_settings_dst" "${machine_settings_dst}.bak.$(date +%Y%m%d%H%M%S)"
+        fi
+        printf '%s\n' "$rendered_settings" > "$machine_settings_dst"
+        success "Wrote $machine_settings_dst with the wrapper at $wrapper_path"
+      fi
+    else
+      fail_step "Could not write $machine_settings_dst for the wrapper at $wrapper_path. Install python3, then re-run this installer."
+    fi
     echo ""
   fi
 

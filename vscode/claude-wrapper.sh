@@ -34,7 +34,7 @@ find_claude() {
 
     # Without a binary from the editor, prefer the newest bundled one so the
     # wrapper does not downgrade.
-    for candidate in $(ls -d "$HOME"/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude 2>/dev/null | sort -rV); do
+    for candidate in $(ls -d "$HOME"/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude "$HOME"/.vscode-server/extensions/anthropic.claude-code-*/resources/native-binary/claude 2>/dev/null | sort -rV); do
         [ -x "$candidate" ] && { printf '%s\n' "$candidate"; return 0; }
     done
 
