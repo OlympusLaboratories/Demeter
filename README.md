@@ -578,6 +578,8 @@ So they are configuration. `~/.claude/scripts/skill-env.sh` holds the per-profil
 
 The installer seeds `environment.json` from the profile's committed `environment.json.example` and never overwrites it. The keys cover the forge and its API helper, what to call a change (`MR` vs `PR`), the AI reviewer usernames and the CI job that re-runs them, the operational bots whose comments are plumbing rather than review, the infrastructure bot and the markers of a finished apply, where diagrams get published, whether a human approval is required to merge, and the `fix_*` defaults below.
 
+**One machine can work two forges.** A `by_host` object in `environment.json` maps a remote host to a block of the same keys. A repository whose default remote points at that host reads the block over everything else, empty values included. The work profiles' example carries a `github.com` block, so a GitHub clone on a work machine opens pull requests through `github-api.sh` and stops at a ready pull request. Every GitLab repository reads exactly what it read before. `check` prints a `host:` line when a block applied, and `tests/check-forge-by-host.py` pins both halves. A machine whose `environment.json` predates the block gains nothing until the block is copied in, since the installer never overwrites that file.
+
 **An empty value means the machine does not have that thing, never "guess".** No `review_bots` means treat every non-operational bot thread as real feedback. No `iac_bot` disables the apply-before-merge gate outright. No `review_job` means a review cannot be re-triggered, and the skill says so instead of retrying something that is not there.
 
 #### What an unflagged fix run does
@@ -589,12 +591,12 @@ The installer seeds `environment.json` from the profile's committed `environment
 | `fix_autopilot` | `--autopilot` | `true` | `true` |
 | `fix_branch` | `--branch` | `new` | `new` |
 | `fix_quick_description` | `--quick-description` | `false` — full panel | `true` — written inline |
-| `fix_diagram` | `--diagram` | `true` | `false` |
+| `fix_diagram` | `--diagram` | `false` | `false` |
 | `fix_review` | `--review` | `true` | `false` |
 | `fix_merge` | `--merge` | `false` — stop at ready | `true` — merge it |
 | `fix_max_rounds` | `--max-rounds` | `3` | `3` |
 
-The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel, the diagram and the review swarm all exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no diagram, no swarm — and the run merges itself, because there is nobody to wait for.
+The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel and the review swarm both exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no swarm — and the run merges itself, because there is nobody to wait for. By default no machine draws a diagram: pass `--diagram` to get one.
 
 Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/scripts/skill-env.sh check` prints what an unflagged run will actually do on the machine you are sitting at.
 
@@ -917,7 +919,7 @@ Check it on any machine with `notify.py --test`, which prints the CLI it resolve
 
 #### Setup
 
-The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
+The installer creates `~/.claude/notify.json` from your profile's `notify.json.example` at mode 600 and tells you which fields still need filling. On an rdev box the installer first copies `~/.config/nvim/notify.json` (the persisted-files slot, same as `mcp.json`) over `~/.claude/notify.json` on every run, so a staged file replaces any local edits. Until they are filled the hook is **dormant** — it runs, logs why it did nothing, and sends nothing. Nothing in the repo ever holds a token.
 
 **Work and home_darwin profiles (Slack).** Two routes, and which you want depends on where the messages should land.
 
@@ -927,9 +929,9 @@ The installer creates `~/.claude/notify.json` from your profile's `notify.json.e
 
 That threading has one consequence worth knowing before it bites you: **only the first message of a session is a top-level DM; everything after is a threaded reply.** Slack treats thread replies as second-class — they do not surface as a new message and are easy to miss on a phone unless you are following the thread, and Slack only auto-follows threads *you* started or replied in, never a bot's. So the session that notified you it had a question at 08:31 can quietly tell you it finished at 09:20 and you will never see it.
 
-The fix is `slack.mention`: put your member ID there and the sender appends `<@U…>` to the message, which notifies regardless of thread subscription. It defaults to `slack.channel` when that is already a `U…` id, so the common setup needs no extra configuration.
+The fix is `slack.mention`: put your member ID there and the sender appends `<@U…>` to the first message of each session's thread, at every level, and to no reply. That the replies under it then notify you too rests on the user's own observation of Slack, and is not verified here. It defaults to `slack.channel` when that is already a `U…` id, so the common setup needs no extra configuration.
 
-**The mention has to go in the `blocks`, not in `text`.** When `chat.postMessage` is given both, Slack renders the blocks and keeps `text` only as the notification fallback — so a mention that lives solely in `text` is never displayed, never registers as a mention, and never notifies. It fails exactly like no mention at all, with the API still answering `ok: true`. The sender therefore puts `<@U…>` at the **end** of the rendered section block *and* at the end of `text` (where it drives the lock-screen preview). The end rather than the head because `push_text` truncates the body to the 140 characters a lock screen shows *before* the mention is applied, so prefixing it spent that budget on your own name and pushed real content off the preview; position does not affect whether it registers, because Slack parses the mention anywhere in the rendered block. This was gotten wrong once here, and the symptom was a message that arrived in the thread looking completely normal. `slack.mention_levels` controls which levels get it — `stop`, `question`, `permission` and `failure` by default, deliberately **not** `progress` or `idle`, so a mention keeps meaning "this wants you". The alternative, `reply_broadcast`, also works but copies the reply to the top level and undoes the grouping the thread was for.
+**The mention has to go in the `blocks`, not in `text`.** When `chat.postMessage` is given both, Slack renders the blocks and keeps `text` only as the notification fallback — so a mention that lives solely in `text` is never displayed, never registers as a mention, and never notifies. It fails exactly like no mention at all, with the API still answering `ok: true`. The sender therefore puts `<@U…>` at the **end** of the rendered section block *and* at the end of `text` (where it drives the lock-screen preview). The end rather than the head because `push_text` truncates the body to the 140 characters a lock screen shows *before* the mention is applied, so prefixing it spent that budget on your own name and pushed real content off the preview; position does not affect whether it registers, because Slack parses the mention anywhere in the rendered block. This was gotten wrong once here, and the symptom was a message that arrived in the thread looking completely normal. The alternative, `reply_broadcast`, also works but copies the reply to the top level and undoes the grouping the thread was for. A webhook cannot thread, so every message it posts is a first message and carries the mention.
 
 To have it DM **only you**, put your own member ID (`U…`, from your Slack profile's ⋮ menu → *Copy member ID*) in `slack.channel`. The sender resolves it to a DM conversation with `conversations.open` and caches the result in `~/.claude/notify-state/slack-dm.json`, so there is one extra API call the first time and none after.
 
@@ -963,8 +965,7 @@ Then check it:
 | `summarize.max_words` | 75 | hard word budget, enforced after the model answers |
 | `summarize.timeout` | 180 | seconds the summarizer may take before falling back to a condense |
 | `summarize.enabled` | `true` | `false` skips the model and always condenses mechanically |
-| `slack.mention` | `slack.channel` when it is a `U…` id | member ID to `<@…>` so a threaded reply still notifies |
-| `slack.mention_levels` | `stop`, `question`, `permission`, `failure` | which levels earn the mention |
+| `slack.mention` | `slack.channel` when it is a `U…` id | member ID to `<@…>` on the first message of each session's thread; replies carry none |
 | `telegram.bot_token_file` | — | path to read the token from, when the box already has one |
 | `telegram.chat_id_file` | — | path to read the chat id from, likewise |
 

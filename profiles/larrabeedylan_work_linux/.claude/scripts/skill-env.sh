@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
+import subprocess
 import sys
 
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".claude", "environment.json")
@@ -35,9 +37,9 @@ DEFAULTS = {
     "require_human_approval": False,
     "fix_autopilot": True,
     "fix_branch": "new",
+    "fix_diagram": False,
 # profile-only: work
     "fix_quick_description": False,
-    "fix_diagram": True,
     "fix_review": True,
     "fix_merge": False,
 # end profile-only
@@ -45,6 +47,28 @@ DEFAULTS = {
 }
 
 LIST_KEYS = ("review_bots", "operational_bots")
+HOST_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://)?(?:[^@/]+@)?([^/:]+)", re.I)
+
+
+def apply(merged, raw, keep_empty):
+    for key, value in raw.items():
+        if key not in DEFAULTS:
+            continue
+        if isinstance(value, str) and ("REPLACE_ME" in value or not (keep_empty or value.strip())):
+            continue
+        if value is None:
+            continue
+        merged[key] = value
+
+
+def origin_host(remote):
+    try:
+        done = subprocess.run(["git", "remote", "get-url", remote], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = HOST_RE.match(done.stdout.strip()) if done.returncode == 0 else None
+    return match.group(1).lower() if match else None
 
 
 def load():
@@ -53,20 +77,25 @@ def load():
         with open(CONFIG_PATH) as handle:
             raw = json.load(handle)
     except OSError:
-        return merged, None
+        return merged, None, None
     except ValueError as error:
-        return merged, "%s is not valid JSON: %s" % (CONFIG_PATH, error)
+        return merged, "%s is not valid JSON: %s" % (CONFIG_PATH, error), None
     if not isinstance(raw, dict):
-        return merged, "%s is not a JSON object" % CONFIG_PATH
-    for key, value in raw.items():
-        if key not in DEFAULTS:
-            continue
-        if isinstance(value, str) and ("REPLACE_ME" in value or not value.strip()):
-            continue
-        if value is None:
-            continue
-        merged[key] = value
-    return merged, None
+        return merged, "%s is not a JSON object" % CONFIG_PATH, None
+    apply(merged, raw, False)
+    by_host = raw.get("by_host")
+    if by_host is None:
+        return merged, None, None
+    if not isinstance(by_host, dict):
+        return merged, "%s: by_host is not a JSON object" % CONFIG_PATH, None
+    host = origin_host(merged["default_remote"])
+    block = by_host.get(host) if host else None
+    if block is None:
+        return merged, None, None
+    if not isinstance(block, dict):
+        return merged, "%s: by_host.%s is not a JSON object" % (CONFIG_PATH, host), None
+    apply(merged, block, True)
+    return merged, None, host
 
 
 def render(value):
@@ -79,7 +108,7 @@ def render(value):
 
 def main():
     action = sys.argv[1] if len(sys.argv) > 1 else "json"
-    config, problem = load()
+    config, problem, host = load()
     if problem:
         print(problem, file=sys.stderr)
     if action == "json":
@@ -95,6 +124,8 @@ def main():
                   % (key, ", ".join(sorted(DEFAULTS))), file=sys.stderr)
             return 2
         value = config[key]
+        if key == "api_script":
+            value = os.path.expanduser(value)
         if key in LIST_KEYS and not isinstance(value, list):
             value = [value]
         print(render(value))
@@ -102,6 +133,8 @@ def main():
     if action == "check":
         source = CONFIG_PATH if os.path.exists(CONFIG_PATH) else "built-in defaults only"
         print("config: %s" % source)
+        if host:
+            print("host: %s" % host)
         for key in sorted(config):
             print("  %-22s %s" % (key, render(config[key]).replace("\n", ", ")))
         api = os.path.expanduser(config["api_script"])
