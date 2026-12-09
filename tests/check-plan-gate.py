@@ -106,8 +106,239 @@ def question_payload():
         "session_id": SESSION,
         "cwd": REPO,
         "transcript_path": None,
-        "tool_input": {"questions": [{"question": "Approve the plan?"}]}
+        "tool_input": {"questions": [{"question": "Approve the plan?", "options": [
+            {"label": "Approve"}, {"label": "Change something"}]}]}
     }
+
+
+CALL = "toolu_01PLANQUESTION"
+BURIED = ("Here is the plan. It changes the checklist script, the hook and three"
+          " skills, and adds tests for each. Plan: " + PLAN)
+
+
+def human(text):
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def said(text):
+    return {"type": "assistant", "message": {
+        "id": "msg_1", "role": "assistant", "content": [{"type": "text", "text": text}]}}
+
+
+def asked():
+    return {"type": "assistant", "message": {
+        "id": "msg_1", "role": "assistant", "content": [
+            {"type": "tool_use", "id": CALL, "name": "AskUserQuestion", "input": {}}]}}
+
+
+def ran_a_tool():
+    return {"type": "assistant", "message": {
+        "id": "msg_2", "role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_01TICK", "name": "Bash", "input": {}}]}}
+
+
+def tool_result():
+    return {"type": "user", "toolUseResult": {"stdout": "ok", "stderr": ""}, "message": {
+        "role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_01TICK", "content": "ok"}]}}
+
+
+def sidechain():
+    return dict(said("Read the hook and the checklist script; both need a change."),
+                isSidechain=True)
+
+
+def meta():
+    return {"type": "user", "isMeta": True, "message": {
+        "role": "user", "content": "<system-reminder>Checklist updated.</system-reminder>"}}
+
+
+def linked_question(module, *records):
+    path = os.path.join(os.path.dirname(module.session_path(SESSION)), "transcript.jsonl")
+    with open(path, "w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record) + "\n")
+    return dict(question_payload(), transcript_path=path, tool_use_id=CALL)
+
+
+def let_through(module, *records):
+    logged = []
+    module.log = logged.append
+    arm(module, gate_pending=pending())
+    if module.plan_gate(linked_question(module, *records)):
+        return "was refused"
+    if "gate_pending" in state_of(module):
+        return "left the marker pending"
+    if "link check: passed" not in logged:
+        return "was let through without the check passing: %r" % logged
+    return None
+
+
+def case_a_buried_link_refuses_the_question_once(module):
+    logged = []
+    module.log = logged.append
+    module.send = lambda envelope: (900, None)
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"), said(BURIED), asked())
+    code, out = drive_main(module, payload)
+    if code != 0:
+        return "main() exited %r on a refused question" % code
+    try:
+        decision = json.loads(out).get("hookSpecificOutput") or {}
+    except ValueError as error:
+        return "stdout is not the JSON Claude Code parses: %s" % error
+    if decision.get("hookEventName") != "PreToolUse":
+        return "the refusal does not name PreToolUse: %r" % out
+    if decision.get("permissionDecision") != "deny":
+        return "a buried plan link did not refuse the question: %r" % out
+    if PLAN not in (decision.get("permissionDecisionReason") or ""):
+        return "the refusal reason does not carry the plan url"
+    gate = state_of(module).get("gate_pending") or {}
+    if gate.get("url") != PLAN or not gate.get("link_held"):
+        return "the refusal was not recorded on a still-pending gate: %r" % gate
+    if "link check: refused" not in logged:
+        return "the refusal was not logged: %r" % logged
+    code, out = drive_main(module, payload)
+    if "deny" in out:
+        return "the same question was refused a second time, which is a loop"
+    if "gate_pending" in state_of(module):
+        return "the second ask left the marker pending"
+    return None
+
+
+def case_the_link_alone_passes(module):
+    for text in ("Plan: " + PLAN, PLAN, "**Plan:** " + PLAN, "[Plan](%s)" % PLAN,
+                 "Here is the plan: " + PLAN, "Plan: %s/" % PLAN,
+                 "Plan: `%s`" % PLAN, "**Plan: %s**" % PLAN, "**Plan: %s/**" % PLAN,
+                 "`%s`." % PLAN, "**Plan: %s.**" % PLAN):
+        problem = let_through(module, human("fix it"), said(text), asked())
+        if problem:
+            return "the question after %r %s" % (text, problem)
+    return None
+
+
+def case_a_five_word_label_is_refused(module):
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"),
+                              said("Here is the full plan: " + PLAN), asked())
+    if not module.plan_gate(payload):
+        return "a link beside a five-word label was let through"
+    return None
+
+
+def case_records_between_the_link_and_the_question_do_not_count(module):
+    for name, records in (("a tool result", (ran_a_tool(), tool_result())),
+                          ("a sidechain reply", (sidechain(),)),
+                          ("a meta record", (meta(),))):
+        problem = let_through(module, human("fix it"), said("Plan: " + PLAN),
+                              *records, asked())
+        if problem:
+            return "the question after %s %s" % (name, problem)
+    return None
+
+
+def case_only_the_approval_question_is_link_checked(module):
+    for tool_input in (
+            {"questions": [{"question": "Have you reauthenticated?", "options": [
+                {"label": "Yes"}, {"label": "No"}]}]},
+            {"questions": [{"question": "Which store?"}]},
+            {"questions": "Approve"},
+            {"questions": [{"options": [None, {"label": 3}, "Approve"]}]},
+            None):
+        logged = []
+        module.log = logged.append
+        arm(module, gate_pending=pending())
+        payload = dict(linked_question(module, human("fix it"), said(BURIED), asked()),
+                       tool_input=tool_input)
+        if module.plan_gate(payload):
+            return "a question with input %r was refused by the link check" % (tool_input,)
+        if "gate_pending" in state_of(module):
+            return "a question with input %r left the marker pending" % (tool_input,)
+        if any(line.startswith("link check") for line in logged):
+            return "a question with input %r was link-checked: %r" % (tool_input, logged)
+    arm(module, gate_pending=pending())
+    payload = dict(linked_question(module, human("fix it"), said(BURIED), asked()),
+                   tool_input={"questions": [{"options": [{"label": " approve "}]}]})
+    if not module.plan_gate(payload):
+        return "an approval question labelled in lower case was not link-checked"
+    return None
+
+
+def case_only_the_last_text_before_the_question_counts(module):
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"), said("Plan: " + PLAN),
+                              said("Summary: three files change and tests follow."),
+                              asked())
+    if not module.plan_gate(payload):
+        return "a summary sent after the link was let through"
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"), said(BURIED),
+                              said("Plan: " + PLAN), asked())
+    if module.plan_gate(payload):
+        return "the link sent alone after the summary was refused"
+    return None
+
+
+def case_a_link_before_the_last_prompt_does_not_count(module):
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, said("Plan: " + PLAN), human("go on"), asked())
+    if not module.plan_gate(payload):
+        return "a link sent before the user's last prompt answered for this question"
+    return None
+
+
+def case_a_question_not_on_disk_is_let_through(module):
+    module.LINK_WAIT = 0
+    logged = []
+    module.log = logged.append
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"), said(BURIED),
+                              {"type": "progress", "toolUseID": CALL})
+    if module.plan_gate(payload):
+        return ("a question whose tool_use block never reached the transcript was"
+                " refused, though another record named its id")
+    if "gate_pending" in state_of(module):
+        return "the skipped check left the marker pending"
+    if not any(line.startswith("link check: skipped") for line in logged):
+        return "the skip was not logged: %r" % logged
+    return None
+
+
+def case_no_transcript_skips_the_check_at_once(module):
+    arm(module, gate_pending=pending())
+    began = time.time()
+    if module.plan_gate(dict(question_payload(), tool_use_id=CALL)):
+        return "a question with no transcript was refused"
+    if time.time() - began > 0.5:
+        return "a question with no transcript waited for one"
+    return None
+
+
+def case_exit_plan_mode_is_not_checked(module):
+    arm(module, gate_pending=pending())
+    payload = dict(linked_question(module, human("fix it"), said(BURIED), asked()),
+                   tool_name="ExitPlanMode")
+    if module.plan_gate(payload):
+        return "ExitPlanMode was refused by the link check"
+    return None
+
+
+def case_a_subagent_question_is_not_checked(module):
+    arm(module, gate_pending=pending())
+    payload = dict(linked_question(module, human("fix it"), said(BURIED), asked()),
+                   agent_id="agent-1", agent_type="Explore")
+    if module.plan_gate(payload):
+        return "a subagent's question was refused against the session's plan gate"
+    return None
+
+
+def case_an_unrecordable_link_hold_does_not_refuse(module):
+    arm(module, gate_pending=pending())
+    payload = linked_question(module, human("fix it"), said(BURIED), asked())
+    module.write_json = lambda path, value: False
+    if module.plan_gate(payload):
+        return "a refusal that could not be recorded still refused, so it would repeat"
+    return None
 
 
 def case_cli_round_trip(module):
@@ -483,6 +714,30 @@ CASES = (
      case_main_stays_silent_with_no_gate),
     ("a stale snapshot written late cannot resurrect a cleared gate",
      case_a_stale_write_cannot_resurrect_the_gate),
+    ("a plan link buried in a summary refuses the question once, through main()",
+     case_a_buried_link_refuses_the_question_once),
+    ("the link alone, with a label of at most four words, lets the question through",
+     case_the_link_alone_passes),
+    ("a link beside a five-word label is refused",
+     case_a_five_word_label_is_refused),
+    ("a tool result, a sidechain reply or a meta record after the link does not count",
+     case_records_between_the_link_and_the_question_do_not_count),
+    ("only a question offering Approve is link-checked; any other clears the gate",
+     case_only_the_approval_question_is_link_checked),
+    ("only the last text before the question counts",
+     case_only_the_last_text_before_the_question_counts),
+    ("a link sent before the user's last prompt does not count",
+     case_a_link_before_the_last_prompt_does_not_count),
+    ("a question whose record never reaches the transcript is let through and logged",
+     case_a_question_not_on_disk_is_let_through),
+    ("a question with no transcript skips the check without waiting",
+     case_no_transcript_skips_the_check_at_once),
+    ("ExitPlanMode is not link-checked",
+     case_exit_plan_mode_is_not_checked),
+    ("a subagent's question is not link-checked",
+     case_a_subagent_question_is_not_checked),
+    ("a link refusal that cannot be recorded is not applied",
+     case_an_unrecordable_link_hold_does_not_refuse),
 )
 
 
@@ -540,6 +795,27 @@ def main():
         print("  next Stop appended it to a real notification. http(s) only, a host with")
         print("  a dot, no whitespace, and the RFC 2606 reserved TLDs refused. A")
         print("  rejection logs, exits 0, and leaves any gate already pending alone.")
+        print()
+        print("  The question is checked as well as the turn end. With a plan pending,")
+        print("  the PreToolUse hook on an AskUserQuestion offering an Approve option")
+        print("  reads the transcript and REFUSES the question once when the last text")
+        print("  before it, since the user's last prompt, is not the plan link alone: a")
+        print("  label of at most four words beside it is allowed, and five is refused.")
+        print("  A backtick, bold or trailing-slash wrap is still the link alone, and a")
+        print("  tool result, a sidechain reply or a meta record between the link and")
+        print("  the question is not text before it. Any other question clears the gate")
+        print("  unchecked, so a re-auth question is never refused. A work run")
+        print("  published the plan and wrote a summary with the url as its last line,")
+        print("  and the skill text alone did not stop it. The refusal is")
+        print("  hookSpecificOutput.permissionDecision")
+        print("  deny on stdout at exit 0, asserted through main() for the block's")
+        print("  reason, and a link_held stamp bounds it to once per plan. The check")
+        print("  waits up to LINK_WAIT for the question's own tool_use_id to reach the")
+        print("  transcript and lets the question through, logged, when it does not:")
+        print("  the message is not on disk when PreToolUse starts, so a miss must never")
+        print("  block. No transcript or no tool_use_id skips it at once, ExitPlanMode")
+        print("  and subagents are never checked, and an unwritable stamp refuses")
+        print("  nothing.")
         print()
         print("  Behind the block, a turn that ends with the marker set anyway still")
         print("  notifies REGARDLESS of arming -- the same exception a blocking")

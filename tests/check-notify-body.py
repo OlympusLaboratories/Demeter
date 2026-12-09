@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import importlib.util
+import io
 import os
 import sys
 
@@ -208,6 +209,79 @@ def case_the_trim_cannot_be_what_drops_a_url(module):
     return None
 
 
+CHECKLIST = "https://artifacts.example.dev/checklist1"
+OTHER_CHECKLIST = "https://artifacts.example.dev/checklist2"
+
+
+def tracked(*urls, **extra):
+    pages = dict(("page%d" % index, {"url": url, "branch": "b"})
+                 for index, url in enumerate(urls))
+    return dict({"checklist_pending": pages}, **extra)
+
+
+def case_an_unarmed_ping_gets_the_checklist_link(module):
+    got, appended = module.append_checklist_link("Starting the run.", tracked(CHECKLIST))
+    if not appended or got != "Starting the run.\n" + CHECKLIST:
+        return "an unarmed ping lacking the checklist url got %r" % got
+    got, appended = module.append_checklist_link(
+        "Starting the run.", tracked(OTHER_CHECKLIST, CHECKLIST))
+    if got != "Starting the run.\n%s\n%s" % (CHECKLIST, OTHER_CHECKLIST):
+        return "two tracked pages were not both appended, sorted: %r" % got
+    return None
+
+
+def case_a_body_carrying_the_checklist_link_is_left_alone(module):
+    for body in ("Starting the run: " + CHECKLIST, "Starting the run: %s/" % CHECKLIST):
+        got, appended = module.append_checklist_link(body, tracked(CHECKLIST))
+        if appended or got != body:
+            return "%r already carried the checklist url and got %r" % (body, got)
+    return None
+
+
+def case_an_armed_session_gets_no_checklist_link(module):
+    body = "Pipeline is green."
+    got, appended = module.append_checklist_link(body, tracked(CHECKLIST, armed_at=123.0))
+    if appended or got != body:
+        return "an armed session's ping was given the checklist url: %r" % got
+    return None
+
+
+def case_no_tracked_url_adds_nothing(module):
+    body = "Starting the run."
+    for state in (tracked(""), {}, {"checklist_pending": "garbage"}):
+        got, appended = module.append_checklist_link(body, state)
+        if appended or got != body:
+            return "state %r appended %r" % (state, got)
+    return None
+
+
+def case_the_arming_ping_carries_the_checklist_link(module):
+    sent = []
+    module.session_from_env = lambda: "s1"
+    module.session_path = lambda sid: os.devnull
+    module.read_json = lambda path, default: tracked(CHECKLIST)
+    module.load_config = lambda: (dict(module.DEFAULTS), None)
+    module.transcript_for = lambda sid: None
+    module.session_title = lambda *a, **k: "Fix it"
+    module.change_request_for = lambda *a, **k: None
+    module.repo_label = lambda cwd, host_label="": "Demeter"
+    module.branch_label = lambda cwd: "b"
+    module.record_sent = lambda *a, **k: True
+    module.send = lambda envelope: (sent.append(envelope), (900, None))[1]
+    saved = sys.stdout
+    sys.stdout = io.StringIO()
+    try:
+        code = module.cmd_ping(["--level", "progress", "--title", "Starting",
+                                "--body", "Starting the run."])
+    finally:
+        sys.stdout = saved
+    if code != 0 or not sent:
+        return "the ping was not sent: exit %r" % code
+    if CHECKLIST not in (sent[0].get("body") or ""):
+        return "the arming ping went out without the checklist url: %r" % sent[0].get("body")
+    return None
+
+
 def case_no_url_input_is_unchanged(module):
     line = "Migrated the cron jobs; tests green."
     if module.restore_urls(line, "Migrated the cron jobs; tests green.") != line:
@@ -244,6 +318,16 @@ CASES = (
      case_the_trim_cannot_be_what_drops_a_url),
     ("a body carrying no url is returned unchanged",
      case_no_url_input_is_unchanged),
+    ("an unarmed ping is given every tracked checklist url it lacks, sorted",
+     case_an_unarmed_ping_gets_the_checklist_link),
+    ("a ping already carrying the checklist url is left alone",
+     case_a_body_carrying_the_checklist_link_is_left_alone),
+    ("an armed session's ping is given no checklist url",
+     case_an_armed_session_gets_no_checklist_link),
+    ("no tracked url, or no marker, adds nothing",
+     case_no_tracked_url_adds_nothing),
+    ("notify.py --ping sends the checklist url on an unarmed session",
+     case_the_arming_ping_carries_the_checklist_link),
 )
 
 
@@ -290,6 +374,15 @@ def main():
         print("  removes it. A mangled url is left where it is and the real one added")
         print("  beside it, because dropping text the model produced is the riskier")
         print("  repair; a url that survived is not duplicated.")
+        print()
+        print("  A deliberate ping on a session not yet armed is given every tracked")
+        print("  run checklist url its body lacks, sorted, on lines of their own. The")
+        print("  arming ping is the first message of a run, and on a machine with no")
+        print("  self-hosted store it went out before the checklist had a url at all.")
+        print("  An armed session gets nothing, because its pings are later news and")
+        print("  the link already reached the phone; a trailing slash is the same url.")
+        print("  The wiring is asserted through cmd_ping as well as the helper, so")
+        print("  dropping the call cannot pass.")
         print()
         print("  The profile list is DERIVED, not written down: every real")
         print("  directory under profiles/ shipping its own .claude/hooks, which is")

@@ -136,14 +136,14 @@ So the run keeps a checklist, and the checklist is a **published page**. `~/.cla
 | Profile | `artifact_store` | First publish | Every later write |
 |---|---|---|---|
 | home | `auto` → mnemosyne | `run-checklist.py publish`, which is `publish-artifact.sh --purpose tasks` | the recorded hash becomes `--update`, so the URL holds |
-| work | `claude` | the **Artifact** tool, on the rendered page, then `run-checklist.py open <url>` | a publish with the same `url` |
+| work | `claude` | the **Artifact** tool, on the rendered page, then `run-checklist.py record <items>.json <url>` | a publish with the same `url` |
 | anything with no store | — | exit `3`, so the rendered file stays local | rewrite that file |
 
 `--purpose tasks` is the whole of the configuration: the script looks up `tasks_folder` itself, omits the folder flag when that key is empty, and publishes the page **public** — a private artifact is a 404 to everybody but an admin, which is the one reader this page does not need to reach. Never pass `--folder` with a name of your own.
 
 **The link must never change for the life of the run.** It is written into the change request description once, early, and the user keeps it open. So the first publish records the page's identity — the mnemosyne hash, or the Artifact tool url — in the run state, and **every later write is an update against that identity**. A second plain publish is a defect, not a cosmetic one: it mints a new link, leaves the one in the description frozen at step one, and nothing reports that it happened.
 
-**Exit `3` means this machine has no self-hosted store.** That is an ordinary answer, not a failure: keep the rendered file, say so in one line, and carry on. Never guess at another store. A publish that fails mid-run must not lose the checklist either — the items are in the run state, so say the page is stale rather than letting a stale page pass as current.
+**Exit `3` means this machine has no self-hosted store.** That is an ordinary answer, not a failure: follow the `next=` line it prints, or with no Artifact tool keep the rendered file, say so in one line, and carry on. Never guess at another store. A publish that fails mid-run must not lose the checklist either — the items are in the run state, so say the page is stale rather than letting a stale page pass as current.
 
 **What each item carries**, because an item that names only the obligation is not checkable:
 
@@ -173,7 +173,7 @@ The template is seeded from the **resolved flags**, so the page can neither list
 ~/.claude/scripts/run-checklist.py publish <items>.json
 ```
 
-Add `--review`, `--diagram` and `--merge` for each of those flags that resolved true, `--claim` when `merge_claim_label` came back non-empty, `--iac` when the branch carries an infrastructure plan — which on this route you can see, the work already existing — and `--branch-mode default` on a run committing to the default branch. Record the `url=` and `hash=` it prints; every later write is an `--update` against that hash. That first publish opens the page in the browser. On exit `3`, publish with the **Artifact** tool and run `run-checklist.py open <url>` once.
+Add `--review`, `--diagram` and `--merge` for each of those flags that resolved true, `--claim` when `merge_claim_label` came back non-empty, `--iac` when the branch carries an infrastructure plan — which on this route you can see, the work already existing — and `--branch-mode default` on a run committing to the default branch. Record the `url=` and `hash=` it prints; every later write is an `--update` against that hash. That first publish opens the page in the browser. On exit `3`, publish with the **Artifact** tool and run `run-checklist.py record <items>.json <url>`, which opens it once.
 
 **Then tick what the work has already discharged, in one command**, before anything else. An amendment lands on work in flight, so the page is seeded describing a run at step one while the commits, the change request and sometimes the review already exist — and a page that wrong is worse than the absence it replaced, because `standing()` reads it as a stalled run with everything still outstanding. `reconcile` derives the forge-observable ones; `arm` and `plan` are yours to tick from what has actually happened, and `plan=skipped:<reason>` is the honest answer where this work never had a plan gate.
 
