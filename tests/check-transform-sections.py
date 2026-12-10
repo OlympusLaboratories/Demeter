@@ -7,6 +7,10 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from profile_discovery import discover, vacuous
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, "profiles", "check-transform.py")
 SKILL = "skills/sample/SKILL.md"
@@ -51,8 +55,11 @@ the real script over a throwaway profile tree:
 
 the real repository, read-only:
 
-  fix-linear and fix-freeform        carry the close-out step in home_darwin, inside
-                                     a home section, and nowhere in either work copy
+  fix-linear and fix-freeform        carry the close-out step and its closing line in
+                                     every profile that ships its own skills
+  their ticket-filing paragraphs     sit inside a home-only section in a home copy,
+                                     and appear in no other copy
+  their work report paragraph        appears in every work copy and in no home copy
 """
 
 
@@ -244,19 +251,45 @@ def end_to_end(suite, root):
     suite.ok("and says what it discarded", "discarding 1 home-only section" in out, out)
 
 
+FILING = ("DEFAULT TO FILING NOTHING", "NEVER file these", "SEARCH BEFORE YOU FILE",
+          "HARD CAP: ONE TICKET", "Never reopen a closed ticket", "When you do file",
+          "Findings that fail the bar", "You may change other projects")
+CLOSING = 'End your reply with exactly "you can close this session"'
+REPORT = "Report in this order: what you changed, and anything I need to do."
+
+
+def in_home_section(text, tag, needle):
+    line = text[:text.index(needle)].count("\n")
+    sections, _errors = MODULE.parse_sections(text, tag)
+    return any(start < line < end and not profiles & MODULE.SECTION_TAGS["work"]
+               for start, end, profiles in sections)
+
+
 def real_repo(suite):
-    marker = "## Step 7: Close Out the Run"
-    freeform_marker = "## Step 6: Close Out the Run"
-    for skill, heading in (("fix-linear", marker), ("fix-freeform", freeform_marker)):
-        rel = "skills/%s/SKILL.md" % skill
-        home = read(os.path.join(REPO, HOME, rel)) or ""
-        suite.ok("home %s carries the close-out step" % skill, heading in home, rel)
-        opener = "<!-- profile-only: home -->\n" + heading
-        suite.ok("inside a home section", opener in home, rel)
-        for prefix in (WORK, LINUX):
-            work = read(os.path.join(REPO, prefix, rel)) or ""
-            suite.ok("%s %s does not carry it" % (prefix.split("/")[1], skill),
-                     "Close Out the Run" not in work, rel)
+    profiles = discover("skills")
+    suite.ok("a profile ships its own skills", profiles != [], vacuous("skills"))
+    tags = {path.split("/")[1]: tag for tag, path in MODULE.PROFILES.items()}
+    for profile in profiles:
+        tag = tags.get(profile)
+        suite.ok("%s is a profile check-transform.py compares" % profile, tag is not None)
+        for skill, heading in (("fix-linear", "## Step 7: Close Out the Run"),
+                               ("fix-freeform", "## Step 6: Close Out the Run")):
+            path = os.path.join(REPO, "profiles", profile, ".claude", "skills", skill,
+                                "SKILL.md")
+            text = read(path) or ""
+            label = "%s %s" % (profile, skill)
+            suite.ok(label + " carries the close-out step", heading in text, path)
+            suite.ok(label + " carries the closing line", CLOSING in text, path)
+            if tag in MODULE.SECTION_TAGS["home"]:
+                suite.ok(label + " carries no work report", REPORT not in text, path)
+            else:
+                suite.ok(label + " carries the work report", REPORT in text, path)
+            for needle in FILING:
+                if tag in MODULE.SECTION_TAGS["home"]:
+                    suite.ok("%s keeps %r in a home-only section" % (label, needle),
+                             needle in text and in_home_section(text, tag, needle), path)
+                else:
+                    suite.ok("%s carries no %r" % (label, needle), needle not in text, path)
 
 
 def main():
