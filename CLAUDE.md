@@ -55,6 +55,7 @@ Demeter/
     check-installer-mise.sh # the mise step under `set -e` must not abort the installer, and every `npm:` tool in mise/global.toml has `node` declared; `rules` prints it
     check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; `rules` prints it
     check-stale-installs.sh # lib/stale.sh and the stale-install step against planted fake installs, sandboxed; `rules` prints it
+    check-rdev-bootstrap-size.sh # the rdev bootstrap under a scratch HOME: under 4 CPUs or 4 GiB it clones only Demeter and writes no done marker; `rules` prints it
     check-claude-wrapper.sh # the editor wrapper takes the passed binary off argv, never as a prompt; `rules` prints it
     check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns, and one advisorModel in every shipped settings.json that the merge lands; `rules` prints it
     check-advisor-gate.py   # notify.py's advisor gate: the hold, systemMessage and push when a reply ran without the profile's advisor; `rules` prints it
@@ -291,7 +292,7 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **No skill edits itself**: no skill may edit its own `SKILL.md` (a symlink into this clone) or carry a `Self-Improvement` step. A run names a shortcoming to the user in one line with the suggested edit, and the change lands through `/fix-freeform` on Demeter, which edits every profile copy and runs the check
 - **Vendor skills**: a third-party skill is a row in `_vendor/skills.txt`, tracked at upstream HEAD and never a submodule or a copy. Never edit the fetched text. Add its routing line to every profile `.claude/CLAUDE.md`. → `lib/AGENTS.md`
 - **Fable consent is recorded only when Claude Code asks for it**: `lib/seed-fable-consent.py` adds `fableOverageConsentV2` keys to `~/.claude.json` only when the cached `tengu_saffron_lattice` requires consent. It never creates the file, never changes a present key, and writes at mode 600 under Claude Code's `~/.claude.json.lock` directory lock. Exit 1 or 2 is a `fail_step`. It runs on every machine; `"fable-consent:<machine>"` in `SKIP_LIST` opts out. Test it only on planted files. → `lib/AGENTS.md`
-- **rdev bootstrap**: it clones **every** repo before setting any up, and runs each setup under `timeout` so a hung step fails one repo rather than the run. → `tools/AGENTS.md`
+- **rdev bootstrap**: it clones **every** repo before setting any up, and runs each setup under `timeout` so a hung step fails one repo rather than the run. Under 4 CPUs or 4 GiB of memory it clones only Demeter and writes no `done` marker, so a resize clones the rest. → `tools/AGENTS.md`
 - **Shared tools**: machine-independent projects live in `tools/<name>/`, and **nothing runnable ships in git** — a box that skipped installer step 13 has the id registered with no `dist/`. → `tools/AGENTS.md`
 - **The three editor extensions share one scaffold**: `tools/extension.mk` holds the body, so never copy build config between tools, and keep `outDir`/`rootDir` per-tool. → `tools/AGENTS.md`
 - **A README link to a sibling file fails `vsce package`**: an in-page anchor is fine, a relative link is not. → `tools/AGENTS.md`
