@@ -52,7 +52,7 @@ HOST_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://)?(?:[^@/]+@)?([^/:]+)", re.I)
 
 def apply(merged, raw, keep_empty):
     for key, value in raw.items():
-        if key not in DEFAULTS:
+        if key not in DEFAULTS or (keep_empty and key.startswith("fix_")):
             continue
         if isinstance(value, str) and ("REPLACE_ME" in value or not (keep_empty or value.strip())):
             continue

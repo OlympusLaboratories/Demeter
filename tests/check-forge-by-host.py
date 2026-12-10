@@ -20,6 +20,10 @@ RULES = """tests/check-forge-by-host.py
     - in a clone of github.com, over ssh and over https, the block wins over
       the flat config, an empty string in the block is kept, and check
       prints a host line.
+    - a block that sets every fix_* key to a value other than the profile's
+      leaves every fix_* value in json unchanged, while forge from the same
+      block still applies: skill defaults belong to the profile, never to
+      the forge.
     - in a clone of another host and in a directory outside any repository,
       json is byte-identical to the output with no by_host at all, and check
       prints no host line.
@@ -48,6 +52,16 @@ GITHUB = ('github over ssh', 'github over https')
 FLAT = {'forge': 'gitlab', 'review_job': 'flat-job'}
 BLOCK = {'forge': 'github', 'review_job': '', 'api_script': '~/.claude/scripts/github-api.sh'}
 HANDOVER = os.path.join('fix-feedback', 'github.md')
+FIX_KEYS = ('fix_quick_description', 'fix_review', 'fix_merge', 'fix_autopilot',
+            'fix_branch', 'fix_diagram', 'fix_max_rounds')
+
+
+def differ(value):
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, int):
+        return value + 1
+    return f'{value}-other'
 
 
 class Sandbox:
@@ -105,6 +119,24 @@ def check_overlay(profile, sandbox, problems):
         if out.strip() != expected:
             problems.append(f'{label}: get api_script in a clone of {where} printed '
                             f'{out.strip()!r}, expected {expected!r}')
+
+    sandbox.configure(FLAT)
+    code, out, err = sandbox.run(script, 'github over ssh', 'json')
+    plain = json.loads(out) if code == 0 else {}
+    missing = [key for key in FIX_KEYS if key not in plain]
+    if missing:
+        problems.append(f'{label}: json printed no {", ".join(missing)} (exit {code})')
+    else:
+        block = dict(BLOCK, **{key: differ(plain[key]) for key in FIX_KEYS})
+        sandbox.configure(dict(FLAT, by_host={'github.com': block}))
+        code, out, err = sandbox.run(script, 'github over ssh', 'json')
+        overlaid = json.loads(out) if code == 0 else {}
+        changed = sorted(key for key in plain
+                         if key.startswith('fix_') and overlaid.get(key) != plain[key])
+        if changed or overlaid.get('forge') != 'github':
+            problems.append(f'{label}: a github.com block carrying fix_* keys changed '
+                            f'{changed or "none"} and left forge {overlaid.get("forge")!r} '
+                            f'(exit {code}); fix_* defaults belong to the profile')
 
     for where in ('another host', 'no repository'):
         sandbox.configure(FLAT)

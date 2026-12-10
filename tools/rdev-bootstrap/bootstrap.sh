@@ -22,6 +22,10 @@ STATE_DIR="$HOME/.rdev-bootstrap"
 FAILED_FILE="$STATE_DIR/failed"
 DONE_FILE="$STATE_DIR/done"
 SETUP_TIMEOUT="${RDEV_BOOTSTRAP_SETUP_TIMEOUT:-1200}"
+MIN_CPUS="${RDEV_BOOTSTRAP_MIN_CPUS:-4}"
+MIN_MEM_GIB="${RDEV_BOOTSTRAP_MIN_MEM_GIB:-4}"
+MEMINFO="${RDEV_BOOTSTRAP_MEMINFO:-/proc/meminfo}"
+CGROUP_MEM="${RDEV_BOOTSTRAP_CGROUP_MEM:-/sys/fs/cgroup/memory.max}"
 
 force=0
 [[ "${1:-}" == "--force" ]] && force=1
@@ -78,6 +82,16 @@ setup_repo() {
   }
 }
 
+memory_kib() {
+  local kib limit
+  kib="$(awk '$1 == "MemTotal:" {print $2}' "$MEMINFO")"
+  limit="$(cat "$CGROUP_MEM" 2>/dev/null)"
+  if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit / 1024 < kib )); then
+    kib=$(( limit / 1024 ))
+  fi
+  echo "$kib"
+}
+
 needs_bootstrap() {
   [[ $force -eq 1 || ! -f "$STATE_DIR/$1.done" ]]
 }
@@ -120,18 +134,25 @@ main() {
   rm -f "$DONE_FILE"
 
   log "rdev bootstrap starting (${#REPOS[@]} repos)"
-  local entry name url pending=()
+  local entry name url cpus mem_kib small=0 pending=() skipped=()
+  cpus="$(nproc --all)"
+  mem_kib="$(memory_kib)"
+  (( cpus < MIN_CPUS || mem_kib < MIN_MEM_GIB * 1048576 )) && small=1
   for entry in "${REPOS[@]}"; do
     name="${entry%%|*}"
     url="${entry#*|}"
     if ! needs_bootstrap "$name"; then
       log "$name: already bootstrapped, skipping"
+    elif [[ $small -eq 1 && "$name" != Demeter ]]; then
+      skipped+=("$name")
     elif clone_repo "$name" "$url"; then
       pending+=("$name")
     else
       echo "$name" >> "$FAILED_FILE"
     fi
   done
+  [[ ${#skipped[@]} -gt 0 ]] &&
+    log "instance too small ($cpus CPUs, $(( mem_kib / 1024 )) MiB; needs $MIN_CPUS CPUs, $(( MIN_MEM_GIB * 1024 )) MiB): skipped ${skipped[*]}"
 
   for name in "${pending[@]+"${pending[@]}"}"; do
     handle_repo "$name" || echo "$name" >> "$FAILED_FILE"
@@ -140,6 +161,8 @@ main() {
   if [[ -s "$FAILED_FILE" ]]; then
     log "finished with failures: $(tr '\n' ' ' < "$FAILED_FILE")"
     log "these retry on the next login; force everything with: $0 --force"
+  elif [[ ${#skipped[@]} -gt 0 ]]; then
+    log "finished; skipped repos are cloned on the first login after a resize"
   else
     log "finished, all repos ready"
     : > "$DONE_FILE"
