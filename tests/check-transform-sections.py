@@ -59,6 +59,7 @@ the real repository, read-only:
                                      every profile that ships its own skills
   their ticket-filing paragraphs     sit inside a home-only section in a home copy,
                                      and appear in no other copy
+  their work report paragraph        appears in every work copy and in no home copy
 """
 
 
@@ -254,6 +255,7 @@ FILING = ("DEFAULT TO FILING NOTHING", "NEVER file these", "SEARCH BEFORE YOU FI
           "HARD CAP: ONE TICKET", "Never reopen a closed ticket", "When you do file",
           "Findings that fail the bar", "You may change other projects")
 CLOSING = 'End your reply with exactly "you can close this session"'
+REPORT = "Report in this order: what you changed, and anything I need to do."
 
 
 def in_home_section(text, tag, needle):
@@ -278,6 +280,10 @@ def real_repo(suite):
             label = "%s %s" % (profile, skill)
             suite.ok(label + " carries the close-out step", heading in text, path)
             suite.ok(label + " carries the closing line", CLOSING in text, path)
+            if tag in MODULE.SECTION_TAGS["home"]:
+                suite.ok(label + " carries no work report", REPORT not in text, path)
+            else:
+                suite.ok(label + " carries the work report", REPORT in text, path)
             for needle in FILING:
                 if tag in MODULE.SECTION_TAGS["home"]:
                     suite.ok("%s keeps %r in a home-only section" % (label, needle),
