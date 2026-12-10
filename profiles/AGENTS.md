@@ -33,8 +33,9 @@ whole file.
 
 **Prefer a section to an allowlist entry** wherever the difference is a few separate
 passages. `skill-env.sh`, `changes-explain`, `stage1_recon.md` and the `reflect-week`
-work pair moved from the allowlist to sections for this reason. The home-only close-out
-step in `fix-linear` and `fix-freeform` is a section too. Keep the allowlist for files
+work pair moved from the allowlist to sections for this reason. The close-out step in
+`fix-linear` and `fix-freeform` is in every profile; its ticket-filing paragraphs are a
+home section, and the work copies' shorter report is a work section. Keep the allowlist for files
 that are two implementations rather than one file with a few variants: `fix-feedback`,
 `notify-send.sh`, `skills/AGENTS.md`. Keep it also for files that cannot carry a comment
 in the right place: the JSON example, and YAML frontmatter such as `changes-diagram`'s.

@@ -732,13 +732,13 @@ With autopilot off nothing pushes this branch, and on `--branch default` no pull
 
    **It must never fail this run**, on exactly the terms the diagram has: if `review-code` errors or is not installed, say so in one line and carry on.
 
-<!-- profile-only: home -->
 ## Step 7: Close Out the Run
 
-Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
 Close out this run.
 
+<!-- profile-only: home -->
 DEFAULT TO FILING NOTHING. Most runs should end with no new ticket. File only if you
 can state a concrete recurring cost in numbers — tokens, minutes, or dollars — or a
 specific way work ships wrong with nobody noticing, or a path by which a credential

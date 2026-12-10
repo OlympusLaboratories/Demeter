@@ -746,6 +746,19 @@ With autopilot off nothing pushes this branch, and on `--branch default` no merg
 
    **It must never fail this run**, on exactly the terms the diagram has: if `review-code` errors or is not installed, say so in one line and carry on.
 
+## Step 7: Close Out the Run
+
+Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+
+Close out this run.
+
+<!-- profile-only: work -->
+Report in this order: what you changed, and anything I need to do. No options and
+no questions — use your judgement, I am done for this session.
+
+End your reply with exactly "you can close this session" on its own line, every time.
+
+<!-- end profile-only -->
 ## Important Rules
 
 1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open an MR, or update a Linear ticket. Never remove a worktree the user did not ask you to. This rule scopes to this skill's own flow: never quote it back as a reason to refuse the hand-off or a `/autopilot` the user named.
