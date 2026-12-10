@@ -21,11 +21,17 @@ MISE_CONFIGS=(
 STATE_DIR="$HOME/.rdev-bootstrap"
 FAILED_FILE="$STATE_DIR/failed"
 DONE_FILE="$STATE_DIR/done"
+LOCK_FILE="$STATE_DIR/demeter.lock"
+REFRESHED_FILE="$STATE_DIR/refreshed"
+REFRESH_FAILED_FILE="$STATE_DIR/refresh-failed"
+REFRESH_LOG="$STATE_DIR/refresh.log"
 SETUP_TIMEOUT="${RDEV_BOOTSTRAP_SETUP_TIMEOUT:-1200}"
 MIN_CPUS="${RDEV_BOOTSTRAP_MIN_CPUS:-4}"
 MIN_MEM_GIB="${RDEV_BOOTSTRAP_MIN_MEM_GIB:-4}"
 MEMINFO="${RDEV_BOOTSTRAP_MEMINFO:-/proc/meminfo}"
 CGROUP_MEM="${RDEV_BOOTSTRAP_CGROUP_MEM:-/sys/fs/cgroup/memory.max}"
+BOOT_ID="${RDEV_BOOTSTRAP_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
+INIT_STAT="${RDEV_BOOTSTRAP_INIT_STAT:-/proc/1/stat}"
 
 force=0
 [[ "${1:-}" == "--force" ]] && force=1
@@ -92,6 +98,125 @@ memory_kib() {
   echo "$kib"
 }
 
+boot_key() {
+  echo "$(<"$BOOT_ID") $(sed 's/.*) //' "$INIT_STAT" | cut -d' ' -f20)"
+}
+
+refresh() {
+  mkdir -p "$STATE_DIR"
+  [[ "$(boot_key)" == "$(cat "$REFRESHED_FILE" 2>/dev/null)" ]] && return
+  if ! flock -n "$LOCK_FILE" true; then
+    echo "rdev refresh: still running — tail -f $REFRESH_LOG"
+    return
+  fi
+  rm -f "$REFRESH_FAILED_FILE"
+  echo "rdev refresh: updating Demeter in the background — tail -f $REFRESH_LOG"
+  setsid -f "${BASH_SOURCE[0]}" --refresh-run </dev/null >>"$REFRESH_LOG" 2>&1
+}
+
+refresh_problem() {
+  log "refresh: $*"
+  echo "$*" >>"$REFRESH_FAILED_FILE"
+}
+
+move_to_upstream() {
+  local dir="$1" default="$2" target="origin/$2"
+  if git -C "$dir" merge-base --is-ancestor HEAD "$target"; then
+    git -C "$dir" merge --ff-only --quiet "$target" ||
+      refresh_problem "not updated: git refused to fast-forward $default to $target"
+  elif ! git -C "$dir" rebase --quiet "$target"; then
+    git -C "$dir" rebase --abort
+    refresh_problem "not updated: local commits on $default conflict with $target; resolve with: git -C $dir rebase $target"
+  fi
+}
+
+update_checkout() {
+  local dir="$1" default branch path collisions=() edits ref
+  if ! timeout 120 git -C "$dir" fetch --quiet origin; then
+    refresh_problem "not updated: git fetch failed"
+    return
+  fi
+  default="$(git -C "$dir" symbolic-ref --quiet --short refs/remotes/origin/HEAD)"
+  default="${default#origin/}"
+  branch="$(git -C "$dir" symbolic-ref --quiet --short HEAD)"
+  if [[ -z "$default" ]]; then
+    refresh_problem "not updated: origin/HEAD is not set; fix with: git -C $dir remote set-head origin --auto"
+    return
+  fi
+  if [[ "$branch" != "$default" ]]; then
+    refresh_problem "not updated: $dir is on ${branch:-a detached HEAD}, not $default; installed that checkout as it is"
+    return
+  fi
+  while IFS= read -r path; do
+    [[ -e "$dir/$path" || -L "$dir/$path" ]] && collisions+=("$path")
+  done < <(git -C "$dir" diff --name-only --no-renames --diff-filter=A HEAD "origin/$default")
+  if [[ ${#collisions[@]} -gt 0 ]]; then
+    refresh_problem "not updated: origin/$default adds ${collisions[*]}, which exist in $dir but are not tracked; move them aside"
+    return
+  fi
+  git -C "$dir" merge --ff-only --quiet "origin/$default" 2>/dev/null && return
+  if ! edits="$(git -C "$dir" stash create "rdev refresh")"; then
+    refresh_problem "not updated: git could not save the local edits in $dir"
+    return
+  fi
+  if [[ -z "$edits" ]]; then
+    move_to_upstream "$dir" "$default"
+    return
+  fi
+  ref="refs/rdev-refresh/local-$(date -u +%Y%m%dT%H%M%SZ)"
+  if ! git -C "$dir" update-ref "$ref" "$edits" || ! git -C "$dir" reset --quiet --hard; then
+    refresh_problem "not updated: git could not set the local edits aside in $dir"
+    return
+  fi
+  move_to_upstream "$dir" "$default"
+  if git -C "$dir" stash apply --quiet "$edits"; then
+    git -C "$dir" update-ref -d "$ref"
+  else
+    git -C "$dir" reset --quiet --hard
+  fi
+}
+
+report_kept_edits() {
+  local dir="$1" ref
+  while IFS= read -r ref; do
+    refresh_problem "local edits that did not re-apply are kept in $ref; restore them with: git -C $dir stash apply $ref && git -C $dir update-ref -d $ref"
+  done < <(git -C "$dir" for-each-ref --format='%(refname)' refs/rdev-refresh/)
+}
+
+refresh_run() {
+  local dir="$HOME/Demeter" status
+  mkdir -p "$STATE_DIR"
+  exec 9>"$LOCK_FILE"
+  if ! flock -n 9; then
+    log "refresh: another Demeter setup holds $LOCK_FILE, skipping"
+    return
+  fi
+  echo "rdev refresh: logging to $REFRESH_LOG"
+  exec >"$REFRESH_LOG" 2>&1
+  : >"$REFRESH_FAILED_FILE"
+  export PATH="$PATH:/usr/local/bin:$HOME/.local/share/mise/shims" GIT_TERMINAL_PROMPT=0
+  log "refresh: updating $dir"
+  update_checkout "$dir"
+  report_kept_edits "$dir"
+  if [[ -z "$(read_post_create "$dir")" ]]; then
+    refresh_problem "no postCreate read from rdev.yaml, so the installer did not run"
+  else
+    timeout "$SETUP_TIMEOUT" "${BASH_SOURCE[0]}" --setup-one Demeter "$dir" </dev/null
+    status=$?
+    if [[ $status -eq 124 ]]; then
+      refresh_problem "installer timed out after ${SETUP_TIMEOUT}s"
+    elif [[ $status -ne 0 ]]; then
+      refresh_problem "installer failed (exit $status)"
+    fi
+  fi
+  boot_key >"$REFRESHED_FILE"
+  if [[ -s "$REFRESH_FAILED_FILE" ]]; then
+    log "refresh: finished with problems; rerun with: $dir/tools/rdev-bootstrap/bootstrap.sh --refresh-run"
+  else
+    log "refresh: done"
+  fi
+}
+
 needs_bootstrap() {
   [[ $force -eq 1 || ! -f "$STATE_DIR/$1.done" ]]
 }
@@ -108,7 +233,7 @@ clone_repo() {
 
 handle_repo() {
   local name="$1" dir="$HOME/$1"
-  local marker="$STATE_DIR/$name.done"
+  local marker="$STATE_DIR/$name.done" lock=()
 
   if rdev_setup_done "$dir"; then
     log "$name: set up by rdev, skipping"
@@ -116,15 +241,21 @@ handle_repo() {
     return 0
   fi
 
+  [[ "$name" == Demeter ]] && lock=(flock -n -o -E 75 "$LOCK_FILE")
   log "$name: running setup (timeout ${SETUP_TIMEOUT}s)"
-  timeout "$SETUP_TIMEOUT" "${BASH_SOURCE[0]}" --setup-one "$name" "$dir" </dev/null
+  "${lock[@]+"${lock[@]}"}" timeout "$SETUP_TIMEOUT" "${BASH_SOURCE[0]}" --setup-one "$name" "$dir" </dev/null
   local status=$?
+  if [[ $status -eq 75 ]]; then
+    log "$name: a refresh holds $LOCK_FILE; this retries on the next login"
+    return 1
+  fi
   if [[ $status -eq 124 ]]; then
     log "$name: setup TIMED OUT after ${SETUP_TIMEOUT}s"
     return 1
   fi
   [[ $status -eq 0 ]] || return 1
   : > "$marker"
+  [[ "$name" == Demeter ]] && boot_key > "$REFRESHED_FILE"
   log "$name: done"
 }
 
@@ -170,9 +301,10 @@ main() {
   return 0
 }
 
-if [[ "${1:-}" == "--setup-one" ]]; then
-  setup_repo "$2" "$3"
-  exit
-fi
+case "${1:-}" in
+  --setup-one) setup_repo "$2" "$3"; exit ;;
+  --refresh) refresh; exit 0 ;;
+  --refresh-run) refresh_run; exit 0 ;;
+esac
 
 main "$@"

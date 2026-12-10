@@ -178,6 +178,8 @@ SKIP_LIST=(
   "settings.json:pi"
   "CLAUDE.md:pi"
   "stale-installs:pi"
+  "gh-auth:mac"
+  "gh-auth:pi"
 )
 
 should_skip() {
@@ -835,6 +837,16 @@ main() {
       success "  Fable consent: $consent_out"
     else
       fail_step "Fable consent not recorded in $home/.claude.json: $consent_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/seed-fable-consent.py" "$home/.claude.json")"
+    fi
+  fi
+
+  if ! should_skip "gh-auth" "$machine" && command -v python3 >/dev/null 2>&1; then
+    bold "Logging gh in to github.com ..."
+    local gh_auth_out=""
+    if gh_auth_out="$(python3 "$REPO_DIR/lib/seed-gh-auth.py" "$home" 2>&1)"; then
+      success "  gh: $gh_auth_out"
+    else
+      fail_step "gh not logged in to github.com: $gh_auth_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/seed-gh-auth.py" "$home")"
     fi
   fi
 

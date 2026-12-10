@@ -90,6 +90,7 @@ The script will:
 - On an rdev box, skip anything rdev manages (`~/.rdev-managed.json`, e.g. `~/.zshrc`, `~/.tmux.conf`) — customize those through `~/.zshrc.local` and `~/.tmux.conf.local` instead
 - Symlink `.claude/` contents (including skills) to `~/.claude/`
 - Record your Fable usage consent in `~/.claude.json` when Claude Code's cached flags ask for it (see [Fable usage consent](#fable-usage-consent))
+- On the rdev box, log `gh` in to github.com with the GitHub token in `~/.secrets`, and make `gh` git's credential helper for github.com; skipped on a Mac and the Pi by default (see [Forge tokens on rdev](#forge-tokens-on-rdev))
 - Fetch the latest version of each skill in `_vendor/skills.txt` and symlink it into `~/.claude/skills/`
 - Symlink shared tools from `tools/` into `~/.claude/tools/`
 - Offer to build and install any shared tool that has an `install` target (prompted, skippable)
@@ -161,8 +162,8 @@ failing open would be expensive rather than cosmetic, so installing a `*_pi`
 profile on a machine that did not detect as `pi` is refused outright.
 
 The list is honoured by the dotfile loop, both `.claude/` loops,
-`link_directory_contents`, and the `vscode`, `shell`, `tools`, `gitignore` and
-`fable-consent` step gates. A new installer step that checks none of them will fire on a box
+`link_directory_contents`, and the `vscode`, `shell`, `tools`, `gitignore`,
+`fable-consent` and `gh-auth` step gates. A new installer step that checks none of them will fire on a box
 with no editor.
 
 ### Forge tokens
@@ -234,6 +235,17 @@ The chain, on a fresh instance:
 2. Installer step 10 merges it into `~/.secrets` by variable name, at mode 600.
 3. The forge helpers read their tokens from `~/.secrets`, which is why a new instance
    has working forge access without you doing anything.
+4. Later in step 10, the installer logs `gh` in to github.com with
+   `GITHUB_PERSONAL_ACCESS_TOKEN` and runs `gh auth setup-git`, so `git push` to
+   github.com authenticates through `gh`. The token goes to `gh` on stdin and is never
+   printed. A second run logs in again only when `gh`'s stored token differs from the one
+   in `~/.secrets`, so a rotated token replaces the old login.
+
+This step runs on `linux`, the rdev box, and only where `gh` and the token are both
+present. `SKIP_LIST` carries `"gh-auth:mac"` and `"gh-auth:pi"`, so it is skipped on a Mac
+and on the Pi by default. On a Mac it would take the place of the active `gh` login to
+github.com, such as one made in a browser, and the Pi runs the installer from an
+unattended timer. To run it on a Mac or the Pi, remove that entry from `SKIP_LIST`.
 
 **The merge goes by variable name.** For each name the staged file sets, step 10
 replaces the first line in `~/.secrets` that sets it, drops any later line for it, or

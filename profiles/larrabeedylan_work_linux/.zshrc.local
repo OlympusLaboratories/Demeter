@@ -580,6 +580,14 @@ if [[ -f "$HOME/.rdev-env" && -z "${RDEV_BOOTSTRAP_DISABLE:-}" ]]; then
     local repo="$HOME/Demeter"
     local script="$repo/tools/rdev-bootstrap/bootstrap.sh"
 
+    [[ -f "$state/Demeter.done" && -x "$script" ]] && "$script" --refresh
+    if [[ -s "$state/refresh-failed" ]]; then
+      local line
+      for line in "${(@f)$(<"$state/refresh-failed")}"; do
+        print -u2 -r -- "rdev refresh: $line"
+      done
+      print -u2 -r -- "rdev refresh: full log in $state/refresh.log"
+    fi
     [[ -f "$state/done" ]] && return
     if [[ -f "$state/running" ]] && kill -0 "$(<"$state/running")" 2>/dev/null; then
       print -u2 "rdev bootstrap: still running — $(tail -n 1 "$log")"
