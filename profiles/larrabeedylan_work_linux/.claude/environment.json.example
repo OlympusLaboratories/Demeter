@@ -40,10 +40,7 @@
       "iac_bot": "",
       "iac_plan_marker": "",
       "iac_apply_marker": "",
-      "require_human_approval": false,
-      "fix_quick_description": true,
-      "fix_review": false,
-      "fix_merge": false
+      "require_human_approval": false
     }
   }
 }
