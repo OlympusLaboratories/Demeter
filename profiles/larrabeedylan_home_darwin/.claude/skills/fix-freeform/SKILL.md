@@ -622,13 +622,13 @@ What crosses the hand-off is the *state*, not the invocation: the branch, the wo
 
 **On `--branch default` the hand-off still happens, after 5c and 5e, and it is short.** There is no pull request to open, so autopilot pushes the default branch at its Step 4a, records the commit, and ends with a report saying the change is live and nobody reviewed it. That is the trade `--branch default` makes; it is the user's to make, and it is the one fact they need back from a run they were not watching.
 
-<!-- profile-only: home -->
 ## Step 6: Close Out the Run
 
-Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
 Close out this run.
 
+<!-- profile-only: home -->
 DEFAULT TO FILING NOTHING. Most runs should end with no new ticket. File only if you
 can state a concrete recurring cost in numbers — tokens, minutes, or dollars — or a
 specific way work ships wrong with nobody noticing, or a path by which a credential

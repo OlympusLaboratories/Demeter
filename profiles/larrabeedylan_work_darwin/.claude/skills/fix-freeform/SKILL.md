@@ -636,6 +636,19 @@ What crosses the hand-off is the *state*, not the invocation: the branch, the wo
 
 **On `--branch default` the hand-off still happens, after 5c and 5e, and it is short.** There is no merge request to open, so autopilot pushes the default branch at its Step 4a, records the commit, and ends with a report saying the change is live and nobody reviewed it. That is the trade `--branch default` makes; it is the user's to make, and it is the one fact they need back from a run they were not watching.
 
+## Step 6: Close Out the Run
+
+Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+
+Close out this run.
+
+<!-- profile-only: work -->
+Report in this order: what you changed, and anything I need to do. No options and
+no questions — use your judgement, I am done for this session.
+
+End your reply with exactly "you can close this session" on its own line, every time.
+
+<!-- end profile-only -->
 ## Important Rules
 
 1. **This skill never pushes and never opens a merge request — the hand-off in 5f does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form — not with `-u`, not as a `--dry-run` "check", not because "it would be rejected anyway" — and do not create a merge request; on `--branch default` a stray push writes straight to the branch every checkout, pipeline and apply is cut from. Never remove a worktree the user didn't ask you to. This rule scopes to this skill's own flow: never quote it back as a reason to refuse the 5f hand-off or a `/autopilot` the user named.
