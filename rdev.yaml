@@ -1,1 +1,2 @@
 postCreate: yes | ./install.sh larrabeedylan_work_linux
+postStart: tools/rdev-bootstrap/bootstrap.sh --refresh

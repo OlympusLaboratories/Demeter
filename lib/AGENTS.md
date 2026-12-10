@@ -96,6 +96,45 @@ Rules for any change here:
 - **Test only on planted files.** `tests/check-merge-staged-secrets.py` never touches the
   real `~/.secrets`.
 
+## `seed-gh-auth.py` and gh's login to github.com
+
+A fresh rdev instance has the GitHub token in `~/.secrets` after step 10's merge, but `gh`
+is not logged in and `git push` to github.com stops at `could not read Username`. The
+installer step after the Fable consent runs `seed-gh-auth.py <home>`, which logs `gh` in
+with `GITHUB_PERSONAL_ACCESS_TOKEN` and runs `gh auth setup-git --hostname github.com`, so
+git asks `gh` for the credential.
+
+Rules for any change here:
+
+- **The token goes to `gh` on stdin only.** `gh auth login --with-token` reads it there.
+  Never put it in an argument, a message or a log, and scrub it from any `gh` output the
+  script relays.
+- **Log in only when the stored token differs.** `gh auth token --hostname github.com` is
+  compared with the file's token, and neither is printed. The comparison is local, so an
+  offline start on a logged-in box is not a failure. `gh auth status` is not used: it
+  checks the token over the network. A different stored token is replaced, which is how a
+  rotated token propagates; the output then says `replaced the stored token`.
+- **Run `gh auth setup-git` on every run**, not only after a login, so git's helper line
+  for github.com is rewritten by the `gh` that is installed now.
+- **Strip `GH_TOKEN` and `GITHUB_TOKEN` from every `gh` call.** With either set, `gh` uses
+  that value in place of its stored login, so the comparison would read the wrong token.
+- **Parse `~/.secrets` with a copy of `forge-token.py`'s rules, never source it.** A
+  value the reader refuses is exit 1. `tests/check-seed-gh-auth.py` checks the copy against
+  every discovered profile's `forge-token.py`.
+- **Exit codes are the installer's contract.** `0` is logged in, already logged in, or
+  `skipped:` because `gh` is on neither `PATH` nor `<home>/.local/share/mise/shims`, or
+  `~/.secrets` sets no token. `1` is a refused value or a `gh` command that failed or timed
+  out after 60 s. `2` is a usage error. The installer sends `1` to `fail_step` with the
+  retry command.
+- **It runs on `linux`, the rdev box, and is skipped on `mac` and `pi` by default.**
+  `SKIP_LIST` carries `"gh-auth:mac"` and `"gh-auth:pi"`. On a Mac the login would take
+  the place of a browser `gh` login without asking, and the Pi runs the installer from an
+  unattended timer. Remove an entry to run the step on that machine type.
+- **Test only with a stub `gh`.** The checker plants `HOME`, `GH_CONFIG_DIR` and a `PATH`
+  holding only the stub, so the real `gh`, its config and the real `~/.secrets` are never
+  read. It also drives the installer block with the real `SKIP_LIST`, so a default that
+  skips `linux` or runs on `mac` or `pi` fails.
+
 ## Why the resolvers were hoisted
 
 ### One owner per path family, and the uninstaller sweeps a declared list rather than guessing at trees
