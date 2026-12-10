@@ -144,7 +144,7 @@ update_checkout() {
     return
   fi
   if [[ "$branch" != "$default" ]]; then
-    refresh_problem "not updated: $dir is on ${branch:-a detached HEAD}, not $default; installed that checkout as it is"
+    refresh_problem "not updated: $dir is on ${branch:-a detached HEAD}, not $default; the installer runs on that checkout in its current state"
     return
   fi
   while IFS= read -r path; do
