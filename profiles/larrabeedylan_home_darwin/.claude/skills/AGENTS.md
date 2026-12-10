@@ -61,7 +61,8 @@ whose default remote points at a listed host, that host's block is merged over e
 else, empty values included, so one machine can work a second forge while every other
 repository reads exactly what it did before. `check` prints a `host:` line when a block
 applied, and `get api_script` prints the path with `~` expanded, because `$(...)` never
-expands a leading `~`.
+expands a leading `~`. A `fix_*` key in a block is ignored, because skill defaults belong to
+the profile and never vary by forge.
 
 A skill added here that touches the forge, a reviewer, or an artifact store reads these
 values rather than naming anything. The example file is committed; the real one is seeded
