@@ -88,7 +88,7 @@ def seed(home):
 
 def main(argv):
     if len(argv) != 2:
-        print("usage: seed-gh-auth.py <home>")
+        print("usage: seed-gh-auth.py <home>", file=sys.stderr)
         return 2
     try:
         print(seed(argv[1]))
