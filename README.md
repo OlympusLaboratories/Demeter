@@ -99,10 +99,11 @@ The script will:
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
 - Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`. An `npm:` CLI also needs `node` declared in the same file, because mise uses it to install and to run the CLI
-- Offer to remove other installs of those CLIs (an npm global, the Homebrew cask, Claude's own installers) once the mise copy runs, and list anything left at the end. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
+- Remove other installs of those CLIs once the mise copy runs, with no prompt: an npm global, a Homebrew cask or formula, Claude's own installers, a pipx, uv or cargo tool, or a loose file in a user bin directory, which is moved to `<path>.stale`. All removals share a 3-minute limit. A copy it cannot remove, such as an apt package or a copy of unknown owner, is a failed step that names the fix. Old mise versions are pruned after a prompt. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
-- Repeat every failed step in red at the end, with how to retry it, and exit 1. A failed step never stops the steps after it
+- Repeat every failed step in red at the end, with how to retry it, and exit 1. A failed step never stops the steps after it, and a crash in the check for other installs is one failed step
+- On a failed run, keep the failure list in `~/.local/state/demeter/install-failed`. With no terminal attached, such as a scheduled run, push the list once through your notification setup when it changes. Never on the Pi, where Gaia already alerts
 - Back up any existing real files before replacing them
 - Skip already-correct symlinks
 
@@ -163,7 +164,7 @@ profile on a machine that did not detect as `pi` is refused outright.
 
 The list is honoured by the dotfile loop, both `.claude/` loops,
 `link_directory_contents`, and the `vscode`, `shell`, `tools`, `gitignore`,
-`fable-consent` and `gh-auth` step gates. A new installer step that checks none of them will fire on a box
+`fable-consent`, `gh-auth` and `failure-ping` step gates. A new installer step that checks none of them will fire on a box
 with no editor.
 
 ### Forge tokens

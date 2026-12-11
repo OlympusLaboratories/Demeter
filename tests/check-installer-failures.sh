@@ -21,6 +21,16 @@ with stubs, and asserts:
      1 when anything is still missing
   6. every retry command in the end block is shell-quoted, so a path with
      spaces runs as pasted
+  7. the stale-install step is reached only through run_contained, in plain
+     statements; an unset variable, a failed command, an exit of any status
+     or a failing mktemp inside a contained step is one failed step, the
+     later steps run and the run exits 1, under every bash found; failures
+     recorded inside come back, and a clean step exits 0
+  8. a failed run with no terminal pushes its failure list through notify.py
+     once per changed list, tries again after a failed push, is bounded by
+     NOTIFY_TIMEOUT, never pushes on the Pi and strips the session ids; a
+     clean run clears the record; every shipped notify.py accepts the
+     arguments the installer passes
 RULES
 }
 
@@ -129,5 +139,159 @@ out="$(bash "$scratch/drive.sh" "$scratch/dir with space" quoted)" || true
 unquoted="$(grep -E '(Retry with|Remove (it|them) with|still there after): [^$]*\$[^(]' "$REPO_DIR/install.sh" | grep -v ': \$command"' || true)"
 [[ "$v" == ok && -z "$unquoted" ]] && v=ok || v=bad
 check "every retry command is shell-quoted, so a path with spaces runs as pasted" "$v"
+
+calls="$(grep -nE '(check_stale_installs|remove_stale_copies)' "$REPO_DIR/install.sh" |
+  grep -vE '^[0-9]+:(check_stale_installs|remove_stale_copies)\(\) \{$' || true)"
+plain="$(grep -cE '^[0-9]+:[[:space:]]*run_contained "[^"]*" "[^"]*" (check_stale_installs|remove_stale_copies) ' <<<"$calls" || true)"
+[[ "$calls" == *check_stale_installs* && "$calls" == *remove_stale_copies* &&
+   "$plain" -eq "$(grep -c . <<<"$calls")" && "$calls" != *"||"* && "$calls" != *"&&"* ]] && v=ok || v=bad
+check "the stale-install step is reached only through run_contained, in plain statements" "$v"
+
+{
+  cat <<'STUBS'
+set -euo pipefail
+error() { echo "error:$*"; }
+STALE_LEFT=()
+INSTALL_FAILED=()
+STUBS
+  for fn in fail_step run_contained_save run_contained report_run; do
+    sed -n "/^$fn() {\$/,/^}\$/p" "$REPO_DIR/install.sh"
+  done
+  cat <<'DRIVE'
+step_unset() { echo before; printf '%s\n' "$never_set"; echo after; }
+step_false() { false; echo after; }
+step_exit3() { exit 3; }
+step_exit0() { exit 0; }
+step_recorded() { fail_step "recorded failure"; STALE_LEFT+=("listed line"); }
+step_clean() { :; }
+run_contained "the stub step" retry-here "step_$1"
+echo later:ran
+if ! report_run; then
+  exit 1
+fi
+echo clean
+DRIVE
+} >"$scratch/contain.sh"
+mkdir -p "$scratch/nomktemp"
+printf '#!/bin/sh\nexit 1\n' >"$scratch/nomktemp/mktemp"
+chmod +x "$scratch/nomktemp/mktemp"
+
+shells=("$BASH")
+[[ /bin/bash -ef "$BASH" ]] || shells+=(/bin/bash)
+for shell in "${shells[@]}"; do
+  version="$("$shell" -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')"
+  v=ok
+  for step in unset false exit3 exit0; do
+    status=0
+    out="$("$shell" "$scratch/contain.sh" "$step" 2>&1)" || status=$?
+    [[ "$status" -eq 1 && "$out" == *later:ran* &&
+       "$out" == *"error:  Checking the stub step stopped before it finished (exit "*"). Retry with: retry-here"* ]] || v=bad
+  done
+  status=0
+  out="$("$shell" "$scratch/contain.sh" exit3 2>&1)" || status=$?
+  [[ "$out" == *"(exit 3)"* ]] || v=bad
+  check "bash $version: an unset variable, a failed command and an exit 3 or exit 0 are one failed step, the later step runs, exit 1" "$v"
+
+  status=0
+  out="$("$shell" "$scratch/contain.sh" recorded 2>&1)" || status=$?
+  [[ "$status" -eq 1 && "$out" == *later:ran* && "$out" == *"error:  recorded failure"* &&
+     "$out" == *"error:  listed line"* && "$out" != *"stopped before"* ]] && v=ok || v=bad
+  status=0
+  out="$("$shell" "$scratch/contain.sh" clean 2>&1)" || status=$?
+  [[ "$v" == ok && "$status" -eq 0 && "$out" == *clean && "$out" != *error:* ]] && v=ok || v=bad
+  check "bash $version: failures recorded inside come back to the report, and a clean step exits 0" "$v"
+
+  status=0
+  out="$(PATH="$scratch/nomktemp:$PATH" "$shell" "$scratch/contain.sh" clean 2>&1)" || status=$?
+  [[ "$status" -eq 1 && "$out" == *later:ran* &&
+     "$out" == *"error:  Checking the stub step could not start, because mktemp failed. Retry with: retry-here"* ]] && v=ok || v=bad
+  check "bash $version: a failing mktemp is a failed step, the later step runs, exit 1" "$v"
+done
+
+{
+  cat <<'STUBS'
+set -euo pipefail
+error() { :; }
+STUBS
+  sed -n '/^SKIP_LIST=($/,/^)$/p' "$REPO_DIR/install.sh"
+  for fn in should_skip run_with_timeout record_run_result; do
+    sed -n "/^$fn() {\$/,/^}\$/p" "$REPO_DIR/install.sh"
+  done
+  cat <<'DRIVE'
+machine="$1"
+shift
+INSTALL_FAILED=("$@")
+record_run_result "$machine"
+echo recorded
+DRIVE
+} >"$scratch/record.sh"
+
+push_home="$scratch/push-home"
+state="$push_home/.local/state/demeter"
+mkdir -p "$push_home/.claude/hooks"
+cat >"$push_home/.claude/hooks/notify.py" <<'PY'
+import os
+import sys
+import time
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write("%s|%s|%s|%s\n" % (" ".join(sys.argv[1:]), os.environ.get("CLAUDE_CODE_SESSION_ID", "-"),
+                                 os.environ.get("CLAUDE_SESSION_ID", "-"), sys.stdin.read().strip().replace("\n", ";")))
+if os.environ.get("STUB_NOTIFY_HANG"):
+    time.sleep(30)
+sys.exit(int(os.environ.get("STUB_NOTIFY_EXIT", "0")))
+PY
+record() {
+  (cd "$scratch" && env -u XDG_STATE_HOME HOME="$push_home" STUB_LOG="$scratch/push.log" "$BASH" "$scratch/record.sh" "$@")
+}
+pushes() { grep -c . "$scratch/push.log" 2>/dev/null || true; }
+
+out="$(record mac "first failure")"
+[[ "$out" == recorded && "$(pushes)" -eq 1 && "$(cat "$state/install-failed")" == "first failure" &&
+   "$(cat "$state/install-failed.notified")" == "first failure" ]] && v=ok || v=bad
+record mac "first failure" >/dev/null
+[[ "$v" == ok && "$(pushes)" -eq 1 ]] && v=ok || v=bad
+check "a failed run pushes its failure list once and records it, and the same list is not pushed again" "$v"
+
+STUB_NOTIFY_EXIT=1 record mac "second failure" >/dev/null
+[[ "$(pushes)" -eq 2 && "$(cat "$state/install-failed.notified")" == "first failure" ]] && v=ok || v=bad
+record mac "second failure" >/dev/null
+[[ "$v" == ok && "$(pushes)" -eq 3 && "$(cat "$state/install-failed.notified")" == "second failure" ]] && v=ok || v=bad
+check "a push that fails is tried again on the next failed run" "$v"
+
+started="$SECONDS"
+out="$(NOTIFY_TIMEOUT=2 STUB_NOTIFY_HANG=1 record mac "third failure")"
+took=$((SECONDS - started))
+[[ "$out" == recorded && "$took" -lt 15 && "$(cat "$state/install-failed.notified")" == "second failure" ]] && v=ok || v=bad
+check "a push that hangs ends at NOTIFY_TIMEOUT (${took}s) and the run goes on" "$v"
+
+before="$(pushes)"
+record pi "pi failure" >/dev/null
+[[ "$(pushes)" -eq "$before" && "$(cat "$state/install-failed")" == "pi failure" ]] && v=ok || v=bad
+check "the Pi records its failure list and never pushes" "$v"
+
+CLAUDE_CODE_SESSION_ID=session-one CLAUDE_SESSION_ID=session-two record mac "fourth failure" "fifth failure" >/dev/null
+last="$(tail -n 1 "$scratch/push.log")"
+[[ "$last" == "--ping --level failure --title Demeter install failed on "*"|-|-|fourth failure;fifth failure" ]] && v=ok || v=bad
+check "the push strips the session ids and sends every failure as the body" "$v"
+
+record mac >/dev/null
+[[ ! -e "$state/install-failed" && ! -e "$state/install-failed.notified" ]] && v=ok || v=bad
+check "a clean run clears the failure record" "$v"
+
+v=ok
+found=0
+while IFS= read -r profile; do
+  found=$((found + 1))
+  real_home="$scratch/real-$profile"
+  mkdir -p "$real_home/.claude/hooks"
+  ln -s "$REPO_DIR/profiles/$profile/.claude/hooks/notify.py" "$real_home/.claude/hooks/notify.py"
+  (cd "$scratch" && env -u XDG_STATE_HOME -u CLAUDE_PROJECTS HOME="$real_home" "$BASH" "$scratch/record.sh" mac "real failure") >/dev/null 2>&1 || true
+  grep -q -- "--ping failure failed: sender missing" "$real_home/.claude/notify-state/notify.log" 2>/dev/null || {
+    echo "  $profile: notify.py did not reach its sender with the installer's arguments"
+    v=bad
+  }
+done < <(python3 "$REPO_DIR/tests/profile_discovery.py" discover hooks)
+[[ "$found" -gt 0 ]] || v=bad
+check "every shipped notify.py ($found) accepts the installer's --ping arguments" "$v"
 
 exit "$FAIL"
