@@ -162,5 +162,6 @@
     "claudeCode.claudeProcessWrapper": "/Users/dylanlarrabee/Demeter/vscode/claude-wrapper.sh",
     "claudeUsage.barStyle": "squares",
     "terminal.integrated.mouseWheelScrollSensitivity": 3,
-    "terminal.integrated.gpuAcceleration": "off"
+    "terminal.integrated.gpuAcceleration": "off",
+    "docker.extension.dockerEngineAvailabilityPrompt": false
 }
