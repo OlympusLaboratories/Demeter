@@ -48,7 +48,8 @@ branch created for exactly that reason.
 Skills enter a worktree with the `EnterWorktree` tool rather than by `cd`-ing, because the
 session's working directory has to move with it. A fresh worktree has no installed
 dependencies, so the skill detects the package manager from the lockfile and runs the
-install without asking.
+install without asking. It first runs `mise trust` on the worktree's mise config, also
+without asking, because mise trusts a config by its path and the worktree's path is new.
 
 ## Moving between them
 
