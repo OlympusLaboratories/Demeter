@@ -4,6 +4,8 @@ alias profile='nano ~/.zshrc'
 alias pip='pip3'
 alias python='python3'
 
+alias claudeauth='ssh -t piserver "sudo -u jarvis -i mise exec -- claude auth login" && ssh piserver "sudo systemctl restart claude-remote.service"'
+
 ### GIT HELPERS
 
 alias gs='git status '
