@@ -48,6 +48,50 @@ fail_step() {
   return 0
 }
 
+run_contained_save() {
+  local record="$1" failed="$2" left="$3" entry
+  for entry in ${INSTALL_FAILED[@]+"${INSTALL_FAILED[@]:$failed}"}; do
+    printf 'F%s\n' "$entry"
+  done >>"$record"
+  for entry in ${STALE_LEFT[@]+"${STALE_LEFT[@]:$left}"}; do
+    printf 'L%s\n' "$entry"
+  done >>"$record"
+}
+
+run_contained() {
+  local what="$1" command="$2" fn="$3" record status line finished=""
+  shift 3
+  if ! record="$(mktemp 2>/dev/null)"; then
+    fail_step "Checking $what could not start, because mktemp failed. Retry with: $command"
+    return 0
+  fi
+  local failed="${#INSTALL_FAILED[@]}" left="${#STALE_LEFT[@]}"
+  set +e
+  (
+    set -euo pipefail
+    # shellcheck disable=SC2064
+    trap "run_contained_save $(printf '%q' "$record") $failed $left" EXIT
+    "$fn" "$@"
+    printf 'D\n' >>"$record"
+  )
+  status=$?
+  set -e
+  if [[ -r "$record" ]]; then
+    while IFS= read -r line; do
+      case "$line" in
+        F*) INSTALL_FAILED+=("${line#F}") ;;
+        L*) STALE_LEFT+=("${line#L}") ;;
+        D) finished=1 ;;
+      esac
+    done <"$record"
+  fi
+  rm -f "$record"
+  if [[ "$status" -ne 0 || -z "$finished" ]]; then
+    fail_step "Checking $what stopped before it finished (exit $status). Retry with: $command"
+  fi
+  return 0
+}
+
 ask() {
   local prompt="$1" default="${2:-y}"
   local yn_display
@@ -178,6 +222,7 @@ SKIP_LIST=(
   "settings.json:pi"
   "CLAUDE.md:pi"
   "stale-installs:pi"
+  "failure-ping:pi"
   "gh-auth:mac"
   "gh-auth:pi"
 )
@@ -340,6 +385,7 @@ run_tool_install() {
 }
 
 EXTENSION_INSTALL_TIMEOUT="${EXTENSION_INSTALL_TIMEOUT:-180}"
+STALE_STEP_BUDGET="${STALE_STEP_BUDGET:-180}"
 
 run_with_timeout() {
   local seconds="$1"
@@ -414,17 +460,18 @@ mise_copy_runs() {
 }
 
 remove_stale_copies() {
-  local machine="$1" tool="$2" line kind id version prefix path command
+  local machine="$1" tool="$2" line kind id version prefix path command listing step left
   shift 2
-  local copies=() prunable=()
+  local copies=() prunable=() steps=()
   if ! stale_mise_version_dir "$tool" >/dev/null; then
     warn "$tool has no mise copy, so other installs of it were not checked."
     STALE_LEFT+=("$tool has no mise copy, so other installs of it were not checked")
     return 0
   fi
+  listing="$(stale_capture stale_copies "$tool" "$@")" || return 1
   while IFS= read -r line; do
     [[ -n "$line" ]] && copies+=("$line")
-  done < <(stale_copies "$tool" "$@")
+  done <<<"$listing"
   while IFS= read -r line; do
     [[ -n "$line" ]] && prunable+=("$line")
   done < <(mise ls --prunable "$tool" 2>/dev/null | awk 'NF >= 2 { print $2 }')
@@ -455,22 +502,40 @@ remove_stale_copies() {
 
   for line in ${copies[@]+"${copies[@]}"}; do
     IFS=$'\t' read -r kind id version prefix path <<<"$line"
-    if ! command="$(stale_remove_command "$kind" "$id" "$prefix" "$path")"; then
-      warn "$path shadows the mise copy of $tool, and its owner is unknown, so it is not removed."
-      STALE_LEFT+=("$path shadows the mise copy of $tool, and its owner is unknown, so it was not removed")
-      continue
-    fi
-    warn "$path is another install of $tool ($id $version), besides the mise copy."
-    if ! ask "  Uninstall it with: $command ?"; then
-      STALE_LEFT+=("$path ($id $version) kept. Remove it with: $command")
-      continue
-    fi
-    if eval "$command" && [[ ! -e "$path" && ! -L "$path" ]]; then
+    command="$(stale_remove_command "$tool" "$kind" "$id" "$prefix" "$path")" || continue
+    steps=()
+    while IFS= read -r step; do
+      steps+=("$step")
+    done <<<"$command"
+    for step in "${steps[@]}"; do
+      [[ -f "$path" && -x "$path" && "$step" != "sudo "* ]] || break
+      left=$((STALE_DEADLINE - SECONDS))
+      if [[ "$left" -lt 1 ]]; then
+        warn "Out of time for removals, so $path is not removed."
+        break
+      fi
+      info "Removing $path ($kind $id $version): $step"
+      run_with_timeout "$left" bash -c "$step" </dev/null || true
+    done
+    if [[ ! -f "$path" || ! -x "$path" ]]; then
       success "Removed $path ($id $version)"
-    else
-      fail_step "$path ($id $version) is still there after: $command"
     fi
   done
+
+  if [[ "${#copies[@]}" -gt 0 ]]; then
+    listing="$(stale_capture stale_copies "$tool" "$@")" || return 1
+    while IFS=$'\t' read -r kind id version prefix path; do
+      [[ -n "$path" ]] || continue
+      if command="$(stale_remove_command "$tool" "$kind" "$id" "$prefix" "$path")"; then
+        command="${command%%$'\n'*}"
+        fail_step "$path ($kind $id $version) still shadows the mise copy of $tool. Remove it with: $command"
+      elif [[ "$kind" == unknown ]]; then
+        fail_step "$path shadows the mise copy of $tool, and its owner is unknown. Remove it by hand."
+      else
+        fail_step "$path shadows the mise copy of $tool, and belongs to $kind package $id, not to $tool. Remove one of the two by hand."
+      fi
+    done <<<"$listing"
+  fi
 
   if [[ "${#prunable[@]}" -gt 0 ]]; then
     warn "Old mise versions of $tool are still installed: ${prunable[*]}"
@@ -485,17 +550,20 @@ remove_stale_copies() {
 }
 
 check_stale_installs() {
-  local config="$1" machine="$2" tool dir
+  local config="$1" machine="$2" retry="$3" tool dir listing
   local tools=() dirs=()
+  listing="$(stale_capture mise_config_tools "$config")" || return 1
   while IFS= read -r tool; do
     [[ -n "$tool" ]] && tools+=("$tool")
-  done < <(mise_config_tools "$config")
+  done <<<"$listing"
+  listing="$(stale_capture stale_search_dirs)" || return 1
   while IFS= read -r dir; do
-    dirs+=("$dir")
-  done < <(stale_search_dirs)
+    [[ -n "$dir" ]] && dirs+=("$dir")
+  done <<<"$listing"
+  STALE_DEADLINE=$((SECONDS + STALE_STEP_BUDGET))
   for tool in ${tools[@]+"${tools[@]}"}; do
     [[ "$tool" == node ]] && continue
-    remove_stale_copies "$machine" "$tool" "${dirs[@]}"
+    run_contained "other installs of $tool" "$retry" remove_stale_copies "$machine" "$tool" "${dirs[@]}"
   done
 }
 
@@ -516,6 +584,25 @@ report_run() {
     done
   fi
   [[ "${#INSTALL_FAILED[@]}" -eq 0 ]]
+}
+
+record_run_result() {
+  local machine="$1" state="${XDG_STATE_HOME:-$HOME/.local/state}/demeter" notify="$HOME/.claude/hooks/notify.py" list
+  if [[ "${#INSTALL_FAILED[@]}" -eq 0 ]]; then
+    rm -f "$state/install-failed" "$state/install-failed.notified" || true
+    return 0
+  fi
+  list="$(printf '%s\n' "${INSTALL_FAILED[@]}")"
+  { mkdir -p "$state" && printf '%s\n' "$list" >"$state/install-failed"; } 2>/dev/null || true
+  if [[ -t 1 || ! -f "$notify" || "$list" == "$(cat "$state/install-failed.notified" 2>/dev/null)" ]] ||
+    ! command -v python3 >/dev/null 2>&1 || should_skip "failure-ping" "$machine"; then
+    return 0
+  fi
+  if printf '%s\n' "$list" | run_with_timeout "${NOTIFY_TIMEOUT:-60}" env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_SESSION_ID \
+    python3 "$notify" --ping --level failure --title "Demeter install failed on ${HOSTNAME%%.*}" --body - >/dev/null 2>&1; then
+    { printf '%s\n' "$list" >"$state/install-failed.notified"; } 2>/dev/null || true
+  fi
+  return 0
 }
 
 install_mise_tools() {
@@ -676,7 +763,9 @@ main() {
     fi
     if command -v mise >/dev/null 2>&1; then
       bold "Checking for other installs of the mise tools ..."
-      check_stale_installs "$mise_src" "$machine"
+      local stale_retry
+      stale_retry="$(shell_command "$REPO_DIR/install.sh" "$profile")"
+      run_contained "other installs of the mise tools" "$stale_retry" check_stale_installs "$mise_src" "$machine" "$stale_retry"
     fi
     echo ""
   fi
@@ -1172,6 +1261,7 @@ main() {
     fi
   fi
 
+  record_run_result "$machine"
   if ! report_run; then
     echo ""
     error "Finished, but ${#INSTALL_FAILED[@]} step(s) failed. Fix each one above, then re-run this installer."

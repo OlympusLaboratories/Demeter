@@ -135,6 +135,59 @@ Rules for any change here:
   read. It also drives the installer block with the real `SKIP_LIST`, so a default that
   skips `linux` or runs on `mac` or `pi` fails.
 
+## `stale.sh` and other installs of the mise tools
+
+A CLI that moves into mise often leaves its old copy behind: a Homebrew formula, an npm
+global, a pipx tool. Whichever copy comes first on a `PATH` wins, so an old copy decides
+what a non-interactive shell runs. `stale.sh` finds each copy and names its owner;
+`install.sh` removes what it can and fails the run on the rest.
+
+Rules for any change here:
+
+- **The owner comes from the path, in one ordered table in `stale_classify`.** First match
+  wins: another mise install (unknown), Homebrew cask (`Caskroom`) or formula (`Cellar`),
+  npm (`lib/node_modules`), Claude's native and local installers, pipx, uv tool. Then rows
+  on the found path: cargo (`.crates.toml` lists the binary), apt (`dpkg-query -S` on the
+  found path, never the real one, under `timeout 10`), a system directory (dropped), and a
+  regular file in `/usr/local/bin`, `/opt/homebrew/bin`, `~/.local/bin`, `~/bin` or
+  `~/go/bin`. Anything else is unknown. Name no tool inside a row: the tool decides only
+  whether a package is its own.
+- **Removal needs the tool's own package by name.** `stale_owner_matches` accepts the npm
+  package for an npm tool, else the short name or `name@version`. A desktop `claude` cask
+  is not `claude-code`'s, so it is a failed step, never uninstalled. Native, local and loose
+  files need no match.
+- **`stale_remove_command` prints the commands in order, one per line.** A formula gets
+  `uninstall --formula`, then `unlink`, with the prefix's own `brew` when it has one. An
+  apt package, and a loose file in a directory the user cannot write, get a `sudo` command.
+  The installer stops at a `sudo` command and never runs it.
+- **Every capture proves it finished.** `stale_capture` appends a marker only after its
+  function returns 0, and a capture with no marker is a stop. Measured on bash 3.2 and 5.2:
+  a crash reads as success in a capture used as a command's argument, in `< <(...)`, or in
+  a nested capture whose function then returns 0, and bash 5.2 ignores even an explicit
+  `set -e` inside `$(...)` when the capture sits under `||`. A plain assignment does fail
+  on an unset variable, but an early `exit 0` in the captured function still reads as
+  success there, and only the marker catches it. Never read a helper through `< <(...)` or
+  rely on `set -e` inside a capture. An empty bin list or a row with no known owner is a
+  stop too.
+- **The step runs under `run_contained` in `install.sh`, per tool and around the step.**
+  The subshell runs with `set -euo pipefail` and the parent with `set -e` off around it.
+  A `D` line marks a finish, because bash 3.2 exits 0 after an unset variable, and failures
+  come back as `F` and `L` lines in a temp file. Call it as a plain statement, never under
+  `if`, `||` or `&&`, which turn `set -e` off inside. `tests/check-installer-failures.sh`
+  checks the call sites.
+- **Removal has one budget.** `STALE_STEP_BUDGET` (180 s) covers every removal command in
+  a run, and each command gets what is left through `run_with_timeout`. rdev kills the whole
+  installer at 1200 s, so a limit per command would not hold. Where neither `timeout` nor
+  `gtimeout` exists, the budget only stops new commands.
+- **The end-of-run push uses `notify.py --ping --level failure --title … --body -`.**
+  `record_run_result` writes the failures to `install-failed` and pushes only with no
+  terminal, a changed list, and no `failure-ping` entry for the machine. It strips
+  `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID`, so the push never arms a session. A
+  changed `--ping` interface fails the checker, which runs every shipped `notify.py` with
+  these arguments.
+- **Test only on planted trees.** `tests/check-stale-installs.sh` refuses to remove
+  anything until every searched directory, prefix and path is inside its scratch tree.
+
 ## Why the resolvers were hoisted
 
 ### One owner per path family, and the uninstaller sweeps a declared list rather than guessing at trees
