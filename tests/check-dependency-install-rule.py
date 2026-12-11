@@ -32,6 +32,16 @@ WITHOUT_ASKING = re.compile(r'without asking', re.I)
 REAUTH = re.compile(r're-auth gate', re.I)
 OLD_OFFER = re.compile(r'offer to (?:run the )?install', re.I)
 TABLE_ROW = re.compile(r'^\|.*install dependencies', re.I)
+MISE_TRUST = re.compile(r'mise trust')
+NOT_TRUSTED = re.compile(r'are not trusted')
+
+PROMPT_BRIEF = re.compile(r'^- It reports a credential failure')
+EXECUTOR_BRIEF = re.compile(r'^- The implementer keeps every `judgement` step\.')
+BRIEFS = {
+    'fix-freeform': (PROMPT_BRIEF, EXECUTOR_BRIEF),
+    'fix-linear': (PROMPT_BRIEF, EXECUTOR_BRIEF),
+    'fix-feedback': (re.compile(r'^1\. Make the code changes through the implementer agent\.'),),
+}
 
 RULES = """check-dependency-install-rule.py -- the dependency install in a fresh
 worktree is never a question, in fix-freeform, fix-linear and fix-feedback, in
@@ -42,6 +52,12 @@ what it is written against
   an autopilot fix run stopped for an hour on "Run `pnpm install` in it?". the
   install is confined to the worktree, deleting the worktree undoes it, and
   lint, tests and type-check need it, so no answer except yes was useful.
+
+  two later runs stopped to ask whether to run `mise trust` on the
+  worktree's mise.toml, once with `make test` and `make check` blocked and
+  once after the code was written. mise trusts a config by its path, so a
+  worktree's byte-identical copy is untrusted, and the trust only adds an
+  entry to the user's mise state.
 
 why a separate checker
 
@@ -68,6 +84,10 @@ what each slice owes
   it says "without asking". fix-freeform and fix-linear also route a failure
   on a dead credential to the re-auth gate.
 
+  it names `mise trust` and the "are not trusted" failure, so the worktree
+  config is trusted before the install and again whenever a command fails
+  on it.
+
   it carries no offer, no approval, no decline, no wait for the user, and no
   branch that installs only under `--autonomous`. matched case-insensitively
   over whitespace-normalised text.
@@ -77,6 +97,17 @@ file-wide, outside fences
   no "offer to install" anywhere in the skill, and in fix-feedback no row of
   the Autonomous Mode table names the install, because the install is no
   longer a gate that --autonomous relaxes.
+
+the implementer briefs
+
+  a subagent reads neither install passage, so its own brief has to carry
+  the mise trust rule. fix-freeform and fix-linear: the implementer prompt's
+  "- It reports a credential failure" bullet, which also tells it to report
+  a step that leaves the worktree, and the executor brief bullet "- The
+  implementer keeps every `judgement` step.". fix-feedback: item "1. Make
+  the code changes through the implementer agent." with its sub-bullets.
+  each opener must match exactly once outside fences, the slice runs to the
+  next unindented line, and it must name `mise trust`.
 
 the profile list is derived
 
@@ -101,14 +132,32 @@ def first_after(lines, mask, start, pattern):
                  if not mask[i] and pattern.match(lines[i])), None)
 
 
-def install_slice(problems, label, lines, mask, start_re, prose_skill):
+def only_start(problems, label, lines, mask, start_re, what):
     starts = [i for i, line in enumerate(lines)
               if not mask[i] and start_re.match(line)]
     if len(starts) != 1:
-        problems.append(f'{label}: {len(starts)} install passage opener(s) matching '
+        problems.append(f'{label}: {len(starts)} {what} opener(s) matching '
                         f'{start_re.pattern!r}; expected 1')
         return None
-    start = starts[0]
+    return starts[0]
+
+
+def brief_slice(problems, label, lines, mask, start_re):
+    start = only_start(problems, label, lines, mask, start_re, 'implementer brief')
+    if start is None:
+        return None
+    stop = first_after(lines, mask, start + 1, NEXT_TOP_LEVEL)
+    if stop is None:
+        problems.append(f'{label}: the implementer brief at {start_re.pattern!r} '
+                        f'runs to the end of the file')
+        return None
+    return ' '.join(lines[start:stop])
+
+
+def install_slice(problems, label, lines, mask, start_re, prose_skill):
+    start = only_start(problems, label, lines, mask, start_re, 'install passage')
+    if start is None:
+        return None
     if not prose_skill:
         stop = first_after(lines, mask, start + 1, NEXT_TOP_LEVEL)
     else:
@@ -139,6 +188,7 @@ def main():
 
     problems = []
     checked = 0
+    briefs = 0
     for profile in profiles:
         for skill, start_re, prose_skill in SKILLS:
             label = f'{profile}/{skill}'
@@ -160,6 +210,16 @@ def main():
                     problems.append(f'{label}: line {i + 1} lists the install as a gate '
                                     f'that --autonomous relaxes; it is never a question')
 
+            for brief_re in BRIEFS[skill]:
+                brief = brief_slice(problems, label, lines, mask, brief_re)
+                if brief is None:
+                    continue
+                briefs += 1
+                if not MISE_TRUST.search(brief):
+                    problems.append(f'{label}: the implementer brief at {brief_re.pattern!r} '
+                                    f'does not carry the mise trust rule, so a subagent '
+                                    f'stops to ask before it trusts the worktree config')
+
             text = install_slice(problems, label, lines, mask, start_re, prose_skill)
             if text is None:
                 continue
@@ -175,6 +235,10 @@ def main():
             if prose_skill and not REAUTH.search(text):
                 problems.append(f'{label}: the install passage does not route a dead '
                                 f'credential to the re-auth gate')
+            if not (MISE_TRUST.search(text) and NOT_TRUSTED.search(text)):
+                problems.append(f'{label}: the install passage does not run `mise trust` '
+                                f'on the worktree config and again on an "are not trusted" '
+                                f'failure')
 
     if problems:
         print(f'{len(problems)} problem(s):')
@@ -182,8 +246,9 @@ def main():
             print(f'  {problem}')
         return 1
 
-    print(f'ok: {checked} install passage(s) across {len(profiles)} discovered '
-          f'profile(s): {", ".join(profiles)}, {len(SKILLS)} skill(s)')
+    print(f'ok: {checked} install passage(s) and {briefs} implementer brief(s) across '
+          f'{len(profiles)} discovered profile(s): {", ".join(profiles)}, '
+          f'{len(SKILLS)} skill(s)')
     return 0
 
 
