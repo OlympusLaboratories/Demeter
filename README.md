@@ -660,7 +660,7 @@ The installer seeds `environment.json` from the profile's committed `environment
 
 #### What an unflagged fix run does
 
-`/fix-linear` and `/fix-freeform` take the **same flags with the same meanings** — they differ in where the work comes from, a ticket or a sentence, and in nothing else. Their defaults differ by machine rather than by skill, and they live in `skill-env.sh` for the same reason every other per-machine fact does: written into the skill text they would make the two profiles' copies stop being transforms of each other, and drift would go back to being invisible.
+`/fix-linear` and `/fix-freeform` take the **same flags with the same meanings** — they differ in where the work comes from, a ticket or a sentence, and, at home, in how `/fix-linear` decides an unflagged `--review`. Their defaults differ by machine rather than by skill, and they live in `skill-env.sh` for the same reason every other per-machine fact does: written into the skill text they would make the two profiles' copies stop being transforms of each other, and drift would go back to being invisible.
 
 | Key | Flag | Work | Home |
 |---|---|---|---|
@@ -675,6 +675,8 @@ The installer seeds `environment.json` from the profile's committed `environment
 The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel and the review swarm both exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no swarm — and the run merges itself, because there is nobody to wait for. By default no machine draws a diagram: pass `--diagram` to get one.
 
 Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/scripts/skill-env.sh check` prints what an unflagged run will actually do on the machine you are sitting at.
+
+**At home, `/fix-linear` lets the ticket decide an unflagged `--review`.** With no `--review` passed and `fix_review` at `false`, the ticket's labels and priority decide whether the swarm runs, by the rules in the home copy of the skill. A ticket with no labels, or with 'No priority' and no `complex` label, gets labels proposed in the plan first. `fix-freeform` has no ticket, so `fix_review` alone decides there.
 
 **`--quick-description true` launches no swarm at all.** It is a flag about latency rather than about agent count: the point of reaching for it is the change request being *open*, and a workflow of any size prints a run ID and ends the turn, so the description — and the push, the change request, and every autopilot step after them — would all arrive one notification later. Quick has `changes-description` write the description in the same turn and the run carries straight on. It keeps the parts that are arithmetic rather than opinion, because a lone writer needs them more than a panel does: the same template, the same word budget counted by a command rather than eyeballed, and a fact-check against the diff claim by claim. The run says `self fact-checked` rather than `fact-checked`, so you can tell which of the two read the text.
 
@@ -692,7 +694,7 @@ The published page embeds the diff of every changed function, so anyone it is sh
 
 `/review-code` runs an adversarial review swarm over a diff — a fleet of reviewers working from independent angles, then a panel of skeptics attacking every candidate finding, so only what survives refutation is reported. It catches things a single-shot reviewer misses, which is the reason it is wired into the fix flow rather than left to be remembered by hand.
 
-`--review` comes from `fix_review` — on at work, off at home — and **where** the swarm runs depends on whether the run has a change request to post findings to:
+`--review` comes from `fix_review` — on at work, off at home unless the ticket turns it on — and **where** the swarm runs depends on whether the run has a change request to post findings to:
 
 | Run | Who fires the swarm | When |
 |---|---|---|
