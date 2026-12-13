@@ -1075,10 +1075,12 @@ def carried_thread(state, transport):
     return thread
 
 
-def merge_state(path, updates=(), drop=()):
+def merge_state(path, updates=(), drop=(), unarmed=()):
     state = read_json(path, {}) or {}
     if not isinstance(state, dict):
         state = {}
+    if not armed_state(state)[0]:
+        state.update(unarmed)
     for key, value in (updates.items() if isinstance(updates, dict) else updates):
         state[key] = value
     for key in drop:
@@ -1087,7 +1089,7 @@ def merge_state(path, updates=(), drop=()):
 
 
 def record_sent(session_id, state, now, kind=None, thread=None, arm=False, drop=(),
-                transport=None, threshold=None):
+                transport=None, threshold=None, unarmed=()):
     updates = dict((key, state[key]) for key in STATE_CARRIED if key in state)
     if kind is not None:
         updates["last_sent"] = now
@@ -1102,7 +1104,7 @@ def record_sent(session_id, state, now, kind=None, thread=None, arm=False, drop=
             updates["thread_transport"] = transport
         else:
             updates.pop("thread_transport", None)
-    return merge_state(session_path(session_id), updates, drop)
+    return merge_state(session_path(session_id), updates, drop, unarmed)
 
 
 def append_change_request(body, transcript_path, state, cwd):
@@ -2108,7 +2110,6 @@ def cmd_ping(args):
         log("--ping dropped %s for %s (warn threshold)" % (level, repo))
         print("not sent: %s is below this session's warn threshold" % level)
         return 0
-    armed = armed_state(state)[0]
     label = session_title(transcript_path, config, state) if session_id else ""
     body, appended = append_change_request(body, transcript_path, state, cwd)
     body, listed = append_checklist_link(body, state, always=bool(threshold))
@@ -2125,7 +2126,7 @@ def cmd_ping(args):
     if session_id:
         if not record_sent(session_id, state, time.time(), thread=thread, arm=True,
                            transport=(config or {}).get("transport"),
-                           threshold=threshold or (None if armed else "warn")):
+                           threshold=threshold, unarmed={"threshold": "warn"}):
             print("sent, but %s could not be written: this session is NOT armed"
                   % session_path(session_id), file=sys.stderr)
     else:

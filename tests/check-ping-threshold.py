@@ -22,6 +22,20 @@ FIX_SKILLS = ("fix-linear", "fix-freeform")
 FIRST_PING = "### Arm the phone at Step 0"
 PASSES_THRESHOLD = "Pass the resolved `--ping` value to the `ping` skill as `--info` or `--warn`"
 OLD_SKIP = "Skip it when the session is already armed"
+CALLERS_PASS_THRESHOLD = (
+    ("autopilot", "SKILL.md", "## Step 0d:",
+     "Pass the run's `--ping` value as `--info` or `--warn`"),
+    ("autopilot", "amend.md", "# autopilot: a flag arriving late",
+     "Send one `progress` ping now with `--info` or `--warn`"),
+    ("ping", "SKILL.md", "### The threshold",
+     "`--info` or `--warn` in `$ARGUMENTS` sets it: pass `--threshold info` or"
+     " `--threshold warn` in Step 3."),
+    ("ping", "SKILL.md", "## Step 3:",
+     "Add `--threshold info` or `--threshold warn` when `$ARGUMENTS` carried"
+     " `--info` or `--warn`"),
+    ("unpause", "SKILL.md", "## Step 9:",
+     "pass the recorded `--ping` value as `--info` or `--warn`"),
+)
 
 RULES = """check-ping-threshold.py - the ping threshold, over every profile copy.
 
@@ -41,8 +55,12 @@ RULES = """check-ping-threshold.py - the ping threshold, over every profile copy
   the body lacks. that is the hard requirement: a fix run sends its first ping
   with the run's threshold, so its checklist link reaches the phone even in a
   session armed by an earlier run. an arming ping with no --threshold stores
-  warn; a later ping with none keeps what the session holds. --disarm clears
-  the threshold with armed_at, and a ping with no session id always sends.
+  warn; a later ping with none keeps what the session holds, so a session
+  armed with no threshold keeps none. that default is decided against the
+  state as it is written, not the state read before the send: a session
+  disarmed during the send is armed again at warn. --disarm and --disarm all
+  clear the threshold with armed_at, and a ping with no session id always
+  sends.
 
   the end-to-end case runs the real scripts under a scratch HOME with a stub
   sender: run-checklist.py record writes the checklist marker, and the first
@@ -53,8 +71,12 @@ RULES = """check-ping-threshold.py - the ping threshold, over every profile copy
   first ping and no longer skip it in an armed session, and autopilot no
   longer skips its Step 0d ping as already armed. reconcile ticks arm done
   from any armed_at, even one older than the run, so this text is the only
-  thing holding each run to its own first ping. skill-env.sh's fix_ping
-  default is warn.
+  thing holding each run to its own first ping. every other caller is pinned
+  by its own sentence, each inside its own section: autopilot Step 0d and
+  amend.md's --ping row pass --info or --warn, the ping skill maps them to
+  --threshold in its threshold section and again in Step 3, and unpause
+  Step 9 passes the recorded --ping value. skill-env.sh's fix_ping default is
+  warn.
 
   the profile list is DERIVED: every real directory under profiles/ shipping
   its own .claude/hooks, .claude/scripts and .claude/skills, the three
@@ -71,7 +93,8 @@ def load(profile, directory):
 
     sessions = os.path.join(directory, profile)
     os.makedirs(sessions, exist_ok=True)
-    module.session_path = lambda sid: os.path.join(sessions, (sid or "none") + ".json")
+    module.SESSIONS = sessions
+    module.session_path =lambda sid: os.path.join(sessions, (sid or "none") + ".json")
     module.load_config = lambda: (dict(module.DEFAULTS), None)
     module.in_quiet_hours = lambda config: False
     module.away_until = lambda: (None, False)
@@ -281,6 +304,41 @@ def case_a_bare_ping_keeps_an_armed_sessions_threshold(profile, module):
     return None
 
 
+def case_a_bare_ping_leaves_a_legacy_session_without_a_threshold(profile, module):
+    before = armed()
+    plant(module, **before)
+    code, _ = ping(module, "--level", "progress", "--title", "Update", "--body", "Half done.")
+    state = state_of(module)
+    if code != 0 or not module.sent:
+        return "a progress ping in a session armed with no threshold was not sent"
+    if state.get("armed_at") == before["armed_at"]:
+        return "a bare ping in a session armed with no threshold wrote nothing"
+    if "threshold" in state:
+        return "a bare ping gave a session armed with no threshold %r" % state["threshold"]
+    return None
+
+
+def case_a_session_disarmed_during_the_send_is_armed_at_warn(profile, module):
+    plant(module, **armed())
+
+    def send(envelope):
+        module.sent.append(envelope)
+        module.cmd_disarm([SESSION])
+        return "900", None
+
+    module.send = send
+    code, _ = ping(module, "--level", "progress", "--title", "Update", "--body", "Half done.")
+    state = state_of(module)
+    if code != 0 or not module.sent:
+        return "a ping in a session disarmed during the send was not sent"
+    if not isinstance(state.get("armed_at"), (int, float)):
+        return "a ping in a session disarmed during the send did not arm it: %r" % state
+    if state.get("threshold") != "warn":
+        return "a session disarmed during the send ended at %r, not warn" % (
+            state.get("threshold"),)
+    return None
+
+
 def case_a_bad_threshold_exits_two(profile, module):
     plant(module, **armed("info"))
     saved = sys.stderr
@@ -325,6 +383,17 @@ def case_disarm_clears_the_threshold(profile, module):
     return None
 
 
+def case_disarm_all_clears_the_threshold(profile, module):
+    plant(module, **armed("warn"))
+    cleared = module.disarm_sessions()
+    state = state_of(module)
+    if cleared != 1:
+        return "--disarm all cleared %d sessions, not the one planted" % cleared
+    if "armed_at" in state or "threshold" in state:
+        return "--disarm all left %r" % state
+    return None
+
+
 def case_record_sent_never_carries_the_threshold(profile, module):
     if "threshold" in module.STATE_CARRIED:
         return "threshold is in STATE_CARRIED, so a stale read can undo a /ping --info"
@@ -360,8 +429,8 @@ def section(text, heading):
     return "\n".join(lines[starts[0]:end])
 
 
-def skill(profile, name):
-    path = os.path.join(REPO, "profiles", profile, ".claude", "skills", name, "SKILL.md")
+def skill(profile, name, filename="SKILL.md"):
+    path = os.path.join(REPO, "profiles", profile, ".claude", "skills", name, filename)
     with open(path, encoding="utf-8") as handle:
         return handle.read()
 
@@ -380,6 +449,16 @@ def case_both_fix_skills_pass_the_threshold_on_the_first_ping(profile, module):
             return "%s has no --ping flag row reading fix_ping" % name
     if OLD_SKIP in skill(profile, "autopilot"):
         return "autopilot still skips its Step 0d ping in an armed session"
+    return None
+
+
+def case_every_other_caller_passes_the_threshold(profile, module):
+    for name, filename, heading, sentence in CALLERS_PASS_THRESHOLD:
+        part = section(skill(profile, name, filename), heading)
+        if part is None:
+            return "%s/%s has no single %r section" % (name, filename, heading)
+        if sentence not in part:
+            return "%s/%s %r no longer says %r" % (name, filename, heading, sentence)
     return None
 
 
@@ -490,16 +569,24 @@ CASES = (
      case_a_threshold_ping_in_an_armed_session_sends_with_the_link),
     ("a bare --ping keeps an armed session's threshold",
      case_a_bare_ping_keeps_an_armed_sessions_threshold),
+    ("a bare --ping leaves a session armed with no threshold without one",
+     case_a_bare_ping_leaves_a_legacy_session_without_a_threshold),
+    ("a session disarmed during the send is armed again at warn",
+     case_a_session_disarmed_during_the_send_is_armed_at_warn),
     ("a threshold outside info and warn exits 2",
      case_a_bad_threshold_exits_two),
     ("a --ping with no session id always sends and writes nothing",
      case_a_ping_with_no_session_always_sends),
     ("--disarm clears the threshold with armed_at",
      case_disarm_clears_the_threshold),
+    ("--disarm all clears the threshold with armed_at",
+     case_disarm_all_clears_the_threshold),
     ("threshold stays out of STATE_CARRIED",
      case_record_sent_never_carries_the_threshold),
     ("both fix skills pass the threshold on the first ping, and nothing skips it",
      case_both_fix_skills_pass_the_threshold_on_the_first_ping),
+    ("autopilot, amend.md, ping and unpause each pin the sentence that passes it",
+     case_every_other_caller_passes_the_threshold),
     ("skill-env.sh's fix_ping default is warn",
      case_fix_ping_defaults_to_warn),
     ("end to end: the first --ping after run-checklist.py record carries its url",
