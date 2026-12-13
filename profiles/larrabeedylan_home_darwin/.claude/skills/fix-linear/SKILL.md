@@ -14,6 +14,7 @@ Implement the changes required by a Linear ticket, and — unless you are told o
 | `--autopilot [true\|false]` | `fix_autopilot` | `true` hands the finished implementation to `autopilot`, which pushes, opens the pull request, works the review and merges. `false` stops at the commit and the description, and nothing leaves this machine. |
 | `--merge [true\|false]` | `fix_merge` | `autopilot`'s flag, forwarded. `false` drives the run to a green pipeline, a clean review and a ready pull request, then stops without merging. |
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
+| `--ping info\|warn` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts and failures. The run's first ping passes it, so it applies in a session that is already armed too. |
 
 **No default is written in this file.** Every one of them differs between machines, so **Step 0** reads them out of `skill-env.sh` and a flag in the invocation overrides whatever came back. A bare flag means `true` — `--diagram` and `--diagram true` are the same thing. Run `~/.claude/scripts/skill-env.sh check` to see what an unflagged run does here.
 
@@ -25,11 +26,11 @@ Parse the flags out of `$ARGUMENTS` **first**; whatever remains is the ticket id
 ~/.claude/scripts/skill-env.sh check
 ```
 
-Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_merge` and `fix_max_rounds`, lay any flag the user passed over the top, and **write the seven resolved values down where you can still see them hours later** — a todo, or a line in your notes. They are not read once: `--merge` decides the end of the run, and `/autopilot` can amend any of them mid-flight, at which point *what is this run set to* has to be answerable without re-deriving it.
+Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_merge`, `fix_max_rounds` and `fix_ping`, lay any flag the user passed over the top, and **write the eight resolved values down where you can still see them hours later** — a todo, or a line in your notes. They are not read once: `--merge` decides the end of the run, and `/autopilot` can amend any of them mid-flight, at which point *what is this run set to* has to be answerable without re-deriving it.
 
 Then state the resolution in one line before doing anything else:
 
-> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge`
+> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · pings at warn`
 
 Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
 
@@ -54,13 +55,13 @@ Seed it from the values Step 0 just resolved, so the page cannot list an obligat
 
 Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**: this machine then serializes merges in a git ref queue, and the run owes an item for its place in it. An empty value means the forge serializes merges, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
 
-**Record the url and the hash beside the seven flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
+**Record the url and the hash beside the eight flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
 
 **Exit `3` means this machine has no self-hosted store.** Publish the rendered `page=` file with the **Artifact** tool instead, record the url it returns, and make every later write a publish with that same url. Then run `~/.claude/scripts/run-checklist.py record <items>.json <url>` with that url: it records it, opens the page once and prints `url=`. `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` stops the Artifact tool opening any page, so the checklist is the one page a run opens, and the plan and the diagram stay links on it. If neither store works, keep the local file, say so in one line, and carry on — the run is not contingent on the page.
 
 **Report the link in the same line as the flag resolution**, or immediately after it. It is what the user opens to watch the run, so a link that arrives buried six steps later is worth nothing.
 
-> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · checklist: <url>`
+> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · pings at warn · checklist: <url>`
 
 **Then tick each item in the same tool-call batch as the step that completes it**, with one command rather than three:
 
@@ -91,21 +92,21 @@ A bare `/autopilot` token inside the *initial* invocation is now redundant rathe
 
 ### Arm the phone at Step 0, on every run
 
-**Send one ping before Step 1, whatever the invocation said**, via the `ping` skill with the `Skill` tool, once the checklist url exists: after `publish` or `record` prints `url=`, never in the publish's batch. Level `progress`: the work is starting and continues. The body names the ticket and what is being done to it, and carries the checklist URL — the one thing the user can act on while the run is still young. Tick `arm` after the send.
+**Send one ping before Step 1, whatever the invocation said**, via the `ping` skill with the `Skill` tool, once the checklist url exists: after `publish` or `record` prints `url=`, never in the publish's batch. Level `progress`: the work is starting and continues. Pass the resolved `--ping` value to the `ping` skill as `--info` or `--warn`: a ping that sets the threshold always sends, and `notify.py` appends the tracked checklist URL when the body lacks it. The body names the ticket and what is being done to it, and carries the checklist URL — the one thing the user can act on while the run is still young. Tick `arm` after the send.
 
 **Arm early because the latch is asymmetric.** Until a ping succeeds, `notify.py` drops this session's notifications as `skip: session not armed`, except a question, a permission prompt and a turn end that leaves a published plan unasked (`notify_when_blocked`). Arming early costs one notification the user can ignore; arming late loses every event before the latch, and they cannot be recovered. Do not defer it to the `autopilot` hand-off, which is hours later.
 
-**Skip it when the session is already armed**: an `armed_at` in `~/.claude/notify-state/sessions/<session-id>.json` means the notifications are live. Say so in one line.
+**Send it in a session that is already armed too.** That session's notifications are live, but this run's checklist URL is not on the phone yet, and the run's threshold can differ from the session's. The threshold flag is what makes the ping go out there, and the session keeps the run's threshold from then on.
 
 **`--autopilot false` arms too.** Autopilot's *never arm when `--autopilot false`* covers its own tail, which such a run never reaches; a spike still has a plan gate the user can walk away from.
 
 **A failed send never fails the run.** The `ping` skill writes no `armed_at` on a failed send. Report what it said in one line and carry on.
 
-**Tick `arm` with the outcome**: `done` on a send, `skipped` with the reason on a failure or on an already-armed session.
+**Tick `arm` with the outcome**: `done` on a send, `skipped` with the reason on a failed send.
 
-**Tick `arm` with the outcome rather than the intention**: `done` on a send, `skipped` with the reason on a failure or on an already-armed session. It is item 1 of the checklist because it is the obligation these skills demonstrably skipped, and an item ticked `done` on a send that never landed is worse than no item at all.
+**Tick `arm` with the outcome rather than the intention**: `done` on a send, `skipped` with the reason on a failed send. It is item 1 of the checklist because it is the obligation these skills demonstrably skipped, and an item ticked `done` on a send that never landed is worse than no item at all.
 
-Strip a `/ping` token from the invocation. A note it carries — `/ping tell me when the plan is up` — is a body hint for the `ping` skill.
+Strip a `/ping` token from the invocation. `/ping --info` or `/ping --warn` sets `--ping`. A note it carries — `/ping tell me when the plan is up` — is a body hint for the `ping` skill.
 
 ## Step 1: Identify the User and Ticket
 
@@ -738,7 +739,7 @@ Immediately after implementation is complete — do not wait for the user to com
 
    **The turn only yields on `--quick-description false`.** There, `changes-description` launches a background workflow, prints a run ID and hands the turn back before the description exists — that is correct, not a stall. Yield with it: blocking on it (`TaskOutput`, `Monitor`, a poll loop) only takes the user's prompt line away for the length of the run, and the description arrives when the completion notification does. On `--quick-description true` there is nothing to wait for and nothing to watch, so continue to step 3 and the hand-off in the same turn.
 3. **Re-print the commit message after the PR description, verbatim.** The `changes-description` output is long, so by the time it finishes the commit message from step 1 has scrolled far up the terminal. In the turn that presents the description — the one the swarm's completion notification wakes you into on a `--quick-description false` run, or the turn you wrote it in on a quick one — close by repeating it — unchanged from what `commit-msg` produced, no re-generation, no re-wording, no summary of it — in its own fenced block under a `Commit message` heading, so the commit message and the description sit next to each other at the bottom. If the user corrected the commit message between step 1 and here, repeat the corrected version.
-4. **Then hand the run to `autopilot`, unless `--autopilot false` was passed.** In that same turn, once the description and the re-printed commit message are out, invoke the `autopilot` skill using the `Skill` tool and pass it the resolved flag state from Step 0 — `--branch`, `--diagram`, `--review`, `--merge`, `--max-rounds` — as values, not as the user's original argument string, so an amendment made mid-run is not silently rolled back to a machine default.
+4. **Then hand the run to `autopilot`, unless `--autopilot false` was passed.** In that same turn, once the description and the re-printed commit message are out, invoke the `autopilot` skill using the `Skill` tool and pass it the resolved flag state from Step 0 — `--branch`, `--diagram`, `--review`, `--merge`, `--max-rounds`, `--ping` — as values, not as the user's original argument string, so an amendment made mid-run is not silently rolled back to a machine default.
 
    **The checklist crosses the hand-off as state, not as a fresh publish.** Tick the commit-message and description items, then give `autopilot` the page's url, its update hash and **the items file**, where `plan_page` lives, along with the flags. It adopts that page and keeps writing to it.
 

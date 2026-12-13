@@ -60,7 +60,7 @@ Under this flag the user has **pre-authorized this invocation's batch of writes*
 
 **Discuss is not available to an autonomous run** — there is nobody on the other side of it. When the code genuinely will not settle a question, that is an escalation, not a conversation.
 
-To escalate: invoke the **`ping` skill** (the `Skill` tool, name `ping`) with one line naming the PR, the thread, and the decision you need. It reaches the user's phone, which is the point — an autonomous run was started precisely because the user is not watching the terminal, so a chat message reaches nobody. If the `ping` skill is unavailable, say so plainly and leave the same one-line request as a chat message instead. Ping **immediately**, not at the end of the run: an escalation held back until the queue drains is a question the user could have answered half an hour earlier.
+To escalate: invoke the **`ping` skill** (the `Skill` tool, name `ping`) at level `question`, with one line naming the PR, the thread, and the decision you need. `question` sends at either ping threshold; a ping with no level word is a `stop`, which `warn` drops. It reaches the user's phone, which is the point — an autonomous run was started precisely because the user is not watching the terminal, so a chat message reaches nobody. If the `ping` skill is unavailable, say so plainly and leave the same one-line request as a chat message instead. Ping **immediately**, not at the end of the run: an escalation held back until the queue drains is a question the user could have answered half an hour earlier.
 
 Escalate when, and only when:
 
@@ -132,7 +132,7 @@ Worktrees are cleaned up manually — remove with `git worktree remove <path>` o
 
 **In-place checkout (escape hatch):** after `git fetch origin <SOURCE_BRANCH>`, run `git checkout <SOURCE_BRANCH>` in the current tree. If checkout fails due to uncommitted changes, warn the user and ask how to proceed (stash, commit, or abort) — do NOT force-checkout or discard changes. Then `git pull --ff-only`.
 
-**`--autonomous` does not relax the dirty-tree stop.** An autonomous run stops here as an interactive one does: never force-checkout, never stash, never discard, and never move the work to a branch of your own. Ping the user (Autonomous Mode → Escalating) and wait.
+**`--autonomous` does not relax the dirty-tree stop.** An autonomous run stops here as an interactive one does: never force-checkout, never stash, never discard, and never move the work to a branch of your own. Ping the user at level `blocked` (Autonomous Mode → Escalating) and wait.
 
 This ensures the local codebase matches the PR so that file reads and edits target the correct code.
 

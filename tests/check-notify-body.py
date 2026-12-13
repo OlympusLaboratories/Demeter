@@ -246,6 +246,15 @@ def case_an_armed_session_gets_no_checklist_link(module):
     return None
 
 
+def case_a_threshold_ping_in_an_armed_session_gets_the_checklist_link(module):
+    body = "Starting the next run."
+    got, appended = module.append_checklist_link(
+        body, tracked(CHECKLIST, armed_at=123.0, threshold="info"), always=True)
+    if not appended or got != body + "\n" + CHECKLIST:
+        return "a threshold ping in an armed session was not given the checklist url: %r" % got
+    return None
+
+
 def case_no_tracked_url_adds_nothing(module):
     body = "Starting the run."
     for state in (tracked(""), {}, {"checklist_pending": "garbage"}):
@@ -324,6 +333,8 @@ CASES = (
      case_a_body_carrying_the_checklist_link_is_left_alone),
     ("an armed session's ping is given no checklist url",
      case_an_armed_session_gets_no_checklist_link),
+    ("a threshold ping in an armed session is given the checklist url",
+     case_a_threshold_ping_in_an_armed_session_gets_the_checklist_link),
     ("no tracked url, or no marker, adds nothing",
      case_no_tracked_url_adds_nothing),
     ("notify.py --ping sends the checklist url on an unarmed session",
@@ -381,6 +392,9 @@ def main():
         print("  self-hosted store it went out before the checklist had a url at all.")
         print("  An armed session gets nothing, because its pings are later news and")
         print("  the link already reached the phone; a trailing slash is the same url.")
+        print("  A ping that passes --threshold is the exception: a fix run sends its")
+        print("  first ping with the run's threshold, and in an armed session that ping")
+        print("  is the only one that can carry the new run's checklist url.")
         print("  The wiring is asserted through cmd_ping as well as the helper, so")
         print("  dropping the call cannot pass.")
         print()

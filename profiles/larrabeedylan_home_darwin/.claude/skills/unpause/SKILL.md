@@ -139,5 +139,5 @@ The decision ledger continues from the text in the state file. Decisions made be
 
 ## Step 9: Clean Up and Say So
 
-Archive the state file once the run is genuinely back under way — not before, because a resume that dies halfway should still be resumable. Then ping: the run is back, what it is doing, and whether anything is needed.
+Archive the state file once the run is genuinely back under way — not before, because a resume that dies halfway should still be resumable. Then ping at level `progress`: the run is back, what it is doing, and whether anything is needed, with the run checklist URL in the body. Send it after Step 8's first checklist update, which records the page on this session. **In a session other than the one the file records**, pass the recorded `--ping` value as `--info` or `--warn`: that ping arms this session at the run's threshold, and a ping that sets the threshold always sends. In the recorded session pass none; at `warn` the ping is then not sent, and the page says the run is back.
 

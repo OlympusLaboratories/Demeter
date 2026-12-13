@@ -125,6 +125,10 @@ QUESTION_TOOLS = {"AskUserQuestion", "ExitPlanMode"}
 
 BLOCKING_KINDS = {"question", "permission"}
 
+INFO_KINDS = {"stop", "idle", "progress"}
+
+THRESHOLDS = ("info", "warn")
+
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
@@ -634,6 +638,11 @@ def armed_state(state):
     return False, "session not armed - no ping has opted it in"
 
 
+def below_threshold(kind, state):
+    return (armed_state(state)[0] and state.get("threshold") == "warn"
+            and kind in INFO_KINDS)
+
+
 def armed_sessions():
     try:
         names = os.listdir(SESSIONS)
@@ -657,6 +666,7 @@ def disarm_sessions():
         if not isinstance(state, dict):
             continue
         state.pop("armed_at", None)
+        state.pop("threshold", None)
         if write_json(path, state):
             cleared += 1
     return cleared
@@ -1065,10 +1075,12 @@ def carried_thread(state, transport):
     return thread
 
 
-def merge_state(path, updates=(), drop=()):
+def merge_state(path, updates=(), drop=(), unarmed=()):
     state = read_json(path, {}) or {}
     if not isinstance(state, dict):
         state = {}
+    if not armed_state(state)[0]:
+        state.update(unarmed)
     for key, value in (updates.items() if isinstance(updates, dict) else updates):
         state[key] = value
     for key in drop:
@@ -1077,20 +1089,22 @@ def merge_state(path, updates=(), drop=()):
 
 
 def record_sent(session_id, state, now, kind=None, thread=None, arm=False, drop=(),
-                transport=None):
+                transport=None, threshold=None, unarmed=()):
     updates = dict((key, state[key]) for key in STATE_CARRIED if key in state)
     if kind is not None:
         updates["last_sent"] = now
         updates["last_kind"] = kind
     if arm:
         updates["armed_at"] = now
+    if threshold:
+        updates["threshold"] = threshold
     if thread:
         updates["thread"] = thread
         if transport:
             updates["thread_transport"] = transport
         else:
             updates.pop("thread_transport", None)
-    return merge_state(session_path(session_id), updates, drop)
+    return merge_state(session_path(session_id), updates, drop, unarmed)
 
 
 def append_change_request(body, transcript_path, state, cwd):
@@ -1105,8 +1119,8 @@ def append_change_request(body, transcript_path, state, cwd):
     return (text.rstrip() + "\n" + link).strip(), True
 
 
-def append_checklist_link(body, state):
-    if armed_state(state)[0]:
+def append_checklist_link(body, state, always=False):
+    if armed_state(state)[0] and not always:
         return body, False
     text = body or ""
     present = {url.rstrip("/") for url in urls_in(text)}
@@ -1694,6 +1708,9 @@ def handle(payload):
     if stranded_gate:
         label = "published a plan and is waiting on you"
 
+    if below_threshold(kind, state) and not stranded_gate:
+        return "skip: %s is below the warn threshold" % kind
+
     unarmed_blocking = False
     if not away:
         armed, reason = armed_state(state)
@@ -2039,6 +2056,7 @@ def cmd_disarm(args):
     if not isinstance(state, dict) or state.pop("armed_at", None) is None:
         print("session %s was not armed" % target[:8])
         return 0
+    state.pop("threshold", None)
     write_json(path, state)
     print("disarmed session %s" % target[:8])
     return 0
@@ -2046,7 +2064,7 @@ def cmd_disarm(args):
 
 PING_USAGE = (
     "usage: notify.py --ping --level <level> --title <title>"
-    " [--body <text>|-] [--session <id>]"
+    " [--body <text>|-] [--session <id>] [--threshold info|warn]"
     "\n       the body is read from stdin when --body is absent or -")
 
 
@@ -2059,7 +2077,8 @@ def session_from_env():
 
 
 def cmd_ping(args):
-    given = {"--level": "", "--title": "", "--session": "", "--body": None}
+    given = {"--level": "", "--title": "", "--session": "", "--body": None,
+             "--threshold": ""}
     rest = list(args)
     while rest:
         flag = rest.pop(0)
@@ -2070,11 +2089,12 @@ def cmd_ping(args):
 
     level = given["--level"].strip()
     title = given["--title"].strip()
+    threshold = given["--threshold"].strip()
     body = given["--body"]
     if body is None or body == "-":
         body = sys.stdin.read()
     body = body.strip()
-    if not level or not title or not body:
+    if not level or not title or not body or (threshold and threshold not in THRESHOLDS):
         print(PING_USAGE, file=sys.stderr)
         return 2
 
@@ -2086,9 +2106,13 @@ def cmd_ping(args):
     state = (read_json(session_path(session_id), {}) or {}) if session_id else {}
     if not isinstance(state, dict):
         state = {}
+    if not threshold and below_threshold(level, state):
+        log("--ping dropped %s for %s (warn threshold)" % (level, repo))
+        print("not sent: %s is below this session's warn threshold" % level)
+        return 0
     label = session_title(transcript_path, config, state) if session_id else ""
     body, appended = append_change_request(body, transcript_path, state, cwd)
-    body, listed = append_checklist_link(body, state)
+    body, listed = append_checklist_link(body, state, always=bool(threshold))
 
     envelope = build_envelope(
         level, title, body, repo, branch_label(cwd), session_id, label,
@@ -2101,7 +2125,8 @@ def cmd_ping(args):
 
     if session_id:
         if not record_sent(session_id, state, time.time(), thread=thread, arm=True,
-                           transport=(config or {}).get("transport")):
+                           transport=(config or {}).get("transport"),
+                           threshold=threshold, unarmed={"threshold": "warn"}):
             print("sent, but %s could not be written: this session is NOT armed"
                   % session_path(session_id), file=sys.stderr)
     else:
@@ -2229,7 +2254,7 @@ def main():
             " | --checklist-clear [--force] [--page <url|branch>] [<session-id>]"
             " | --checklist-status [<session-id>]"
             " | --ping --level <level> --title <title>"
-            " [--body <text>|-] [--session <id>]]", file=sys.stderr)
+            " [--body <text>|-] [--session <id>] [--threshold info|warn]]", file=sys.stderr)
         return 2
     payload = json.load(sys.stdin)
     hold = plan_gate(payload)

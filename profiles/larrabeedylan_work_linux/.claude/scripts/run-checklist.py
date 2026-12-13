@@ -53,7 +53,7 @@ PUBLISH_SCRIPT = os.environ.get(
 NOTIFY_HOOK = os.environ.get("NOTIFY_HOOK") or os.path.join(
     os.path.expanduser("~"), ".claude", "hooks", "notify.py")
 ABSENT = 3
-ARM_NEXT = "next=unless this session is already armed, send the arming ping with %s in its body"
+ARM_NEXT = "next=send the arming ping with %s in its body, passing the run's ping threshold"
 EXPIRES = "30d"
 OPENER = os.environ.get("RUN_CHECKLIST_OPENER")
 OPEN_TIMEOUT = 15
