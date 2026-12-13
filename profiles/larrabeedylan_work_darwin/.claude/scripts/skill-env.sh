@@ -38,6 +38,7 @@ DEFAULTS = {
     "fix_autopilot": True,
     "fix_branch": "new",
     "fix_diagram": False,
+    "fix_ping": "warn",
 # profile-only: work
     "fix_quick_description": False,
     "fix_review": True,
