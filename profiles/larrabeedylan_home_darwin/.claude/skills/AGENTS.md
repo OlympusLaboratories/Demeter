@@ -94,7 +94,7 @@ rather than reimplementing them: the fix skill, then `commit-msg`,
 - **It owns no flag but `--merge` and `--max-rounds`, and overrides none.** It is a
   modifier on a fix skill, not a peer: every decision a parameter expresses was already
   made there, `--branch` included. `--review` therefore takes whatever the fix skill resolved, whose
-  default comes from `skill-env.sh`, and being unattended is not a reason to spend a fleet the user
+  default comes from `skill-env.sh` or, in this profile's `fix-linear`, from the ticket, and being unattended is not a reason to spend a fleet the user
   declined. The one exception is a forge reviewer that declined the change as too large to
   read: `autopilot` Step 6 replaces it with one `review-code --scale 2` swarm on the user's
   standing instruction, unless `--review false` was set explicitly. A `--branch default` run pushes the default branch and ends — Steps 5–10 have

@@ -33,6 +33,10 @@ Then state the resolution in one line before doing anything else:
 
 Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
 
+<!-- profile-only: home -->
+**On this machine the ticket can decide `--review`.** When the invocation passes no `--review` and `fix_review` resolved `false`, record `--review` as `from the ticket`, and write `review: from the ticket` in the resolution line. Seed the checklist without `--review`. **Decide `--review` from the ticket**, under Step 3d, sets it. An explicit `--review true` or `--review false`, in the invocation or a `/autopilot` amendment, always wins, and so does a `fix_review` of `true`.
+
+<!-- end profile-only -->
 ### Publish the run checklist — before Step 1, not later
 
 This run owes a dozen things in a fixed order, across a context long enough to be compacted, and neither this file nor your notes are a record of which ones are still outstanding. The checklist is that record: **one published page, seeded from the resolved flags, re-read and updated in place as the run advances**, which the user refreshes to see where the run is. `autopilot`'s **The run checklist** section owns the full contract — the per-machine store, the URL-stability rule, the item shape — and `~/.claude/scripts/run-checklist.py rules` prints the guarantees. This step owes the first publish.
@@ -384,6 +388,30 @@ If comments were fetched, display them below the summary:
 
 Include ALL comments — these often contain critical context, decisions, and clarifications that inform the implementation.
 
+<!-- profile-only: home -->
+### Decide `--review` from the ticket
+
+Run this only when Step 0 recorded `from the ticket`. Read the labels and the priority from the Step 3a result, and call `get_issue` again with `fields: ["id", "labels", "priority"]` when either key is absent. Priority 0 is No priority, 1 Urgent, 2 High, 3 Medium and 4 Low. Compare label names without case, and treat a space, a hyphen and an underscore alike.
+
+**A ticket with no labels, or with No priority and no `complex` label, is unclassified: label it first.** List the team's labels with `mcp__claude_ai_Linear__list_issue_labels`, loaded through `ToolSearch`. Tell the implementer at Step 4 to read the ticket against the code and to put in the plan's `decisions` the labels it should carry, from that list only, and a working priority when it has none. The working priority is never written. Decide once the plan is approved, on the ticket's labels plus the approved ones.
+
+On the Step 3e path no plan approves labels, so an unclassified ticket gets `--review false`: say why in the result line, and write no labels.
+
+**Apply these rules in order. The first match sets `--review true`:**
+
+1. The ticket has the label `complex`.
+2. The ticket has the label `high risk`, and its priority is High or Urgent.
+3. The priority is Medium, and the ticket has both the labels `high risk` and `bug`.
+
+No match sets `--review false`. State the result in one line, naming the rule that fired:
+
+> `review: true · rule 2 · high risk at High`
+
+**The result replaces `from the ticket` in your notes and is the run's `--review` from then on.** Step 6 passes it to `autopilot`, and 6f reads it. A `true` is the user's standing request for one swarm, as the flag is. When it is `true`, re-seed the checklist by Step 2b check 1's recipe, adding `--review` to every flag the page was last seeded with, and pass `--review` in every later re-seed. Never hand `from the ticket` to `autopilot`: if it is still unset at Step 6, decide it there.
+
+**For an unclassified ticket, add the approved labels after the approval tick.** Call `mcp__claude_ai_Linear__save_issue`, loaded through `ToolSearch`, with `id: TICKET_ID` and `addLabels`. Never pass `labels`: it replaces the whole set. Write no other field. On `--autopilot false` nothing leaves this machine, so name the labels in the Step 5 summary instead.
+
+<!-- end profile-only -->
 ## Step 3e: Detect "address PR comments" tickets
 
 After displaying the ticket, check if the ticket is about **addressing comments or feedback left on a pull request**. Look for signals like:
@@ -555,6 +583,10 @@ A run whose publish failed has no URL and records none: the field stays empty an
 
 **This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe once the approval tick has landed, and `--carry` keeps `plan=done` and `plan_page`; if it does not, say so in one line and pass nothing.
 
+<!-- profile-only: home -->
+**This is also where a deferred review decision lands.** For a ticket that **Decide `--review` from the ticket** found unclassified, once the approval tick has landed, add the labels and decide `--review` as that section says.
+
+<!-- end profile-only -->
 **When the approved plan spans several repositories, or has a step only the user can take, put the whole sequence on the run checklist in the same batch as the approval tick.** The order has to survive a compaction, a pause and a fresh session, and the page is the only thing all three read. Seed a stage per change request, record each repository on its stage, and add every step the template does not seed. A stack's items carry an `@<stage>` suffix, so the re-seed moves `implement` to `implement@1`:
 
 ```bash
@@ -788,3 +820,6 @@ whether or not you filed anything.
 5. **Keep the user informed.** Summarize what you're doing at each major step so the user can course-correct early.
 6. **No comments in the code** — the rule is in Step 5.
 7. **Never route around a credential** — fire **The re-auth gate** in Step 5.
+<!-- profile-only: home -->
+8. **One exception to Rule 1: Decide `--review` from the ticket adds labels after the plan approval.** It uses `addLabels` and changes no other field.
+<!-- end profile-only -->
