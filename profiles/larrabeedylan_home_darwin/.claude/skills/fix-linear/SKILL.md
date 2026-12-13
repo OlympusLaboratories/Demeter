@@ -393,7 +393,7 @@ Include ALL comments — these often contain critical context, decisions, and cl
 
 Run this only when Step 0 recorded `from the ticket`. Read the labels and the priority from the Step 3a result, and call `get_issue` again with `fields: ["id", "labels", "priority"]` when either key is absent. Priority 0 is No priority, 1 Urgent, 2 High, 3 Medium and 4 Low. Compare label names without case, and treat a space, a hyphen and an underscore alike.
 
-**A ticket with no labels, or with No priority and no `complex` label, is unclassified: label it first.** List the team's labels with `mcp__claude_ai_Linear__list_issue_labels`, loaded through `ToolSearch`. Tell the implementer at Step 4 to read the ticket against the code and to put in the plan's `decisions` the labels it should carry, from that list only, and a working priority when it has none. The working priority is never written. Decide once the plan is approved, on the ticket's labels plus the approved ones.
+**A ticket with no labels, or with No priority and no `complex` label, is unclassified: label it first.** List the team's labels with `mcp__claude_ai_Linear__list_issue_labels`, loaded through `ToolSearch`. Tell the implementer at Step 4 to read the ticket against the code and to put in the plan's `decisions` the labels it should carry, from that list only, and a working priority when it has none. The working priority is never written. Decide once the plan is approved, on the ticket's labels plus the approved ones, and on its priority or, where it has none, the approved working priority.
 
 On the Step 3e path no plan approves labels, so an unclassified ticket gets `--review false`: say why in the result line, and write no labels.
 
