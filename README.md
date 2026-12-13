@@ -671,6 +671,7 @@ The installer seeds `environment.json` from the profile's committed `environment
 | `fix_review` | `--review` | `true` | `false` |
 | `fix_merge` | `--merge` | `false` — stop at ready | `true` — merge it |
 | `fix_max_rounds` | `--max-rounds` | `3` | `3` |
+| `fix_ping` | `--ping` | `warn` | `warn` |
 
 The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel and the review swarm both exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no swarm — and the run merges itself, because there is nobody to wait for. By default no machine draws a diagram: pass `--diagram` to get one.
 
@@ -737,7 +738,7 @@ It composes the ordinary skills (`fix-linear` or `fix-freeform`, `commit-msg`, `
 
 What makes it safe to walk away from:
 
-- **It arms your phone as it takes over.** Notifications are opt-in per session and the opt-in is a sent ping, so an unarmed session stays silent when it *finishes* or *fails* — only a session blocked on you speaks up unasked. Autopilot sends one ping as it picks the work up — saying what it took over and where it will stop — which both tells you the hand-off happened and switches the automatic notifications on for everything that follows. Pinging only at the end would arm the session at the exact moment it stopped mattering. Every route in arms, including a mid-run `/autopilot --merge` on work that was never a fix-skill run, which is the route that needs it most.
+- **It arms your phone as it takes over.** Notifications are opt-in per session and the opt-in is a sent ping, so an unarmed session stays silent when it *finishes* or *fails* — only a session blocked on you speaks up unasked. Autopilot sends one ping as it picks the work up — saying what it took over and where it will stop — which both tells you the hand-off happened and switches the automatic notifications on for everything that follows. Pinging only at the end would arm the session at the exact moment it stopped mattering. Every route in arms, including a mid-run `/autopilot --merge` on work that was never a fix-skill run, which is the route that needs it most. On a hand-off or a direct `/autopilot <ticket>` the fix skill sends that first ping at its own Step 0, with the run checklist link and the run's ping threshold (`--ping info|warn`, `warn` by default). At `warn` the change request link ping and the closing ping are not sent, and the checklist page carries both.
 - **It can ask you something, and you can answer from your phone.** Remote Control is armed when a session starts, so a question raised mid-run is a real option rather than a dead end — which is why the run asks instead of guessing for the calls that are expensive to get wrong: anything irreversible, anything that spends money, a product decision a review thread needs, a merge conflict whose intent is unclear. The last two used to end the run; now they pause it until you tap an answer. Most calls are still made alone and written down, because a question stalls the run until you answer it — asking does not replace the ledger, it just means fewer entries in it.
 - **It waits with the `Monitor` tool, never a sleep loop.** A watcher wakes the session when something happens, so the prompt stays free and several runs can be in flight at once. A monitor that only reports success would stay silent through a crashloop, so every terminal state emits a line — a failed poll included, rather than being swallowed by the `|| true` that was meant for one dropped request. The watcher script is run once before it is armed, because the failure this actually prevents is a tool the machine does not have: that reads as a watch which never fires, and it once held a green, approved change request until somebody noticed by hand.
 - **Review comments outrank CI, always.** Fixing comments means pushing, and a push restarts the pipeline — waiting on a red or running pipeline first throws away a whole CI run.
@@ -919,7 +920,16 @@ Automatic notifications are off in every session until you ask for one. The gest
 /ping                 # or "ping me when you're done", "let me know if you get stuck"
 ```
 
-That sends the message you asked for and, in the same move, **arms the session** — `armed_at` in `~/.claude/notify-state/sessions/<id>.json`. From then on that session notifies on everything its `events` config allows, with no turn-length floor, because you have already said you are not watching it.
+That sends the message you asked for and, in the same move, **arms the session** — `armed_at` in `~/.claude/notify-state/sessions/<id>.json`. From then on that session notifies on everything its `events` config and its threshold allow, with no turn-length floor, because you have already said you are not watching it.
+
+**The threshold decides which events reach you**, like a log level:
+
+```bash
+/ping --info          # everything: finished turns, idle prompts, progress, questions, permission prompts, failures
+/ping --warn          # only questions, permission prompts and failures
+```
+
+A bare `/ping` in a session not yet armed stores `warn`; in an armed session it keeps the threshold the session has. A session armed before the threshold existed stores none and gets everything until you send `/ping --warn` or `/ping off`, or a fix run without `--ping info` starts in it. The ping that arms a session and a ping that sets the threshold always send, and both carry every run checklist link the message lacks. At `warn`, `notify.py` logs a dropped event as `skip: <kind> is below the warn threshold`, and a skill's `progress` or `stop` ping prints `not sent` and exits 0. A plan waiting for approval is a question and always sends. `fix-linear`, `fix-freeform` and `autopilot` take `--ping info|warn`, default `fix_ping`, and pass it on the run's first ping.
 
 The reason it works this way round rather than notifying by default: a hook that fires on every turn longer than a minute is indistinguishable from no notifications at all once a dozen sessions are live, because you stop reading them. Asking for a ping is the same gesture as walking away from that session, so it is the thing worth triggering on.
 
@@ -930,7 +940,7 @@ It notifies but it does **not** arm. Only you clear or set the latch, so the ses
 **It stays armed until you switch it off.** It is a latch, not a timer:
 
 ```bash
-/ping off             # or quiet, disarm, mute — this session stops notifying
+/ping off             # or quiet, disarm, mute — this session stops notifying and forgets its threshold
 ```
 
 Nothing else clears it — not your next prompt, not `back`, not time passing, not the session going idle. Replying in chat and then walking away again is the normal way to use this, so a prompt arriving is not evidence you are back for the rest of the run. Anything that guessed otherwise would go quiet exactly when you were relying on it, and would not tell you it had.
@@ -939,7 +949,7 @@ It stops the notifications and nothing else. In particular it does not disconnec
 
 From the shell, `notify.py --disarm <session-id>` does the same thing, and `--disarm all` clears every session.
 
-Sending is the same one owner: `notify.py --ping --level <level> --title <title> --body -` composes the envelope, resolves the repo and the session's title and thread, sends, and arms the session — which is what the `/ping` skill runs. The body comes in on stdin so prose with quotes and newlines survives, and a failed send exits non-zero with the sender's stderr and leaves the session unarmed.
+Sending is the same one owner: `notify.py --ping --level <level> --title <title> --body - [--threshold info|warn]` composes the envelope, resolves the repo and the session's title and thread, sends, and arms the session — which is what the `/ping` skill runs. The body comes in on stdin so prose with quotes and newlines survives, and a failed send exits non-zero with the sender's stderr and leaves the session unarmed.
 
 Arming is per-session: three sessions running and a ping from one opts in only that one. `away` is the global override.
 

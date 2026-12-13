@@ -90,7 +90,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 - **`goal`**: what the run is trying to achieve, in the user's terms, plus the ticket id or problem statement.
 
 **Authority**
-- The resolved flag values, as values. `/unpause` must not re-read machine defaults — that silently reverts a mid-run `/autopilot` amendment.
+- The resolved flag values, as values, `--ping` among them. `/unpause` must not re-read machine defaults — that silently reverts a mid-run `/autopilot` amendment.
 
 **Forge state** — recorded as *inputs to a diff*, never as substitutes for looking:
 - change request URL and iid, pushed or not, last-seen pipeline state.
@@ -128,7 +128,7 @@ Record in the file whether the return is armed and the reset timestamp it is wai
 
 ## Step 5: Ping and Report
 
-Invoke the `ping` skill. Level `progress` when the return is armed, `blocked` when it needs the user.
+Invoke the `ping` skill. Level `progress` when the return is armed, `blocked` when it needs the user. A pause that leaves a Step 1 hazard behind, such as an apply half done or a merge nobody verified, is `blocked` either way. At `warn` a `progress` pause ping is not sent, and the run checklist says where the run stopped.
 
 The body says what the run was doing, how far it got, and whether anything is needed. **If a hazard from Step 1 applies — an apply the run abandoned part-way, applied infrastructure with no merge, a merge with no verified deploy — that is the thing the ping leads with.** A ping that says "paused, will resume" while infrastructure sits half-applied has actively misled the user.
 
