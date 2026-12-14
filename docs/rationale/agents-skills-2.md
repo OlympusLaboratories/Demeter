@@ -80,7 +80,9 @@ A ping threshold of `warn` drops every `stop` and `progress` ping; [agents-hooks
 
 **A direct `/autopilot` leaves the first ping to the fix skill.** Step 0d used to send before Step 1, which is before the fix skill publishes the checklist. That ping could not carry the URL, and the fix skill then skipped its own as already armed.
 
-**At `warn` the link ping and the closing ping are not sent, and the page carries both.** The run checklist links the merge request, and its URL reached the phone on the first ping. Step 4b ticks `link` skipped with the printed line, and Step 11 re-ticks `close` done with a note. There is no exception for the finished run: a user who chose `warn` chose to read the page.
+**At `warn` the link ping is not sent, and the page carries it.** The run checklist links the merge request, and its URL reached the phone on the first ping. Step 4b ticks `link` skipped with the printed line.
+
+**The closing ping was dropped at `warn` too, and that was wrong.** Step 11 re-ticked `close` with a note and the phone stayed quiet, so a user at `warn` could not tell a finished run from one still working, nor learn that a run under `--merge false` was waiting on them. The closing ping now names `done`, or `ready` for a change request held unmerged under `--merge false`, and both send at either threshold. Under `--autopilot false` the fix skill's close-out sends `done`, since the work is committed locally. [agents-hooks.md](agents-hooks.md#a-ping-threshold-drops-news-never-the-first-ping) owns the levels.
 
 **A ping that needs the user names a level `warn` keeps.** A ping with no level word is a `stop`. So the `fix-feedback` escalations name `question` and `blocked`, the closing ping on a failed or unverified deploy names `failed` or `blocked`, and a pause that leaves a hazard pings at `blocked`.
 
