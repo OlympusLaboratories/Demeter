@@ -34,13 +34,16 @@ Take the level from `$ARGUMENTS` if it names one. Otherwise infer it from the st
 
 | Word in `$ARGUMENTS` | Level | Use when |
 |---|---|---|
-| `done`, `finished`, `complete` | `stop` | The work is finished and nothing is blocking. |
+| `done`, `finished`, `complete` | `done` | The run is over and finished: merged, pushed, or committed. Nothing is blocking. |
+| `ready`, `held`, `yield` | `ready` | The run is over and holds a ready change request for the user, unmerged. |
 | `question`, `decide`, `ask` | `question` | A decision is needed before the work can go on. |
 | `blocked`, `permission`, `auth` | `permission` | Needs permission, a credential, a login, or access. |
 | `progress`, `status`, `update` | `progress` | A status update part-way through a long run; work continues. |
 | `failed`, `error`, `broke` | `failure` | Something broke and will not be fixed without intervention. |
 
 **Default: `stop`.** Use it when `$ARGUMENTS` names no level and the situation does not clearly point at one.
+
+**`done` and `ready` close a run, so never infer them.** Only a word in `$ARGUMENTS` or a calling skill picks one, once, for the run's last ping. News part-way through a run is `progress`.
 
 Whatever in `$ARGUMENTS` is not a level word or a threshold is a note from the user about what they want said. Fold it into the body; it does not replace the context.
 
@@ -51,13 +54,13 @@ A session's **threshold** decides which notifications reach the phone once the s
 | Threshold | What reaches the phone |
 |---|---|
 | `info` | Everything: finished turns, idle prompts, progress, questions, permission prompts and failures. |
-| `warn` | Only `question`, `permission` and `failure`. A finished turn, an idle prompt and a `stop` or `progress` ping are dropped. |
+| `warn` | Only `question`, `permission`, `failure`, and a run's closing `done` or `ready`. A finished turn, an idle prompt and a `stop` or `progress` ping are dropped. |
 
 `--info` or `--warn` in `$ARGUMENTS` sets it: pass `--threshold info` or `--threshold warn` in Step 3. A bare `/ping` in a session not yet armed stores `warn`. A bare `/ping` in an armed session keeps the threshold the session has. A session armed before thresholds existed has none, and behaves as `info`.
 
-**Two pings always send, at either threshold:** the ping that arms the session, and a ping that passes `--threshold`. Both append every tracked run checklist URL the body lacks. Every other ping obeys the stored threshold. At `warn`, `notify.py` does not send a `stop` or `progress` ping: it prints `not sent: <level> is below this session's warn threshold` and exits 0. A `question`, `permission` or `failure` ping always sends.
+**Two pings always send, at either threshold:** the ping that arms the session, and a ping that passes `--threshold`. Both append every tracked run checklist URL the body lacks. Every other ping obeys the stored threshold. At `warn`, `notify.py` does not send a `stop` or `progress` ping: it prints `not sent: <level> is below this session's warn threshold` and exits 0. A `question`, `permission`, `failure`, `done` or `ready` ping always sends.
 
-**At `warn`, "ping me when you're done" never reports the finish.** Say so in the Step 4 line, and name `/ping --info` as the way to hear about it.
+**At `warn`, "ping me when you're done" still reports the finish**, because that ping goes out at `done`. The turns that end before it do not reach the phone. Say so in the Step 4 line.
 
 ## Step 2: Write the Message
 
@@ -80,12 +83,19 @@ Before sending, count. If the body is over 75 words, cut it rather than sending 
 
 ### Worked examples
 
-Finished a run (`stop`):
+Finished a run (`done`):
 
 ```
 Bad:   Done!
 Bad:   Task complete. Let me know if you need anything else.
 Good:  Migrated the 14 cron jobs to the new scheduler; tests green. Nothing needed — review when you're back.
+```
+
+Held for the user (`ready`):
+
+```
+Bad:   Ready.
+Good:  Scheduler migration is green and reviewed, held unmerged as you asked. Merging it is yours when you've looked.
 ```
 
 Hit a decision (`question`):
@@ -117,12 +127,12 @@ Notice what the good ones share: a concrete noun from the actual work, and an ex
 One command. It resolves the context, sends, and arms the session:
 
 ```bash
-"$HOME/.claude/hooks/notify.py" --ping --level stop --title 'demeter finished' --body - <<'BODY'
+"$HOME/.claude/hooks/notify.py" --ping --level done --title 'demeter finished' --body - <<'BODY'
 Migrated the 14 cron jobs to the new scheduler; tests green. Nothing needed — review when you're back.
 BODY
 ```
 
-Take `--level` from Step 1, and the title and body from Step 2. Add `--threshold info` or `--threshold warn` when `$ARGUMENTS` carried `--info` or `--warn`, or when the calling skill passed a threshold. **The body goes on stdin, never in the argument list**, and the heredoc is quoted (`<<'BODY'`) so the shell expands nothing inside it. Keep the title short and free of quotes.
+Take `--level` from Step 1's Level column, never the word from `$ARGUMENTS`, and the title and body from Step 2. Add `--threshold info` or `--threshold warn` when `$ARGUMENTS` carried `--info` or `--warn`, or when the calling skill passed a threshold. **The body goes on stdin, never in the argument list**, and the heredoc is quoted (`<<'BODY'`) so the shell expands nothing inside it. Keep the title short and free of quotes.
 
 **A worktree-isolated session refuses that command whenever the body mentions `git`, and then the file form is the one that works.** Write the body with the Write tool and redirect it in:
 
@@ -138,6 +148,7 @@ What it does for you, so do not rebuild it:
 - **It lands in this session's existing notification thread**, or sends unthreaded when there is none yet. It leaves `last_sent` and `last_kind`, which the hook owns, untouched.
 - **It arms the session on the success path only**, whether or not the transport returned a thread id. A failed send leaves `armed_at` unwritten.
 - **It applies the threshold.** On a ping that neither arms the session nor passes `--threshold`, a level below the stored threshold is not sent: it prints `not sent: …`, exits 0 and writes nothing.
+- **It refuses a level it does not know.** A `--level` outside the Level column exits 2, prints the usage line with every level, and sends nothing.
 
 It exits non-zero and prints the sender's own stderr when the send fails. It takes the session id from the environment; `--session <id>` overrides that, and should not be needed.
 
@@ -150,7 +161,7 @@ Automatic notifications are off by default in every session, because a hook that
 What that means in practice:
 
 - **Before any ping**, only a question, a permission prompt or a turn end that leaves a published plan unasked notifies, because `notify_when_blocked` is on by default. Every other event logs `skip: session not armed` and sends nothing.
-- **After a ping**, that session notifies on the events its config enables and its threshold lets through. At `info` that is finishing a turn, going idle, needing permission, needing a decision and failing. At `warn` it is only needing permission, needing a decision and failing. No turn-length floor applies, because the user already said they are not at the keyboard.
+- **After a ping**, that session notifies on the events its config enables and its threshold lets through. At `info` that is finishing a turn, going idle, needing permission, needing a decision and failing. At `warn` it is only needing permission, needing a decision and failing, plus a skill's closing `done` or `ready` ping. No turn-length floor applies, because the user already said they are not at the keyboard.
 - **Arming persists until the user switches it off.** It is a latch, not a timer. Only `/ping off` clears it (Step 0), and the threshold with it. Nothing else does — not the next prompt, not `back`, not time passing, not the session going idle.
 - **Arming is per-session, never global.** Three sessions running and a ping from one of them opts in only that one. The global override is `away`, which is a different gesture with different semantics — it notifies for everything everywhere.
 
@@ -168,7 +179,7 @@ Remote Control, not this skill, lets the user answer a prompt from their phone. 
 
 ## Step 4: Say What Happened
 
-Report in chat, in one line: the level, the threshold, and that it went out. A `not sent` line is not a failure: say the session's threshold is `warn` and that `/ping --info` changes it. At `warn`, say that finished turns and progress will not reach the phone. If the send failed, print the exact stderr `notify.py --ping` passed through from the sender — do not paraphrase it and do not swallow it. If it warned that it resolved no session id, say so too: the message went out but the session is **not** armed, so nothing after it will notify. That warning means `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID` were both empty. A ping the user never receives is worse than an error, because they will keep waiting for it.
+Report in chat, in one line: the level, the threshold, and that it went out. A `not sent` line is not a failure: say the session's threshold is `warn` and that `/ping --info` changes it. At `warn`, say that finished turns and progress will not reach the phone, and that a closing `done` or `ready` ping will. If the send failed, print the exact stderr `notify.py --ping` passed through from the sender — do not paraphrase it and do not swallow it. If it warned that it resolved no session id, say so too: the message went out but the session is **not** armed, so nothing after it will notify. That warning means `CLAUDE_CODE_SESSION_ID` and `CLAUDE_SESSION_ID` were both empty. A ping the user never receives is worse than an error, because they will keep waiting for it.
 
 ## When Another Skill Calls You
 
@@ -176,6 +187,7 @@ Other skills reach this one through the `Skill` tool rather than by re-implement
 
 - **The calling skill supplies the context.** It knows what it was doing; this skill does not. Pass the level and a body that already answers "what about, and what's needed" — for example `/ping blocked the review pipeline needs a manual approval on the deploy stage`.
 - **A ping that needs the user names `question`, `blocked` or `failed`.** At `warn` a `stop` or `progress` ping is not sent, so a calling skill that names no level loses its message.
+- **A run's closing ping names `done` or `ready`**, and both send at either threshold. A skill sends one of them once, at the end of the run.
 - **The calling skill passes its run's threshold** as `--info` or `--warn` on the run's first ping, and again when the run's threshold changes. Every other ping it sends carries no threshold.
 - A bare invocation with no context from a calling skill produces a vague ping. If you are the caller and cannot say what the ping is about, you are not ready to send one.
 - This skill sends exactly one notification per invocation and returns. It never loops, waits, or polls for a reply — the notification is one-way by design and nothing comes back through it. The user answers by taking the session over from their phone, which arrives here as an ordinary prompt over Remote Control rather than as a reply to the ping.
@@ -187,7 +199,7 @@ Other skills reach this one through the `Skill` tool rather than by re-implement
 - **Never say what is or is not needed unless you know.** If the user has to do something, name it. If they do not, say so explicitly — "nothing needed" is information.
 - **Never name the transport.** Say "your phone" or nothing. The transport is a per-machine detail of `notify-send.sh` and this skill is identical on every machine.
 - **Never put the body in the argument list.** `--body -` carries quotes, apostrophes, backticks and newlines through untouched; an argument does not. **A quoted heredoc and a redirect from a file are equally correct**, because `notify.py` reads stdin either way. Keep both, because the worktree isolation guard **reads the text of the whole command, heredoc body included**, and refuses one that feeds a script outside the worktree any text naming `git`; a redirect keeps the prose out of the command. Never rebuild the envelope or the session state file here either — `notify.py` owns both.
-- **An explicit ping bypasses every gate but the threshold, deliberately.** `--ping` never enters the hook's event handler, so `min_turn_seconds`, `min_interval_seconds`, quiet hours and subagent suppression do not apply. The threshold does, except on the ping that arms the session and a ping that passes `--threshold`. It still depends on `~/.claude/notify.json` being configured.
+- **An explicit ping bypasses every gate but the threshold, deliberately.** `--ping` never enters the hook's event handler, so `min_turn_seconds`, `min_interval_seconds`, quiet hours and subagent suppression do not apply. The threshold does, except on the ping that arms the session, a ping that passes `--threshold`, and a `done` or `ready` ping. It still depends on `~/.claude/notify.json` being configured.
 - **Never arm a session without sending.** `notify.py --ping` writes `armed_at` only after the sender returns cleanly, and exits non-zero when it does not.
 - **Never fail silently.** Non-zero exit from `notify.py --ping` gets reported in chat with the sender's stderr intact.
 - **One ping per request.** If the user wants to be told again later, they will ask again, or a longer-running skill will call this one again at its own checkpoint.

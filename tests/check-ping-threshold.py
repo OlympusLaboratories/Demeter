@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from importlib.machinery import SourceFileLoader
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +37,22 @@ CALLERS_PASS_THRESHOLD = (
     ("unpause", "SKILL.md", "## Step 9:",
      "pass the recorded `--ping` value as `--info` or `--warn`"),
 )
+CLOSING = {"done": "🏁", "ready": "👀"}
+CLOSE_OUT = "**On `--autopilot false`, send the run's closing ping first**"
+CALLERS_SEND_CLOSING = (
+    ("autopilot", "SKILL.md", "## Step 11:",
+     "`ready` for a change request held unmerged under `--merge false`, otherwise `done`"),
+    ("autopilot", "SKILL.md", "## Step 11:",
+     "**`done` and `ready` send at either threshold**"),
+    ("fix-freeform", "SKILL.md", "## Step 6: Close Out the Run", CLOSE_OUT),
+    ("fix-linear", "SKILL.md", "## Step 7: Close Out the Run", CLOSE_OUT),
+    ("ping", "SKILL.md", "## Step 1:", "| `done`, `finished`, `complete` | `done` |"),
+    ("ping", "SKILL.md", "## Step 1:", "| `ready`, `held`, `yield` | `ready` |"),
+)
+DROPPED_CLOSING = (
+    ("autopilot", "closing ping not sent at warn"),
+    ("ping", "never reports the finish"),
+)
 
 RULES = """check-ping-threshold.py - the ping threshold, over every profile copy.
 
@@ -62,10 +79,18 @@ RULES = """check-ping-threshold.py - the ping threshold, over every profile copy
   clear the threshold with armed_at, and a ping with no session id always
   sends.
 
+  a run's closing ping names done or ready. neither is in INFO_KINDS, so both
+  send at either threshold, and a closing ping keeps the stored threshold.
+  --level takes only a name in LEVELS: anything else, the ping skill's words
+  yield and blocked included, exits 2 and sends nothing, so an unknown level
+  cannot pass warn. every level has a glyph in the profile's notify-send.sh,
+  done 🏁 and ready 👀.
+
   the end-to-end case runs the real scripts under a scratch HOME with a stub
   sender: run-checklist.py record writes the checklist marker, and the first
-  notify.py --ping must carry its url. the stub stands in for the transport
-  only; every byte of state is the scripts' own.
+  notify.py --ping must carry its url. a done ping at warn still sends. the
+  stub stands in for the transport only; every byte of state is the scripts'
+  own.
 
   the prose half: both fix skills pass the resolved --ping value on their
   first ping and no longer skip it in an armed session, and autopilot no
@@ -76,7 +101,11 @@ RULES = """check-ping-threshold.py - the ping threshold, over every profile copy
   amend.md's --ping row pass --info or --warn, the ping skill maps them to
   --threshold in its threshold section and again in Step 3, and unpause
   Step 9 passes the recorded --ping value. skill-env.sh's fix_ping default is
-  warn.
+  warn. the closing ping is pinned the same way: autopilot Step 11 picks ready
+  for a held change request and says both levels send at either threshold,
+  both fix skills' close-out sends done under --autopilot false, the ping
+  skill's level table maps done and ready, and the old text saying the closing
+  ping is not sent at warn is gone.
 
   the profile list is DERIVED: every real directory under profiles/ shipping
   its own .claude/hooks, .claude/scripts and .claude/skills, the three
@@ -278,6 +307,59 @@ def case_warn_sends_a_question_permission_or_failure_ping(profile, module):
     return None
 
 
+def case_a_closing_ping_sends_at_every_threshold(profile, module):
+    for threshold in ("warn", "info", None):
+        for level in CLOSING:
+            plant(module, **armed(threshold))
+            code, out = ping(module, "--level", level, "--title", "Finished",
+                             "--body", "Merged the change.")
+            if code != 0 or "not sent" in out:
+                return "a %s ping at threshold %r was not sent: exit %r %r" % (
+                    level, threshold, code, out)
+            if state_of(module).get("threshold") != threshold:
+                return "a %s ping changed threshold %r to %r" % (
+                    level, threshold, state_of(module).get("threshold"))
+    if len(module.sent) != 3 * len(CLOSING):
+        return "expected %d sends, got %d" % (3 * len(CLOSING), len(module.sent))
+    return None
+
+
+def case_an_unknown_level_exits_two(profile, module):
+    for level in ("finished", "yield", "blocked", ""):
+        before = armed("warn")
+        plant(module, **before)
+        saved = sys.stderr
+        sys.stderr = io.StringIO()
+        try:
+            code, _ = ping(module, "--level", level, "--title", "Update", "--body", "Half done.")
+            usage = sys.stderr.getvalue()
+        finally:
+            sys.stderr = saved
+        if code != 2 or module.sent:
+            return "--level %r exited %r and sent %d" % (level, code, len(module.sent))
+        if "done, ready" not in usage:
+            return "--level %r printed no level list: %r" % (level, usage)
+        if state_of(module) != before:
+            return "--level %r wrote the session state" % level
+    return None
+
+
+def case_every_level_has_a_glyph_in_the_sender(profile, module):
+    path = os.path.join(REPO, "profiles", profile, ".claude", "scripts", "notify-send.sh")
+    loader = SourceFileLoader("sender_" + profile, path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    sender = importlib.util.module_from_spec(spec)
+    loader.exec_module(sender)
+    if set(sender.GLYPHS) != set(module.LEVELS):
+        return "notify-send.sh glyphs %s do not match LEVELS %s" % (
+            sorted(sender.GLYPHS), sorted(module.LEVELS))
+    for level, glyph in CLOSING.items():
+        if sender.GLYPHS.get(level) != glyph:
+            return "notify-send.sh shows %r for %s, not %s" % (
+                sender.GLYPHS.get(level), level, glyph)
+    return None
+
+
 def case_a_threshold_ping_in_an_armed_session_sends_with_the_link(profile, module):
     for value in ("info", "warn"):
         module.sent = []
@@ -462,6 +544,19 @@ def case_every_other_caller_passes_the_threshold(profile, module):
     return None
 
 
+def case_every_caller_sends_the_closing_ping(profile, module):
+    for name, filename, heading, sentence in CALLERS_SEND_CLOSING:
+        part = section(skill(profile, name, filename), heading)
+        if part is None:
+            return "%s/%s has no single %r section" % (name, filename, heading)
+        if sentence not in part:
+            return "%s/%s %r no longer says %r" % (name, filename, heading, sentence)
+    for name, stale in DROPPED_CLOSING:
+        if stale in skill(profile, name):
+            return "%s still says %r" % (name, stale)
+    return None
+
+
 def case_fix_ping_defaults_to_warn(profile, module):
     script = os.path.join(REPO, "profiles", profile, ".claude", "scripts", "skill-env.sh")
     with tempfile.TemporaryDirectory() as home:
@@ -523,6 +618,8 @@ def case_end_to_end_the_first_ping_after_record_carries_the_url(profile, module)
                     "Update", "--body", "-", stdin="Half done.")
         asked = run(sys.executable, hooks, "--ping", "--level", "question", "--title",
                     "Need you", "--body", "-", stdin="Pick one.")
+        closed = run(sys.executable, hooks, "--ping", "--level", "done", "--title",
+                     "Finished", "--body", "-", stdin="Merged the change.")
         sent_path = os.path.join(home, "sent.jsonl")
         sent = []
         if os.path.exists(sent_path):
@@ -541,8 +638,10 @@ def case_end_to_end_the_first_ping_after_record_carries_the_url(profile, module)
     if later.returncode != 0 or "not sent" not in later.stdout:
         return "a later progress ping at warn was sent: exit %d %r" % (
             later.returncode, later.stdout)
-    if asked.returncode != 0 or len(sent) != 2:
+    if asked.returncode != 0 or len(sent) < 2 or sent[1].get("level") != "question":
         return "a question ping at warn was not sent: %d sends, %r" % (len(sent), asked.stderr)
+    if closed.returncode != 0 or len(sent) != 3 or sent[2].get("level") != "done":
+        return "a done ping at warn was not sent: %d sends, %r" % (len(sent), closed.stderr)
     return None
 
 
@@ -565,6 +664,12 @@ CASES = (
      case_warn_does_not_send_a_progress_or_stop_ping),
     ("a question, permission or failure --ping sends at warn",
      case_warn_sends_a_question_permission_or_failure_ping),
+    ("a closing done or ready --ping sends at every threshold and keeps it",
+     case_a_closing_ping_sends_at_every_threshold),
+    ("a --level outside LEVELS exits 2, sends nothing and writes nothing",
+     case_an_unknown_level_exits_two),
+    ("every level has a glyph in notify-send.sh, done and ready included",
+     case_every_level_has_a_glyph_in_the_sender),
     ("a --threshold ping in an armed session sends with the checklist url",
      case_a_threshold_ping_in_an_armed_session_sends_with_the_link),
     ("a bare --ping keeps an armed session's threshold",
@@ -587,9 +692,11 @@ CASES = (
      case_both_fix_skills_pass_the_threshold_on_the_first_ping),
     ("autopilot, amend.md, ping and unpause each pin the sentence that passes it",
      case_every_other_caller_passes_the_threshold),
+    ("autopilot Step 11, both fix close-outs and the ping table send the closing ping",
+     case_every_caller_sends_the_closing_ping),
     ("skill-env.sh's fix_ping default is warn",
      case_fix_ping_defaults_to_warn),
-    ("end to end: the first --ping after run-checklist.py record carries its url",
+    ("end to end: the first --ping after record carries its url; done sends at warn",
      case_end_to_end_the_first_ping_after_record_carries_the_url),
 )
 

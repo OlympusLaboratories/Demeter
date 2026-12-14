@@ -129,6 +129,8 @@ INFO_KINDS = {"stop", "idle", "progress"}
 
 THRESHOLDS = ("info", "warn")
 
+LEVELS = ("stop", "idle", "progress", "question", "permission", "failure", "done", "ready")
+
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
@@ -2065,6 +2067,7 @@ def cmd_disarm(args):
 PING_USAGE = (
     "usage: notify.py --ping --level <level> --title <title>"
     " [--body <text>|-] [--session <id>] [--threshold info|warn]"
+    "\n       <level> is one of " + ", ".join(LEVELS) +
     "\n       the body is read from stdin when --body is absent or -")
 
 
@@ -2094,7 +2097,7 @@ def cmd_ping(args):
     if body is None or body == "-":
         body = sys.stdin.read()
     body = body.strip()
-    if not level or not title or not body or (threshold and threshold not in THRESHOLDS):
+    if level not in LEVELS or not title or not body or (threshold and threshold not in THRESHOLDS):
         print(PING_USAGE, file=sys.stderr)
         return 2
 
