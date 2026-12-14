@@ -14,7 +14,7 @@ Implement the changes required by a Linear ticket, and — unless you are told o
 | `--autopilot [true\|false]` | `fix_autopilot` | `true` hands the finished implementation to `autopilot`, which pushes, opens the merge request, works the review and merges. `false` stops at the commit and the description, and nothing leaves this machine. |
 | `--merge [true\|false]` | `fix_merge` | `autopilot`'s flag, forwarded. `false` drives the run to a green pipeline, a clean review and a ready merge request, then stops without merging. |
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
-| `--ping info\|warn` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts and failures. The run's first ping passes it, so it applies in a session that is already armed too. |
+| `--ping info\|warn` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts, failures and the run's closing ping. The run's first ping passes it, so it applies in a session that is already armed too. |
 
 **No default is written in this file.** Every one of them differs between machines, so **Step 0** reads them out of `skill-env.sh` and a flag in the invocation overrides whatever came back. A bare flag means `true` — `--diagram` and `--diagram true` are the same thing. Run `~/.claude/scripts/skill-env.sh check` to see what an unflagged run does here.
 
@@ -752,6 +752,8 @@ With autopilot off nothing pushes this branch, and on `--branch default` no merg
 ## Step 7: Close Out the Run
 
 Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+
+**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome. Under autopilot, its Step 11 sent the closing ping, so send none here.
 
 Close out this run.
 

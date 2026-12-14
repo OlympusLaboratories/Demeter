@@ -17,6 +17,8 @@ GLYPHS = {
     "progress": "🔄",
     "idle": "💤",
     "failure": "🔥",
+    "done": "🏁",
+    "ready": "👀",
 }
 
 
