@@ -108,7 +108,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 
 Only for a **`session`-group** window. That one refills in hours, so a return armed against it brings the run back the same day.
 
-**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there.
+**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Under `--ping off` the chat line and the run checklist are. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there.
 
 Launch a detached background poll — not a `Monitor`, whose deadline is capped at 30 minutes and would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. A detached background command keeps running across turns and re-invokes the session once, when it exits.
 
@@ -123,7 +123,7 @@ Record in the file whether the return is armed and the reset timestamp it is wai
 
 ## Step 5: Ping and Report
 
-Invoke the `ping` skill. Level `progress` when the return is armed, `blocked` when it needs the user. A pause that leaves a Step 1 hazard behind, such as an apply half done or a merge nobody verified, is `blocked` either way. At `warn` a `progress` pause ping is not sent, and the run checklist says where the run stopped.
+Invoke the `ping` skill. Level `paused` when the return is armed, `blocked` when it needs the user. A pause that leaves a Step 1 hazard behind, such as an apply half done or a merge nobody verified, is `blocked` either way. Both levels send at either threshold, so a pause always reaches the phone. Under `--ping off`, send no ping: the run silenced the session at its Step 0, and the run checklist says where the run stopped.
 
 The body says what the run was doing, how far it got, and whether anything is needed. **If a hazard from Step 1 applies — an apply the run abandoned part-way, applied infrastructure with no merge, a merge with no verified deploy — that is the thing the ping leads with.** A ping that says "paused, will resume" while infrastructure sits half-applied has actively misled the user.
 

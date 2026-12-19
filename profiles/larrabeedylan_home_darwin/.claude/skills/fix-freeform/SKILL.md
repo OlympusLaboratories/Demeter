@@ -19,7 +19,7 @@ Implement a change the user described in plain words, and — unless you are tol
 | `--autopilot [true\|false]` | `fix_autopilot` | `true` hands the finished implementation to `autopilot`, which pushes, opens the pull request, works the review and merges. `false` stops at the commit and the description, and nothing leaves this machine. |
 | `--merge [true\|false]` | `fix_merge` | `autopilot`'s flag, forwarded. `false` drives the run to a green pipeline, a clean review and a ready pull request, then stops without merging. |
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
-| `--ping info\|warn` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts, failures and the run's closing ping. The run's first ping passes it, so it applies in a session that is already armed too. |
+| `--ping info\|warn\|off` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts, failures, a quota pause and the run's closing ping. `off`, or `false`, sends nothing at all and silences the session, questions included. The run's first ping passes it, so it applies in a session that is already armed too. |
 
 **No default is written in this file.** Every one of them differs between machines, so **Step 0** reads them out of `skill-env.sh` and a flag in the invocation overrides whatever came back. A bare flag means `true` — `--diagram` and `--diagram true` are the same thing. Run `~/.claude/scripts/skill-env.sh check` to see what an unflagged run does here.
 
@@ -40,6 +40,14 @@ Then state the resolution in one line before doing anything else:
 > `branch new · one-shot description · no diagram · no swarm · autopilot, merging when green · pings at warn`
 
 Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
+
+**Under `--ping off`, silence the session now, before the checklist publish**, so no ping sent between the two can arm it:
+
+```bash
+~/.claude/hooks/notify.py --silence
+```
+
+It reads the session id from the environment, sets this session's threshold to `off` and drops `armed_at`. From then on the hook sends nothing to the phone, questions and permission prompts included, and every `ping` call prints `not sent`. `false` is the same value as `off`: write it down as `off`.
 
 ### Publish the run checklist — before Step 1, not later
 
@@ -95,19 +103,21 @@ A bare `/autopilot` token inside the *initial* invocation is now redundant rathe
 
 ### Arm the phone at Step 0, on every run
 
-**Send one ping before Step 1, whatever the invocation said**, via the `ping` skill with the `Skill` tool, once the checklist url exists: after `publish` or `record` prints `url=`, never in the publish's batch. Level `progress`: the work is starting and continues. Pass the resolved `--ping` value to the `ping` skill as `--info` or `--warn`: a ping that sets the threshold always sends, and `notify.py` appends the tracked checklist URL when the body lacks it. The body names the change being made, and carries the checklist URL — the one thing the user can act on while the run is still young. Tick `arm` after the send.
+**Send one ping before Step 1, whatever the invocation said, unless `--ping off`**, via the `ping` skill with the `Skill` tool, once the checklist url exists: after `publish` or `record` prints `url=`, never in the publish's batch. Level `progress`: the work is starting and continues. Pass the resolved `--ping` value to the `ping` skill as `--info` or `--warn`: a ping that sets the threshold always sends, and `notify.py` appends the tracked checklist URL when the body lacks it. The body names the change being made, and carries the checklist URL — the one thing the user can act on while the run is still young. Tick `arm` after the send.
 
 **Arm early because the latch is asymmetric.** Until a ping succeeds, `notify.py` drops this session's notifications as `skip: session not armed`, except a question, a permission prompt and a turn end that leaves a published plan unasked (`notify_when_blocked`). Arming early costs one notification the user can ignore; arming late loses every event before the latch, and they cannot be recovered. Do not defer it to the `autopilot` hand-off, which is hours later.
 
 **Send it in a session that is already armed too.** That session's notifications are live, but this run's checklist URL is not on the phone yet, and the run's threshold can differ from the session's. The threshold flag is what makes the ping go out there, and the session keeps the run's threshold from then on.
 
-**`--autopilot false` arms too.** Autopilot's *never arm when `--autopilot false`* covers its own tail, which such a run never reaches; a spike still has a plan gate the user can walk away from.
+**`--autopilot false` arms too, unless `--ping off`.** Autopilot's *never arm when `--autopilot false`* covers its own tail, which such a run never reaches; a spike still has a plan gate the user can walk away from.
 
 **A failed send never fails the run.** The `ping` skill writes no `armed_at` on a failed send. Report what it said in one line and carry on.
 
+**Under `--ping off`, send no ping.** Step 0 already silenced the session. Ignore the `next=` line the publish printed, which names the arming ping, and tick `arm=skipped:pings are off`. Never pass `off` to the `ping` skill: its Step 0 reads a lone `off` as a disarm.
+
 **Tick `arm` with the outcome**: `done` on a send, `skipped` with the reason on a failed send.
 
-Strip a `/ping` token from the problem statement. `/ping --info` or `/ping --warn` sets `--ping`. A note it carries — `/ping tell me when the plan is up` — is a body hint for the `ping` skill.
+Strip a `/ping` token from the problem statement. `/ping --info` or `/ping --warn` sets `--ping`, and `/ping off` sets `--ping off`. A note it carries — `/ping tell me when the plan is up` — is a body hint for the `ping` skill.
 
 ## Step 1: Understand What Is Being Asked
 
@@ -629,7 +639,7 @@ What crosses the hand-off is the *state*, not the invocation: the branch, the wo
 
 Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
-**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome. Under autopilot, its Step 11 sent the closing ping, so send none here.
+**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome. Under autopilot, its Step 11 sent the closing ping, so send none here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
 
 Close out this run.
 

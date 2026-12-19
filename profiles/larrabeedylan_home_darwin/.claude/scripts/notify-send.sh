@@ -22,6 +22,7 @@ GLYPHS = {
     "failure": "🔥",
     "done": "🏁",
     "ready": "👀",
+    "paused": "⏸️",
 }
 
 
