@@ -86,6 +86,10 @@ A ping threshold of `warn` drops every `stop` and `progress` ping; [agents-hooks
 
 **A ping that needs the user names a level `warn` keeps.** A ping with no level word is a `stop`. So the `fix-feedback` escalations name `question` and `blocked`, the closing ping on a failed or unverified deploy names `failed` or `blocked`, and a pause that leaves a hazard pings at `blocked`.
 
+**A quota pause that comes back by itself names `paused`.** It sent `progress`, so a user at `warn` never learned the run had stopped. `paused` sends at either threshold, and the unpause ping that says the run is back stays `progress`: the pause ping already said when it returns.
+
+**`--ping off` sends no ping, and the session is silenced before anything can arm it.** `off`, or `false`, makes the fix skill's Step 0 run `notify.py --silence` at flag resolution, before the checklist publish, whose `next=` line names the arming ping. Every caller then skips the `ping` skill and ticks its item `skipped` with `pings are off`; `reconcile` never revives a skipped item, so an `armed_at` left by an earlier run cannot tick `arm` back. No skill passes `off` to the `ping` skill, because its Step 0 reads a lone `off` as `/ping off`, a disarm that leaves questions notifying. `/unpause` silences a new session in place of its ping.
+
 **`fix_ping` is per machine, like the other fix flags.** `skill-env.sh` ignores every `fix_*` key in a `by_host` block, and `pause` records the run's `--ping` with the other flags, so `/unpause` passes it on the first ping of a fresh session.
 
 ### A pause is only graceful if it was affordable, which inverts where the work happens

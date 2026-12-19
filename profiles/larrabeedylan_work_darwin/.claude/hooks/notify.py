@@ -129,7 +129,7 @@ INFO_KINDS = {"stop", "idle", "progress"}
 
 THRESHOLDS = ("info", "warn")
 
-LEVELS = ("stop", "idle", "progress", "question", "permission", "failure", "done", "ready")
+LEVELS = ("stop", "idle", "progress", "question", "permission", "failure", "done", "ready", "paused")
 
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
@@ -1682,6 +1682,8 @@ def handle(payload):
 
     session_id = payload.get("session_id") or "unknown"
     state = read_json(session_path(session_id), {}) or {}
+    if state.get("threshold") == "off":
+        return "skip: notifications are off for this session"
     advisor_off = state.get("advisor_off") if payload.get("hook_event_name") == "Stop" else None
     if not isinstance(advisor_off, dict) or not advisor_off.get("text"):
         advisor_off = None
@@ -2064,6 +2066,20 @@ def cmd_disarm(args):
     return 0
 
 
+def cmd_silence(args):
+    target = (args[0] if args else "").strip() or session_from_env()
+    if not target:
+        print("usage: notify.py --silence [<session-id>]", file=sys.stderr)
+        return 2
+    path = session_path(target)
+    if not merge_state(path, {"threshold": "off"}, drop=("armed_at",)):
+        print("could not write %s" % path, file=sys.stderr)
+        return 1
+    log("notifications off for session %s" % target[:8])
+    print("notifications off for session %s" % target[:8])
+    return 0
+
+
 PING_USAGE = (
     "usage: notify.py --ping --level <level> --title <title>"
     " [--body <text>|-] [--session <id>] [--threshold info|warn]"
@@ -2109,6 +2125,10 @@ def cmd_ping(args):
     state = (read_json(session_path(session_id), {}) or {}) if session_id else {}
     if not isinstance(state, dict):
         state = {}
+    if not threshold and state.get("threshold") == "off":
+        log("--ping dropped %s for %s (notifications off)" % (level, repo))
+        print("not sent: this session's notifications are off")
+        return 0
     if not threshold and below_threshold(level, state):
         log("--ping dropped %s for %s (warn threshold)" % (level, repo))
         print("not sent: %s is below this session's warn threshold" % level)
@@ -2206,6 +2226,8 @@ def main():
         return cmd_test()
     if args and args[0] == "--disarm":
         return cmd_disarm(args[1:])
+    if args and args[0] == "--silence":
+        return cmd_silence(args[1:])
     if args and args[0] == "--ping":
         return cmd_ping(args[1:])
     if args and args[0] == "--gate-pending":
@@ -2250,7 +2272,8 @@ def main():
     if args:
         print(
             "usage: notify.py [--test | --away [<duration>|off|status]"
-            " | --disarm <session-id>|all | --label <session-id>"
+            " | --disarm <session-id>|all | --silence [<session-id>]"
+            " | --label <session-id>"
             " | --repo [<cwd>] | --change-request <session-id>"
             " | --gate-pending <url> [<session-id>]"
             " | --gate-clear [<session-id>]"

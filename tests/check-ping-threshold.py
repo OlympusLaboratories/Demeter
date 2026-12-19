@@ -38,6 +38,23 @@ CALLERS_PASS_THRESHOLD = (
      "pass the recorded `--ping` value as `--info` or `--warn`"),
 )
 CLOSING = {"done": "🏁", "ready": "👀"}
+SENT_AT_WARN = dict(CLOSING, paused="⏸️")
+OFF_ROW = "| `--ping info\\|warn\\|off` | `fix_ping` |"
+CALLERS_HONOUR_OFF = (
+    ("fix-linear", "SKILL.md", "## Step 0:", "notify.py --silence"),
+    ("fix-freeform", "SKILL.md", "## Step 0:", "notify.py --silence"),
+    ("fix-linear", "SKILL.md", FIRST_PING, "Under `--ping off`, send no ping"),
+    ("fix-freeform", "SKILL.md", FIRST_PING, "Under `--ping off`, send no ping"),
+    ("autopilot", "SKILL.md", "## Step 0d:", "Under `--ping off`, send nothing and arm nothing"),
+    ("autopilot", "amend.md", "# autopilot: a flag arriving late", "| `--ping off` |"),
+    ("ping", "SKILL.md", "## When Another Skill Calls You",
+     "A run at `--ping off` calls this skill not at all"),
+    ("unpause", "SKILL.md", "## Step 9:", "never pass `off` to the `ping` skill"),
+)
+CALLERS_SEND_PAUSED = (
+    ("pause", "SKILL.md", "## Step 5:", "Level `paused` when the return is armed"),
+    ("ping", "SKILL.md", "## Step 1:", "| `paused`, `pause`, `parked` | `paused` |"),
+)
 CLOSE_OUT = "**On `--autopilot false`, send the run's closing ping first**"
 CALLERS_SEND_CLOSING = (
     ("autopilot", "SKILL.md", "## Step 11:",
@@ -52,6 +69,7 @@ CALLERS_SEND_CLOSING = (
 DROPPED_CLOSING = (
     ("autopilot", "closing ping not sent at warn"),
     ("ping", "never reports the finish"),
+    ("pause", "pause ping is not sent"),
 )
 
 RULES = """check-ping-threshold.py - the ping threshold, over every profile copy.
@@ -84,11 +102,31 @@ RULES = """check-ping-threshold.py - the ping threshold, over every profile copy
   --level takes only a name in LEVELS: anything else, the ping skill's words
   yield and blocked included, exits 2 and sends nothing, so an unknown level
   cannot pass warn. every level has a glyph in the profile's notify-send.sh,
-  done 🏁 and ready 👀.
+  done 🏁, ready 👀 and paused ⏸️.
+
+  a quota pause that arms its own return names paused. it is not in
+  INFO_KINDS either, so it reaches the phone at warn; it used to go out as
+  progress and warn dropped it. the pause skill's Step 5 and the ping
+  skill's level table pin it, and the old 'pause ping is not sent' text is
+  gone.
+
+  a fix run at --ping off (or false) runs notify.py --silence, which stores
+  threshold off and drops armed_at, keeping every other key; with no id it
+  takes the session from the environment. an off session drops every
+  handle() event - a question, a permission prompt, a failure, a Stop that
+  leaves a published plan unasked and the advisor alert included, away mode
+  or not - and every --ping without --threshold prints 'not sent', exits 0
+  and writes nothing. a --threshold ping sends, arms and stores its
+  threshold, which is the only way back on. the prose half: both fix skills'
+  flag row reads info|warn|off and Step 0 names notify.py --silence, their
+  first-ping section, autopilot Step 0d, amend.md, the ping skill's caller
+  section and unpause Step 9 each pin their off sentence.
 
   the end-to-end case runs the real scripts under a scratch HOME with a stub
   sender: run-checklist.py record writes the checklist marker, and the first
-  notify.py --ping must carry its url. a done ping at warn still sends. the
+  notify.py --ping must carry its url. a done and a paused ping at warn still
+  send, and
+  after notify.py --silence a question ping does not. the
   stub stands in for the transport only; every byte of state is the scripts'
   own.
 
@@ -307,9 +345,9 @@ def case_warn_sends_a_question_permission_or_failure_ping(profile, module):
     return None
 
 
-def case_a_closing_ping_sends_at_every_threshold(profile, module):
+def case_a_closing_or_paused_ping_sends_at_every_threshold(profile, module):
     for threshold in ("warn", "info", None):
-        for level in CLOSING:
+        for level in SENT_AT_WARN:
             plant(module, **armed(threshold))
             code, out = ping(module, "--level", level, "--title", "Finished",
                              "--body", "Merged the change.")
@@ -319,8 +357,8 @@ def case_a_closing_ping_sends_at_every_threshold(profile, module):
             if state_of(module).get("threshold") != threshold:
                 return "a %s ping changed threshold %r to %r" % (
                     level, threshold, state_of(module).get("threshold"))
-    if len(module.sent) != 3 * len(CLOSING):
-        return "expected %d sends, got %d" % (3 * len(CLOSING), len(module.sent))
+    if len(module.sent) != 3 * len(SENT_AT_WARN):
+        return "expected %d sends, got %d" % (3 * len(SENT_AT_WARN), len(module.sent))
     return None
 
 
@@ -353,7 +391,7 @@ def case_every_level_has_a_glyph_in_the_sender(profile, module):
     if set(sender.GLYPHS) != set(module.LEVELS):
         return "notify-send.sh glyphs %s do not match LEVELS %s" % (
             sorted(sender.GLYPHS), sorted(module.LEVELS))
-    for level, glyph in CLOSING.items():
+    for level, glyph in SENT_AT_WARN.items():
         if sender.GLYPHS.get(level) != glyph:
             return "notify-send.sh shows %r for %s, not %s" % (
                 sender.GLYPHS.get(level), level, glyph)
@@ -479,6 +517,98 @@ def case_disarm_all_clears_the_threshold(profile, module):
 def case_record_sent_never_carries_the_threshold(profile, module):
     if "threshold" in module.STATE_CARRIED:
         return "threshold is in STATE_CARRIED, so a stale read can undo a /ping --info"
+    return None
+
+
+def silenced(module):
+    saved = sys.stdout
+    sys.stdout = io.StringIO()
+    try:
+        return module.cmd_silence([SESSION])
+    finally:
+        sys.stdout = saved
+
+
+def case_silence_stores_off_and_drops_armed_at(profile, module):
+    plant(module, **armed("warn", thread="t1"))
+    code = silenced(module)
+    state = state_of(module)
+    if code != 0:
+        return "--silence exited %r" % code
+    if state.get("threshold") != "off" or "armed_at" in state:
+        return "--silence left %r" % state
+    if state.get("thread") != "t1":
+        return "--silence dropped a key it does not own: %r" % state
+    return None
+
+
+def case_silence_takes_the_session_from_the_environment(profile, module):
+    saved = sys.stdout
+    sys.stdout = io.StringIO()
+    try:
+        code = module.cmd_silence([])
+    finally:
+        sys.stdout = saved
+    if code != 0 or state_of(module).get("threshold") != "off":
+        return "--silence with no id did not silence the session from the environment"
+    return None
+
+
+def case_an_off_session_drops_every_event_in_handle(profile, module):
+    payloads = (stop(), notification("idle_prompt"), notification("permission_prompt"),
+                question(), failure())
+    for away in (False, True):
+        module.away_until = lambda: (None, away)
+        for payload in payloads:
+            plant(module, threshold="off",
+                  gate_pending={"url": PLAN, "at": time.time()},
+                  advisor_off={"text": "the advisor is off"})
+            result = module.handle(payload)
+            if result != "skip: notifications are off for this session":
+                return "%s in an off session%s was not dropped: %s" % (
+                    payload["hook_event_name"], " in away mode" if away else "", result)
+    if module.sent:
+        return "an off session still reached the sender"
+    return None
+
+
+def case_an_off_session_drops_every_unthresholded_ping(profile, module):
+    for level in module.LEVELS:
+        before = {"threshold": "off", "checklist_pending": tracked()}
+        plant(module, **before)
+        code, out = ping(module, "--level", level, "--title", "Update", "--body", "Half done.")
+        if code != 0 or "not sent" not in out or "notifications are off" not in out:
+            return "a %s ping in an off session was not dropped: exit %r %r" % (
+                level, code, out)
+        if state_of(module) != before:
+            return "a %s ping in an off session wrote the session state" % level
+    if module.sent:
+        return "a ping in an off session reached the sender"
+    return None
+
+
+def case_a_threshold_ping_turns_an_off_session_back_on(profile, module):
+    plant(module, threshold="off", checklist_pending=tracked())
+    code, out = ping(module, "--level", "progress", "--title", "Next run",
+                     "--body", "Starting the next run.", "--threshold", "warn")
+    state = state_of(module)
+    if code != 0 or len(module.sent) != 1:
+        return "a --threshold warn ping in an off session was not sent: %r" % out
+    if state.get("threshold") != "warn" or not isinstance(state.get("armed_at"), (int, float)):
+        return "a --threshold warn ping left an off session at %r" % state
+    return None
+
+
+def case_every_caller_honours_off_and_sends_paused(profile, module):
+    for name in FIX_SKILLS:
+        if OFF_ROW not in skill(profile, name):
+            return "%s has no %r flag row" % (name, OFF_ROW)
+    for name, filename, heading, sentence in CALLERS_HONOUR_OFF + CALLERS_SEND_PAUSED:
+        part = section(skill(profile, name, filename), heading)
+        if part is None:
+            return "%s/%s has no single %r section" % (name, filename, heading)
+        if sentence not in part:
+            return "%s/%s %r no longer says %r" % (name, filename, heading, sentence)
     return None
 
 
@@ -620,6 +750,8 @@ def case_end_to_end_the_first_ping_after_record_carries_the_url(profile, module)
                     "Need you", "--body", "-", stdin="Pick one.")
         closed = run(sys.executable, hooks, "--ping", "--level", "done", "--title",
                      "Finished", "--body", "-", stdin="Merged the change.")
+        parked = run(sys.executable, hooks, "--ping", "--level", "paused", "--title",
+                     "Paused", "--body", "-", stdin="Paused on quota; back at 14:05.")
         sent_path = os.path.join(home, "sent.jsonl")
         sent = []
         if os.path.exists(sent_path):
@@ -627,6 +759,11 @@ def case_end_to_end_the_first_ping_after_record_carries_the_url(profile, module)
                 sent = [json.loads(line) for line in handle if line.strip()]
         with open(os.path.join(sessions, SESSION + ".json"), encoding="utf-8") as handle:
             state = json.load(handle)
+        silence = run(sys.executable, hooks, "--silence")
+        muted = run(sys.executable, hooks, "--ping", "--level", "question", "--title",
+                    "Need you", "--body", "-", stdin="Pick one.")
+        with open(sent_path, encoding="utf-8") as handle:
+            after = [line for line in handle if line.strip()]
 
     if first.returncode != 0:
         return "the first ping failed: %s" % first.stderr.strip()
@@ -640,8 +777,16 @@ def case_end_to_end_the_first_ping_after_record_carries_the_url(profile, module)
             later.returncode, later.stdout)
     if asked.returncode != 0 or len(sent) < 2 or sent[1].get("level") != "question":
         return "a question ping at warn was not sent: %d sends, %r" % (len(sent), asked.stderr)
-    if closed.returncode != 0 or len(sent) != 3 or sent[2].get("level") != "done":
+    if closed.returncode != 0 or len(sent) < 3 or sent[2].get("level") != "done":
         return "a done ping at warn was not sent: %d sends, %r" % (len(sent), closed.stderr)
+    if parked.returncode != 0 or len(sent) != 4 or sent[3].get("level") != "paused":
+        return "a paused ping at warn was not sent: %d sends, %r" % (len(sent), parked.stderr)
+    if silence.returncode != 0 or "notifications off" not in silence.stdout:
+        return "notify.py --silence failed: exit %d %r %r" % (
+            silence.returncode, silence.stdout, silence.stderr)
+    if muted.returncode != 0 or "not sent" not in muted.stdout or len(after) != len(sent):
+        return "a question ping after --silence was sent: exit %d %r" % (
+            muted.returncode, muted.stdout)
     return None
 
 
@@ -664,11 +809,11 @@ CASES = (
      case_warn_does_not_send_a_progress_or_stop_ping),
     ("a question, permission or failure --ping sends at warn",
      case_warn_sends_a_question_permission_or_failure_ping),
-    ("a closing done or ready --ping sends at every threshold and keeps it",
-     case_a_closing_ping_sends_at_every_threshold),
+    ("a closing done or ready, or a paused, --ping sends at every threshold and keeps it",
+     case_a_closing_or_paused_ping_sends_at_every_threshold),
     ("a --level outside LEVELS exits 2, sends nothing and writes nothing",
      case_an_unknown_level_exits_two),
-    ("every level has a glyph in notify-send.sh, done and ready included",
+    ("every level has a glyph in notify-send.sh, done, ready and paused included",
      case_every_level_has_a_glyph_in_the_sender),
     ("a --threshold ping in an armed session sends with the checklist url",
      case_a_threshold_ping_in_an_armed_session_sends_with_the_link),
@@ -694,9 +839,23 @@ CASES = (
      case_every_other_caller_passes_the_threshold),
     ("autopilot Step 11, both fix close-outs and the ping table send the closing ping",
      case_every_caller_sends_the_closing_ping),
+    ("--silence stores threshold off, drops armed_at and keeps the rest",
+     case_silence_stores_off_and_drops_armed_at),
+    ("--silence with no id silences the session from the environment",
+     case_silence_takes_the_session_from_the_environment),
+    ("an off session drops every handle() event, plan gate and advisor alert included",
+     case_an_off_session_drops_every_event_in_handle),
+    ("an off session drops a --ping at every level, exits 0, writes nothing",
+     case_an_off_session_drops_every_unthresholded_ping),
+    ("a --threshold ping turns an off session back on",
+     case_a_threshold_ping_turns_an_off_session_back_on),
+    ("the fix skills, autopilot, amend.md, ping and unpause honour --ping off; pause sends paused",
+     case_every_caller_honours_off_and_sends_paused),
     ("skill-env.sh's fix_ping default is warn",
      case_fix_ping_defaults_to_warn),
-    ("end to end: the first --ping after record carries its url; done sends at warn",
+    ("end to end: the first --ping after record carries its url; done and paused send"
+     " at warn;"
+     " --silence stops a question",
      case_end_to_end_the_first_ping_after_record_carries_the_url),
 )
 
