@@ -29,6 +29,14 @@ State files live in `~/.claude/pause-state/`. Read the one that matches, then **
 
 **If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop. A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
 
+**If the file records `--ping off` and this session is not the one it records, silence this session now**, before any step below can ask a question:
+
+```bash
+~/.claude/hooks/notify.py --silence
+```
+
+A resumed session starts unsilenced, so until this runs its questions and permission prompts still reach the phone. The recorded session was silenced at the run's Step 0 and needs nothing.
+
 If the file is older than a few days, say so and confirm before continuing.
 
 ## Step 2: Get Into the Right Place
@@ -139,5 +147,5 @@ The decision ledger continues from the text in the state file. Decisions made be
 
 ## Step 9: Clean Up and Say So
 
-Archive the state file once the run is genuinely back under way — not before, because a resume that dies halfway should still be resumable. Then ping at level `progress`: the run is back, what it is doing, and whether anything is needed, with the run checklist URL in the body. Send it after Step 8's first checklist update, which records the page on this session. **In a session other than the one the file records**, pass the recorded `--ping` value as `--info` or `--warn`: that ping arms this session at the run's threshold, and a ping that sets the threshold always sends. In the recorded session pass none; at `warn` the ping is then not sent, and the page says the run is back. **A recorded `--ping off` sends no ping**, and you never pass `off` to the `ping` skill, whose Step 0 reads it as a disarm. In a session other than the recorded one, run `~/.claude/hooks/notify.py --silence` in its place, so the new session stays silent too.
+Archive the state file once the run is genuinely back under way — not before, because a resume that dies halfway should still be resumable. Then ping at level `progress`: the run is back, what it is doing, and whether anything is needed, with the run checklist URL in the body. Send it after Step 8's first checklist update, which records the page on this session. **In a session other than the one the file records**, pass the recorded `--ping` value as `--info` or `--warn`: that ping arms this session at the run's threshold, and a ping that sets the threshold always sends. In the recorded session pass none; at `warn` the ping is then not sent, and the page says the run is back. **A recorded `--ping off` sends no ping**, and you never pass `off` to the `ping` skill, whose Step 0 reads it as a disarm. Step 1 already silenced a session other than the recorded one.
 

@@ -56,7 +56,7 @@ A session's **threshold** decides which notifications reach the phone once the s
 |---|---|
 | `info` | Everything: finished turns, idle prompts, progress, questions, permission prompts and failures. |
 | `warn` | Only `question`, `permission`, `failure`, a run's closing `done` or `ready`, and a quota pause's `paused`. A finished turn, an idle prompt and a `stop` or `progress` ping are dropped. |
-| `off` | Nothing, questions and permission prompts included. `notify.py --silence` sets it for a fix run at `--ping off`. Only a ping that passes `--threshold` turns it back on. |
+| `off` | Nothing, questions and permission prompts included. `notify.py --silence` sets it for a fix run at `--ping off`. A ping that passes `--threshold` turns it back on, and `/ping off` returns it to an unarmed session, where questions and permission prompts notify again. |
 
 `--info` or `--warn` in `$ARGUMENTS` sets it: pass `--threshold info` or `--threshold warn` in Step 3. A bare `/ping` in a session not yet armed stores `warn`. A bare `/ping` in an armed session keeps the threshold the session has. A session armed before thresholds existed has none, and behaves as `info`.
 

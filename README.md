@@ -947,7 +947,7 @@ Nothing else clears it, except a fix run at `--ping off`, which silences the ses
 
 It stops the notifications and nothing else. In particular it does not disconnect Remote Control, which is a separate channel armed when the session starts — see [Replies](#replies).
 
-From the shell, `notify.py --disarm <session-id>` does the same thing, and `--disarm all` clears every session. `notify.py --silence [<session-id>]` goes further: it stores the threshold `off`, so the session sends nothing, a question included, until a ping passes `--threshold`. A fix run at `--ping off` runs it.
+From the shell, `notify.py --disarm <session-id>` does the same thing, and `--disarm all` clears every session. `notify.py --silence [<session-id>]` goes further: it stores the threshold `off`, so the session sends nothing, a question included, until a ping passes `--threshold` or `--disarm` clears it. A fix run at `--ping off` runs it.
 
 Sending is the same one owner: `notify.py --ping --level <level> --title <title> --body - [--threshold info|warn]` composes the envelope, resolves the repo and the session's title and thread, sends, and arms the session — which is what the `/ping` skill runs. The body comes in on stdin so prose with quotes and newlines survives, and a failed send exits non-zero with the sender's stderr and leaves the session unarmed.
 

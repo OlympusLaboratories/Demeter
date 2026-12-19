@@ -645,7 +645,7 @@ def below_threshold(kind, state):
             and kind in INFO_KINDS)
 
 
-def armed_sessions():
+def armed_sessions(silenced=False):
     try:
         names = os.listdir(SESSIONS)
     except OSError:
@@ -655,14 +655,17 @@ def armed_sessions():
         if not name.endswith(".json"):
             continue
         state = read_json(os.path.join(SESSIONS, name))
-        if isinstance(state, dict) and isinstance(state.get("armed_at"), (int, float)):
+        if not isinstance(state, dict):
+            continue
+        if (isinstance(state.get("armed_at"), (int, float))
+                or silenced and state.get("threshold") == "off"):
             found.append(name[:-5])
     return found
 
 
 def disarm_sessions():
     cleared = 0
-    for session in armed_sessions():
+    for session in armed_sessions(silenced=True):
         path = session_path(session)
         state = read_json(path)
         if not isinstance(state, dict):
@@ -2057,7 +2060,8 @@ def cmd_disarm(args):
         return 0
     path = session_path(target)
     state = read_json(path)
-    if not isinstance(state, dict) or state.pop("armed_at", None) is None:
+    if not isinstance(state, dict) or (state.pop("armed_at", None) is None
+                                       and state.get("threshold") != "off"):
         print("session %s was not armed" % target[:8])
         return 0
     state.pop("threshold", None)

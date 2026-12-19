@@ -49,6 +49,7 @@ CALLERS_HONOUR_OFF = (
     ("autopilot", "amend.md", "# autopilot: a flag arriving late", "| `--ping off` |"),
     ("ping", "SKILL.md", "## When Another Skill Calls You",
      "A run at `--ping off` calls this skill not at all"),
+    ("unpause", "SKILL.md", "## Step 1:", "notify.py --silence"),
     ("unpause", "SKILL.md", "## Step 9:", "never pass `off` to the `ping` skill"),
 )
 CALLERS_SEND_PAUSED = (
@@ -112,15 +113,20 @@ RULES = """check-ping-threshold.py - the ping threshold, over every profile copy
 
   a fix run at --ping off (or false) runs notify.py --silence, which stores
   threshold off and drops armed_at, keeping every other key; with no id it
-  takes the session from the environment. an off session drops every
+  takes the session from the environment, and with neither it exits 2; a
+  state write that fails exits 1. an off session drops every
   handle() event - a question, a permission prompt, a failure, a Stop that
   leaves a published plan unasked and the advisor alert included, away mode
   or not - and every --ping without --threshold prints 'not sent', exits 0
   and writes nothing. a --threshold ping sends, arms and stores its
-  threshold, which is the only way back on. the prose half: both fix skills'
-  flag row reads info|warn|off and Step 0 names notify.py --silence, their
-  first-ping section, autopilot Step 0d, amend.md, the ping skill's caller
-  section and unpause Step 9 each pin their off sentence.
+  threshold. --disarm and --disarm all clear an off session as well as an
+  armed one, so /ping off turns it back to the default; armed_sessions(),
+  which away status counts as opted in, still lists only armed sessions.
+  the prose half: both fix skills' flag row reads info|warn|off and Step 0
+  names notify.py --silence, their first-ping section, autopilot Step 0d,
+  amend.md, the ping skill's caller section, unpause Step 1, which silences
+  a resumed session before it can ask, and unpause Step 9 each pin their off
+  sentence.
 
   the end-to-end case runs the real scripts under a scratch HOME with a stub
   sender: run-checklist.py record writes the checklist marker, and the first
@@ -554,6 +560,100 @@ def case_silence_takes_the_session_from_the_environment(profile, module):
     return None
 
 
+def captured(call, *args):
+    saved = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = io.StringIO(), io.StringIO()
+    try:
+        return call(list(args)), sys.stdout.getvalue(), sys.stderr.getvalue()
+    finally:
+        sys.stdout, sys.stderr = saved
+
+
+def isolate(module):
+    sessions = tempfile.mkdtemp(dir=module.SESSIONS)
+    module.SESSIONS = sessions
+    module.session_path = lambda sid: os.path.join(sessions, (sid or "none") + ".json")
+
+
+def plant_session(module, session, **fields):
+    with open(module.session_path(session), "w", encoding="utf-8") as handle:
+        json.dump(fields, handle)
+
+
+def case_silence_with_no_session_exits_two(profile, module):
+    isolate(module)
+    path = os.path.join(REPO, "profiles", profile, ".claude", "hooks", "notify.py")
+    spec = importlib.util.spec_from_file_location("unstubbed_" + profile, path)
+    unstubbed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(unstubbed)
+    module.session_from_env = unstubbed.session_from_env
+    names = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID")
+    saved = dict((name, os.environ.pop(name)) for name in names if name in os.environ)
+    try:
+        code, _, err = captured(module.cmd_silence)
+    finally:
+        os.environ.update(saved)
+    if code != 2 or "usage" not in err:
+        return "--silence with no id and no session in the environment exited %r" % code
+    if os.listdir(module.SESSIONS):
+        return "--silence with no session wrote %r" % os.listdir(module.SESSIONS)
+    return None
+
+
+def case_silence_exits_one_when_the_write_fails(profile, module):
+    blocker = os.path.join(module.SESSIONS, "not-a-directory")
+    with open(blocker, "w", encoding="utf-8") as handle:
+        handle.write("")
+    module.session_path = lambda sid: os.path.join(blocker, sid + ".json")
+    code, out, err = captured(module.cmd_silence, SESSION)
+    if code != 1 or "could not write" not in err:
+        return "--silence with an unwritable state path exited %r: %r" % (code, err)
+    if "notifications off" in out:
+        return "--silence claimed success after a failed write: %r" % out
+    return None
+
+
+def case_disarm_clears_a_silenced_session(profile, module):
+    plant(module, threshold="off", thread="t1")
+    code, out, _ = captured(module.cmd_disarm, SESSION)
+    state = state_of(module)
+    if code != 0 or "disarmed session" not in out:
+        return "--disarm on a silenced session printed %r" % out
+    if "threshold" in state or state.get("thread") != "t1":
+        return "--disarm on a silenced session left %r" % state
+    return None
+
+
+def case_disarm_all_clears_silenced_sessions(profile, module):
+    isolate(module)
+    plant_session(module, "armed", **armed("warn"))
+    plant_session(module, "silenced", threshold="off")
+    plant_session(module, "idle", thread="t1")
+    cleared = module.disarm_sessions()
+    left = [name for name in ("armed", "silenced")
+            if {"armed_at", "threshold"} & set(read(module, name))]
+    if cleared != 2 or left:
+        return "--disarm all cleared %d and left %r armed or silenced" % (cleared, left)
+    return None
+
+
+def read(module, session):
+    with open(module.session_path(session), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def case_a_silenced_session_is_not_opted_in(profile, module):
+    isolate(module)
+    plant_session(module, "armed", **armed("warn"))
+    plant_session(module, "silenced", threshold="off")
+    module.describe_away = lambda: "not away"
+    found = module.armed_sessions()
+    _, out, _ = captured(module.cmd_away, "status")
+    if found != ["armed"] or "sessions opted in: 1" not in out:
+        return "a silenced session changed the opted-in count: %r, %r" % (found, out)
+    return None
+
+
 def case_an_off_session_drops_every_event_in_handle(profile, module):
     payloads = (stop(), notification("idle_prompt"), notification("permission_prompt"),
                 question(), failure())
@@ -843,6 +943,16 @@ CASES = (
      case_silence_stores_off_and_drops_armed_at),
     ("--silence with no id silences the session from the environment",
      case_silence_takes_the_session_from_the_environment),
+    ("--silence with no id and no session in the environment exits 2",
+     case_silence_with_no_session_exits_two),
+    ("--silence exits 1 when the state write fails",
+     case_silence_exits_one_when_the_write_fails),
+    ("--disarm clears a silenced session's off threshold",
+     case_disarm_clears_a_silenced_session),
+    ("--disarm all clears silenced sessions too",
+     case_disarm_all_clears_silenced_sessions),
+    ("a silenced session is not counted as opted in",
+     case_a_silenced_session_is_not_opted_in),
     ("an off session drops every handle() event, plan gate and advisor alert included",
      case_an_off_session_drops_every_event_in_handle),
     ("an off session drops a --ping at every level, exits 0, writes nothing",
