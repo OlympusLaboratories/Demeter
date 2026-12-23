@@ -540,16 +540,17 @@ Re-read the flags Step 0 resolved and assert, one at a time, that every flag whi
 
 **The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block even after a late `--spec false`. A plan without them, a waived plan and a run with no plan owe nothing. When the description lacks a block it owes, put it straight after the description text, unchanged, from `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`.
 
-**Under `--approve-plan true`, an empty `run.plan_page` means publish the plan now.** Nobody was asked to approve it, so nobody has missed the page. Render its saved JSON with `render-plan.py`, publish that with `publish-artifact.sh --purpose plan`, or with the **Artifact** tool on exit `3`, and send `Plan: <url>` on its own line. Then run:
+**The `--approve-plan` row follows how the plan was approved, not the flag's value now.** The plan item's `note` in the items file records it: `approved in advance by --approve-plan` means that the flag approved this plan, and it owes its page even after a late `--approve-plan false`. A plan the user approved, a waived plan and a run with no plan owe nothing, even after a late `--approve-plan true`.
+
+**When that note is there and `run.plan_page` is empty, publish the plan now.** Nobody was asked to approve it, so nobody has missed the page. Render its saved JSON with `render-plan.py`, publish that with `publish-artifact.sh --purpose plan`, or with the **Artifact** tool on exit `3`, and send `Plan: <url>` on its own line. Then run:
 
 ```bash
 ~/.claude/hooks/notify.py --gate-clear \
   && ~/.claude/scripts/run-checklist.py tick <items>.json \
-    'plan=done:approved in advance by --approve-plan' \
-    --run plan_page=<the published plan url> --publish
+    plan=done --run plan_page=<the published plan url> --publish
 ```
 
-A second failure is one line to the user and never holds the push. A waived plan and a run with no plan owe nothing.
+The plain `plan=done` keeps the note as it is, so this step never writes an approval of its own. A second failure is one line to the user and never holds the push.
 
 An owed artefact must be an **open item on the run checklist**, which is what carries the promise past a compacted context window. The `Stop` gate holds a turn end only when **nothing is in flight and items remain open**, or when an item waits on `workflow <wf id>` whose run has ended — even beside a sibling item that is genuinely still in flight. It cannot see a `Monitor` wait, prose that mentions a finished run, or an item never put in flight, and `reconcile` never ticks `review`, so nothing will tick it on your behalf. A `skipped` tick against a flag the user set true is the defect this table exists to catch, and clearing it needs the user's word rather than yours; see Rule 7.
 

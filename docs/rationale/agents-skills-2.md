@@ -48,6 +48,10 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **`autopilot` checks for the page.** Without the flag, a failed publish is noticed by the user who is asked to approve. With it nobody is asked, so the flag checkpoint publishes a missing page before the push. A second failure is reported and holds nothing, because the plan is also in the chat.
 
+**The checkpoint reads how the plan was approved, never the flag's value now.** The first version read the flag. A late `false` then dropped the check for a page that nobody had been asked about, and a late `true` recorded an approval in advance for a plan the user had approved. The plan item's note is the record. The recovery tick is a plain `plan=done`, because a tick that leaves the state alone and gives no text keeps the note. The same rule means that a later approval by the user has to give its own text, `approved by the user`. Moving the plan back to `in-flight` would clear the note too, but `tick` refuses that while `implement` is in flight.
+
+**A late `--approve-plan true` goes to the implementer first.** Its plan was written for a user who would read it, so a step that cannot be undone can sit in `steps` and in no question. Approving that plan as it stands would run the step unasked.
+
 **Three effects are accepted, and the user approved each one.** With `--branch default` nobody reads the plan or a change request before the push. At home, the labels that a plan proposes for an unclassified ticket are added, and can turn the review on, before the user reads them. A late `--approve-plan false` stops no work that has started.
 
 **The flag is an instruction, and the tests prove only that the text is present.** An approval question on a run with the flag on is the sign that a run did not follow it.

@@ -638,7 +638,7 @@ On the Artifact-tool path, update the artifact at `run.plan_page` with that tool
     --run plan_page=<the published plan url> --publish
 ```
 
-**The clear comes first**, because every plan publish sets the turn-end hold again, and the tick exits `3` where there is no self-hosted store. After a failed publish, say what it printed in one line, omit `--run` and start the work. This is the approval tick that the paragraphs below wait for. A change the user asks for later is a revision, and it is approved the same way.
+**The clear comes first**, because every plan publish sets the turn-end hold again, and the tick exits `3` where there is no self-hosted store. After a failed publish, say what it printed in one line, omit `--run` and start the work. **On a run already seeded as a stack, tick `implement@1` instead of `implement`**, or the `@<stage>` that the revision changes: the re-seed renamed the item, and a tick that names `implement` exits `1` and records nothing. This is the approval tick that the paragraphs below wait for. A change the user asks for later is a revision, and it is approved the same way.
 
 Once the user approves, tick it, and pass the URL again as a backup for a first tick that never landed:
 
