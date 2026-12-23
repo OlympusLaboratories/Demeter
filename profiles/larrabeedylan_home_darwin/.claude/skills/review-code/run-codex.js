@@ -38,6 +38,7 @@ const children = new Set()
 let lastFailure = ''
 let journal = () => {}
 let continuation = ''
+let settleRun = () => {}
 
 class ModelRefused extends Error {}
 class LimitReached extends Error {}
@@ -287,12 +288,18 @@ function isolation(work, visible) {
   ]
 }
 
-function codex(args, env, timeout, input = '') {
+function codex(args, env, timeout, input = '', onLine = () => {}) {
   const child = spawn('codex', args, { env, detached: true })
   const timer = setTimeout(() => killGroup(child), timeout)
   const printed = { stdout: '', stderr: '' }
+  let unfinished = ''
   children.add(child)
   for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (text) => { printed[stream] += text })
+  child.stdout.on('data', (text) => {
+    const lines = (unfinished + text).split('\n')
+    unfinished = lines.pop()
+    lines.forEach(onLine)
+  })
   child.stdin.on('error', () => {})
   child.stdin.end(input)
   return new Promise((resolve) => {
@@ -304,36 +311,67 @@ function codex(args, env, timeout, input = '') {
   })
 }
 
-function reasonFor(stdout, errors) {
-  const failures = stdout.split('\n').flatMap((line) => {
-    try {
-      const event = JSON.parse(line)
-      return event.type === 'turn.failed' ? [event.error.message.replace(/\s+/g, ' ').trim()] : []
-    } catch {
-      return []
-    }
-  })
-  return failures.pop() || errors.trim().split('\n').pop()
+function failureIn(line) {
+  try {
+    const event = JSON.parse(line)
+    return event.type === 'turn.failed' ? event.error.message.replace(/\s+/g, ' ').trim() : ''
+  } catch {
+    return ''
+  }
 }
 
-async function runCodex(dir, visible, env, tier, prompt, schema) {
+async function runCodex(dir, visible, env, tier, prompt, schema, log) {
   const work = fs.mkdtempSync(path.join(SCRATCH, 'work-'))
   const schemaFile = path.join(dir, 'schema.json')
   const answerFile = path.join(dir, 'answer.json')
+  const eventsFile = path.join(dir, 'events.jsonl')
+  const withoutKey = (text) => text.replaceAll(env[KEY] || KEY, KEY)
+  let reason = ''
+  let unsaved = ''
+  const saveEvent = (event) => {
+    try {
+      fs.appendFileSync(eventsFile, `${event}\n`)
+    } catch (error) {
+      unsaved ||= error.message
+    }
+  }
   fs.writeFileSync(schemaFile, JSON.stringify(schema))
-  const { code, signal, stdout, stderr } = await codex([
-    'exec', '-', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
+  saveEvent(withoutKey(JSON.stringify({ type: 'prompt', text: prompt })))
+  const { code, signal, stderr } = await codex([
+    'exec', '-', '--json', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
     '-m', tier.model, '--effort', tier.effort, ...isolation(work, visible),
     '-C', work, '--output-schema', schemaFile, '-o', answerFile,
-  ], env, AGENT_TIMEOUT_MS, prompt)
-  const withoutKey = (text) => text.replaceAll(env[KEY] || KEY, KEY)
+  ], env, AGENT_TIMEOUT_MS, prompt, (line) => {
+    const event = withoutKey(line)
+    reason = failureIn(event) || reason
+    saveEvent(event)
+  })
+  if (unsaved) log(`some events of this reviewer were not saved, so Agent Watch does not show them: ${unsaved}`)
   const errors = withoutKey(stderr)
   fs.writeFileSync(path.join(dir, 'stderr.log'), errors)
   if (code === 0) return JSON.parse(fs.readFileSync(answerFile, 'utf8'))
-  const reason = reasonFor(withoutKey(stdout), errors)
+  reason ||= errors.trim().split('\n').pop()
   if (LIMIT_REACHED.test(reason)) throw new LimitReached(reason)
   if (MODEL_REFUSED.test(reason)) throw new ModelRefused(`${refusal(tier)}. Codex said: ${reason}`)
   throw new Error(`codex ended with ${code ?? signal}: ${reason}`)
+}
+
+function recordRun(runDir) {
+  const file = path.join(runDir, 'run.json')
+  const earlier = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+  const sessionId = process.env.CLAUDE_CODE_SESSION_ID || earlier.sessionId
+  const run = { runId: path.basename(runDir), sessionId, pid: process.pid, status: 'running', logs: [], workflowProgress: [] }
+  const save = () => {
+    const { meta, ...record } = run
+    writeNew(`${file}.part`, JSON.stringify({ ...record, workflowName: `${meta.name} · codex`, phases: meta.phases }))
+    fs.renameSync(`${file}.part`, file)
+  }
+  settleRun = (status) => {
+    if (!run.meta || run.status !== 'running') return
+    run.status = status
+    save()
+  }
+  return { run, save }
 }
 
 function openJournal(runDir, resuming) {
@@ -343,7 +381,7 @@ function openJournal(runDir, resuming) {
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
       try {
         const entry = JSON.parse(line)
-        if (entry.type === 'result') finished.set(entry.key, entry.result)
+        if (entry.type === 'result') finished.set(entry.key, entry)
       } catch {}
     }
   } else {
@@ -358,37 +396,50 @@ function openJournal(runDir, resuming) {
 
 async function review(runDir, values, change, visible, env, finished) {
   const tiers = await readTiers(env, values['repo-root'])
+  const { run, save } = recordRun(runDir)
   const log = (line) => fs.appendFileSync(path.join(runDir, 'progress.log'), `${line}\n`)
   const limited = limiter(CONCURRENCY)
   const reviewers = { replayed: 0, ran: 0 }
-  const agent = (prompt, { label, schema, model }) => limited(async () => {
+  const agent = (prompt, { label, phase, schema, model }) => limited(async () => {
     const tier = tiers[model]
     if (!tier) throw new Error(`workflow.js asks for the tier ${model}, which has no Codex model`)
     const key = createHash('sha256').update(JSON.stringify([change.against, prompt, schema, tier.model, tier.effort])).digest('hex')
-    if (finished.has(key)) {
-      reviewers.replayed += 1
-      log(`replayed ${label}`)
-      return finished.get(key)
+    const kept = finished.get(key)
+    const agentId = kept ? kept.agentId : path.basename(fs.mkdtempSync(path.join(runDir, 'agent-'))).slice('agent-'.length)
+    const row = { type: 'workflow_agent', agentId, label, phaseTitle: phase, model: tier.model, effort: tier.effort }
+    run.workflowProgress.push(row)
+    const mark = (state, line) => {
+      row.state = state
+      save()
+      log(line)
     }
-    const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
-    const agentId = path.basename(dir).slice('agent-'.length)
+    if (kept) {
+      reviewers.replayed += 1
+      mark('done', `replayed ${label}`)
+      return kept.result
+    }
     reviewers.ran += 1
     journal({ type: 'started', agentId, key })
-    log(`started ${label} on ${tier.model} (${tier.effort})`)
+    mark('progress', `started ${label} on ${tier.model} (${tier.effort})`)
     try {
-      const answer = await runCodex(dir, visible, env, tier, prompt, schema)
+      const answer = await runCodex(path.join(runDir, `agent-${agentId}`), visible, env, tier, prompt, schema, (line) => log(`${label}: ${line}`))
       journal({ type: 'result', agentId, key, result: answer })
-      log(`done ${label}`)
+      mark('done', `done ${label}`)
       return answer
     } catch (error) {
       journal({ type: 'failed', agentId, key })
+      mark('error', `FAILED ${label}: ${error.message}`)
       if (error instanceof ModelRefused || error instanceof LimitReached) throw error
       lastFailure = error.message
-      log(`FAILED ${label}: ${error.message}`)
       return null
     }
   })
   const parallel = (thunks) => Promise.all(thunks.map((thunk) => thunk()))
+  const logOfScript = (line) => {
+    run.logs.push(line)
+    save()
+    log(line)
+  }
   const args = {
     diff: change.diff,
     files: change.files,
@@ -399,8 +450,8 @@ async function review(runDir, values, change, visible, env, finished) {
   }
   const AsyncFunction = (async () => {}).constructor
   const script = fs.readFileSync(path.join(__dirname, 'workflow.js'), 'utf8')
-    .replace('export const meta =', 'const meta =')
-  const result = await new AsyncFunction('agent', 'parallel', 'log', 'args', script)(agent, parallel, log, args)
+    .replace('export const meta =', 'const meta = run.meta =')
+  const result = await new AsyncFunction('agent', 'parallel', 'log', 'args', 'run', script)(agent, parallel, logOfScript, args, run)
   return { result, reviewers }
 }
 
@@ -459,6 +510,7 @@ async function main() {
   writeNew(path.join(runDir, 'arguments.json'), JSON.stringify(values))
   const resultFile = path.join(runDir, 'result.json')
   fs.rmSync(resultFile, { force: true })
+  if (!resuming) fs.rmSync(path.join(runDir, 'run.json'), { force: true })
   const change = readChange(runDir, values['repo-root'], values.base || values['default-branch'], Boolean(values.branch))
   const visible = [repoRoot, fs.realpathSync(gitPath(repoRoot, '--git-common-dir'))]
   const { result, reviewers } = await review(runDir, values, change, visible, await codexEnv(visible), finished)
@@ -473,14 +525,17 @@ async function main() {
       `skeptics that died: ${result.lostSkeptics}, claims short of a verdict: ${result.shortVotes}\n` +
       `last failure: ${lastFailure || 'none'}\npartial result: ${resultFile}`)
   }
+  settleRun('completed')
   console.log(`codex review finished: ${result.confirmed.length} confirmed, scale ${result.scale}, ` +
     `${reviewers.ran} reviewers ran and ${reviewers.replayed} were kept from before\nresult: ${resultFile}`)
 }
 
 process.on('exit', (code) => {
-  try {
-    journal({ type: 'ended', code })
-  } catch {}
+  for (const record of [() => settleRun('failed'), () => journal({ type: 'ended', code })]) {
+    try {
+      record()
+    } catch {}
+  }
   for (const dir of temporary) {
     try {
       fs.rmSync(dir, { recursive: true, force: true })

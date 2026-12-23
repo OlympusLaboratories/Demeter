@@ -97,7 +97,7 @@ Demeter/
     check-scoped-variant-rule.py # the scoped-variant rule agrees across its three files; `rules` prints it
     check-verdict-provenance-rule.py # a review's commit_sha is not the commit its verdict was on; `rules` prints it
     check-render-plan.py    # render-plan.py: schema caps refuse, fixed section order, hostile text inert, items round trip, the --requirements block; `rules` prints it
-    check-review-provider.py # run-codex.js against a stub codex and claude: schemas, the payload from git, the hidden home folder, every exit, resume, no Claude stand-in, and the provider defaults and skill text; `rules` prints it
+    check-review-provider.py # run-codex.js against a stub codex and claude: schemas, the payload from git, the hidden home folder, every exit, resume, the run record Agent Watch reads, no Claude stand-in, and the provider defaults and skill text; `rules` prints it
     check-usage-shared.py   # the files that claude-usage and codex-usage share are identical and name no provider; `rules` prints it
     check-page-determinism.py # plan, checklist, queue and diagram render byte-identical across hash seeds, time zones and locales; `rules` prints it
     check-page-theme.py     # pagekit.py: token parity, 4.5:1 text contrast, system fonts, icons, no style in a renderer; `rules` prints it

@@ -368,6 +368,8 @@ In the turn that launches the review, print its real run ID, verbatim, with the 
    One-shot snapshot instead:          wfwatch wf_ab12cd34 --once
 ```
 
+Agent Watch shows either one too, under this session.
+
 Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `ScheduleWakeup`; answer other prompts normally. The completion notification is the only thing that resumes this skill, at Step 4.
 
 ## Step 4: Present the Report

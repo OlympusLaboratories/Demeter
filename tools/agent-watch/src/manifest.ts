@@ -8,6 +8,7 @@ export interface ManifestAgent {
   phaseTitle?: string;
   state?: string;
   model?: string;
+  effort?: string;
   lastToolName?: string;
 }
 
@@ -59,6 +60,7 @@ export function parseManifest(raw: unknown): WorkflowManifest | undefined {
         phaseTitle: str(item['phaseTitle']),
         state: str(item['state']),
         model: str(item['model']),
+        effort: str(item['effort']),
         lastToolName: str(item['lastToolName']),
       });
     }

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -152,6 +153,30 @@ no real provider is ever called. it asserts:
   the time limit does so with dash as /bin/sh, where it is installed. a
   model list that hangs is cut off, and a stop works while it hangs
 
+  the run records itself for Agent Watch, which has nothing else to read: Codex
+  saves no transcript, and the run is not a Workflow of the session. run.json
+  names the session, the process, both phases, and one row per `codex exec` call
+  with the model and the effort of that call and a state that Agent Watch knows.
+  events.jsonl of each reviewer holds its prompt and then every event Codex
+  printed. a finished review ends `completed`, and one that was stopped, refused
+  or left incomplete ends `failed`. a run.json from an older run is removed, and
+  a shell with no session id still gets its review. run.json is there while the
+  reviewers still run, which is when it is worth reading. an event that arrives in
+  two pieces is saved as one line. an events.jsonl that cannot be written stops
+  nothing, and progress.log says so once for that reviewer
+
+  the record and the resume work on one run dir together. run.json carries its
+  name, which is the run ID. after a usage limit it is `failed`, with the lenses
+  done and a skeptic in error. after the resume it is `completed`, names the
+  session that continued the review, or the first one when a shell with no session
+  did, and has a row for each reviewer of the whole review: one that was kept
+  keeps its folder and its events, and one that was cut off gets a new folder and
+  leaves no row. a resume that is refused leaves the record as it was
+
+  a reviewer that fails says so in `turn.failed` on stdout, and the last line of
+  its stderr is about something else. the reason comes from the first of the two.
+  a failure that only stderr names is read from there, a refused model included
+
   the stub `claude` is never called: Claude cannot stand in for Codex
 
 the pinned half needs no node. review_provider defaults to codex in every
@@ -191,6 +216,10 @@ LENS_TIER = re.compile(r"\{ key: '([^']+)',\s+model: '([^']+)'")
 PI_MARKER = '/etc/rpi-issue'
 RULE = re.compile(r'("(?:[^"\\]|\\.)*")="(\w+)"')
 KEY = 'planted-key-value'
+SESSION = 'planted-session'
+LATER_SESSION = 'planted-later-session'
+RUN_ID = 'wf_codex-Ab12Cd'
+PHASES = ('Review', 'Verify')
 BEFORE = {'a.py': 'x = 1\n', 'b.py': 'top\ny = 1\nend\n', 'copy-1.txt': 'one\n', 'copy-2.txt': 'one\n'}
 COMMITTED = {'a.py': 'x = "one"  # \u00e9 $(id) `id`\n', 'copy-1.txt': 'planted copy\n', 'copy-2.txt': 'planted copy\n'}
 UNCOMMITTED = {'b.py': 'top\ny = 2\nend\n', 'not added.txt': 'never added to git\n'}
@@ -204,7 +233,7 @@ HOSTILE_GITCONFIG = ('[color]\n\tui = always\n[column]\n\tui = always\n[core]\n\
                      '[status]\n\tshowUntrackedFiles = no\n[diff]\n\tsrcPrefix = before/\n\tdstPrefix = after/\n\texternal = false\n'
                      '\tcontext = 0\n\trenames = false\n\tsubmodule = log\n\tignoreSubmodules = all\n[diff "planted"]\n\ttextconv = echo converted\n')
 HOSTILE_HOME = {'.gitconfig': HOSTILE_GITCONFIG, 'planted-attributes': '* diff=planted\n'}
-FLAGS = ('--ephemeral', '--skip-git-repo-check', '--color never', '--ignore-user-config', '--ignore-rules')
+FLAGS = ('--json', '--ephemeral', '--skip-git-repo-check', '--color never', '--ignore-user-config', '--ignore-rules')
 OLDER_SANDBOX = ('-s', '--sandbox', 'sandbox_mode', 'sandbox_workspace_write')
 SECRET_PLACES = ('.ssh/id', '.codex/auth.json', '.local/share/app/token', 'code/other/.env', '.cargo/credentials.toml',
                  '.local/share/uv/credentials/credentials.toml', '.claude/review-runs/another/diff.txt')
@@ -220,6 +249,18 @@ OLD_COMMIT, NEW_COMMIT = '1' * 40, '2' * 40
 STUB_CODEX = r"""#!/usr/bin/env python3
 import json, os, re, signal, subprocess, sys, time
 args = sys.argv[1:]
+def say(**event):
+    line = json.dumps(event) + '\n'
+    middle = len(line) // 2 if os.environ.get('STUB_SPLIT') else 0
+    print(line[:middle], end='', flush=True)
+    time.sleep(0.05 if middle else 0)
+    print(line[middle:], end='', flush=True)
+def fail(message):
+    if os.environ.get('STUB_STDERR'):
+        sys.exit('planted: an earlier line\n' + message)
+    say(type='error', message=message)
+    say(type='turn.failed', error={'message': message})
+    sys.exit('planted: a last line about something else')
 def hang():
     if os.environ.get('STUB_DEAF'):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -259,21 +300,27 @@ record = os.path.join(os.environ['STUB_LOG'], 'codex-%d.json' % os.getpid())
 with open(record + '.part', 'w') as handle:
     json.dump(call, handle)
 os.rename(record + '.part', record)
+say(type='thread.started', thread_id='planted')
+say(type='turn.started')
+command = {'id': 'item_0', 'type': 'command_execution', 'command': "/bin/zsh -c 'cat a.py'"}
+say(type='item.started', item={**command, 'aggregated_output': '', 'exit_code': None, 'status': 'in_progress'})
+say(type='item.completed', item={**command, 'aggregated_output': 'key %s' % call['key'], 'exit_code': 0, 'status': 'completed'})
 if os.environ.get('STUB_LINK') and lens and lens.group(1) == 'security':
     os.symlink(os.environ['STUB_LINK'], os.path.join(os.path.dirname(args[args.index('-o') + 1]), '..', 'result.json'))
+if os.environ.get('STUB_UNWRITABLE') and lens and lens.group(1) == 'security':
+    events = os.path.join(os.path.dirname(args[args.index('-o') + 1]), 'events.jsonl')
+    os.symlink('.', events + '.link')
+    os.rename(events + '.link', events)
 if call['model'] == os.environ.get('STUB_REFUSED'):
-    print("ERROR: The '%s' model is not supported when using Codex with a ChatGPT account." % call['model'], file=sys.stderr)
-    sys.exit(1)
+    fail("The '%s' model is not supported when using Codex with a ChatGPT account." % call['model'])
 limit = "You've hit your usage limit. Try again at 3:15 PM."
 if os.environ.get('STUB_LIMIT') == 'stderr' and not lens:
     sys.exit('ERROR: ' + limit)
 if os.environ.get('STUB_LIMIT') == 'event' and not lens:
-    print(json.dumps({'type': 'turn.failed', 'error': {'message': limit}}))
-    sys.exit(1)
+    fail(limit)
 dead = os.environ.get('STUB_DEAD')
 if dead == 'one skeptic' and 'You are skeptic #1 ' in prompt or dead == 'skeptics' and not lens or lens and dead in ('all', lens.group(1)):
-    print('planted failure, key %s' % os.environ.get('CODEX_API_KEY'), file=sys.stderr)
-    sys.exit(1)
+    fail('planted failure, key %s' % call['key'])
 if lens:
     planted = {'correctness': ('a.py', 'high'), 'tests': ('b.py', 'low')}.get(lens.group(1))
     found = [{'file': planted[0], 'line': 1, 'severity': planted[1], 'category': 'c', 'summary': 'planted finding',
@@ -285,6 +332,8 @@ else:
     answer = {'verdicts': [{'claim': int(n), 'real': True, 'reason': 'r'} for n in re.findall(r'^Claim (\d+) \(', prompt, re.M)]}
 with open(args[args.index('-o') + 1], 'w') as handle:
     json.dump(answer, handle)
+say(type='item.completed', item={'id': 'item_1', 'type': 'agent_message', 'text': json.dumps(answer)})
+say(type='turn.completed', usage={'input_tokens': 1, 'output_tokens': 1})
 """
 
 STUB_CLAUDE = """#!/usr/bin/env python3
@@ -363,6 +412,20 @@ def read(path):
 def read_bytes(path):
     with open(path, 'rb') as handle:
         return handle.read()
+
+
+def record_in(run_dir):
+    path = os.path.join(run_dir, 'run.json')
+    return json.loads(read(path)) if os.path.exists(path) else None
+
+
+def events_in(path):
+    def event(line):
+        try:
+            return json.loads(line)
+        except ValueError:
+            return {'type': f'unreadable: {line[:40]}'}
+    return [event(line) for line in read(path).splitlines()] if os.path.isfile(path) else []
 
 
 def snapshot(top):
@@ -454,14 +517,14 @@ class Run:
                  origin='https://elsewhere.planted/a/b.git', cwd=None, link=False, uncommitted=UNCOMMITTED, repo_root='',
                  same_second=False, nested=False, base_ref=None, late=None, stop_at=None, in_home=False, home_in_repo=False,
                  codex_home=None, branch=None, submodule=False, run_dir=None, no_index=False, shims=False, resume=None,
-                 resume_after=None, **stub):
+                 resume_after=None, session=SESSION, **stub):
         runner_env = os.path.join(os.path.dirname(runner), '..', '..', 'scripts', 'skill-env.sh')
         home, tools = os.path.join(base, 'home'), os.path.join(base, 'bin')
         main = self.repo = os.path.join(home if in_home else base, 'code', 'repo-\u00e9')
         self.log, self.scratch = os.path.join(base, 'log'), os.path.join(base, 'tmp')
         if home_in_repo:
             home = os.path.join(self.repo, 'home')
-        self.dir = os.path.join(self.repo, 'run') if inside else os.path.join(base, run_dir or os.path.join(home, '.claude', 'review-runs', 'this'))
+        self.dir = os.path.join(self.repo, 'run') if inside else os.path.join(base, run_dir or os.path.join(home, '.claude', 'review-runs', RUN_ID))
         for path in (self.repo, self.dir, self.log, self.scratch, home, tools):
             os.makedirs(path, exist_ok=True)
         linked = os.path.join(home, '.claude', 'review-worktrees', 'repo', 'one') if in_home else None
@@ -502,6 +565,9 @@ class Run:
         if link:
             stub['STUB_LINK'] = self.victim
         env = {'HOME': home, 'PATH': tools, 'STUB_LOG': self.log, 'TMPDIR': self.scratch, **stub}
+        self.session = session
+        if session:
+            env['CLAUDE_CODE_SESSION_ID'] = session
         self.codex_home = codex_home and os.path.join(base, codex_home)
         if codex_home:
             os.makedirs(self.codex_home, exist_ok=True)
@@ -509,7 +575,7 @@ class Run:
         self.tiers = {tier: subprocess.run([sys.executable, runner_env, 'get', f'review_codex_{tier}'], capture_output=True,
                                            text=True, env=env, cwd=self.repo).stdout.split() for tier in TIERS}
         env.setdefault('STUB_MODELS', ','.join(value[0] for value in self.tiers.values() if value))
-        write_all(self.dir, {'diff.txt': HAND_WRITTEN, 'files.txt': HAND_WRITTEN, 'result.json': '{"stale": true}'})
+        write_all(self.dir, {'diff.txt': HAND_WRITTEN, 'files.txt': HAND_WRITTEN, 'result.json': '{"stale": true}', 'run.json': '{"stale": true}'})
         args = ['check'] if form == 'check' else [
             self.dir, '--repo-root', os.path.join(self.repo, repo_root), '--default-branch', 'main', '--scale', '1',
             *(['--base', base_ref] if base_ref else []), *(['--branch', branch] if branch else [])]
@@ -517,6 +583,7 @@ class Run:
                                    cwd=cwd or self.repo, env=env)
         if stop_at:
             self.stop_when_started(started, stop_at)
+        self.pid = started.pid
         stopped = time.time()
         try:
             self.output, _ = started.communicate(timeout=120)
@@ -528,12 +595,16 @@ class Run:
         self.journal = self.read_journal()
         self.again = None
         if resume is not None:
-            self.first_calls = self.take_calls()
+            self.look()
+            self.first = SimpleNamespace(**vars(self))
             if resume_after:
                 subprocess.run(['/bin/sh', '-c', resume_after.format(git=shutil.which('git'), repo=self.repo)], check=True, capture_output=True)
             changed = {name: value for name, value in {**env, **resume}.items() if value is not None}
-            self.again = subprocess.run([node, runner, 'resume', self.dir], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                        cwd=os.path.dirname(self.repo), env=changed, timeout=120)
+            self.session = changed.get('CLAUDE_CODE_SESSION_ID') or session
+            self.again = subprocess.Popen([node, runner, 'resume', self.dir], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                          cwd=os.path.dirname(self.repo), env=changed)
+            self.pid = self.again.pid
+            self.again.output, _ = self.again.communicate(timeout=120)
         self.children = [int(name[4:]) for name in os.listdir(self.log) if name.startswith('pid-')]
         self.link_followed = read(self.victim) != 'untouched'
         git_after = snapshot(self.git_dir)
@@ -542,12 +613,18 @@ class Run:
         probe = os.path.join(self.log, 'sandbox.json')
         self.probe = json.loads(read(probe)) if os.path.exists(probe) else None
         self.key_on_disk = [path for path, data in snapshot(self.dir).items() if KEY.encode() in data]
-        self.calls = self.take_calls()
+        self.look()
         self.claude = os.path.exists(os.path.join(self.log, 'claude-was-called'))
         result = os.path.join(self.dir, 'result.json')
         self.result = json.loads(read(result)) if os.path.exists(result) else None
         progress = os.path.join(self.dir, 'progress.log')
         self.progress = read(progress) if os.path.exists(progress) else ''
+
+    def look(self):
+        self.calls = self.take_calls()
+        self.record = record_in(self.dir)
+        self.events = {name[len('agent-'):]: events_in(os.path.join(self.dir, name, 'events.jsonl'))
+                       for name in os.listdir(self.dir) if name.startswith('agent-')}
 
     def read_journal(self):
         file = os.path.join(self.dir, 'journal.jsonl')
@@ -564,6 +641,7 @@ class Run:
         deadline = time.time() + 30
         while len([name for name in os.listdir(self.log) if name.startswith('pid-')]) < stop_at and time.time() < deadline:
             time.sleep(0.1)
+        self.record_before_stop = record_in(self.dir)
         started.send_signal(signal.SIGTERM)
 
 
@@ -678,6 +756,44 @@ def check_calls(run, say):
     check_probe(run, say)
 
 
+def check_record(run, say, status, states=('done',), record=None):
+    record = record or run.record or {}
+    header = [record.get(name) for name in ('runId', 'status', 'sessionId', 'pid', 'workflowName')]
+    if header != [os.path.basename(run.dir), status, run.session, run.pid, 'review-code \u00b7 codex']:
+        say(f'run.json does not hold the {status} run of session {run.session}: {header}')
+        return
+    rows = record['workflowProgress']
+    if tuple(phase['title'] for phase in record['phases']) != PHASES or not {row['phaseTitle'] for row in rows} <= set(PHASES):
+        say(f'run.json does not put its reviewers in the phases {PHASES}: {record["phases"]}')
+    if {row['type'] for row in rows} != {'workflow_agent'} or {row['state'] for row in rows} != set(states):
+        say(f'run.json does not hold reviewers in the states {states}: {[(row["type"], row["label"], row["state"]) for row in rows]}')
+    if sorted(row['agentId'] for row in rows) != sorted(name for name, events in run.events.items() if events):
+        say(f'the rows of run.json do not name the folders in which the reviewers left events: {sorted(run.events)}')
+        return
+    recorded = sorted((run.events[row['agentId']][0]['text'], row['model'], row['effort'], row['phaseTitle']) for row in rows)
+    if run.calls and recorded != sorted((call['prompt'], call['model'], call['effort'], PHASES[not call['lens']]) for call in run.calls):
+        say('the rows of run.json do not hold the prompt, model, effort and phase of the codex exec calls')
+    ends = {'done': 'turn.completed', 'error': 'turn.failed'}
+    for row in rows if run.calls else ():
+        kinds = [event['type'] for event in run.events[row['agentId']]]
+        if kinds[:5] != ['prompt', 'thread.started', 'turn.started', 'item.started', 'item.completed'] or kinds[-1] != ends.get(row['state'], kinds[-1]):
+            say(f'events.jsonl of {row["label"]}, which is {row["state"]}, does not hold what codex printed: {kinds}')
+
+
+def check_continued_record(run, say):
+    rows = (run.record or {}).get('workflowProgress') or []
+    ids = {row['agentId'] for row in rows}
+    finished = {entry['agentId'] for entry in run.journal if entry['type'] == 'result'}
+    if len(ids) != len(rows) or ids & set(run.first.events) - finished or set(run.events) - set(run.first.events) - ids:
+        say(f'run.json does not hold each reviewer that was kept and each that ran again: {[(row["agentId"], row["label"]) for row in rows]}')
+        return
+    if any(run.events[kept] != run.first.events[kept] for kept in ids & finished & set(run.events)):
+        say('the events of a reviewer that was kept have changed')
+    calls = {call['prompt']: call for call in run.first.calls + run.calls}
+    whole = {'events': {name: run.events[name] for name in ids & set(run.events)}, 'calls': list(calls.values())}
+    check_record(SimpleNamespace(**{**vars(run), **whole}), say, 'completed')
+
+
 def with_limits(base, runner, limits, shell):
     source = read(runner)
     if shell:
@@ -729,14 +845,21 @@ def drive(problems, profile, node, runner):
         say(f'the planted findings did not reach result.json: {result.get("confirmed")!r}')
     if any(call['key'] for call in run.calls):
         say('CODEX_API_KEY reached codex although a saved login exists')
+    check_record(run, say, 'completed')
+    if (run.record or {}).get('logs', [None])[-1:] != run.progress.splitlines()[-1:]:
+        say(f'the last line of workflow.js is not in run.json: {(run.record or {}).get("logs")}')
+
+    run, say = case('a shell with no session id', session=None, STUB_LOGIN='1')
+    expect_status(run, say, 0)
+    check_record(run, say, 'completed')
 
     run, say = case('key from ~/.secrets', codex_home='home/.codex', secrets=f'export CODEX_API_KEY="{KEY}"\n')
     expect_status(run, say, 0)
     check_calls(run, say)
     if not run.calls or any(call['key'] != KEY for call in run.calls):
         say('codex did not get the CODEX_API_KEY that ~/.secrets sets')
-    if KEY in run.output + run.progress + json.dumps(run.result):
-        say('the key was printed, logged or written to result.json')
+    if KEY in run.output + run.progress or run.key_on_disk:
+        say(f'the key was printed, logged or written to {run.key_on_disk}')
 
     run, say = case('tiers overridden', settings=OVERRIDES, STUB_LOGIN='1')
     expect_status(run, say, 0)
@@ -765,6 +888,8 @@ def drive(problems, profile, node, runner):
         say(f'the message does not name the model and its setting: {run.output.strip()[:300]}')
     if run.result is not None:
         say('a result.json is left behind')
+    if (run.record or {}).get('status') != 'failed' or 'error' not in [row['state'] for row in run.record['workflowProgress']]:
+        say(f'run.json does not show the refusal: {run.record}')
 
     unavailable = {
         'codex missing': ('mise install npm:@openai/codex', {'codex': False}),
@@ -782,8 +907,8 @@ def drive(problems, profile, node, runner):
                 say(f'the message does not name {remedy!r}: {run.output.strip()[:300]}')
             if run.calls:
                 say('a reviewer was started')
-            if form == 'review' and run.result is not None:
-                say('a result.json is left behind')
+            if form == 'review' and (run.result or run.record) is not None:
+                say('a result.json or a run.json is left behind')
 
     run, say = case('ready, check', form='check', STUB_LOGIN='1')
     expect_status(run, say, 0)
@@ -796,11 +921,14 @@ def drive(problems, profile, node, runner):
         say('a result.json is left behind, which reads as a finished review')
     if 'planted failure' not in run.output:
         say(f'the output does not carry the reason codex gave: {run.output.strip()[:300]}')
+    check_record(run, say, 'failed', ('error',))
 
     run, say = case('every reviewer dies on a key', secrets=f'export CODEX_API_KEY="{KEY}"\n', STUB_DEAD='all')
     expect_status(run, say, 1)
     if KEY in run.output + run.progress or run.key_on_disk:
         say(f'a failure line from codex carried the key into the output, progress.log or {run.key_on_disk}')
+    if 'planted failure, key CODEX_API_KEY' not in run.progress:
+        say(f'the planted failure that repeats the key was not reached: {run.progress[:300]}')
 
     run, say = case('a linked worktree inside the home folder', in_home=True, codex_home='login', STUB_LOGIN='1')
     expect_status(run, say, 0)
@@ -891,7 +1019,7 @@ def drive(problems, profile, node, runner):
         say(f'{skeptics} skeptic calls for 2 panels of 3, expected each asked twice: {run.output.strip()[:300]}')
     run, say = case('every skeptic always leaves out its claims', STUB_LOGIN='1', STUB_SHORT='always', resume={})
     expect_status(run, say, 4)
-    skeptics = len([call for call in run.first_calls if not call['lens']])
+    skeptics = len([call for call in run.first.calls if not call['lens']])
     if 'Start this review again in a new run dir' not in run.output or 'run-codex.js resume' in run.output:
         say(f'a short ballot is told to resume, which would keep it: {run.output.strip()[-300:]}')
     if run.again.returncode != 4 or run.calls:
@@ -923,6 +1051,8 @@ def drive(problems, profile, node, runner):
 
     run, say = case('nothing changed', uncommitted=BEFORE, STUB_LOGIN='1')
     expect_status(run, say, 2)
+    if run.record is not None:
+        say('the run.json of an older run is left behind')
 
     run, say = case('a repo root inside the checkout', repo_root='.git/..', STUB_LOGIN='1')
     expect_status(run, say, 0)
@@ -949,28 +1079,60 @@ def drive(problems, profile, node, runner):
         say(f'the partial result does not name the dead reviewer, or is not marked incomplete: {run.result}')
     if [(f['file'], f['line']) for f in (run.result or {}).get('confirmed') or []] != [('a.py', 1), ('b.py', 1)]:
         say(f'the findings of the reviewers that lived were lost: {(run.result or {}).get("confirmed")!r}')
+    check_record(run, say, 'failed', ('done', 'error'))
+    if not re.search(r'^FAILED \S*security\S*: codex ended with 1: planted failure', run.progress, re.M):
+        say(f'progress.log does not give the reason in turn.failed: {run.progress[:600]}')
+
+    run, say = case('one reviewer dies, and only stderr says why', STUB_LOGIN='1', STUB_DEAD='security', STUB_STDERR='1')
+    expect_status(run, say, 4)
+    if not re.search(r'^FAILED \S*security\S*: codex ended with 1: planted failure', run.progress, re.M):
+        say(f'progress.log does not give the last line of stderr: {run.progress[:600]}')
+
+    run, say = case('model refused mid-run, and only stderr says so', settings=OVERRIDES, STUB_LOGIN='1', STUB_REFUSED='planted-strong', STUB_STDERR='1')
+    expect_status(run, say, 3)
+    if 'review_codex_opus' not in run.output:
+        say(f'the message does not name the setting: {run.output.strip()[:300]}')
+
+    run, say = case('every event arrives in two pieces', STUB_LOGIN='1', STUB_SPLIT='1')
+    expect_status(run, say, 0)
+    check_record(run, say, 'completed')
+
+    run, say = case('events.jsonl of one reviewer cannot be written', STUB_LOGIN='1', STUB_UNWRITABLE='1')
+    expect_status(run, say, 0)
+    unsaved = re.findall(r'^(.*)some events of this reviewer were not saved', run.progress, re.M)
+    if unsaved != ['review:security: '] or (run.result or {}).get('complete') is not True:
+        say(f'the loss stopped the review, or is not reported once for its reviewer: {unsaved}: {run.progress[:600]}')
 
     def expect_continued(run, say, lenses_again, skeptics_again):
         if run.again.returncode != 0 or (run.result or {}).get('complete') is not True:
-            say(f'resume exits {run.again.returncode}, or the review is not complete: {run.again.stdout.strip()[:300]}')
+            say(f'resume exits {run.again.returncode}, or the review is not complete: {run.again.output.strip()[:300]}')
         again = [call['lens'] for call in run.calls]
         if sorted(filter(None, again)) != sorted(lenses_again) or again.count(None) != skeptics_again:
             say(f'resume ran {again}, expected {lenses_again} and {skeptics_again} skeptics')
         if [(f['file'], f['line']) for f in (run.result or {}).get('confirmed') or []] != [('a.py', 1), ('b.py', 1)]:
             say(f'the findings are not those of a whole review: {(run.result or {}).get("confirmed")!r}')
-        ran, kept = len(run.calls), len(run.first_calls) + len(run.calls)
-        if f'{ran} reviewers ran and ' not in run.again.stdout or kept < ran:
-            say(f'resume does not say what it cost: {run.again.stdout.strip()[:300]}')
+        ran, whole = len(run.calls), len((run.record or {}).get('workflowProgress') or [])
+        if f'{ran} reviewers ran and {whole - ran} were kept from before' not in run.again.output:
+            say(f'resume does not say what it cost: {run.again.output.strip()[:300]}')
+        check_continued_record(run, say)
 
-    for source in ('stderr', 'event'):
-        run, say = case(f'a usage limit stops the skeptics, told on {source}', STUB_LOGIN='1', STUB_LIMIT=source, resume={'STUB_LIMIT': None})
+    for source, session in (('stderr', LATER_SESSION), ('event', None)):
+        run, say = case(f'a usage limit stops the skeptics, told on {source}', STUB_LOGIN='1', STUB_LIMIT=source,
+                        resume={'STUB_LIMIT': None, 'CLAUDE_CODE_SESSION_ID': session})
         expect_status(run, say, 5)
         for part in ("You've hit your usage limit. Try again at 3:15 PM.", f"run-codex.js resume '{run.dir}'"):
             if part not in run.output:
                 say(f'the message lacks {part!r}: {run.output.strip()[:300]}')
         if run.journal[-1:] != [{'type': 'ended', 'code': 5}]:
             say(f'the journal does not end with the exit: {run.journal[-1:]}')
+        states = {(row['phaseTitle'], row['state']) for row in (run.first.record or {}).get('workflowProgress') or []}
+        if (run.first.record or {}).get('status') != 'failed' or not {('Review', 'done'), ('Verify', 'error')} <= states or ('Verify', 'done') in states:
+            say(f'run.json does not show the reviewers that finished and the skeptic that met the limit: {states}')
         expect_continued(run, say, [], 6)
+
+    run, say = case('a resume that is refused', STUB_LOGIN='1', STUB_LIMIT='event', resume={'STUB_LOGIN': None})
+    if run.again.returncode != 3 or run.record != run.first.record or not run.record:
+        say(f'exit {run.again.returncode}, or the record of the review it was to continue is gone: {run.record}')
 
     run, say = case('one reviewer dies, then the review is resumed', STUB_LOGIN='1', STUB_DEAD='security', resume={'STUB_DEAD': None})
     expect_status(run, say, 4)
@@ -978,7 +1140,7 @@ def drive(problems, profile, node, runner):
 
     run, say = case('a commit lands before the resume', STUB_LOGIN='1', resume={}, resume_after=LATE_COMMIT)
     expect_status(run, say, 0)
-    every_lens = [call['lens'] for call in run.first_calls if call['lens']]
+    every_lens = [call['lens'] for call in run.first.calls if call['lens']]
     expect_continued(run, say, every_lens, 6)
 
     run, say = case('a finished review is resumed', secrets=f'export CODEX_API_KEY="{KEY}"\n', resume={})
@@ -986,8 +1148,8 @@ def drive(problems, profile, node, runner):
     expect_continued(run, say, [], 0)
     keys = [entry['key'] for entry in run.journal if entry['type'] == 'started']
     results = [entry['key'] for entry in run.journal if entry['type'] == 'result']
-    if len(set(keys)) != len(run.first_calls) or sorted(keys) != sorted(results) or run.journal[-1] != {'type': 'ended', 'code': 0}:
-        say(f'the journal does not hold one start and one result for each reviewer: {len(keys)}, {len(results)}, {len(run.first_calls)}')
+    if len(set(keys)) != len(run.first.calls) or sorted(keys) != sorted(results) or run.journal[-1] != {'type': 'ended', 'code': 0}:
+        say(f'the journal does not hold one start and one result for each reviewer: {len(keys)}, {len(results)}, {len(run.first.calls)}')
     if run.key_on_disk:
         say(f'the key is in {run.key_on_disk}')
 
@@ -996,6 +1158,11 @@ def drive(problems, profile, node, runner):
 
     run, say = case('stopped', stop_at=12, STUB_LOGIN='1', STUB_HANG='1', resume={'STUB_HANG': None})
     expect_status(run, say, 1)
+    check_record(run.first, say, 'failed', ('progress',))
+    if not run.record_before_stop:
+        say('there is no run.json while the reviewers run')
+    else:
+        check_record(run.first, say, 'running', ('progress',), run.record_before_stop)
     check_survivors(run, say, 12)
     if run.journal[-1:] != [{'type': 'ended', 'code': 1}]:
         say(f'a stopped review does not end its journal: {run.journal[-1:]}')

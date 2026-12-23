@@ -512,6 +512,15 @@ Still readable: secrets inside the repository or its `.git`, files outside the h
 
 **Codex is found where mise puts it.** A shell that does not load mise has no shims folder on its `PATH`, and the runner said that Codex was not installed. It now adds that folder at the end.
 
+**The run writes its own record, because nobody else does.** Codex saves no transcript with `--ephemeral`, and the run is not a Workflow, so Claude Code writes nothing about it either. `tools/agent-watch` showed a Codex review as one shell command. The runner now writes two more things into its run directory. `run.json` has the fields of a Workflow manifest, plus the session and the process. `events.jsonl` of each agent has the prompt and then every event that `codex exec --json` prints.
+
+- The record is not written into Claude Code's own session folder. That folder's format belongs to Claude Code, which also deletes it on its own schedule.
+- With `--json`, Codex prints its events on stdout, and its stderr no longer says why it failed. The reason is in the `turn.failed` event, so the runner takes it from there, and falls back to the last line of stderr. A `401` repeats the refused key in that event, so the key is replaced in every line before it is saved.
+- An event that cannot be saved does not stop the review. When the reviewer ends, `progress.log` says once that some of its events are missing, and why.
+- A run started from a shell with no `CLAUDE_CODE_SESSION_ID` has no session to appear under. It runs as before, and Agent Watch leaves it out.
+- `run.json` says `failed` for a run that was stopped, refused or incomplete. `result.json` stays the only answer to whether the review counts.
+- A resume writes `run.json` again, for the session that asked for it, or for the first session when a plain shell asked. A resume that is refused leaves the old record. A reviewer that was kept gets a row in state `done` that names its first folder, where its events are. Agent Watch then shows the whole review, and not only the part that ran again.
+
 ## A review is whole, or it does not count
 
 **What happened.** The skill told the orchestrating agent to size the swarm from a table and to trim a big diff by hand. An agent working on this repository ran a large change at scale 1 with a diff it had cut down itself, to save quota, and reported the result as the review. The prose had asked for the opposite. So the limits moved into code, where an agent does not decide them.
