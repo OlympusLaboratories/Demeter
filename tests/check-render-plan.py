@@ -19,8 +19,8 @@ BLOCK = '<script type="application/json" id="plan">'
 HOSTILE = "</script><script>alert(1)</script>"
 SUMMARY = "Implementation detail for the implementer (steps and files)"
 
-PAGE_HEADINGS = ["You are approving", "Open questions", "The problem", "The approach",
-                 "Decisions I took for you", "Not changing", "Risks",
+PAGE_HEADINGS = ["You are approving", "Open questions", "The problem", "Requirements",
+                 "The approach", "Decisions I took for you", "Not changing", "Risks",
                  "How you will know it worked"]
 DETAIL_HEADINGS = ["What the code already says", "Steps", "Files"]
 DETAIL_ROOTS = ("findings", "steps", "files")
@@ -39,10 +39,11 @@ render-plan.py, the one way a fix run's plan becomes a page
                                    schema accepts has to reach the page and the
                                    terminal copy
   the reader's sections            You are approving (with its After the merge
-                                   line), Open questions, The problem, The
-                                   approach, Decisions I took for you, Not
-                                   changing, Risks, How you will know it worked,
-                                   in that order, outside the closed <details>
+                                   line), Open questions, The problem,
+                                   Requirements, The approach, Decisions I took
+                                   for you, Not changing, Risks, How you will
+                                   know it worked, in that order, outside the
+                                   closed <details>
   the implementer's sections       What the code already says, Steps and Files,
                                    only inside one <details> with no open
                                    attribute; nothing from the reader's sections
@@ -54,6 +55,12 @@ render-plan.py, the one way a fix run's plan becomes a page
   --text                           the same sections in the same order, no html,
                                    and a | or a line break in a table cell keeps
                                    the row's column count
+  --requirements                   one closed <details> block for a change
+                                   description, titled with the count, carrying
+                                   every requirement and criterion of a full plan
+                                   and nothing else from it; a </details> in a
+                                   value stays inert, `code` keeps its <, and a
+                                   plan with no requirements prints nothing
   a value at its cap               accepted
   each of these is refused         exit 2, no page written, the field named:
                                    every required field missing, each wrong type,
@@ -142,6 +149,19 @@ REFUSED = (
      "problem.today is 401 characters"),
     ("evidence as a string", put("x", "problem", "evidence"),
      "problem.evidence must be a list"),
+    ("a requirement with no accept", put([{"requirement": "x"}], "requirements"),
+     "requirements[0].accept is required"),
+    ("a requirement with an empty accept",
+     put([{"requirement": "x", "accept": []}], "requirements"),
+     "requirements[0].accept needs at least 1 entry"),
+    ("a fifth criterion on one requirement",
+     put([{"requirement": "x", "accept": list("abcde")}], "requirements"),
+     "requirements[0].accept has 5 entries; the cap is 4"),
+    ("a criterion with no requirement", put([{"accept": ["x"]}], "requirements"),
+     "requirements[0].requirement is required"),
+    ("a ninth requirement",
+     put([{"requirement": "x", "accept": ["y"]}] * 9, "requirements"),
+     "requirements has 9 entries; the cap is 8"),
     ("a missing approach", drop("approach"), "approach is required"),
     ("an empty approach", put([], "approach"), "approach needs at least 1 entry"),
     ("a fourth approach paragraph", put(["a", "b", "c", "d"], "approach"),
@@ -362,6 +382,32 @@ def check_full(suite, profile, script, work, schema):
              and row[0].startswith("| left \\| right next |"), row)
 
 
+def check_block(suite, profile, script, work, schema):
+    plan, leaves = full_plan(schema)
+    plan["requirements"][0]["accept"][0] = "</details> then `a<b>` %s" % tag("criterion")
+    leaves.remove("requirements[0].accept[0]")
+    source = write(os.path.join(work, "block.json"), plan)
+    done = run(script, source, "--requirements")
+    block = done.stdout
+    suite.ok("%s --requirements prints one closed block titled with the count" % profile,
+             done.returncode == 0
+             and block.startswith("<details>\n<summary>Requirements (2)</summary>\n\n1. ")
+             and block.endswith("\n\n</details>\n"), done.stderr or block)
+    owned = [path for path in leaves if path.startswith("requirements")]
+    missing = [path for path in owned if tag(path) not in block]
+    suite.ok("%s --requirements carries every requirement and criterion" % profile,
+             owned and not missing and tag("criterion") in block, missing)
+    extra = [path for path in leaves if path not in owned and tag(path) in block]
+    suite.ok("%s --requirements carries nothing else from the plan" % profile,
+             not extra, extra)
+    suite.ok("%s a value cannot close the block or open a script" % profile,
+             block.count("</details>") == 1 and "<script" not in block
+             and "&lt;/details>" in block and "`a<b>`" in block, block)
+    bare = run(script, write(os.path.join(work, "bare.json"), PLAN), "--requirements")
+    suite.ok("%s --requirements prints nothing for a plan with none" % profile,
+             bare.returncode == 0 and bare.stdout == "", bare.stderr or bare.stdout)
+
+
 def check_schema(suite, profile, script, work, schema):
     found = list(hints(schema))
     bare = [path for path, hint in found if not (isinstance(hint, str) and hint.strip())]
@@ -445,6 +491,7 @@ def main():
             check_refusals(suite, profile, script, work)
             if isinstance(schema, dict):
                 check_full(suite, profile, script, work, schema)
+                check_block(suite, profile, script, work, schema)
                 check_schema(suite, profile, script, work, schema)
     if suite.failures:
         print("check-render-plan: %d of %d checks failed" % (suite.failures, suite.checked))

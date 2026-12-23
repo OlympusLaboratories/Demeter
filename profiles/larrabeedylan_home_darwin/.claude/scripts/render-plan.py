@@ -71,6 +71,20 @@ SCHEMA = {
                                          "file and line, a command and its output, or a "
                                          "ticket quote. " + SOURCED},
                 }},
+    "requirements": {"type": "list", "max": 8,
+                     "hint": "Only on a --spec run: what the finished change must do, "
+                             "most important first. " + PLAIN,
+                     "item": {"type": "object", "fields": {
+                         "requirement": {"type": "text", "required": True, "max": 300,
+                                         "hint": "One behaviour the change must have, in one "
+                                                 "sentence that can be true or false. Name "
+                                                 "what is required, never how it is built."},
+                         "accept": {"type": "list", "required": True, "min": 1, "max": 4,
+                                    "item": {"type": "text", "max": 300},
+                                    "hint": "One acceptance criterion per entry: a starting "
+                                            "state, an action and the exact result, so that "
+                                            "two people who run it agree on pass or fail."},
+                     }}},
     "approach": {"type": "list", "required": True, "min": 1, "max": 3,
                  "item": {"type": "text", "max": 600},
                  "hint": "One to three short paragraphs on what the change does, in the "
@@ -141,6 +155,7 @@ HEADINGS = {
     "approving": "You are approving",
     "questions": "Open questions",
     "problem": "The problem",
+    "requirements": "Requirements",
     "approach": "The approach",
     "decisions": "Decisions I took for you",
     "out_of_scope": "Not changing",
@@ -150,8 +165,8 @@ HEADINGS = {
     "steps": "Steps",
     "files": "Files",
 }
-SECTIONS = ("approving", "questions", "problem", "approach", "decisions", "out_of_scope",
-            "risks", "verification")
+SECTIONS = ("approving", "questions", "problem", "requirements", "approach", "decisions",
+            "out_of_scope", "risks", "verification")
 DETAIL = ("findings", "steps", "files")
 SUMMARY = "Implementation detail for the implementer (steps and files)"
 DECISION_COLUMNS = (("question", "Question"), ("chose", "I chose"),
@@ -168,6 +183,10 @@ render-plan.py - the implementation plan page, rendered from one JSON document
 
   render-plan.py <plan>.json <plan>.html    write the page, print its path
   render-plan.py <plan>.json --text         print the terminal copy of the same plan
+  render-plan.py <plan>.json --requirements
+                                           print the requirements as one closed <details>
+                                           block for a change description, or nothing when
+                                           the plan has none
   render-plan.py schema                     print the accepted fields, their limits and
                                             a hint on what to write in each
   render-plan.py items <plan>.html          print the plan JSON a page carries
@@ -175,7 +194,8 @@ render-plan.py - the implementation plan page, rendered from one JSON document
 
 the page is written for the person approving the plan. it opens on what they are
 approving and what they must do after the merge, then the open questions, the
-problem as it is today and its cause, the approach and what was rejected, the
+problem as it is today and its cause, the requirements and their acceptance
+criteria when the run asked for them, the approach and what was rejected, the
 decisions taken for them, what is not changing, the risks, and how they will know
 it worked. the implementer's steps, files and findings sit last, in one section
 that is closed until opened.
@@ -202,7 +222,8 @@ character is escaped, so markdown, html and javascript: urls arrive inert.
 
 sections render in one fixed order and an empty optional section is left out. lists
 keep the order they were written in. --text prints the same sections in the same
-order as markdown.
+order as markdown. --requirements escapes < outside backticks, so a value can never
+close the block it sits in.
 
 the page embeds the document as <script type="application/json" id="plan">, so a
 revision reads the plan back as data rather than parsing prose.
@@ -349,6 +370,12 @@ def bullets(entries, ordered=False):
         tag, "".join("<li>%s</li>" % inline(entry) for entry in entries), tag)
 
 
+def requirements_html(entries):
+    return '<ol class="prose">%s</ol>' % "".join(
+        "<li>%s%s</li>" % (inline(entry["requirement"]), bullets(entry["accept"]))
+        for entry in entries)
+
+
 def lead(label, text):
     return "<p><strong>%s</strong> %s</p>" % (label, inline(text))
 
@@ -401,6 +428,8 @@ def inner_html(key, plan):
         if value.get("evidence"):
             parts.append(bullets(value["evidence"]))
         return "".join(parts)
+    if key == "requirements":
+        return requirements_html(value)
     if key == "approach":
         return "".join(["<p>%s</p>" % inline(paragraph) for paragraph in value] + [
             "<p><strong>Rejected:</strong> %s — %s</p>" % (inline(entry["option"]),
@@ -466,6 +495,12 @@ def text_body(key, plan):
         if value.get("evidence"):
             lines += [""] + ["- %s" % entry for entry in value["evidence"]]
         return lines
+    if key == "requirements":
+        lines = []
+        for index, entry in enumerate(value, start=1):
+            lines.append("%d. %s" % (index, entry["requirement"]))
+            lines += ["   - %s" % criterion for criterion in entry["accept"]]
+        return lines
     if key == "approach":
         lines = []
         for paragraph in value:
@@ -513,6 +548,17 @@ def render_text(plan):
     return "\n".join(lines) + "\n"
 
 
+def render_fold(plan):
+    entries = plan.get("requirements")
+    if not entries:
+        return ""
+    body = "\n".join(text_body("requirements", plan))
+    return "<details>\n<summary>%s (%d)</summary>\n\n%s\n\n</details>\n" % (
+        HEADINGS["requirements"], len(entries), "".join(
+            "`%s`" % part if index % 2 else part.replace("<", "&lt;")
+            for index, part in enumerate(CODE.split(body))))
+
+
 def load(path):
     try:
         with open(path, encoding="utf-8") as handle:
@@ -549,9 +595,10 @@ def main():
     parser.add_argument("plan")
     parser.add_argument("out", nargs="?")
     parser.add_argument("--text", action="store_true")
+    parser.add_argument("--requirements", action="store_true")
     args = parser.parse_args()
-    if not args.text and not args.out:
-        parser.error("name the page to write, or pass --text")
+    if not args.text and not args.requirements and not args.out:
+        parser.error("name the page to write, or pass --text or --requirements")
     plan, problems = load(args.plan)
     if not problems:
         problems = validate(plan)
@@ -562,6 +609,9 @@ def main():
         return 2
     if args.text:
         sys.stdout.write(render_text(plan))
+        return 0
+    if args.requirements:
+        sys.stdout.write(render_fold(plan))
         return 0
     with open(args.out, "w", encoding="utf-8") as handle:
         handle.write(render(plan))

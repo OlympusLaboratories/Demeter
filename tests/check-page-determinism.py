@@ -70,6 +70,8 @@ PLAN = {
     "after_merge": "nothing",
     "questions": ["Is the fixture stable?"],
     "problem": {"today": "It varies.", "cause": "A set.", "evidence": ["a.py line 3"]},
+    "requirements": [{"requirement": "Two runs match.", "accept": ["`cmp` exits 0.", "No diff."]},
+                     {"requirement": "The order holds.", "accept": ["b.py is first."]}],
     "approach": ["Sort it.", "Pin it."],
     "rejected": [{"option": "Leave it", "why": "It varies."}],
     "decisions": [{"question": "Which order?", "chose": "Sorted | stable",

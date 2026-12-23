@@ -39,6 +39,7 @@ DEFAULTS = {
     "fix_branch": "new",
     "fix_diagram": False,
     "fix_ping": "warn",
+    "fix_spec": False,
 # profile-only: work
     "fix_quick_description": False,
     "fix_review": True,

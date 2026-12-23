@@ -66,6 +66,14 @@ what it checks, and what each one is written against:
   stages by name and an unnamed path never reaches the commit. matched per file,
   so a deletion in one skill is not hidden by the other
 
+  the QUESTION ROUND is written once, in spec/questions.md. fix-freeform and
+  fix-linear resolve `fix_spec`, point at that file, save the block that
+  `render-plan.py --requirements` prints and append it to the description, and
+  autopilot checks for it before the push. /spec points at the same file and
+  writes nothing to Linear before the approval, and then only onto a project or
+  an initiative. questions.md is adapted from
+  Spec Kit, so it keeps that project's copyright and permission notice
+
   the roster comes from profile_discovery.discover("skills"). zero
   discovered profiles is an error. a missing artefact is reported against
   its profile, and that scan runs before the node gate, so a box without
@@ -166,13 +174,24 @@ LOOPS = {
 }
 
 PROSE = {
-    'fix-freeform': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
-                     '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
-                     'restates the no-comments rule', 'never starts a second round', 'every path the executor changed'),
-    'fix-linear': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
-                   '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
-                   'restates the no-comments rule', 'never starts a second round', 'every path the executor changed'),
-    'fix-feedback': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
+    'fix-freeform/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+                              '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
+                              'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
+                              '`fix_spec`', '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
+                              'render-plan.py <plan>.json --requirements', '**Then append the requirements block'),
+    'fix-linear/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+                            '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
+                            'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
+                            '`fix_spec`', '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
+                            'render-plan.py <plan>.json --requirements', '**Then append the requirements block'),
+    'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
+    'autopilot/SKILL.md': ('| `--spec true` |', '`fix_spec`'),
+    'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+                      'writes nothing to Linear before the user approves the draft',
+                      '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
+                      '**The parent is a project or an initiative by default.**'),
+    'spec/questions.md': ('Copyright GitHub, Inc.', 'Permission is hereby granted, free of charge',
+                          'The above copyright notice and this permission notice shall be included in all'),
 }
 
 
@@ -277,15 +296,15 @@ def check_kludge(problems, where, artefact):
 
 
 def check_prose(problems, profile):
-    for skill, needles in PROSE.items():
-        path = os.path.join(REPO, 'profiles', profile, SKILLS, skill, 'SKILL.md')
+    for name, needles in PROSE.items():
+        path = os.path.join(REPO, 'profiles', profile, SKILLS, name)
         if not os.path.isfile(path):
-            problems.append(f'{profile}: no {skill}/SKILL.md at {path}')
+            problems.append(f'{profile}: no {name} at {path}')
             continue
         text = open(path, encoding='utf-8').read()
         for needle in needles:
             if needle not in text:
-                problems.append(f'{profile}: {skill}/SKILL.md no longer carries {needle!r}')
+                problems.append(f'{profile}: {name} no longer carries {needle!r}')
 
 
 def main():

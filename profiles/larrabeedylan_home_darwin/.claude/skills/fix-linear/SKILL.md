@@ -15,6 +15,7 @@ Implement the changes required by a Linear ticket, and — unless you are told o
 | `--merge [true\|false]` | `fix_merge` | `autopilot`'s flag, forwarded. `false` drives the run to a green pipeline, a clean review and a ready pull request, then stops without merging. |
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
 | `--ping info\|warn\|off` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts, failures, a quota pause and the run's closing ping. `off`, or `false`, sends nothing at all and silences the session, questions included. The run's first ping passes it, so it applies in a session that is already armed too. |
+| `--spec [true\|false]` | `fix_spec` | `true` asks the user up to 5 questions, one at a time, after the investigation and before the plan. The plan and the change description then carry requirements with acceptance criteria. **Step 4** owns it. |
 
 **No default is written in this file.** Every one of them differs between machines, so **Step 0** reads them out of `skill-env.sh` and a flag in the invocation overrides whatever came back. A bare flag means `true` — `--diagram` and `--diagram true` are the same thing. Run `~/.claude/scripts/skill-env.sh check` to see what an unflagged run does here.
 
@@ -26,11 +27,11 @@ Parse the flags out of `$ARGUMENTS` **first**; whatever remains is the ticket id
 ~/.claude/scripts/skill-env.sh check
 ```
 
-Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_merge`, `fix_max_rounds` and `fix_ping`, lay any flag the user passed over the top, and **write the eight resolved values down where you can still see them hours later** — a todo, or a line in your notes. They are not read once: `--merge` decides the end of the run, and `/autopilot` can amend any of them mid-flight, at which point *what is this run set to* has to be answerable without re-deriving it.
+Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_merge`, `fix_max_rounds`, `fix_ping` and `fix_spec`, lay any flag the user passed over the top, and **write the nine resolved values down where you can still see them hours later** — a todo, or a line in your notes. They are not read once: `--merge` decides the end of the run, and `/autopilot` can amend any of them mid-flight, at which point *what is this run set to* has to be answerable without re-deriving it.
 
 Then state the resolution in one line before doing anything else:
 
-> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · pings at warn`
+> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · pings at warn · no spec questions`
 
 Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
 
@@ -63,13 +64,13 @@ Seed it from the values Step 0 just resolved, so the page cannot list an obligat
 
 Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**: this machine then serializes merges in a git ref queue, and the run owes an item for its place in it. An empty value means the forge serializes merges, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
 
-**Record the url and the hash beside the eight flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
+**Record the url and the hash beside the nine flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
 
 **Exit `3` means this machine has no self-hosted store.** Publish the rendered `page=` file with the **Artifact** tool instead, record the url it returns, and make every later write a publish with that same url. Then run `~/.claude/scripts/run-checklist.py record <items>.json <url>` with that url: it records it, opens the page once and prints `url=`. `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` stops the Artifact tool opening any page, so the checklist is the one page a run opens, and the plan and the diagram stay links on it. If neither store works, keep the local file, say so in one line, and carry on — the run is not contingent on the page.
 
 **Report the link in the same line as the flag resolution**, or immediately after it. It is what the user opens to watch the run, so a link that arrives buried six steps later is worth nothing.
 
-> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · pings at warn · checklist: <url>`
+> `PLAT-3276 · branch new · full description · diagram · review · autopilot, stopping before the merge · pings at warn · no spec questions · checklist: <url>`
 
 **Then tick each item in the same tool-call batch as the step that completes it**, with one command rather than three:
 
@@ -433,7 +434,8 @@ If the ticket matches this pattern:
 1. Extract the PR URL from the description.
 2. **Invoke the `fix-feedback` skill** using the `Skill` tool, passing the PR URL as the argument.
 3. After the `fix-feedback` skill completes, skip Steps 4 and 5 (plan and implement) — the fix-feedback skill handles everything.
-4. Proceed directly to Step 6 (commit message, PR description, diagram and review).
+4. Under `--spec true`, say in one line that the flag does nothing on this ticket: a run with no plan has no requirements.
+5. Proceed directly to Step 6 (commit message, PR description, diagram and review).
 
 If the ticket does NOT match this pattern, continue to Step 4 as normal.
 
@@ -493,6 +495,7 @@ So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and p
 - The worktree's absolute path, and the ticket with the Step 3f and 3g context.
 - Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with any open questions in its `questions` field and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
+- Whether `--spec` is on. When it is, it returns its draft questions first and the plan after the answers, by the question round below. When it is off, the plan carries no `requirements` field.
 - It makes no git write: no commit, push, stage, stash or checkout.
 - It writes no code comments, by the rule in Step 5, and it invokes the `ponytail` skill.
 - It reads Steps 4 and 5 of `~/.claude/skills/fix-linear/SKILL.md` and follows their exploration and implementation rules. The spawn, publish, gate and task-list instructions in them are this session's, never its own.
@@ -520,6 +523,21 @@ git log -1 --format='%cd' --date=short HEAD
 
 **Every additional repository gets the same three commands, fetch included, against its own default branch**, including the second checkout of the two-repo case in Step 2f.
 
+**Under `--spec true`, the question round comes before the plan.** Its rules are in `~/.claude/skills/spec/questions.md`, and the cap here is 5.
+
+1. The implementer explores, follows sections 1 to 3 of that file, and returns its findings with up to 5 draft questions and no plan. Where no gap earns a question, it says so and returns the plan.
+2. This session puts the wait on the page, then asks by section 4, one `AskUserQuestion` call for each question:
+
+   ```bash
+   ~/.claude/scripts/run-checklist.py tick <items>.json \
+     'plan=in-flight:your answers to the spec questions' --publish
+   ```
+
+3. Append each question and its answer to `~/.claude/pause-state/<repo>--<branch>.spec.md` as it arrives, and name that file in the pause state's `next_action`. The first answer replaces a file an earlier run left there. Write each `/` in the branch as `-`. A pause or a compaction loses the answers otherwise.
+4. Send every answer to `implementer` in one message, with the questions it must settle itself. It returns the plan with its `requirements` field written by section 5, and lists each question it settled in `decisions`.
+
+**With nobody to ask, ask nothing**: this skill runs inside a subagent, or `AskUserQuestion` is unavailable. The implementer then plans on its own recommended answers, and `decisions` lists each one as the run's choice. A plan the user waived has no requirements, and Step 6 then has nothing to append.
+
 Use the ticket title, description, comments, the parent/sibling/related context from Step 3f, and any labels/context to:
 
 1. **Explore the codebase** — the implementer uses Glob, Grep, and Read to understand relevant files, existing patterns, and architecture. **Re-verify the ticket's own factual claims against the source rather than restating them.** A ticket written during research routinely overstates ("every row is wrong", "X carries no Y") or describes a pre-implementation design that shipped narrower. Where ticket and code disagree, implement what the code says and say so explicitly — but only once the tree is known current. If the count above was not `0`, read the contradicting line through `origin/<DEFAULT_BRANCH>` before you quote the ticket back, since telling the author their ticket is wrong on the strength of a stale checkout is worse than never checking it.
@@ -530,7 +548,7 @@ Use the ticket title, description, comments, the parent/sibling/related context 
 
    **`rg -r` is `--replace`, not "recursive".** `rg -rn 'foo-bar' .` silently rewrites every match to `n` in the output. ripgrep is recursive by default; never pass `-r`.
 2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order. **The plan has two readers, and each field is written for one of them.** The user decides on `approving`, `after_merge`, `problem`, `approach`, `decisions`, `out_of_scope` and `verification` without having seen the code: write those in plain words, the problem before the fix, by each field's `hint` in `render-plan.py schema`. The page folds `steps` and `files` away for the implementer, and only those carry the executor's detail. Write each entry in `steps` literally enough that a smaller model could carry it out with no judgement of its own: the exact paths, the exact edit, and the command that shows it worked. Tag each step `mechanical` or `judgement` in its `kind` field. A step is mechanical only when the plan states the exact old and new text, or the exact command, so the executor decides nothing: one quoted edit repeated across files or profile copies, a symbol rename listed by path, or a block quoted verbatim. Anything else is judgement, including an edit whose shape differs between sites, and a step in doubt is judgement. The plan's `Done when:` line is its `verification` list: each exact verification command as `check`, and the result it must give as `expected`.
-3. **Ask clarifying questions** — if the ticket description is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan.
+3. **Ask clarifying questions** — if the ticket description is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan. Under `--spec true` the question round above has done this, so ask nothing more here.
 4. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish: the output of `~/.claude/scripts/render-plan.py <plan>.json --text`, unchanged. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
 
 **Publish the plan first, so the gate can hand over a link to the whole thing.** Save the implementer's JSON as `<plan>.json` in the scratch directory, and render the page with the script, never by hand:
@@ -592,6 +610,15 @@ Once the user approves, tick it, and pass the URL again as a backup for a first 
 
 A run whose publish failed has no URL and records none: the field stays empty and Step 4b writes no line.
 
+**When the approved plan carries `requirements`, save their block in the same batch**, over the answers the question round left in that file. Write both paths out in full, because a redirect takes no variable here:
+
+```bash
+mkdir -p ~/.claude/pause-state && ~/.claude/scripts/render-plan.py <plan>.json --requirements \
+  > ~/.claude/pause-state/<repo>--<branch>.spec.md
+```
+
+The plan's JSON sits in this session's scratch directory, which a pause can lose, and Step 6 reads the block from this file.
+
 **This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe once the approval tick has landed, and `--carry` keeps `plan=done` and `plan_page`; if it does not, say so in one line and pass nothing.
 
 <!-- profile-only: home -->
@@ -628,6 +655,7 @@ Then send the approval to `implementer` with `SendMessage`.
 The implementer executes the approved plan by these rules, and this session keeps the task list:
 - The implementer keeps every `judgement` step. It may hand the `mechanical` steps to one executor: the `Agent` tool with `subagent_type: "general-purpose"` and `model: "sonnet"`, given those steps' literal text as its brief. The brief names every path the executor may touch and forbids touching any other. It forbids every git write, restates the no-comments rule below, the `Advisor said:` rule and the implementer's `mise trust` rule, and tells the executor to stop and report a step that does not apply as written rather than guess. When the executor returns, the implementer reads `git diff` against the plan and its `Done when:` line. It sends one correction with `SendMessage` or makes the fix itself, and never starts a second round. Its own report lists every path the executor changed, so each one is staged. Where the `Agent` tool is unavailable, it makes the mechanical edits itself.
 - The implementer runs every `Done when:` command, the plan's `verification` entries, and reports each command with its exit status. This session does not tick `implement` done without that report.
+- When the plan carries `requirements`, that report also gives pass or fail for each acceptance criterion, with the command or the reading that shows it. A criterion nobody could check is reported as not checked, never as passed. A failed one is work left to do, not a line in the summary.
 - Use `TodoWrite` to track implementation tasks.
 - Write clean, minimal code that follows existing codebase patterns.
 - **Add no comments to the code you write or change**, by the global rule in `~/.claude/CLAUDE.md` restated here: no explanatory comment, banner, new docstring, `TODO` or commented-out code, and never a reference to the Linear ticket, task or initiative (`# ENG-123`, `// per PLAT-1180`); machine-read directives stay allowed, and explanation goes in the commit message and PR description. Leave existing comments alone unless your change makes one untrue; then correct or delete it. **A comment-dense file is no exception**: decide before the first line that the new code carries none, and say so in the summary so the user can reverse it in one word.
@@ -748,8 +776,12 @@ Immediately after implementation is complete — do not wait for the user to com
    **`true` means no workflow, not a cheaper one.** A workflow of any size prints a run ID and ends the turn, so everything after it arrives one completion notification later. `--inline` writes the description in this same turn, against the template, the measured word budget and a fact-check against the diff. Its `--one-shot` and `--quick` are unreachable from here; invoke `/changes-description --one-shot` by hand for a middle setting.
 
    **The turn only yields on `--quick-description false`.** There, `changes-description` launches a background workflow, prints a run ID and hands the turn back before the description exists — that is correct, not a stall. Yield with it: blocking on it (`TaskOutput`, `Monitor`, a poll loop) only takes the user's prompt line away for the length of the run, and the description arrives when the completion notification does. On `--quick-description true` there is nothing to wait for and nothing to watch, so continue to step 3 and the hand-off in the same turn.
+   **Then append the requirements block, when this run's approved plan carries `requirements`.** Take the `<details>` block out of `~/.claude/pause-state/<repo>--<branch>.spec.md` and put it straight after the description text, unchanged.
+
+   It stays outside the word budget and the fact-check, so never hand it to `changes-description`. On `--quick-description false` it waits for the swarm's text. It goes wherever the description goes, `--autopilot false` and `--branch default` included.
+
 3. **Re-print the commit message after the PR description, verbatim.** The `changes-description` output is long, so by the time it finishes the commit message from step 1 has scrolled far up the terminal. In the turn that presents the description — the one the swarm's completion notification wakes you into on a `--quick-description false` run, or the turn you wrote it in on a quick one — close by repeating it — unchanged from what `commit-msg` produced, no re-generation, no re-wording, no summary of it — in its own fenced block under a `Commit message` heading, so the commit message and the description sit next to each other at the bottom. If the user corrected the commit message between step 1 and here, repeat the corrected version.
-4. **Then hand the run to `autopilot`, unless `--autopilot false` was passed.** In that same turn, once the description and the re-printed commit message are out, invoke the `autopilot` skill using the `Skill` tool and pass it the resolved flag state from Step 0 — `--branch`, `--diagram`, `--review`, `--merge`, `--max-rounds`, `--ping` — as values, not as the user's original argument string, so an amendment made mid-run is not silently rolled back to a machine default.
+4. **Then hand the run to `autopilot`, unless `--autopilot false` was passed.** In that same turn, once the description and the re-printed commit message are out, invoke the `autopilot` skill using the `Skill` tool and pass it the resolved flag state from Step 0 — `--branch`, `--diagram`, `--review`, `--merge`, `--max-rounds`, `--ping`, `--spec` — as values, not as the user's original argument string, so an amendment made mid-run is not silently rolled back to a machine default.
 
    **The checklist crosses the hand-off as state, not as a fresh publish.** Tick the commit-message and description items, then give `autopilot` the page's url, its update hash and **the items file**, where `plan_page` lives, along with the flags. It adopts that page and keeps writing to it.
 
@@ -781,7 +813,7 @@ With autopilot off nothing pushes this branch, and on `--branch default` no pull
 
 Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
-**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome. Under autopilot, its Step 11 sent the closing ping, so send none here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
+**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md` if this run wrote it. Under autopilot, its Step 11 sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
 
 Close out this run.
 
