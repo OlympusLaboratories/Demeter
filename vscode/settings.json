@@ -165,5 +165,6 @@
     "terminal.integrated.gpuAcceleration": "off",
     "docker.extension.dockerEngineAvailabilityPrompt": false,
     "extensions.ignoreRecommendations": true,
-    "claudeCode.newLook": true
+    "claudeCode.newLook": true,
+    "update.showReleaseNotes": false
 }
