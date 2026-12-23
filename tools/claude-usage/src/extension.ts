@@ -64,9 +64,9 @@ function readSettings(): Settings {
     credentials: config.get<CredentialMode>('credentials', 'auto'),
     show: GROUP_ORDER.filter((group) => show.includes(group)),
     newChatButton: config.get<boolean>('newChatButton', true),
-    newChatIcon: config.get<string>('newChatIcon', 'sparkle'),
+    newChatIcon: config.get<string>('newChatIcon', 'comment-discussion'),
     historyButton: config.get<boolean>('historyButton', true),
-    historyIcon: config.get<string>('historyIcon', 'list-unordered'),
+    historyIcon: config.get<string>('historyIcon', 'archive'),
     alignment:
       config.get<string>('alignment', 'right') === 'left'
         ? vscode.StatusBarAlignment.Left
@@ -92,6 +92,11 @@ function severityColor(severity: Severity): vscode.ThemeColor | undefined {
     return new vscode.ThemeColor('charts.yellow');
   }
   return undefined;
+}
+
+function named(meter: Meter): Meter {
+  const name = meter.group === 'spend' ? 'credit' : meter.shortLabel;
+  return { ...meter, label: `Claude ${name}`, shortLabel: `Cl ${meter.shortLabel}` };
 }
 
 export class UsageController {
@@ -330,7 +335,7 @@ export class UsageController {
         item.command = 'claudeUsage.refresh';
         this.items.set(meter.id, item);
       }
-      item.text = meterText(meter, this.renderOptions(), now);
+      item.text = meterText(named(meter), this.renderOptions(), now);
       item.color = severityColor(meterSeverity(meter, this.renderOptions()));
       item.tooltip = this.tooltip(now);
       item.show();

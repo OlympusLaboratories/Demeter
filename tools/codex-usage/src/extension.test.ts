@@ -77,6 +77,7 @@ describe('the status bar', () => {
       expect.stringMatching(/^Codex 7d [●○]{6} 53% 5d$/),
     ]);
     expect(stub.visibleItems().some((item) => item.text === '$(history) now')).toBe(true);
+    expect(stub.visibleItems()).toHaveLength(3);
   });
 
   it('shares one reading between windows', async () => {
@@ -217,24 +218,7 @@ describe('the login', () => {
   });
 });
 
-describe('the buttons', () => {
-  it.each([
-    ['newChat', 'chatgpt.newCodexPanel', 'codex'],
-    ['sessionHistory', 'chatgpt.openSidebar', 'codex resume'],
-  ])('%s uses the Codex extension, else a terminal', async (command, extensionCommand, shellCommand) => {
-    codexAnswers({ result: rateLimits() });
-    await start();
-    await run(command);
-    expect(stub.state.executedCommands).toEqual([extensionCommand]);
-    expect(stub.state.terminals).toEqual([]);
-
-    stub.state.commandErrors[extensionCommand] = 'broken';
-    await run(command);
-    stub.state.externalCommands = [];
-    await run(command);
-    expect(stub.state.terminals.map((terminal) => terminal.sent)).toEqual([[shellCommand], [shellCommand]]);
-  });
-
+describe('the commands', () => {
   it('registers every command it contributes', async () => {
     codexAnswers({ result: rateLimits() });
     await start();

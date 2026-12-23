@@ -106,6 +106,25 @@ ask() {
   [[ "$reply" =~ ^[Yy]$ ]]
 }
 
+enter_repo() {
+  local name
+  for name in DEMETER_ZSH_PLUGINS PEACOCK_SCAN_ROOT; do
+    [[ -z "${!name:-}" || "${!name}" == /* ]] || export "$name=$PWD/${!name}"
+  done
+  cd "$REPO_DIR"
+}
+
+prevent_tool_prompts() {
+  local checkout
+  checkout="$(cd "$REPO_DIR" && pwd -P)"
+  MISE_CEILING_PATHS="$(dirname "$checkout")"
+  export MISE_CEILING_PATHS MISE_TRUSTED_CONFIG_PATHS="$checkout" GIT_TERMINAL_PROMPT=0
+  [[ "$ASSUME_YES" == true ]] || return 0
+  GIT_ASKPASS="$(type -P false)"
+  export GIT_ASKPASS SUDO_ASKPASS="$GIT_ASKPASS" DEMETER_ASSUME_YES=true
+  exec </dev/null
+}
+
 # ── profile selection & machine ───────────────────────────────────────────────
 
 # Usage / help text. Enumerates the available profiles under profiles/.
@@ -115,7 +134,8 @@ Usage: ${0##*/} [-y|--yes] [profile]
 
   -y, --yes Answer yes to every prompt instead of reading stdin. Needs an
             explicit profile when more than one exists, since there is no
-            safe default for which machine you are.
+            safe default for which machine you are. A tool that needs a
+            password fails at once instead of waiting.
   profile   Profile to install. Either the name of a directory under
             profiles/ (e.g. larrabeedylan_work_linux) or a path to a
             profile directory. If omitted, auto-selects when only one
@@ -378,7 +398,7 @@ run_tool_install() {
   local tool_dir="$1" code_bin
   code_bin="$(editor_cli)" || return 1
   if [[ -f "$tool_dir/.mise.toml" ]] && command -v mise >/dev/null 2>&1; then
-    ( cd "$tool_dir" && mise exec -- make install CODE="$code_bin" )
+    ( cd "$tool_dir" && mise exec -- make install CODE="$code_bin" 2>&1 | cat )
   else
     ( cd "$tool_dir" && make install CODE="$code_bin" )
   fi
@@ -614,8 +634,8 @@ install_mise_tools() {
   [[ "${#tools[@]}" -gt 0 ]] || return 0
 
   info "Tools: ${tools[*]}"
-  mise install "${tools[@]}" || fail_step "mise install failed. Retry with: $(shell_command mise install "${tools[@]}")"
-  mise upgrade "${tools[@]}" || fail_step "mise upgrade failed. Retry with: $(shell_command mise upgrade "${tools[@]}")"
+  mise install "${tools[@]}" 2>&1 | cat || fail_step "mise install failed. Retry with: $(shell_command mise install "${tools[@]}")"
+  mise upgrade "${tools[@]}" 2>&1 | cat || fail_step "mise upgrade failed. Retry with: $(shell_command mise upgrade "${tools[@]}")"
   mise ls --current "${tools[@]}" 2>/dev/null | sed 's/^/  /' || true
 }
 
@@ -656,6 +676,8 @@ main() {
   profile_dir="$(resolve_profile "$profile_arg")"
   profile="$(basename "$profile_dir")"
   machine="$(detect_machine)"
+  enter_repo
+  prevent_tool_prompts
 
   info "Profile        : $profile"
   info "Profile dir    : $profile_dir"

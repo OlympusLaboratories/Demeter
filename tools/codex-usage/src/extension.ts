@@ -26,20 +26,12 @@ import { clockInterval } from './pacing';
 import { Outcome, Pace, Reason, SharedReading } from './reading';
 
 const GROUP_ORDER: MeterGroup[] = ['spend', 'session', 'weekly', 'scoped'];
-const NEW_CHAT_TOOLTIP = 'New Codex chat';
-const SESSION_HISTORY_TOOLTIP = 'Codex session history — opens the list of past sessions without starting a new one';
-const NEW_CHAT_COMMAND = 'chatgpt.newCodexPanel';
-const SESSION_HISTORY_COMMAND = 'chatgpt.openSidebar';
 const LOGOUT_CONFIRM = 'Log Out';
 
 interface Settings {
   enabled: boolean;
   pace: Pace;
   show: MeterGroup[];
-  newChatButton: boolean;
-  newChatIcon: string;
-  historyButton: boolean;
-  historyIcon: string;
   alignment: vscode.StatusBarAlignment;
   priority: number;
   age: AgeMode;
@@ -57,10 +49,6 @@ function readSettings(): Settings {
       steadyAfter: Math.max(1, config.get<number>('steadyAfter', 2)),
     },
     show: GROUP_ORDER.filter((group) => show.includes(group)),
-    newChatButton: config.get<boolean>('newChatButton', true),
-    newChatIcon: config.get<string>('newChatIcon', 'comment-discussion'),
-    historyButton: config.get<boolean>('historyButton', true),
-    historyIcon: config.get<string>('historyIcon', 'archive'),
     alignment:
       config.get<string>('alignment', 'right') === 'left'
         ? vscode.StatusBarAlignment.Left
@@ -92,8 +80,6 @@ export class UsageController {
   private readonly items = new Map<string, vscode.StatusBarItem>();
   private readonly noticeItem: vscode.StatusBarItem;
   private readonly freshnessItem: vscode.StatusBarItem;
-  private newChatItem: vscode.StatusBarItem | undefined;
-  private historyItem: vscode.StatusBarItem | undefined;
   private settings = readSettings();
   private readonly reading: SharedReading;
   private timer: NodeJS.Timeout | undefined;
@@ -130,10 +116,6 @@ export class UsageController {
     this.reading.pace = next.pace;
     if (alignmentChanged) {
       this.disposeItems();
-      this.newChatItem?.dispose();
-      this.newChatItem = undefined;
-      this.historyItem?.dispose();
-      this.historyItem = undefined;
     }
     this.render();
     this.schedule();
@@ -260,12 +242,8 @@ export class UsageController {
       this.disposeItems();
       this.freshnessItem.hide();
       this.noticeItem.hide();
-      this.newChatItem?.hide();
-      this.historyItem?.hide();
       return;
     }
-    this.renderNewChat();
-    this.renderHistory();
     const now = Date.now();
     const meters = this.visibleMeters();
     const seen = new Set<string>();
@@ -320,34 +298,6 @@ export class UsageController {
     } else {
       this.noticeItem.hide();
     }
-  }
-
-  private renderNewChat(): void {
-    if (!this.settings.newChatButton) {
-      this.newChatItem?.hide();
-      return;
-    }
-    if (this.newChatItem === undefined) {
-      this.newChatItem = vscode.window.createStatusBarItem(this.settings.alignment, this.settings.priority + 1);
-      this.newChatItem.command = 'codexUsage.newChat';
-    }
-    this.newChatItem.text = `$(${this.settings.newChatIcon})`;
-    this.newChatItem.tooltip = NEW_CHAT_TOOLTIP;
-    this.newChatItem.show();
-  }
-
-  private renderHistory(): void {
-    if (!this.settings.historyButton) {
-      this.historyItem?.hide();
-      return;
-    }
-    if (this.historyItem === undefined) {
-      this.historyItem = vscode.window.createStatusBarItem(this.settings.alignment, this.settings.priority + 2);
-      this.historyItem.command = 'codexUsage.sessionHistory';
-    }
-    this.historyItem.text = `$(${this.settings.historyIcon})`;
-    this.historyItem.tooltip = SESSION_HISTORY_TOOLTIP;
-    this.historyItem.show();
   }
 
   private tooltip(now: number): vscode.MarkdownString {
@@ -413,8 +363,6 @@ export class UsageController {
     }
     this.cacheWatch?.dispose();
     this.disposeItems();
-    this.newChatItem?.dispose();
-    this.historyItem?.dispose();
     this.freshnessItem.dispose();
     this.noticeItem.dispose();
   }
@@ -470,18 +418,6 @@ function runInTerminal(command: string): void {
   terminal.sendText(command);
 }
 
-async function openCodex(logger: Logger, extensionCommand: string, shellCommand: string): Promise<void> {
-  if ((await vscode.commands.getCommands(true)).includes(extensionCommand)) {
-    try {
-      await vscode.commands.executeCommand(extensionCommand);
-      return;
-    } catch (error) {
-      logger.info(`${extensionCommand} failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  runInTerminal(shellCommand);
-}
-
 async function logOutOfCodex(controller: UsageController, logger: Logger): Promise<void> {
   const confirmed = await vscode.window.showWarningMessage(
     'Log out of Codex?',
@@ -513,10 +449,6 @@ export function activate(context: vscode.ExtensionContext): void {
     logger,
     controller,
     vscode.commands.registerCommand('codexUsage.refresh', () => controller.refreshNow()),
-    vscode.commands.registerCommand('codexUsage.newChat', () => openCodex(logger, NEW_CHAT_COMMAND, 'codex')),
-    vscode.commands.registerCommand('codexUsage.sessionHistory', () =>
-      openCodex(logger, SESSION_HISTORY_COMMAND, 'codex resume'),
-    ),
     vscode.commands.registerCommand('codexUsage.signIn', () =>
       runInTerminal(vscode.env.remoteName === undefined ? 'codex login' : 'codex login --device-auth'),
     ),
