@@ -163,5 +163,7 @@
     "claudeUsage.barStyle": "squares",
     "terminal.integrated.mouseWheelScrollSensitivity": 3,
     "terminal.integrated.gpuAcceleration": "off",
-    "docker.extension.dockerEngineAvailabilityPrompt": false
+    "docker.extension.dockerEngineAvailabilityPrompt": false,
+    "extensions.ignoreRecommendations": true,
+    "claudeCode.newLook": true
 }
