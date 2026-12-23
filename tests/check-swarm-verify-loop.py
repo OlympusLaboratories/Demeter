@@ -10,7 +10,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import discover, vacuous
+from profile_discovery import discover, names, vacuous
 
 SKILLS = os.path.join('.claude', 'skills')
 WORKFLOWS = ('review-code', 'changes-description', 'docs-humanize', 'review-kludge')
@@ -120,6 +120,25 @@ what it checks, and what each one is written against:
   writes nothing to Linear before the approval, and then only onto a project or
   an initiative. questions.md is adapted from
   Spec Kit, so it keeps that project's copyright and permission notice
+
+  --approve-plan APPROVES A FINISHED PLAN IN ADVANCE and never waives one. both
+  fix skills resolve `fix_approve_plan`, forbid the run to turn it on itself,
+  keep every open question of the plan a question, and run one exact command
+  after every plan publish. the command clears the turn-end hold before the
+  tick, because the tick exits 3 on a machine with no self-hosted store and a
+  clear after it would never run. a stacked run ticks `implement@1`, because
+  `implement` is not on its page. autopilot publishes a missing plan page
+  before the push and clears the hold that publish sets. it goes by the note on
+  the plan item, never by the flag's value now, and its own tick is a plain
+  `plan=done`, so it cannot record an approval in advance that never happened.
+  amend.md has a row for each late value: a late true sends the plan back for
+  its irreversible steps first, and a late false assumes no plan link. pause
+  and unpause carry the value over.
+
+  `fix_approve_plan` is OFF UNLESS THE USER TURNS IT ON. every skill-env.sh is
+  run under an empty HOME and must print false, and every profile's
+  environment.json.example, the ones with no skills of their own included, must
+  carry false. a default of true would stop every unflagged run asking
 
   the roster comes from profile_discovery.discover("skills"). zero
   discovered profiles is an error. a missing artefact is reported against
@@ -301,34 +320,65 @@ LOOPS = {
 
 SAVED = '~/.claude/pause-state/<repo>--<%s>.spec.md'
 SPEC_RUN = (
-    '`fix_ping` and `fix_spec`, lay any flag the user passed over the top',
+    '`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',
     '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
     'render-plan.py <plan>.json --requirements \\\n  > ' + SAVED % 'branch' + '\n',
     '**Then append the requirements block',
     '**An answer that asks to spec it out turns `--spec` on.**',
-    '`--ping`, `--spec` — as',
+    '`--ping`, `--spec`, `--approve-plan` — as',
     'mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',
+)
+
+GATE_CLEAR = '~/.claude/hooks/notify.py --gate-clear \\\n  && ~/.claude/scripts/run-checklist.py tick <items>.json \\\n'
+IN_ADVANCE = "    'plan=done:approved in advance by --approve-plan'"
+PLAN_URL = ' \\\n    --run plan_page=<the published plan url> --publish\n'
+APPROVE_RUN = (
+    '| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
+    '**Never turn `--approve-plan` on yourself**',
+    '- Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money',
+    '**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty.',
+    'Ask each open question first, one `AskUserQuestion` call for each',
+    'Where `AskUserQuestion` is unavailable, stop and report the open questions.',
+    'After **every** plan publish, a revision included',
+    '**On a run already seeded as a stack, tick `implement@1` instead of `implement`**',
+    GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL,
 )
 
 PROSE = {
     'fix-freeform/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                               '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
-                              'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN,
+                              'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN + APPROVE_RUN,
     'fix-linear/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                             '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
                             'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
-                            'escalate by Step 2b before the first edit, which also moves the saved `--spec` file') + SPEC_RUN,
+                            'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
+                            'Under `--approve-plan true`, say the same: there is no plan to approve.') + SPEC_RUN + APPROVE_RUN,
     'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
     'autopilot/SKILL.md': ('| `--spec true` |', '`fix_spec`',
                            "**The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block",
                            'When the description lacks a block it owes, put it straight after the description text, unchanged, from',
-                           '**The requirements block goes too**: put it back straight after the new text'),
+                           '**The requirements block goes too**: put it back straight after the new text',
+                           '`fix_approve_plan`', '| `--approve-plan true` | the plan\'s published page, its url in `run.plan_page` |',
+                           '**The one exception is the plan approval under `--approve-plan true`**',
+                           "**The `--approve-plan` row follows how the plan was approved, not the flag's value now.**",
+                           'it owes its page even after a late `--approve-plan false`',
+                           '**When that note is there and `run.plan_page` is empty, publish the plan now.**',
+                           GATE_CLEAR + '    plan=done --run plan_page=<the published plan url> --publish\n'),
     'autopilot/amend.md': ('| `--spec true` | before the plan is approved | Run the question round now',
                            '| `--spec true` | after the plan is approved | Say in one line that it is too late, and change nothing',
                            '| `--spec false` | before the plan is approved | Ask no further question.',
                            '| `--spec false` | after the plan is approved | A no-op.',
                            'then put back the requirements block of a `--spec` run',
-                           'and the saved `--spec` file (its "escalating after work has already started" step'),
+                           'and the saved `--spec` file (its "escalating after work has already started" step',
+                           '| `--approve-plan true` | before the plan is approved | Send the change to `implementer` first',
+                           'It returns the plan with every step that cannot be undone or that costs money in `questions`',
+                           '| `--approve-plan true` | after the plan is approved | A no-op.',
+                           '| `--approve-plan false` | before the plan is approved | The plan gets its approval question.',
+                           '| `--approve-plan false` | after the plan is approved | Too late for this plan.',
+                           "with the plan's link when `run.plan_page` holds one",
+                           "When the user approves it, tick `'plan=done:approved by the user'`"),
+    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them',),
+    'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',),
     'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
@@ -528,6 +578,28 @@ def check_prose(problems, profile):
             problems.append(f'{profile}: {name} names the saved requirements file {named} time(s) and says how to write `/` in the branch {ruled} time(s)')
 
 
+def check_default_off(problems, profile):
+    script = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts', 'skill-env.sh')
+    with tempfile.TemporaryDirectory() as home:
+        done = subprocess.run([sys.executable, script, 'get', 'fix_approve_plan'], cwd=home,
+                              env=dict(os.environ, HOME=home), capture_output=True, text=True, timeout=30)
+    if done.returncode != 0 or done.stdout.strip() != 'false':
+        problems.append(f'{profile}: skill-env.sh get fix_approve_plan gave {done.stdout.strip()!r} (exit {done.returncode}), '
+                        f'expected false: {done.stderr.strip()}')
+
+
+def check_example_off(problems, profile):
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'environment.json.example')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            value = json.load(handle).get('fix_approve_plan')
+    except (OSError, ValueError) as error:
+        problems.append(f'{profile}: cannot read environment.json.example: {error}')
+        return
+    if value is not False:
+        problems.append(f'{profile}: environment.json.example carries fix_approve_plan {value!r}, expected false')
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES)
@@ -537,9 +609,17 @@ def main():
     if not found:
         print(f'0 problem(s): {vacuous("skills")}')
         return 1
+    scripted = discover('scripts')
+    if not scripted:
+        print(f'0 problem(s): {vacuous("scripts")}')
+        return 1
 
     problems = []
     present = []
+    for profile in scripted:
+        check_default_off(problems, profile)
+    for profile in names():
+        check_example_off(problems, profile)
     for profile in found:
         check_prose(problems, profile)
         for skill in WORKFLOWS:

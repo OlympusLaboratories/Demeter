@@ -43,6 +43,7 @@ DEFAULTS = {
     "fix_diagram": False,
     "fix_ping": "warn",
     "fix_spec": False,
+    "fix_approve_plan": False,
 # profile-only: home
     "fix_quick_description": True,
     "fix_review": False,

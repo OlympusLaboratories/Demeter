@@ -20,7 +20,7 @@ description: The automated tail of fix-linear and fix-freeform — it commits, p
 | `--merge [true\|false]` | `fix_merge` | `false` stops after the review is clean and the merge request is ready, without applying an infrastructure plan and without merging. |
 | `--max-rounds N` | `fix_max_rounds` | Review rounds with the same reviewer before escalating. |
 | `--autopilot [true\|false]` | `fix_autopilot` | `false` arriving here means the user has switched the tail off. See **Amending a run in flight**. |
-| `--branch`, `--quick-description`, `--diagram`, `--review`, `--ping`, `--spec` | `fix_*` | The fix skill's. Forward them; do not restate a default for them here. |
+| `--branch`, `--quick-description`, `--diagram`, `--review`, `--ping`, `--spec`, `--approve-plan` | `fix_*` | The fix skill's. Forward them; do not restate a default for them here. |
 
 **No default is written in this file.** Step 0 reads every one of them out of `skill-env.sh`, and a flag in the invocation wins. A bare flag means `true` — `/autopilot --merge` is `--merge true`, which is exactly how a user releases a merge they had been holding. `--merge` and `--max-rounds` are the two flags this skill owns, and the test is that no fix skill has an opinion on either: they describe **how far the automation goes**, not what the change is.
 
@@ -59,7 +59,7 @@ Four rules govern every amendment:
 
 **Refuse a late `--branch default` once a feature branch exists**, in one line: escalation is one-way within a run.
 
-**Every other flag arriving late has its row in `amend.md`, beside this file** (`~/.claude/skills/autopilot/amend.md`). Read it before acting on `--max-rounds`, `--diagram`, `--review`, `--quick-description`, `--branch`, `--ping`, `--spec` or `--autopilot true`.
+**Every other flag arriving late has its row in `amend.md`, beside this file** (`~/.claude/skills/autopilot/amend.md`). Read it before acting on `--max-rounds`, `--diagram`, `--review`, `--quick-description`, `--branch`, `--ping`, `--spec`, `--approve-plan` or `--autopilot true`.
 
 ### Asking mid-run
 
@@ -282,7 +282,7 @@ The values that matter here:
 | `tasks_folder` | Which folder the run checklist is filed in, on a machine with a self-hosted store. Empty means no folder, never a name to invent. |
 | `default_remote` | The remote to push to, and to delete the source branch from at Step 9a. |
 | `fix_merge`, `fix_max_rounds` | This skill's two flags, when the invocation did not set them. |
-| `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_autopilot`, `fix_ping`, `fix_spec` | The fix skill's flags. **On a hand-off, take these from the values the fix skill passed, not from here** — it already resolved them and the user may have amended one since. Read them here only on a direct invocation.
+| `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_autopilot`, `fix_ping`, `fix_spec`, `fix_approve_plan` | The fix skill's flags. **On a hand-off, take these from the values the fix skill passed, not from here** — it already resolved them and the user may have amended one since. Read them here only on a direct invocation.
 
 **Every one of these may be empty, and empty means "this machine does not have that".** An empty `review_bots` does not mean there is no review — it means you cannot identify the reviewer by name, so treat every unresolved thread that is not from an `operational_bots` account as real feedback. An empty `iac_bot` disables the apply gate entirely. An empty `review_job` means you cannot re-trigger a review and must say so rather than retrying something that does not exist.
 
@@ -422,14 +422,14 @@ That single send does both jobs — it tells them the hand-off happened, and it 
 
 On a direct invocation, invoke `fix-linear` (ticket id) or `fix-freeform` (anything else) with the `Skill` tool, forwarding every flag from the invocation. That skill resolves the defaults, sets up the branch, plans, implements, produces the commit message and the description, and hands the run back here. You do not re-do any of it.
 
-**Its interactive gates stay open, and that is deliberate.** The automation starts after the code is written, so a vague ticket gets a question, an ambiguous requirement gets `AskUserQuestion`, and the plan gets shown — because the user who typed `/autopilot` is, at that moment, still at the keyboard. What they asked not to be interrupted for is the pipeline, the review and the merge, which is hours of waiting they should not have to sit through. Suppressing the questions as well would buy nothing and cost a whole implementation when a reading was wrong.
+**Its interactive gates stay open, and that is deliberate.** The automation starts after the code is written, so a vague ticket gets a question, an ambiguous requirement gets `AskUserQuestion`, and the plan gets shown — because the user who typed `/autopilot` is, at that moment, still at the keyboard. What they asked not to be interrupted for is the pipeline, the review and the merge, which is hours of waiting they should not have to sit through. Suppressing the questions as well would buy nothing and cost a whole implementation when a reading was wrong. **The one exception is the plan approval under `--approve-plan true`**: the user gave it in advance, so the plan is shown and not asked about. Its open questions are still asked.
 
 Two things hold on every route:
 
 - **Start the decision ledger, and append to it as you go.** Every call nobody reviewed gets one line in the scratchpad ledger at the moment you make it, the locked plan's own judgment calls included. Nothing is published to the forge here, because there is no change request yet; the ledger stays local until Step 4b, which puts whatever it holds into the description as the request opens. See **The decision record**.
 - **The no-comments rule still applies** (Rule 9). No explanatory comments, banners, new docstrings, TODOs or ticket references.
 
-**Every flag but `--merge` and `--max-rounds` belongs to the fix skill.** `--branch`, `--quick-description`, `--diagram`, `--review`, `--ping` and `--spec` are resolved there, against this machine's defaults, and this skill does not second-guess any of them. In particular, an unattended run is not grounds to turn a swarm on that the machine's default left off, nor to spend the full description panel where it left the inline write.
+**Every flag but `--merge` and `--max-rounds` belongs to the fix skill.** `--branch`, `--quick-description`, `--diagram`, `--review`, `--ping`, `--spec` and `--approve-plan` are resolved there, against this machine's defaults, and this skill does not second-guess any of them. In particular, an unattended run is not grounds to turn a swarm on that the machine's default left off, nor to spend the full description panel where it left the inline write.
 
 **The swarm and the diagram are this skill's to run, and that is about *where*, not whether.** The fix skill deliberately does not run either on an autopilot run. `review-code` fires at **Step 5b**, in the turn that arms the watcher, because the branch is pushed by then and `fix-feedback` needs a merge request to anchor each confirmed finding to — fired before the push, those findings would have nowhere to land. `changes-diagram` runs at **Step 8b**, once the review is settled and before the merge: the code has stopped moving by then, and the branch and the worktree it derives its base from both still exist. On a `--branch default` run neither reasoning survives, because there is never going to be a merge request: the fix skill runs its own diagram and its own swarm there, and Steps 5b and 8b are skipped.
 
@@ -528,12 +528,25 @@ Re-read the flags Step 0 resolved and assert, one at a time, that every flag whi
 | `--review true`, or a provider | a `review-code` run id, or a Codex review's `result.json` path, and its confirmed findings entering the Step 6 loop | Step 5b — or **already**, on `--branch default` |
 | `--diagram true` | a published page url appended to this merge request's description | Step 8b — or **already**, on `--branch default` |
 | `--spec true` | the collapsed `Requirements (N)` block of the approved plan, in the description | The fix skill's description step |
+| `--approve-plan true` | the plan's published page, its url in `run.plan_page` | The fix skill's planning step |
 
 **Two of those fall due after this step, and that is what the third column is for rather than a hole in it.** `review-code` runs at Step 5b because `fix-feedback` needs a merge request to anchor each finding to, and `changes-diagram` runs at Step 8b because the code has to have stopped moving first. So what is **asserted** here is every artefact already due — the description, on every run — and what is **recorded** here is every artefact still owed, against the step that owes it.
 
 **On a `--branch default` run both of those are already due instead**, and that is the one path where this checkpoint does the most work. Steps 5b and 8b are skipped there — Step 1 says so — because there is never going to be a merge request, so the fix skill ran its own swarm and its own diagram before the hand-off. That path therefore has nothing to record as owed and everything to assert, which is the right way round: it is the only path with no review at all between this change and the branch every other checkout is cut from.
 
 **The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block even after a late `--spec false`. A plan without them, a waived plan and a run with no plan owe nothing. When the description lacks a block it owes, put it straight after the description text, unchanged, from `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`.
+
+**The `--approve-plan` row follows how the plan was approved, not the flag's value now.** The plan item's `note` in the items file records it: `approved in advance by --approve-plan` means that the flag approved this plan, and it owes its page even after a late `--approve-plan false`. A plan the user approved, a waived plan and a run with no plan owe nothing, even after a late `--approve-plan true`.
+
+**When that note is there and `run.plan_page` is empty, publish the plan now.** Nobody was asked to approve it, so nobody has missed the page. Render its saved JSON with `render-plan.py`, publish that with `publish-artifact.sh --purpose plan`, or with the **Artifact** tool on exit `3`, and send `Plan: <url>` on its own line. Then run:
+
+```bash
+~/.claude/hooks/notify.py --gate-clear \
+  && ~/.claude/scripts/run-checklist.py tick <items>.json \
+    plan=done --run plan_page=<the published plan url> --publish
+```
+
+The plain `plan=done` keeps the note as it is, so this step never writes an approval of its own. A second failure is one line to the user and never holds the push.
 
 An owed artefact must be an **open item on the run checklist**, which is what carries the promise past a compacted context window. The `Stop` gate holds a turn end only when **nothing is in flight and items remain open**, or when an item waits on `workflow <wf id>` whose run has ended — even beside a sibling item that is genuinely still in flight. It cannot see a `Monitor` wait, prose that mentions a finished run, or an item never put in flight, and `reconcile` never ticks `review`, so nothing will tick it on your behalf. A `skipped` tick against a flag the user set true is the defect this table exists to catch, and clearing it needs the user's word rather than yours; see Rule 7.
 
