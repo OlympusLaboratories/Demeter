@@ -1,3 +1,5 @@
+import * as path from 'node:path';
+import { findCodexRuns } from './codex';
 import type { AgentNode } from './model';
 import { type ProjectDir, scanProjects, withinDays } from './discovery';
 import { type LoadedSession, loadSession, peekProjectPath } from './loader';
@@ -126,6 +128,10 @@ export class Store {
     const candidates = repo.project.sessions
       .filter((session) => withinDays(session.mtimeMs, this.settings.recentDays, nowMs))
       .slice(0, this.settings.maxSessionsPerRepo);
+    const codexRuns = await findCodexRuns(
+      path.join(path.dirname(this.settings.projectsDir), 'review-runs'),
+      nowMs - this.settings.recentDays * 86_400_000,
+    );
 
     for (const session of candidates) {
       sessions.push(
@@ -133,6 +139,7 @@ export class Store {
           liveWindowSeconds: this.settings.liveWindowSeconds,
           nowMs,
           cache: this.cache,
+          codexRuns,
         }),
       );
     }

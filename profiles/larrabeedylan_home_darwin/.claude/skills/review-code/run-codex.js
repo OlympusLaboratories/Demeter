@@ -31,6 +31,7 @@ const MODEL_REFUSED = /model.*(not supported|does not exist|not have access)/i
 
 const children = new Set()
 let lastFailure = ''
+let settleRun = () => {}
 
 class ModelRefused extends Error {}
 
@@ -279,12 +280,18 @@ function isolation(work, visible) {
   ]
 }
 
-function codex(args, env, timeout, input = '') {
+function codex(args, env, timeout, input = '', onLine = () => {}) {
   const child = spawn('codex', args, { env, detached: true })
   const timer = setTimeout(() => killGroup(child), timeout)
   const printed = { stdout: '', stderr: '' }
+  let unfinished = ''
   children.add(child)
   for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (text) => { printed[stream] += text })
+  child.stdout.on('data', (text) => {
+    const lines = (unfinished + text).split('\n')
+    unfinished = lines.pop()
+    lines.forEach(onLine)
+  })
   child.stdin.on('error', () => {})
   child.stdin.end(input)
   return new Promise((resolve) => {
@@ -296,45 +303,93 @@ function codex(args, env, timeout, input = '') {
   })
 }
 
-async function runCodex(runDir, visible, env, tier, prompt, schema) {
-  const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
+function failureIn(line) {
+  try {
+    const event = JSON.parse(line)
+    return event.type === 'turn.failed' ? event.error.message.replace(/\s+/g, ' ').trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+async function runCodex(dir, visible, env, tier, prompt, schema) {
   const work = fs.mkdtempSync(path.join(SCRATCH, 'work-'))
   const schemaFile = path.join(dir, 'schema.json')
   const answerFile = path.join(dir, 'answer.json')
+  const eventsFile = path.join(dir, 'events.jsonl')
+  const withoutKey = (text) => text.replaceAll(env[KEY] || KEY, KEY)
+  let reason = ''
   fs.writeFileSync(schemaFile, JSON.stringify(schema))
+  fs.writeFileSync(eventsFile, `${withoutKey(JSON.stringify({ type: 'prompt', text: prompt }))}\n`)
   const { code, signal, stderr } = await codex([
-    'exec', '-', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
+    'exec', '-', '--json', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
     '-m', tier.model, '--effort', tier.effort, ...isolation(work, visible),
     '-C', work, '--output-schema', schemaFile, '-o', answerFile,
-  ], env, AGENT_TIMEOUT_MS, prompt)
-  const errors = stderr.replaceAll(env[KEY] || KEY, KEY)
+  ], env, AGENT_TIMEOUT_MS, prompt, (line) => {
+    const event = withoutKey(line)
+    reason = failureIn(event) || reason
+    try {
+      fs.appendFileSync(eventsFile, `${event}\n`)
+    } catch {}
+  })
+  const errors = withoutKey(stderr)
   fs.writeFileSync(path.join(dir, 'stderr.log'), errors)
   if (code === 0) return JSON.parse(fs.readFileSync(answerFile, 'utf8'))
-  const lastLine = errors.trim().split('\n').pop()
-  if (MODEL_REFUSED.test(lastLine)) throw new ModelRefused(`${refusal(tier)}. Codex said: ${lastLine}`)
-  throw new Error(`codex ended with ${code ?? signal}: ${lastLine}`)
+  reason ||= errors.trim().split('\n').pop()
+  if (MODEL_REFUSED.test(reason)) throw new ModelRefused(`${refusal(tier)}. Codex said: ${reason}`)
+  throw new Error(`codex ended with ${code ?? signal}: ${reason}`)
+}
+
+function recordRun(runDir) {
+  const file = path.join(runDir, 'run.json')
+  const run = { runId: path.basename(runDir), sessionId: process.env.CLAUDE_CODE_SESSION_ID, pid: process.pid, status: 'running', logs: [], workflowProgress: [] }
+  const save = () => {
+    const { meta, ...record } = run
+    writeNew(`${file}.part`, JSON.stringify({ ...record, workflowName: `${meta.name} · codex`, phases: meta.phases }))
+    fs.renameSync(`${file}.part`, file)
+  }
+  settleRun = (status) => {
+    if (!run.meta || run.status !== 'running') return
+    run.status = status
+    save()
+  }
+  return { run, save }
 }
 
 async function review(runDir, values, change, visible, env) {
   const tiers = await readTiers(env, values['repo-root'])
+  const { run, save } = recordRun(runDir)
   const log = (line) => fs.appendFileSync(path.join(runDir, 'progress.log'), `${line}\n`)
   const limited = limiter(CONCURRENCY)
-  const agent = (prompt, { label, schema, model }) => limited(async () => {
+  const agent = (prompt, { label, phase, schema, model }) => limited(async () => {
     const tier = tiers[model]
     if (!tier) throw new Error(`workflow.js asks for the tier ${model}, which has no Codex model`)
-    log(`started ${label} on ${tier.model} (${tier.effort})`)
+    const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
+    const row = { type: 'workflow_agent', agentId: path.basename(dir).slice('agent-'.length), label, phaseTitle: phase, model: tier.model, effort: tier.effort }
+    run.workflowProgress.push(row)
+    const mark = (state, line) => {
+      row.state = state
+      save()
+      log(line)
+    }
+    mark('progress', `started ${label} on ${tier.model} (${tier.effort})`)
     try {
-      const answer = await runCodex(runDir, visible, env, tier, prompt, schema)
-      log(`done ${label}`)
+      const answer = await runCodex(dir, visible, env, tier, prompt, schema)
+      mark('done', `done ${label}`)
       return answer
     } catch (error) {
+      mark('error', `FAILED ${label}: ${error.message}`)
       if (error instanceof ModelRefused) throw error
       lastFailure = error.message
-      log(`FAILED ${label}: ${error.message}`)
       return null
     }
   })
   const parallel = (thunks) => Promise.all(thunks.map((thunk) => thunk()))
+  const logOfScript = (line) => {
+    run.logs.push(line)
+    save()
+    log(line)
+  }
   const args = {
     diff: change.diff,
     files: change.files,
@@ -345,8 +400,8 @@ async function review(runDir, values, change, visible, env) {
   }
   const AsyncFunction = (async () => {}).constructor
   const script = fs.readFileSync(path.join(__dirname, 'workflow.js'), 'utf8')
-    .replace('export const meta =', 'const meta =')
-  return new AsyncFunction('agent', 'parallel', 'log', 'args', script)(agent, parallel, log, args)
+    .replace('export const meta =', 'const meta = run.meta =')
+  return new AsyncFunction('agent', 'parallel', 'log', 'args', 'run', script)(agent, parallel, logOfScript, args, run)
 }
 
 function parse() {
@@ -392,6 +447,7 @@ async function main() {
   }
   const resultFile = path.join(runDir, 'result.json')
   fs.rmSync(resultFile, { force: true })
+  fs.rmSync(path.join(runDir, 'run.json'), { force: true })
   const change = readChange(runDir, values['repo-root'], values.base || values['default-branch'], Boolean(values.branch))
   const visible = [repoRoot, fs.realpathSync(gitPath(repoRoot, '--git-common-dir'))]
   const result = await review(runDir, values, change, visible, await codexEnv(visible))
@@ -403,10 +459,14 @@ async function main() {
       `skeptics that died: ${result.lostSkeptics}, claims short of a verdict: ${result.shortVotes}\n` +
       `last failure: ${lastFailure || 'none'}\npartial result: ${resultFile}`)
   }
+  settleRun('completed')
   console.log(`codex review finished: ${result.confirmed.length} confirmed, scale ${result.scale}\nresult: ${resultFile}`)
 }
 
 process.on('exit', () => {
+  try {
+    settleRun('failed')
+  } catch {}
   for (const dir of temporary) {
     try {
       fs.rmSync(dir, { recursive: true, force: true })

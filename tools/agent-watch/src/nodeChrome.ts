@@ -22,7 +22,7 @@ export const MARK_RADIUS = 7;
 const MARK_HALO = 3;
 const MARK_Y = 18;
 const WORD_GAP = 6;
-const KICKER_GAP = 12;
+const KICKER_GAP = 10;
 const PROGRESS_Y = 70;
 const PROGRESS_HEIGHT = 3;
 const ACTION_Y = 74;
@@ -159,6 +159,7 @@ const MODEL_DATE = /^\d{8}$/;
 const MODEL_VERSION = /^\d{1,2}$/;
 
 export function modelLabel(model: string): string {
+  if (model.startsWith('gpt-')) return model;
   const tokens = model
     .replace(MODEL_SUFFIX, '')
     .split('-')

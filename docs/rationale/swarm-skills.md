@@ -499,7 +499,15 @@ Still readable: secrets inside the repository or its `.git`, files outside the h
 
 **Stopping an agent kills its process group.** CLI 0.180.0 ends its own commands when it alone gets a `SIGTERM`, so the group kill covers a wrapper or a later version that does not pass the signal on. `SIGTERM` goes first, because it is what lets Codex end its commands, and `SIGKILL` follows ten seconds later from a detached shell, which outlives the runner. Its command is `kill -KILL -<pid>`: `dash`, which is `/bin/sh` on Debian and Ubuntu, refuses `--` before the group. The probes run the same way, with a limit of one minute: a model list that hung used to block the runner, its `SIGTERM` handler included. Each agent starts in a group of its own, so the runner's handler for `SIGTERM`, `SIGINT` and `SIGHUP` is what ends it. A `SIGKILL` to the runner leaves its agents running until they finish.
 
-**What a Codex run gives up.** It has no journal, so a stopped run starts again in full.
+**The run writes its own record, because nobody else does.** Codex saves no transcript with `--ephemeral`, and the run is not a Workflow, so Claude Code writes nothing about it either. `tools/agent-watch` showed a Codex review as one shell command. The runner now writes two things into its run directory. `run.json` has the fields of a Workflow manifest, plus the session and the process. `events.jsonl` of each agent has the prompt and then every event that `codex exec --json` prints.
+
+- The record is not written into Claude Code's own session folder. That folder's format belongs to Claude Code, which also deletes it on its own schedule, and `workflow-resume` would offer a run there that it cannot resume.
+- With `--json`, Codex prints its events on stdout, and its stderr no longer says why it failed. The reason is in the `turn.failed` event, so the runner takes it from there, and falls back to the last line of stderr. A `401` repeats the refused key in that event, so the key is replaced in every line before it is saved.
+- An event that cannot be saved does not stop the review.
+- A run started from a shell with no `CLAUDE_CODE_SESSION_ID` has no session to appear under. It runs as before, and Agent Watch leaves it out.
+- `run.json` says `failed` for a run that was stopped, refused or incomplete. `result.json` stays the only answer to whether the review counts.
+
+**What a Codex run gives up.** It has no journal, so a stopped run starts again in full. `run.json` says which reviewers finished, and not what they answered in a form that a new run could take up.
 
 ## A review is whole, or it does not count
 
