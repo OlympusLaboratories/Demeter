@@ -171,7 +171,8 @@ what it checks, and what each one is written against:
   ends in it, a file name - stands in single quotes in every fence, and Steps 0
   and 1b say how to write a single quote inside one. an unquoted apostrophe in
   a branch name stopped the command, and a $(...) in double quotes would run.
-  the diff commands pass --submodule=short, and Incoming mode's name HEAD
+  Incoming mode's diff commands name HEAD. check-review-provider.py runs every
+  command here under a hostile git config, which covers their other flags
 
   the positive half is pinned too, because deleting a command satisfies a
   prohibition. Step 0 must still probe symbolic-ref, must still carry
@@ -442,14 +443,11 @@ def check(problems, profile, text):
         if ESCAPED not in normalise(region):
             fail(problems, f'{profile}: {label} does not say to write a single quote inside a value as {ESCAPED}. '
                            f'`it\'s-valid` is a branch name git accepts, and it ends the quoting')
-    for label, bodies in (('Step 1', shell1), ('Step 1b', shell1b)):
-        assert_present(problems, profile, label, bodies, 'diff --submodule=short <',
-                       'with diff.submodule=log git prints a submodule with no diff section, and workflow.js '
-                       'then refuses the whole diff')
-    for command in ('diff --name-status <base sha> HEAD', 'diff --submodule=short <base sha> HEAD'):
-        assert_present(problems, profile, 'Step 1b', shell1b, command,
-                       'Incoming mode reviews what the author pushed. with no HEAD the diff is of the working '
-                       'tree, which a reused review worktree can have edits in')
+    for label, bodies, owed in (('Step 1b', shell1b, 2), ('Step 4b', shell4b, 1)):
+        diffs = [line for body in bodies for line in body.splitlines() if ' diff ' in line]
+        if len(diffs) != owed or not all('<base sha> HEAD' in line for line in diffs):
+            fail(problems, f'{profile}: {label} owes {owed} diff command(s) that name <base sha> HEAD, and has {diffs}. '
+                           f'Incoming mode reviews what the author pushed, and with no HEAD the diff is of the working tree')
 
     assert_present(problems, profile, 'Step 0', shell0,
                    'git symbolic-ref refs/remotes/origin/HEAD',

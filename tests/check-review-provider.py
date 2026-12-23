@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import importlib.util
 import json
 import os
 import re
@@ -14,7 +15,7 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import discover, vacuous
+from profile_discovery import discover, names, vacuous
 
 RULES = """check-review-provider.py - a review-code swarm runs on the provider asked for,
 and a provider that cannot run is an error, never a clean report.
@@ -35,7 +36,7 @@ no real provider is ever called. it asserts:
   left out and named: git adds it as a `Subproject commit` line, and fails when it
   has no commit. a diff.txt somebody left in the run directory is ignored,
   the planted git config that would reshape a diff is overridden, and the
-  repository's own index is not written. the uncommitted edit keeps its file's
+  repository's own index is not written, or needed: a fresh clone can have none. the uncommitted edit keeps its file's
   size within a second of the commit: a copied index with a new timestamp hid
   it from git, and the file dropped out of the review. an agent once handed over a trimmed
   diff to save quota. a change of over 1000 lines arrives with every line, and
@@ -45,16 +46,19 @@ no real provider is ever called. it asserts:
   was clean, which is what /unpause compares. a commit or a new file that lands
   while the diff is read exits 2: the runner once recorded that commit as
   reviewed. a second edit of a file that was changed already exits 2 as well, and
-  `git status` prints the same line for it. `--base` decides what is compared, the base a result.json
-  recorded gives the same range again, and a base with no common commit is
-  compared with directly
+  `git status` prints the same line for it. so does an edit between the file list
+  and the diff, and a file that lands during the last read of the diff. `--base` decides
+  what is compared, the base a result.json recorded gives the same range again,
+  and a base with no common commit is compared with directly. `main~0` counts
+  from origin's main and `HEAD~0` from the checkout, as in the skill's Step 1
 
   nothing under the repository's .git is added, removed or rewritten, with a
   split index planted in it. the path of every planted repository holds an accent
 
-  --branch reviews only what the author pushed: a local edit and an untracked
-  file left in the review worktree stay out, and the prompt names the branch, a
-  quote and a $(...) in it included
+  --branch reviews only what the author pushed, against `--base` when it is
+  given, and the prompt names the branch, a quote and a $(...) in it included. a
+  local edit or an untracked file in the review worktree exits 2 and is named:
+  it stayed out of the diff, but reviewers opened it as the work of the author
 
   a submodule's new commit is in the payload, although the planted git config
   prints it as a log and ignores submodules
@@ -67,13 +71,20 @@ no real provider is ever called. it asserts:
   every `codex exec` call sets the config that shuts a reviewer in: OpenAI as
   the provider, no approvals, no login shell, one permission profile that writes
   only the reviewer's own directory and has no network, and an environment of
-  core variables with TMPDIR and TMPPREFIX in that directory. the profile denies
+  core variables with TMPDIR and TMPPREFIX in that directory. the profile closes
   the planted secrets in the home folder, the Codex login wherever CODEX_HOME
   puts it, and the main checkout of a reviewed worktree. it leaves readable the
   repository, its shared .git and the installed tools, and no older sandbox
-  setting is passed, because Codex then ignores the profile. the stub has no
-  sandbox, so this proves the arguments and never what Codex does with them.
-  the model list is asked of OpenAI too
+  setting is passed, because Codex then ignores the profile. on macOS it also
+  closes a home-folder entry that does not exist yet. on any other system the
+  profile lists the entries it denies, so a later one stays open, and this check
+  does not cover it. the stub has no sandbox, so this proves the arguments and
+  never what Codex does with them. the prompt gives `mktemp` a path under TMPDIR,
+  because on macOS the bare form picks a folder the profile closes
+
+  the model list and the sandbox probe read the user's own Codex settings, so
+  each pins the addresses that get the login token. a planted `openai_base_url`
+  got it from the first, and a planted `chatgpt_base_url` from the second
 
   Codex is told not to list the denied paths in the prompt. with that list in it,
   22 of 23 agents on one model read no file
@@ -81,8 +92,9 @@ no real provider is ever called. it asserts:
   a run directory outside the home folder exits 2, because a reviewer of any
   repository can read it there. the scratch directories of a finished run are gone
 
-  a sandbox that does not hide a file exits 3 before any reviewer starts, and a
-  repository that holds the home folder exits 2
+  a sandbox that does not hide a file planted in the home folder exits 3 before
+  any reviewer starts, the planted file is gone afterwards, and a repository
+  that holds the home folder exits 2
 
   a result.json that a reviewer replaced with a link is removed, not followed
 
@@ -132,15 +144,24 @@ no real provider is ever called. it asserts:
 
 the pinned half needs no node. review_provider defaults to codex in every
 profile's skill-env.sh, and to claude on a machine with the Pi's marker file in
-at least one profile, the one the Pi links to. the marker path is replaced in a
+the copy that a profile reaches through a linked scripts folder, which is how
+the Pi gets it. the marker path is replaced in a
 scratch copy, so the answer does not depend on the machine running this. a
 configured `codex,claude` comes back unchanged. the
 skills carry the provider text in PROSE, `[codex, claude]` included, and
 mise/global.toml installs the CLI.
 
-the roster comes from profile_discovery.discover("skills", "scripts"). zero
-profiles is an error, and a missing artefact is reported against its profile.
-without node the driven half is reported as not run, never as passed.
+every git command that review-code's Steps 0, 1, 1b and 4b print is taken from
+the text, and runs in a planted repository under a clean git config and under a
+hostile one. both must print the same thing, so no setting of the user reaches
+the list or the diff that workflow.js validates. Step 4b's prints no context.
+
+the label autopilot gives a review by two providers holds no handle that
+run-checklist.py or notify.py reads as a finished workflow.
+
+the roster comes from profile_discovery.discover("skills", "scripts", "hooks").
+zero profiles is an error, and a missing artefact is reported against its
+profile. an absent node is a failure, because the driven half did not run.
 """
 
 SKILLS = os.path.join('.claude', 'skills')
@@ -162,15 +183,20 @@ WHOLE_CHANGE = (
     '\n[IDENTICAL COPY: copy-2.txt has the same hunks as copy-1.txt]\n',
     'M\ta.py\nM\tb.py\nM\tcopy-1.txt\nM\tcopy-2.txt\nA\tnot added.txt\n')
 HAND_WRITTEN = 'a payload somebody wrote by hand'
-HOSTILE_GITCONFIG = '[color]\n\tui = always\n[diff]\n\tnoprefix = true\n\tcontext = 0\n\trenames = false\n\tsubmodule = log\n\tignoreSubmodules = all\n'
+HOSTILE_GITCONFIG = ('[color]\n\tui = always\n[column]\n\tui = always\n[core]\n\tattributesFile = ~/planted-attributes\n'
+                     '[status]\n\tshowUntrackedFiles = no\n[diff]\n\tsrcPrefix = before/\n\tdstPrefix = after/\n\texternal = false\n'
+                     '\tcontext = 0\n\trenames = false\n\tsubmodule = log\n\tignoreSubmodules = all\n[diff "planted"]\n\ttextconv = echo converted\n')
+HOSTILE_HOME = {'.gitconfig': HOSTILE_GITCONFIG, 'planted-attributes': '* diff=planted\n'}
 FLAGS = ('--ephemeral', '--skip-git-repo-check', '--color never', '--ignore-user-config', '--ignore-rules')
 OLDER_SANDBOX = ('-s', '--sandbox', 'sandbox_mode', 'sandbox_workspace_write')
 SECRET_PLACES = ('.ssh/id', '.codex/auth.json', '.local/share/app/token', 'code/other/.env', '.cargo/credentials.toml',
                  '.local/share/uv/credentials/credentials.toml', '.claude/review-runs/another/diff.txt')
 TOOL_PLACES = ('.local/share/mise/installs/node/bin/node', 'go/pkg/mod/m.go', '.cargo/bin/cargo', '.local/share/uv/tools/t/bin/t')
+LATER_SECRETS = ('.a-later-secret', 'later/.env')
 LATE_COMMIT = "'{git}' -C '{repo}' -c user.name=p -c user.email=p commit --allow-empty -qm later"
 LATE_FILE = "echo later > '{repo}/late.txt'"
 LATE_EDIT = "echo later >> '{repo}/b.py'"
+LATE_CHANGE = "echo later >> '{repo}/a.py'"
 HOSTILE_BRANCH = "review/it's-$(id)"
 OLD_COMMIT, NEW_COMMIT = '1' * 40, '2' * 40
 
@@ -188,15 +214,18 @@ if args == ['--version']:
     sys.exit(0)
 if args == ['login', 'status']:
     sys.exit(0 if os.environ.get('STUB_LOGIN') else 1)
+only_openai = {'model_provider="openai"', 'openai_base_url=""', 'chatgpt_base_url="https://chatgpt.com/backend-api/"'} <= set(args)
 if args[0] == 'sandbox':
+    with open(os.path.join(os.environ['STUB_LOG'], 'sandbox.json'), 'w') as handle:
+        json.dump({'args': args, 'exist': [os.path.exists(path) for path in args[-2:]]}, handle)
     if os.environ.get('STUB_OPEN_SANDBOX'):
         command = args[args.index('--') + 1:]
         os.execvp(command[0], command)
-    sys.exit(1 if os.environ.get('STUB_NO_SANDBOX') or '="deny"' not in ' '.join(args) else 0)
+    sys.exit(1 if os.environ.get('STUB_NO_SANDBOX') or not only_openai else 0)
 if args[-2:] == ['debug', 'models']:
     if os.environ.get('STUB_SLOW_LIST'):
         hang()
-    offered = os.environ.get('STUB_MODELS') if 'model_provider="openai"' in args else 'a-model-of-another-provider'
+    offered = os.environ.get('STUB_MODELS') if only_openai else 'a-model-of-another-provider'
     if offered == 'unreadable':
         sys.exit('planted: no such command')
     print(json.dumps({'models': [{'slug': slug, 'visibility': 'list'} for slug in offered.split(',')]}))
@@ -245,7 +274,9 @@ GIT_THAT_IS_OVERTAKEN = """#!/bin/sh
 status=$?
 for name in GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_INDEX_FILE; do unset $name; done
 case " $* " in
-  *' --unified=3 '*) ({late}) >/dev/null 2>&1 ;;
+  *' {after} '*)
+    printf x >> "$STUB_LOG/reads"
+    [ "$(cat "$STUB_LOG/reads")" = {turn} ] && ({late}) >/dev/null 2>&1 ;;
 esac
 exit $status
 """
@@ -257,7 +288,10 @@ PROSE = {
         'The answer is `codex`, `claude` or the pair `codex,claude`.', 'write only in its own scratch folder, and reach no network',
         'It cannot read the rest of your home folder', 'mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/XXXXXX',
         "Write each `'` inside a value as `'\\''`: git accepts one in a branch name", "In Incoming mode, add `--branch '<NAME>'`",
-        "**With `codex,claude`, always add `--base '<the merge base>'`**", 'is asked again, at most twice',
+        '**With `codex,claude`, give Claude the change that Codex read.**', 'is asked again, at most twice',
+        'read `<run dir>/files.txt` and `<run dir>/diff.txt`, and pass their whole text', 'launch both in this turn, Codex first',
+        'With `--base` too, the review is Incoming, against that base', '(no changed file and no untracked file)',
+        'A base that starts with `HEAD` goes straight to the retry', 'If it prints anything, stop and name those files.',
         'run-codex.js check', '`review_codex_opus`', '`review_codex_sonnet`', '**Never run Claude in its place**',
         '**It reads the change from git itself, so there is no diff to hand it.**', '**A big change goes in whole.**',
         '**Untracked files are part of the change.**', 'can raise the scale and never lower it',
@@ -284,9 +318,10 @@ PROSE = {
     'pause/SKILL.md': ('**A Codex review is a background command, not a Workflow.**', 'its head SHA, its base and its merge base',
                        'For an Incoming review, record the branch too.'),
     'unpause/SKILL.md': (
-        'has both `complete` and `clean` true', '`git status --porcelain` prints nothing',
+        'has both `complete` and `clean` true', '`git status --porcelain --untracked-files=all` prints nothing',
         '`head` is what `git rev-parse HEAD` prints and its `mergeBase` is what `git merge-base HEAD <its base>` prints',
-        '`review-code --provider codex --scale <its scale> --base <its base>`', 'pass `--branch <its branch>` in place of `--base`'),
+        '`review-code --provider codex --scale <its scale> --base <its merge base>`',
+        'When `HEAD` is no longer its `head`, pass `--base <its base>` instead. For an Incoming review, add `--branch <its branch>`.'),
 }
 
 
@@ -322,7 +357,7 @@ def plant_repo(path, origin, uncommitted, same_second, nested, linked, submodule
     def git(*args):
         return subprocess.run(['git', '-C', path, *args], check=True, env=env, capture_output=True, text=True).stdout.strip()
 
-    git('init', '-q')
+    git('init', '-q', '-b', 'main')
     git('remote', 'add', 'origin', origin)
     if same_second:
         wait_for_a_new_second()
@@ -333,6 +368,7 @@ def plant_repo(path, origin, uncommitted, same_second, nested, linked, submodule
         git('update-index', '--add', '--cacheinfo', f'160000,{OLD_COMMIT},lib')
     git('commit', '-qm', 'base')
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
     base = git('rev-parse', 'HEAD')
     write_all(path, COMMITTED)
     git('add', *COMMITTED)
@@ -387,7 +423,7 @@ class Run:
     def __init__(self, base, node, runner, form='review', codex=True, secrets=None, inside=False, settings=None,
                  origin='https://elsewhere.planted/a/b.git', cwd=None, link=False, uncommitted=UNCOMMITTED, repo_root='',
                  same_second=False, nested=False, base_ref=None, late=None, stop_at=None, in_home=False, home_in_repo=False,
-                 codex_home=None, branch=None, submodule=False, run_dir=None, **stub):
+                 codex_home=None, branch=None, submodule=False, run_dir=None, no_index=False, **stub):
         runner_env = os.path.join(os.path.dirname(runner), '..', '..', 'scripts', 'skill-env.sh')
         home, tools = os.path.join(base, 'home'), os.path.join(base, 'bin')
         main = self.repo = os.path.join(home if in_home else base, 'code', 'repo-\u00e9')
@@ -400,17 +436,21 @@ class Run:
         linked = os.path.join(home, '.claude', 'review-worktrees', 'repo', 'one') if in_home else None
         self.against = plant_repo(main, origin, uncommitted, same_second, nested, linked, submodule)
         self.repo = linked or main
+        if no_index:
+            os.unlink(os.path.join(main, '.git', 'index'))
         os.makedirs(os.path.join(self.repo, repo_root), exist_ok=True)
         self.home, self.git_dir = home, os.path.join(main, '.git')
         git_before = snapshot(self.git_dir)
-        write_all(home, {'.gitconfig': HOSTILE_GITCONFIG, **{name: 'planted' for name in SECRET_PLACES + TOOL_PLACES}})
+        write_all(home, {**HOSTILE_HOME, **{name: 'planted' for name in SECRET_PLACES + TOOL_PLACES}})
         os.symlink(self.repo, os.path.join(home, 'link-to-the-repository'))
         os.symlink(node, os.path.join(tools, 'node'))
         os.symlink(sys.executable, os.path.join(tools, 'python3'))
         os.symlink(shutil.which('cat'), os.path.join(tools, 'cat'))
         os.symlink(shutil.which('sleep'), os.path.join(tools, 'sleep'))
         if late:
-            text = GIT_THAT_IS_OVERTAKEN.format(git=shutil.which('git'), late=late.format(git=shutil.which('git'), repo=self.repo))
+            after, turn, command = late
+            text = GIT_THAT_IS_OVERTAKEN.format(git=shutil.which('git'), after=after, turn='x' * turn,
+                                                late=command.format(git=shutil.which('git'), repo=self.repo))
             executable(os.path.join(tools, 'git'), text)
         else:
             os.symlink(shutil.which('git'), os.path.join(tools, 'git'))
@@ -456,7 +496,9 @@ class Run:
         self.link_followed = read(self.victim) != 'untouched'
         git_after = snapshot(self.git_dir)
         self.git_changed = sorted(path for path in git_before.keys() | git_after.keys() if git_before.get(path) != git_after.get(path))
-        self.scratch_left = os.listdir(self.scratch)
+        self.scratch_left = os.listdir(self.scratch) + [name for name in os.listdir(home) if name.startswith('.run-codex-')]
+        probe = os.path.join(self.log, 'sandbox.json')
+        self.probe = json.loads(read(probe)) if os.path.exists(probe) else None
         self.key_on_disk = [path for path, data in snapshot(self.dir).items() if KEY.encode() in data]
         self.calls = [json.loads(read(os.path.join(self.log, name)))
                       for name in sorted(os.listdir(self.log)) if name.startswith('codex-') and name.endswith('.json')]
@@ -489,28 +531,50 @@ def check_survivors(run, say, at_least):
         say(f'{len(run.children)} codex processes and commands started, and {sum(map(alive, run.children))} outlived the stop')
 
 
-def hidden_from(call, path):
-    return any((path + os.sep).startswith(place + os.sep) for place, access in call.get('rules', {}).items() if access == 'deny')
+def rules_of(profile):
+    return [(json.loads(place), access) for place, access in RULE.findall(profile)]
+
+
+def hidden_from(rules, path):
+    over = [place for place in rules if (path + os.sep).startswith(place + os.sep)]
+    return rules[max(over, key=len)] == 'deny' if over else ':root' not in rules
+
+
+def profiles_in(args):
+    return [value for value in args if value.startswith('permissions.demeter_review={filesystem={')]
+
+
+def check_probe(run, say):
+    if not run.probe:
+        say('the sandbox was not tried before the review')
+        return
+    shown, hidden = run.probe['args'][-2:]
+    rules = dict(rules_of(' '.join(profiles_in(run.probe['args']))))
+    if run.probe['exist'] != [True, True] or not hidden.startswith(run.home + os.sep) or not hidden_from(rules, hidden) or hidden_from(rules, shown):
+        say(f'the probe does not try a file that the profile hides in the home folder: {shown}, {hidden}')
+    if hidden in rules or os.path.dirname(hidden) in rules and ':root' not in rules:
+        say(f'the probe hides {hidden} with a rule of its own, which no reviewer gets')
 
 
 def check_reads(run, say):
     for call in run.calls:
-        profile = [value for value in call['args'] if value.startswith('permissions.demeter_review={filesystem={')]
+        profile = profiles_in(call['args'])
         if len(profile) != 1 or not profile[0].endswith('},network={enabled=false}}') or 'default_permissions="demeter_review"' not in call['args']:
             say(f'a codex exec call does not run under one profile with no network: {profile}')
             return
-        rules = [(json.loads(place), access) for place, access in RULE.findall(profile[0])]
-        call['rules'] = dict(rules)
-        if len(rules) != len(call['rules']):
+        listed = rules_of(profile[0])
+        rules = call['rules'] = dict(listed)
+        if len(listed) != len(rules):
             say('a path has two rules, which Codex refuses to parse')
-        if {place: access for place, access in rules if access != 'deny'} != {':root': 'read', call['work']: 'write'}:
-            say(f'a reviewer can write more than its own directory: {rules}')
-        secrets = [os.path.join(run.home, name) for name in SECRET_PLACES + ('.gitconfig',)] + [run.codex_home or run.home + '/.codex', run.dir]
+        if [place for place in rules if rules[place] not in ('read', 'deny')] != [call['work']] or rules[call['work']] != 'write':
+            say(f'a reviewer can write more than its own directory: {listed}')
+        later = LATER_SECRETS if sys.platform == 'darwin' else ()
+        secrets = [os.path.join(run.home, name) for name in SECRET_PLACES + ('.gitconfig',) + later] + [run.codex_home or run.home + '/.codex', run.dir]
         for place in secrets:
-            if not hidden_from(call, place):
+            if not hidden_from(rules, place):
                 say(f'a reviewer can read {place}')
-        for place in [run.repo, run.git_dir, call['work']] + [os.path.join(run.home, name) for name in TOOL_PLACES]:
-            if hidden_from(call, place) or any(place.startswith(rule + os.sep) for rule in call['rules'] if call['rules'][rule] == 'deny'):
+        for place in [run.repo, run.git_dir, call['work'], '/usr'] + [os.path.join(run.home, name) for name in TOOL_PLACES]:
+            if hidden_from(rules, place):
                 say(f'a reviewer cannot read {place}, which it needs')
         for used in OLDER_SANDBOX:
             if any(value == used or value.startswith(used + '=') for value in call['args']):
@@ -542,6 +606,8 @@ def check_calls(run, say):
         for part in WHOLE_CHANGE:
             if part not in call['prompt']:
                 say(f'a codex exec prompt does not carry {part!r}, which the repository holds')
+        if '`mktemp -d "${TMPDIR:-/tmp}/review.XXXXXX"`' not in call['prompt']:
+            say('a codex exec prompt does not give mktemp a path under TMPDIR')
         if HAND_WRITTEN in call['prompt'] or call['prompt'].count('+planted copy') != 1:
             say('a codex exec prompt carries a hand-written payload, or an identical copy twice')
         if not call['work_exists'] or (call['work'] + os.sep).startswith(run.repo + os.sep):
@@ -557,6 +623,7 @@ def check_calls(run, say):
         for loose in loose_objects(call['schema']):
             say(f'a schema handed to codex is not strict: {loose}')
     check_reads(run, say)
+    check_probe(run, say)
 
 
 def with_limits(base, runner, limits, shell):
@@ -687,7 +754,7 @@ def drive(problems, profile, node, runner):
     expect_status(run, say, 0)
     check_calls(run, say)
     for call in run.calls:
-        if not hidden_from(call, os.path.join(run.home, 'code', 'repo-\u00e9', 'a.py')):
+        if not hidden_from(call.get('rules', {}), os.path.join(run.home, 'code', 'repo-\u00e9', 'a.py')):
             say('a reviewer of a worktree can read the main checkout')
             break
     if run.git_changed:
@@ -720,19 +787,40 @@ def drive(problems, profile, node, runner):
     if run.calls:
         say('a reviewer was started')
 
-    for name, late in (('a commit', LATE_COMMIT), ('a new file', LATE_FILE), ('a second edit of a changed file', LATE_EDIT)):
-        run, say = case(f'{name} lands while the diff is read', late=late, STUB_LOGIN='1')
+    whole, listed = '--unified=3', '--name-status'
+    for name, late, uncommitted in (
+            ('a commit', (whole, 1, LATE_COMMIT), UNCOMMITTED), ('a new file', (whole, 1, LATE_FILE), UNCOMMITTED),
+            ('a second edit of a changed file', (whole, 1, LATE_EDIT), UNCOMMITTED),
+            ('a new file, at the last read,', (whole, 2, LATE_FILE), UNCOMMITTED),
+            ('a new change in a file that was put back', (listed, 1, LATE_CHANGE), {**UNCOMMITTED, 'a.py': BEFORE['a.py']})):
+        run, say = case(f'{name} lands while the diff is read', late=late, uncommitted=uncommitted, STUB_LOGIN='1')
         expect_status(run, say, 2)
         if run.calls or 'changed while its diff was read' not in run.output:
             say(f'the review ran on a diff that is not of the recorded state: {run.output.strip()[:300]}')
 
-    run, say = case('an incoming branch, in a worktree with leftovers', branch=HOSTILE_BRANCH, STUB_LOGIN='1')
+    for name, leftovers in (('an edit', {'b.py': 'left over\n'}), ('an untracked file', {'not added.txt': 'left over\n'})):
+        run, say = case(f'an incoming branch, in a worktree with {name} left over', branch='theirs', uncommitted=leftovers, STUB_LOGIN='1')
+        expect_status(run, say, 2)
+        if run.calls or not set(leftovers) <= set(re.findall(r'(?:M|\?\?) "?([^"\n]+)', run.output)):
+            say(f'reviewers can open a file that the author never pushed, or it is not named: {run.output.strip()[:300]}')
+
+    run, say = case('an incoming branch, against a named base', branch=HOSTILE_BRANCH, base_ref='unrelated', uncommitted={}, STUB_LOGIN='1')
     expect_status(run, say, 0)
+    if (run.result or {}).get('base') != 'unrelated':
+        say(f'the base asked for is dropped: {run.output.strip()[:300]}')
     if not run.calls or any(COMMITTED['a.py'] not in call['prompt'] or f'incoming changes on branch {HOSTILE_BRANCH}' not in call['prompt']
                             for call in run.calls):
         say('a prompt lacks what the author pushed, or the name of the branch')
-    if any('+y = 2' in call['prompt'] or 'not added.txt' in call['prompt'] for call in run.calls):
-        say('a local edit or an untracked file of the review worktree is reviewed as the work of the author')
+
+    for base_ref, base, merge_base in (('main~0', 'refs/remotes/origin/main~0', 'mergeBase'), ('HEAD~0', 'HEAD~0', 'head')):
+        run, say = case(f'--base {base_ref}', base_ref=base_ref, STUB_LOGIN='1')
+        expect_status(run, say, 0)
+        if [(run.result or {}).get(key) for key in ('base', 'mergeBase')] != [base, run.against[merge_base]]:
+            say(f'the base does not resolve as Step 1 of the skill resolves it: {run.output.strip()[:300]}')
+
+    run, say = case('a checkout with no index', no_index=True, STUB_LOGIN='1')
+    expect_status(run, say, 0)
+    check_calls(run, say)
 
     run, say = case('a submodule moves', submodule=True, STUB_LOGIN='1')
     expect_status(run, say, 0)
@@ -869,7 +957,6 @@ def provider_default(source, marker, configured=None):
 
 
 def check_defaults(problems, found):
-    on_a_pi = []
     for profile in found:
         path = os.path.join(REPO, 'profiles', profile, SKILL_ENV)
         if not os.path.isfile(path):
@@ -882,9 +969,80 @@ def check_defaults(problems, found):
         pair = provider_default(source, marker=False, configured=PAIR)
         if pair != PAIR:
             problems.append(f'{profile}: a review_provider of {PAIR!r} comes back as {pair!r}')
-        on_a_pi.append(provider_default(source, marker=True))
-    if 'claude' not in on_a_pi:
-        problems.append(f'no profile answers claude on a machine with {PI_MARKER}; the Pi has no codex on its PATH')
+    linked = [name for name in names() if os.path.islink(os.path.join(REPO, 'profiles', name, os.path.dirname(SKILL_ENV)))]
+    if not linked:
+        problems.append('no profile reaches its scripts through a link, so the default of the Pi was not checked')
+    for profile in linked:
+        answer = provider_default(read(os.path.join(REPO, 'profiles', profile, SKILL_ENV)), marker=True)
+        if answer != 'claude':
+            problems.append(f'{profile}: review_provider defaults to {answer!r} on a machine with {PI_MARKER}, which has no codex on its PATH')
+
+
+def print_under(command, cwd, home):
+    return subprocess.run(['/bin/sh', '-c', command], cwd=cwd, capture_output=True, text=True,
+                          env={'PATH': os.environ['PATH'], 'HOME': home, 'GIT_CONFIG_NOSYSTEM': '1'})
+
+
+def check_commands(problems, profile, skill):
+    steps, scale, rest = read(skill).partition('\n## Step 2: ')
+    _, pin, pinned = rest.partition('\n## Step 4b: ')
+    if not scale or not pin:
+        problems.append(f'{profile}: review-code/SKILL.md has no Step 2 or no Step 4b')
+        return
+    text = steps + pinned.partition('\n## ')[0]
+    commands = [line for line in text.splitlines() if line.startswith('git ')] + re.findall(r'`(git --no-pager diff [^`]+)`', text)
+    ran = set()
+    with tempfile.TemporaryDirectory() as base:
+        base = os.path.realpath(base)
+        repo, clean, hostile = (os.path.join(base, name) for name in ('repo-\u00e9', 'clean', 'hostile'))
+        for path in (repo, clean, hostile):
+            os.mkdir(path)
+        write_all(hostile, HOSTILE_HOME)
+        write_all(clean, {'.gitconfig': '[user]\n\tname = p\n\temail = p@p\n'})
+        planted = plant_repo(repo, 'https://elsewhere.planted/a/b.git', {'b.py': UNCOMMITTED['b.py']}, False, False, None, True)
+        print_under('git commit -qam later', repo, clean)
+        write_all(repo, {'copy-1.txt': 'edited\n', 'not added.txt': UNCOMMITTED['not added.txt']})
+        values = {'<merge base>': planted['mergeBase'], '<base sha>': planted['mergeBase'], '<base>': 'main', '<DEFAULT_BRANCH>': 'main',
+                  '<NAME>': 'main', '<REVIEW_WT>': repo, '<file>': 'b.py', '<path>': 'not added.txt'}
+        for written in commands:
+            words = re.sub(r"^git (-C '<REVIEW_WT>' )?(--no-pager )?", '', written).split()
+            if words[0] in ('fetch', 'checkout') or words[:2] == ['worktree', 'add']:
+                continue
+            command = re.sub(r'<[^<>]+>', lambda found: values.get(found.group(), found.group()), written)
+            wanted, got = print_under(command, repo, clean), print_under(command, repo, hostile)
+            if not wanted.stdout or wanted.stderr:
+                problems.append(f'{profile}: review-code prints a command that does not run: {written}: {wanted.stderr.strip()}')
+            if (got.returncode, got.stdout) != (wanted.returncode, wanted.stdout):
+                problems.append(f'{profile}: a git setting changes what this prints: {written}: {(got.stdout or got.stderr)[:200]!r}')
+            if "'^@@'" in written and wanted.stdout != '@@ -2 +2 @@ top\n':
+                problems.append(f'{profile}: the changed lines come with context: {written}: {wanted.stdout!r}')
+            ran.add(' '.join(word for word in words[:2] if not word.startswith("'")) if words[0] == 'diff' else words[0])
+    owed = {'diff --stat', 'diff --name-status', 'diff --unified=3', 'diff --unified=0', 'diff --no-index', 'ls-files', 'status', 'log', 'for-each-ref'}
+    if owed - ran:
+        problems.append(f'{profile}: review-code/SKILL.md no longer prints {sorted(owed - ran)}')
+
+
+def load(path):
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location('loaded', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_waiting_label(problems, profile):
+    claude = os.path.join(REPO, 'profiles', profile, '.claude')
+    labels = [label.replace('<wf id>', 'wf_ab12cd34-567') for label in
+              re.findall(r'`review=in-flight:([^`]+)`', read(os.path.join(claude, 'skills', 'autopilot', 'SKILL.md'))) if 'codex' in label]
+    if not any('wf_' in label for label in labels):
+        problems.append(f'{profile}: autopilot gives no label for a review by two providers')
+    for reader in ('scripts/run-checklist.py', 'hooks/notify.py'):
+        handle = load(os.path.join(claude, reader)).WORKFLOW_HANDLE
+        if not handle.search('workflow wf_ab12cd34-567'):
+            problems.append(f'{profile}: {reader} no longer reads a workflow handle, so the label was not checked')
+        for label in labels:
+            if handle.search(label):
+                problems.append(f'{profile}: {reader} reads {label!r} as finished when Claude is, while Codex still runs')
 
 
 def check_prose(problems, profile):
@@ -904,9 +1062,9 @@ def main():
         print(RULES, end='')
         return 0
 
-    found = discover('skills', 'scripts')
+    found = discover('skills', 'scripts', 'hooks')
     if not found:
-        print(f'0 problem(s): {vacuous("skills", "scripts")}')
+        print(f'0 problem(s): {vacuous("skills", "scripts", "hooks")}')
         return 1
 
     problems = []
@@ -916,6 +1074,8 @@ def main():
     node = node_path()
     for profile in found:
         check_prose(problems, profile)
+        check_commands(problems, profile, os.path.join(REPO, 'profiles', profile, SKILLS, 'review-code', 'SKILL.md'))
+        check_waiting_label(problems, profile)
         runner = os.path.join(REPO, 'profiles', profile, SKILLS, 'review-code', 'run-codex.js')
         if not os.path.isfile(runner):
             problems.append(f'{profile}: no review-code/run-codex.js at {runner}')
@@ -931,8 +1091,8 @@ def main():
             print(f'  {problem}')
         return 1
     if not node:
-        print(f'note: node is absent, so run-codex.js was NOT driven; the pins passed for {", ".join(found)}')
-        return 0
+        print(f'node is absent, so run-codex.js was NOT driven; the pins passed for {", ".join(found)}')
+        return 1
     print(f'ok: run-codex.js driven and the provider pins hold in {", ".join(found)}')
     return 0
 

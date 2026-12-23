@@ -365,8 +365,9 @@ do not apply to reviews. That includes the model, the effort, and a custom provi
 **What a reviewer can read.** It reads the repository under review and your installed tools. It
 cannot read anything else in your home folder, such as `~/.secrets`, `~/.ssh` or another repository.
 It can still read secrets inside the repository, ignored files included, and files outside your
-home folder. What it reads goes to OpenAI. Before each review the runner proves that Codex can hide a
-file, and it stops if not.
+home folder. On Linux it can also read an entry that appears in your home folder after it starts.
+What it reads goes to OpenAI. Before each review the runner proves that Codex hides a file in your
+home folder, and it stops if not.
 
 **What a review leaves behind.** Each one saves its diff, its log and its result in a folder under
 `~/.claude/review-runs`. Nothing deletes them. A large review takes about 12 MB, so delete old ones

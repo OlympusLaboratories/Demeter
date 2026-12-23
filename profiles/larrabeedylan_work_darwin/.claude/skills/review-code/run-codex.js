@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
-const { parseArgs } = require('node:util')
+const { isDeepStrictEqual, parseArgs } = require('node:util')
 
 const CONCURRENCY = 6
 const AGENT_TIMEOUT_MS = 20 * 60 * 1000
@@ -21,10 +21,12 @@ const TOKEN_READER = path.join(SCRIPTS, 'forge-token.py')
 const SKILL_ENV = path.join(SCRIPTS, 'skill-env.sh')
 const TIERS = ['opus', 'sonnet']
 const OPENAI = ['-c', 'model_provider="openai"']
+const ONLY_OPENAI = [...OPENAI, '-c', 'openai_base_url=""', '-c', 'chatgpt_base_url="https://chatgpt.com/backend-api/"']
 const PROFILE = 'demeter_review'
 const TOOLS_IN_HOME = ['.local/bin', '.local/share/mise/installs', '.local/share/uv/python', '.local/share/uv/tools',
   '.nvm', '.pyenv', '.rustup', '.cargo/bin', '.cargo/registry', 'go/bin', 'go/pkg']
-const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-codex-')))
+const temporary = []
+const SCRATCH = temporaryDir(path.join(os.tmpdir(), 'run-codex-'))
 const MODEL_REFUSED = /model.*(not supported|does not exist|not have access)/i
 
 const children = new Set()
@@ -45,6 +47,12 @@ function stop(status, message) {
   for (const child of children) killGroup(child)
   console.error(`run-codex: ${message}`)
   process.exit(status)
+}
+
+function temporaryDir(prefix) {
+  const dir = fs.realpathSync(fs.mkdtempSync(prefix))
+  temporary.push(dir)
+  return dir
 }
 
 function writeNew(file, text) {
@@ -68,14 +76,14 @@ function gitPath(repoRoot, ...args) {
 function standing(repoRoot) {
   return {
     head: git(repoRoot, ['rev-parse', 'HEAD']).trim(),
-    dirty: git(repoRoot, ['status', '--porcelain', '--untracked-files=all']).trim(),
+    dirty: git(repoRoot, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=untracked']).trim(),
   }
 }
 
 function resolveBase(repoRoot, base) {
   const remote = `refs/remotes/origin/${base}`
-  const known = spawnSync('git', ['-C', repoRoot, 'show-ref', '--verify', '--quiet', remote]).status === 0
-  const compared = known && base !== 'HEAD' ? remote : base
+  const known = spawnSync('git', ['-C', repoRoot, 'rev-parse', '--verify', '--quiet', `${remote}^{commit}`]).status === 0
+  const compared = known && !/^HEAD($|[~^@])/.test(base) ? remote : base
   const unrelated = spawnSync('git', ['-C', repoRoot, 'merge-base', 'HEAD', compared]).status === 1
   const from = unrelated ? ['rev-parse', '--verify', `${compared}^{commit}`] : ['merge-base', 'HEAD', compared]
   return { base: compared, mergeBase: git(repoRoot, from).trim() }
@@ -104,13 +112,21 @@ function readChange(runDir, repoRoot, requestedBase, pushedOnly) {
   if (fs.realpathSync(gitPath(repoRoot, '--show-toplevel')) !== fs.realpathSync(repoRoot)) {
     stop(USAGE, `--repo-root must be the top of the checkout, not a directory inside it: ${repoRoot}`)
   }
-  const { head, dirty } = standing(repoRoot)
+  const before = standing(repoRoot)
+  const { head, dirty } = before
+  if (pushedOnly && dirty) {
+    stop(USAGE, `the review worktree is not clean, and reviewers would read these files as the author's work: ${repoRoot}\n${utf8(dirty)}\n` +
+      'Move them out of it, then run the review again')
+  }
   const { base, mergeBase } = resolveBase(repoRoot, requestedBase)
   const ownIndex = gitPath(repoRoot, '--git-path', 'index')
   const index = path.join(runDir, 'index')
-  const writtenAt = Math.floor(fs.statSync(ownIndex).mtimeMs / 1000)
-  fs.copyFileSync(ownIndex, index)
-  fs.utimesSync(index, writtenAt, writtenAt)
+  fs.rmSync(index, { force: true })
+  if (fs.existsSync(ownIndex)) {
+    const writtenAt = Math.floor(fs.statSync(ownIndex).mtimeMs / 1000)
+    fs.copyFileSync(ownIndex, index)
+    fs.utimesSync(index, writtenAt, writtenAt)
+  }
   const objects = path.join(runDir, 'objects')
   fs.mkdirSync(objects, { recursive: true })
   const env = {
@@ -125,15 +141,15 @@ function readChange(runDir, repoRoot, requestedBase, pushedOnly) {
   if (added.length) {
     git(repoRoot, ['--literal-pathspecs', 'add', '--intent-to-add', '--pathspec-from-file=-', '--pathspec-file-nul'], env, added.join('\0'))
   }
-  const range = ['--no-relative', '--ignore-submodules=untracked', ...(pushedOnly ? [mergeBase, 'HEAD'] : [mergeBase]), '--']
-  const files = git(repoRoot, ['diff', '--name-status', ...range], env)
+  const steady = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--ignore-submodules=untracked',
+    '--src-prefix=a/', '--dst-prefix=b/', '--submodule=short']
+  const read = (shape) => git(repoRoot, ['diff', shape, ...steady, ...(pushedOnly ? [mergeBase, 'HEAD'] : [mergeBase]), '--'], env)
+  const files = read('--name-status')
   if (!files.trim()) stop(USAGE, `nothing to review: no change since ${mergeBase}`)
-  const readDiff = () => git(repoRoot, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short',
-    '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', ...range], env)
-  const whole = readDiff()
+  const whole = read('--unified=3')
   const { diff, copies } = collapse(whole)
-  const now = standing(repoRoot)
-  if (now.head !== head || now.dirty !== dirty || readDiff() !== whole) stop(USAGE, 'the repository changed while its diff was read. Run the review again')
+  const unchanged = read('--unified=3') === whole && read('--name-status') === files && isDeepStrictEqual(standing(repoRoot), before)
+  if (!unchanged) stop(USAGE, 'the repository changed while its diff was read. Run the review again')
   const change = { diff: utf8(diff), files: utf8(files) }
   writeNew(path.join(runDir, 'diff.txt'), change.diff)
   writeNew(path.join(runDir, 'files.txt'), change.files)
@@ -160,7 +176,7 @@ function refusal({ setting, model }) {
 
 async function readTiers(env, repoRoot) {
   const tiers = Object.fromEntries(TIERS.map((tier) => [tier, readTier(tier, repoRoot)]))
-  const catalog = await codex([...OPENAI, 'debug', 'models'], env, PROBE_TIMEOUT_MS)
+  const catalog = await codex([...ONLY_OPENAI, 'debug', 'models'], env, PROBE_TIMEOUT_MS)
   let models
   try {
     models = JSON.parse(catalog.stdout).models
@@ -193,13 +209,15 @@ async function codexEnv(visible) {
     }
     env[KEY] = key.stdout
   }
-  const probe = fs.mkdtempSync(path.join(SCRATCH, 'probe-'))
-  const [shown, hidden] = ['shown', 'hidden'].map((name) => path.join(probe, name))
+  const probe = temporaryDir(path.join(SCRATCH, 'probe-'))
+  const unlisted = temporaryDir(path.join(os.homedir(), '.run-codex-'))
+  const [shown, hidden] = [probe, unlisted].map((dir) => path.join(dir, 'file'))
   for (const file of [shown, hidden]) fs.writeFileSync(file, '')
-  const hides = await succeeds('sandbox', '-P', PROFILE, '-C', probe, ...permissions(probe, visible, [hidden]),
+  const hides = await succeeds('sandbox', ...ONLY_OPENAI, '-P', PROFILE, '-C', probe, ...permissions(probe, visible),
     '--', '/bin/sh', '-c', 'cat "$1" && ! cat "$2"', 'sh', shown, hidden)
+  fs.rmSync(unlisted, { recursive: true })
   if (!hides) {
-    stop(UNAVAILABLE, 'the codex sandbox does not start, or does not hide a file it was told to hide. ' +
+    stop(UNAVAILABLE, 'the codex sandbox does not start, or does not hide a file in your home folder. ' +
       'On Linux, install the bubblewrap package. Update codex with: mise upgrade npm:@openai/codex\n' +
       'See whether it starts with: codex sandbox -- true')
   }
@@ -230,13 +248,20 @@ function hide(dir, visible) {
   })
 }
 
-function permissions(work, visible, hidden = []) {
+function readable(home, kept) {
+  if (process.platform !== 'darwin') return [[':root', 'read'], ...hide(home, kept).map((file) => [file, 'deny'])]
+  const system = fs.readdirSync('/', { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && !inside(home, `/${entry.name}`))
+    .map((entry) => `/${entry.name}`)
+  return [':minimal', ...system, ...kept].map((place) => [place, 'read'])
+}
+
+function permissions(work, visible) {
   const home = fs.realpathSync(os.homedir())
   const kept = [work, ...visible, ...TOOLS_IN_HOME.map((dir) => path.join(home, dir))]
-  const login = [process.env.CODEX_HOME].filter(Boolean).map((dir) => fs.realpathSync(dir))
-  const denied = [...new Set([...hide(home, kept), ...login, ...hidden])]
-  const rules = [[':root', 'read'], ...denied.map((file) => [file, 'deny']), [work, 'write']]
-    .map(([file, access]) => `${JSON.stringify(file)}="${access}"`)
+  const login = [process.env.CODEX_HOME].filter(Boolean).map((dir) => [fs.realpathSync(dir), 'deny'])
+  const rules = [...new Map([...readable(home, kept), ...login, [work, 'write']])]
+    .map(([place, access]) => `${JSON.stringify(place)}="${access}"`)
   return ['-c', `permissions.${PROFILE}={filesystem={${rules.join(',')}},network={enabled=false}}`]
 }
 
@@ -382,9 +407,11 @@ async function main() {
 }
 
 process.on('exit', () => {
-  try {
-    fs.rmSync(SCRATCH, { recursive: true, force: true })
-  } catch {}
+  for (const dir of temporary) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch {}
+  }
 })
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {

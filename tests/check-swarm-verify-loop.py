@@ -48,6 +48,8 @@ what it checks, and what each one is written against:
   a section belongs to a file by its exact name: `a z.py` once stood in for
   `z.py`. a file with two sections, which is how git shows a link that became a
   file, counts both. the newline that ends the diff is not a context line. a
+  section for a file that the list leaves out is refused too: every finding
+  about that file was dropped as out of scope, and the review counted. a
   payload an older version saved, with a [TRUNCATED note, is refused with the
   instruction to start again, and a submodule printed as a log with the git
   option that prints a diff
@@ -122,8 +124,8 @@ what it checks, and what each one is written against:
   the roster comes from profile_discovery.discover("skills"). zero
   discovered profiles is an error. a missing artefact is reported against
   its profile, and that scan runs before the node gate, so a box without
-  node still names it. without node the driven half is reported as not
-  run, never as passed"""
+  node still names it. without node the driven half does not run, and
+  that fails"""
 
 DRIVER = r"""
 const fs = require('node:fs')
@@ -468,6 +470,9 @@ def check_whole_change(problems, where, artefact):
         _, error = drive(artefact, 'review-code', 'all', diff=diff)
         if 'the diff is not whole' not in (error or '') or 'b.py' not in error:
             problems.append(f'{where} review-code: {name}: a trimmed diff was not refused by name: {error}')
+    _, error = drive(artefact, 'review-code', 'all', diff=section('a.py', 1) + section('b.py', 1) + section('late.py', 1))
+    if 'does not list: late.py' not in (error or ''):
+        problems.append(f'{where} review-code: a diff that changes a file missing from the file list was not refused: {error}')
 
 
 def check_remedies(problems, where, artefact):
@@ -565,7 +570,7 @@ def main():
 
     if not have_node:
         print(f'note: node is absent, so {len(present)} workflow(s) were not driven; the prose pins passed')
-        return 0
+        return 1
 
     print(f'ok: verify panels, re-check loops, model pins and the advisor rule hold across '
           f'{len(found)} discovered profile(s): {", ".join(found)}')

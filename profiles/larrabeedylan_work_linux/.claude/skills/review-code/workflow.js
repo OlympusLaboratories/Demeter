@@ -92,6 +92,13 @@ if (missing.length) {
     (/^Submodule /m.test(A.diff) ? ` Git printed a submodule as a log. Read the diff again with --submodule=short.` : '')
   )
 }
+const unlisted = sections.map((s) => s.path).filter((path) => !changedFiles.has(path))
+if (unlisted.length) {
+  throw new Error(
+    `review-code: the diff changes file(s) that args.files does not list: ${unlisted.join(', ')}. ` +
+    `Every finding about them would be dropped. Read the file list and the diff again, from the same commit.`
+  )
+}
 
 const changedLines = measured.reduce((sum, m) => sum + m.changed, 0)
 const floor = changedLines > 1000 || changedFiles.size > 40 ? 3 : changedLines > 150 || changedFiles.size > 5 ? 2 : 1
@@ -172,7 +179,7 @@ const scopeRule = repoRoot
   ? `\n\nSCOPE — NON-NEGOTIABLE:\nThe checkout under review is rooted at ${repoRoot}. Your shell's working directory is NOT this root; do not assume it is.\n- Every Read/Grep/Glob must be issued against an absolute path under ${repoRoot}.\n- Do NOT search your working directory. If a Grep returns a path outside ${repoRoot}, that file is not under review — ignore it entirely, no matter how relevant it looks.\n- Every finding's \`file\` must be a path under ${repoRoot} (or repo-relative to it). A finding about any other file will be discarded, and the effort spent on it is wasted.\n- If you cannot find the changed files under ${repoRoot}, return an empty list and stop. Do NOT substitute similar-looking code from elsewhere.\n`
   : ''
 
-const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.\n- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
+const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d "\${TMPDIR:-/tmp}/review.XXXXXX"\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.\n- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
 
 const openRule = `BEFORE YOU ANSWER, open every file you judge, at its absolute path under ${repoRoot}, with a file-reading tool or a shell command. You can read every file there. The diff shows only the lines that changed, so an answer given from the diff alone is a guess, and so is an empty one.`
 

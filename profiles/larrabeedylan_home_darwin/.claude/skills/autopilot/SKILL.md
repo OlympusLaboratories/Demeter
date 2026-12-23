@@ -664,7 +664,7 @@ So the last thing this step does is record what it armed, which is also what mak
   'review=in-flight:workflow <wf id>' --publish
 ```
 
-A Codex review is a background command, not a workflow. Record it as `review=in-flight:codex review <run dir>`. For two providers, name both: `review=in-flight:workflow <wf id> and codex review <run dir>`.
+A Codex review is a background command, not a workflow. Record it as `review=in-flight:codex review <run dir>`. For two providers, name both, with no `workflow` before the id: `review=in-flight:codex review <run dir> and Claude run <wf id>`. The hook reads `workflow <wf id>` as finished when Claude is, while Codex still runs.
 
 It prints `armed: Waiting on …` or `stalled: N items outstanding and nothing is in flight`. The second answer is the defect, before the turn ends rather than after.
 

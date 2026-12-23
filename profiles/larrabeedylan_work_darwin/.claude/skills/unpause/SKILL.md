@@ -102,7 +102,7 @@ What this skill is responsible for handing it:
 - **Both ids, kept separate**: the original run id, which is what `show`, `args` and `harvest` can resolve, and the merged id, which is what `resumeFromRunId` takes. A merged id has no manifest, so the cheap harvest path disappears if the original is lost.
 - **Whether HEAD moved**, from Step 5.
 
-**A Codex review is not one of these swarms, and `workflow-resume` cannot see it.** Read its `<run dir>/result.json` only where all of this is true: the file has both `complete` and `clean` true, its `head` is what `git rev-parse HEAD` prints and its `mergeBase` is what `git merge-base HEAD <its base>` prints, after the fetch, and `git status --porcelain` prints nothing. Otherwise run it again in full: `review-code --provider codex --scale <its scale> --base <its base>`. Without the base, it covers a different range. For an Incoming review, pass `--branch <its branch>` in place of `--base`.
+**A Codex review is not one of these swarms, and `workflow-resume` cannot see it.** Read its `<run dir>/result.json` only where all of this is true: the file has both `complete` and `clean` true, its `head` is what `git rev-parse HEAD` prints and its `mergeBase` is what `git merge-base HEAD <its base>` prints, after the fetch, and `git status --porcelain --untracked-files=all` prints nothing. Otherwise run it again in full: `review-code --provider codex --scale <its scale> --base <its merge base>`, which covers the same range. When `HEAD` is no longer its `head`, pass `--base <its base>` instead. For an Incoming review, add `--branch <its branch>`.
 
 ### HEAD unchanged — the ordinary case
 

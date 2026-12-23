@@ -84,8 +84,8 @@ what it checks, and what each one is written against:
 
   workflow.js parses under node, wrapped the way the runtime wraps it — the
   body is an async function, so a bare module rejects its top-level return and
-  a naive syntax check reports a failure that is not one. skipped when node is
-  absent rather than reported as a pass
+  a naive syntax check reports a failure that is not one. an absent node is a
+  problem, because no script was checked
 
   the profile copies are NOT compared against each other here:
   profiles/check-transform.py already compares every tracked file under a
@@ -207,7 +207,7 @@ def main():
                     fail(problems, f'{label}: workflow.js does not parse:\n{stderr}')
 
     if not have_node:
-        print('note: node is absent, so the syntax check was skipped')
+        problems.append('node is absent, so no workflow.js was checked')
 
     if problems:
         print(f'{len(problems)} problem(s):')
