@@ -134,7 +134,7 @@ Recompute the resumable prefix; do not trust any figure the state file carries.
 
 Resume at the recorded `next_action`, with the Step 5 diff overriding it wherever the two disagree. **Where the run checklist names a next item, that wins over `next_action`**: the page was written at every step boundary and the state file only at the pause.
 
-**The recorded authority still stands.** A `--merge true` from before the pause still authorises the merge — the user chose that deliberately, and an unattended run that stops to re-ask has failed at being unattended. What does not carry over is the *evidence*: re-read the approvals, re-read the pipeline, and re-read the apply markers, then apply the ordinary gates to what you find. `require_human_approval` is unchanged by a pause, and so is every other gate.
+**The recorded authority still stands.** A `--merge true` from before the pause still authorises the merge — the user chose that deliberately, and an unattended run that stops to re-ask has failed at being unattended. A recorded `--approve-plan true` still approves a plan that was not approved before the pause, by the fix skill's own approval command, and any open question in that plan is still asked first. What does not carry over is the *evidence*: re-read the approvals, re-read the pipeline, and re-read the apply markers, then apply the ordinary gates to what you find. `require_human_approval` is unchanged by a pause, and so is every other gate.
 
 Three things a resumed run must not do twice:
 
