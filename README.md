@@ -369,9 +369,9 @@ home folder. On Linux it can also read an entry that appears in your home folder
 What it reads goes to OpenAI. Before each review the runner proves that Codex hides a file in your
 home folder, and it stops if not.
 
-**What a review leaves behind.** Each one saves its diff, its log and its result in a folder under
-`~/.claude/review-runs`. Nothing deletes them. A large review takes about 12 MB, so delete old ones
-when you like.
+**What a review leaves behind.** Each one saves its diff, its log, what every reviewer did and its
+result in a folder under `~/.claude/review-runs`, where Agent Watch reads it. Nothing deletes
+them. A large review takes about 12 MB, so delete old ones when you like.
 
 **Review somebody else's branch with `/review-code <branch>`.** Do not check it out in the clone you
 installed from: your machine runs that clone's hooks and scripts, and a branch can change them.
@@ -1218,8 +1218,9 @@ Installed the same way as any tool here, and configurable down to the bar glyphs
 
 `tools/agent-watch/` renders every Claude Code session on the machine — and the agents
 each one spawns — as a live node-and-edge graph in an editor tab. It reads the JSONL
-transcripts under `~/.claude/projects` and never writes to them. See its `README.md` and
-`DESIGN.md` for the data model and the worktree scoping rules.
+transcripts under `~/.claude/projects` and never writes to them. A Codex review appears under the
+session that started it, with the OpenAI model and effort of each reviewer. See its `README.md`
+and `DESIGN.md` for the data model and the worktree scoping rules.
 
 #### Seeing what agents were thinking (opt-in)
 
