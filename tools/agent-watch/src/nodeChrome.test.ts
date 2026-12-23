@@ -57,6 +57,7 @@ describe('node card geometry', () => {
 
   it('gives the kicker room for a typical model and effort', () => {
     expect(kickerCapacity(statusWord('live'))).toBeGreaterThanOrEqual('AGENT · SONNET 5.5 · HIGH'.length);
+    expect(kickerCapacity(statusWord('live'))).toBeGreaterThanOrEqual('AGENT · GPT-6.2-SOL · HIGH'.length);
   });
 
   it('keeps the title and meta rows clear of the status mark and each other', () => {
@@ -97,6 +98,7 @@ describe('the card text', () => {
 
   it('puts the kind before the runtime in the kicker', () => {
     expect(kickerLabel('agent', 'claude-sonnet-5-5', 'high')).toBe('AGENT · SONNET 5.5 · HIGH');
+    expect(kickerLabel('agent', 'gpt-6.2-sol', 'high')).toBe('AGENT · GPT-6.2-SOL · HIGH');
     expect(kickerLabel('workflow', undefined, undefined)).toBe('WORKFLOW');
   });
 });
@@ -143,6 +145,7 @@ describe('modelLabel', () => {
 
   it('leaves an id it does not recognise alone', () => {
     expect(modelLabel('gpt-4o')).toBe('gpt-4o');
+    expect(modelLabel('gpt-6-luna')).toBe('gpt-6-luna');
     expect(modelLabel('')).toBe('');
   });
 });

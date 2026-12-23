@@ -35,7 +35,8 @@ What agent-watch adds over it:
   started in, so a session in repo A that edits repo B stays under A. Attributing by
   edited path would mean scanning every `tool_use` argument — a different, far more
   expensive feature. Out of scope.
-- Remote / SSH sessions. Local `~/.claude/projects` only.
+- Remote / SSH sessions. Local files only: `~/.claude/projects`, and `~/.claude/review-runs`
+  for Codex reviews.
 
 ---
 
@@ -161,6 +162,43 @@ instead of prompt-sniffing, status from `state` (`done` / `error` / `progress` /
 instead of inference, and the run's own `logs[0]` is a ready-made summary line
 ("review-code: 6 lenses, 30 candidate findings, 0 out-of-scope, 15 confirmed"). The
 journal remains the fallback when a manifest is absent.
+
+### A Codex review
+
+`review-code` on Codex is a background command, not a Workflow, so Claude Code writes no
+manifest, journal or transcript for it. Its runner, `run-codex.js`, writes its own:
+
+```
+~/.claude/review-runs/<run>/
+  run.json                                              the run manifest above, plus sessionId and pid
+  agent-<id>/events.jsonl                               the prompt, then every event `codex exec --json` prints
+```
+
+`run.json` has the manifest's own fields, so `parseManifest` reads it unchanged. Each row
+also carries `effort`. `src/codex.ts` finds the runs of the last `recentDays`, turns each
+event stream into transcript lines, and hands the run to `buildWorkflowNode` like any other
+workflow. The rules it follows:
+
+- **`sessionId` decides the parent.** It is `CLAUDE_CODE_SESSION_ID` from the runner's
+  environment, which names the session's transcript. A run without one is left out.
+- **A `running` run whose `pid` is gone is `failed`.** A `SIGKILL` or a restart gives the
+  runner no chance to say so. So is one whose `run.json` was last written before the machine
+  started, because another process can have the number after a restart. A number used again
+  without a restart still reads as running until that process ends. A time limit would close
+  that gap and open a worse one: a laptop that slept through it would show a live run as failed.
+- **A reviewer that has ended waits for nothing.** Its open command gets the result
+  `No result: the reviewer ended before this did.`
+- **A review counts as activity of its session**, so the chip of a repo you are not looking at
+  lights up. The time is the newest of `run.json` and the event files of the reviewers still
+  running. The runs are read once per refresh, for the chips and the graph together.
+- **The rows name the agents, never the folder listing.** A review started again in the same
+  folder leaves the old reviewers' folders beside the new ones.
+- **The model comes from the row.** Codex prints no model of its own, except when it changes
+  it: an item of type `error` that reads `model rerouted: <old> -> <new> (<reason>)`.
+- **No event has a time.** The last one gets the file's write time, which is what dates
+  `waiting on shell · 4m`.
+- **`turn.failed` repeats the `error` event before it**, so only the `error` is shown. A
+  `tool_call` named `exec` only wraps the commands inside it, so it is left out.
 
 ### Liveness
 
@@ -1012,6 +1050,7 @@ src/
   extension.ts        activate, command registration, panel lifecycle
   workspace.ts        workspace folder → main checkout → slug → project dir
   worktrees.ts        git worktree list, cwd → worktree bucket (prefix match)
+  codex.ts            Codex review runs → manifest + transcript lines (see §2)
   discovery.ts        enumerate sessions + subagents, de-dup symlinked dirs by inode
   tail.ts             incremental JSONL reader (byte offset, partial-line carry)
   watch.ts            fs.watch + stat-poll fallback, debounced

@@ -96,7 +96,7 @@ Demeter/
     check-scoped-variant-rule.py # the scoped-variant rule agrees across its three files; `rules` prints it
     check-verdict-provenance-rule.py # a review's commit_sha is not the commit its verdict was on; `rules` prints it
     check-render-plan.py    # render-plan.py: schema caps refuse, fixed section order, hostile text inert, items round trip, the --requirements block; `rules` prints it
-    check-review-provider.py # run-codex.js against a stub codex and claude: strict schemas, the key's source, the payload it reads from git, the permission profile that hides the home folder, loud failures, an incomplete review's exit, no Claude stand-in, the skill's git commands under a hostile git config, and the provider defaults and skill text; `rules` prints it
+    check-review-provider.py # run-codex.js against a stub codex and claude: strict schemas, the key's source, the payload it reads from git, the permission profile that hides the home folder, loud failures, the run record Agent Watch reads, an incomplete review's exit, no Claude stand-in, the skill's git commands under a hostile git config, and the provider defaults and skill text; `rules` prints it
     check-page-determinism.py # plan, checklist, queue and diagram render byte-identical across hash seeds, time zones and locales; `rules` prints it
     check-page-theme.py     # pagekit.py: token parity, 4.5:1 text contrast, system fonts, icons, no style in a renderer; `rules` prints it
     check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it; `rules` prints it

@@ -390,7 +390,10 @@ function workflowAgentNode(
   const detail = node.status === 'running' || node.status === 'live' ? entry?.lastToolName : undefined;
   if (detail) node.sublabel = detail;
   else if (entry?.label) node.sublabel = undefined;
-  if (node.model === undefined && entry?.model) node.model = entry.model;
+  if (node.model === undefined && entry?.model) {
+    node.model = entry.model;
+    node.effort = entry.effort;
+  }
   return node;
 }
 
