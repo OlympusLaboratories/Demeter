@@ -65,6 +65,7 @@ PROJECTS = os.environ.get(
     "CLAUDE_PROJECTS",
     os.path.join(os.path.expanduser("~"), ".claude", "projects"),
 )
+REVIEW_RUNS = os.path.expanduser("~/.claude/review-runs")
 WORKFLOW_HANDLE = re.compile(r"\bworkflow\s+(wf_[A-Za-z0-9][A-Za-z0-9-]*)",
                              re.IGNORECASE)
 
@@ -346,14 +347,23 @@ def canonical(document, path):
     return {"run": run, "stages": stages, "items": items}
 
 
+def workflow_ended(handle):
+    if next(glob.iglob(os.path.join(PROJECTS, "*", "*", "workflows",
+                                    handle + ".json")), None):
+        return True
+    try:
+        with open(os.path.join(REVIEW_RUNS, handle, "journal.jsonl"), "rb") as journal:
+            return json.loads(journal.read().splitlines()[-1])["type"] == "ended"
+    except (OSError, ValueError, LookupError, TypeError):
+        return False
+
+
 def finished_workflow(waiting_on):
     handles = WORKFLOW_HANDLE.findall(waiting_on or "")
     if not handles:
         return ""
-    for handle in handles:
-        if not next(glob.iglob(os.path.join(PROJECTS, "*", "*", "workflows",
-                                            handle + ".json")), None):
-            return ""
+    if not all(map(workflow_ended, handles)):
+        return ""
     return ", ".join(handles)
 
 
@@ -1853,8 +1863,13 @@ what it guarantees, and what each one is written against:
   not mean its findings were worked, so the obligation stays in-flight and
   only stops counting toward "armed"
 
+  a codex review has the same kind of id, wf_codex-..., and no state file. its
+  journal under ~/.claude/review-runs ends with an "ended" line on every exit of
+  its runner, and that line is the evidence. a resumed review writes more lines
+  after it, so the review counts as running again
+
   only "workflow <id>" counts as the thing an item awaits, and EVERY handle in
-  that waiting_on must have a state file. waiting_on is prose a human writes,
+  that waiting_on must have ended. waiting_on is prose a human writes,
   so a line that merely mentions a finished run ("reworking the findings from
   wf_x") is not an item waiting on it, and an item still waiting on one live
   workflow is not dead because a sibling handle ended. both directions were

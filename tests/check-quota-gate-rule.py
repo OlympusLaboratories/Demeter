@@ -29,7 +29,7 @@ CARRY_ON_ROW = re.compile(
     r'^\|\s*the\s+tightest\s+window\s+meter\s+below\s+90%?\s*\|', re.I)
 NO_WINDOW_TABLE_ROW = re.compile(
     r'^\|\s*no\s+window\s+meter\s+present\s+at\s+all\s*\|', re.I)
-EXAMPLE_IDS = re.compile(r'no\s+window\s+meter\s+in\s+the\s+cache\s+\(([^)]*)\)', re.I)
+EXAMPLE_IDS = re.compile(r'no\s+window\s+meter\s+in\s+the\s+reading\s+\(([^)]*)\)', re.I)
 WINDOW_GROUP_IDS = ('session', 'weekly')
 REREAD_EVERY_BOUNDARY = re.compile(
     r're-taken\s+at\s+every\s+step\s+boundary', re.I)
@@ -55,7 +55,7 @@ RULE_13_NO_ASKING = re.compile(
     r'never\s+raise\s+a\s+question\s+whose\s+subject\s+is\s+a\s+quota\s+reading',
     re.I)
 RULE_13_NO_WINDOW = re.compile(
-    r'where\s+the\s+file\s+carries\s+no\s+window\s+meter', re.I)
+    r'where\s+the\s+reading\s+carries\s+no\s+window\s+meter', re.I)
 
 PAUSE_SESSION_GROUP = re.compile(r'only\s+for\s+a\s+session-group\s+window', re.I)
 PAUSE_OTHER_WINDOW = re.compile(
@@ -65,6 +65,19 @@ PAUSE_KEY_ON_GROUP = re.compile(
 
 UNPAUSE_BY_GROUP = re.compile(
     r'read\s+it\s+by\s+group\s+rather\s+than\s+by\s+the\s+id\s+session', re.I)
+
+READ_CLAUDE = '~/.claude/scripts/quota.py read claude'
+READ_RECORDED = '~/.claude/scripts/quota.py read <claude, or claude,codex>'
+WAIT_FOR_RESET = "~/.claude/scripts/quota.py wait '<the time after return>'"
+CACHE_FILE = 'usage.json'
+STEP_0C_REVIEW_PROVIDER = re.compile(
+    r'read\s+claude,codex\s+when\s+a\s+codex\s+review\s+is\s+the\s+next\s+step\s+or\s+is\s+running', re.I)
+LIMIT_IS_A_READING = re.compile(
+    r'a\s+review\s+that\s+stopped\s+on\s+a\s+usage\s+limit\s+is\s+a\s+reading\s+too', re.I)
+NO_DIRECT_CALL = re.compile(r'never\s+call\s+a\s+usage\s+endpoint\s+yourself', re.I)
+RULE_13_REVIEW_PROVIDER = re.compile(
+    r'for\s+claude\s+and\s+for\s+codex\s+whenever\s+its\s+review\s+is\s+next\s+or\s+running', re.I)
+UNPAUSE_EVERY_PROVIDER = re.compile(r'read\s+every\s+provider\s+the\s+state\s+file\s+records', re.I)
 
 ID_KEYED_GATE = re.compile(r'session\s+is\s+the\s+only\s+meter', re.I)
 ID_KEYED_IMPERATIVE = re.compile(
@@ -125,14 +138,31 @@ what this checker pins, per discovered profile, over three skills
                       Step 4 was deleted rather than reworded
   unpause Step 4      the recorded window read by group and not by the id
 
+one script answers for every provider
+
+  the gate used to read one file, which the claude-usage extension writes, so a
+  review that ran on Codex could die on a Codex limit with no pause and no
+  return. scripts/quota.py now reads both providers, and check-quota-script.py
+  drives it. this checker pins that the three skills use it:
+
+  autopilot Step 0c   runs `quota.py read claude`, says when to read
+                      `claude,codex`, treats a review that stopped on a limit as
+                      a reading, and never calls a usage endpoint itself
+  autopilot Rule 13   names both providers
+  pause Step 4        waits with `quota.py wait`
+  unpause Step 4      reads every provider the state file records
+
+  a slice that names usage.json is refused. that file holds one provider's
+  numbers, so reading it directly brings back a gate that cannot see the other.
+
 three of those exist because the first draft of this change shipped them wrong
 and a review panel found each one by reading the file rather than the diff.
 
 the WORKED EXAMPLE assertion is the sharpest, and it is derived rather than
 spelled out: the example's parenthesised ids are parsed and each is checked
 against the window groups, so an illustration of the NO-window-meter row that
-names `weekly` -- a window meter by the step's own definition seven lines above
--- is reported. the first draft's example was `(weekly, scoped:Fable, spend)`,
+names `weekly` -- a window meter by the step's own definition just above
+-- is reported, and an example that is gone is reported too. the first draft's example was `(weekly, scoped:Fable, spend)`,
 which is this account's live cache id for id, so the one illustration of the
 ungated row was a cache that must take the PAUSE row, and a run matching its
 own ids against it would have stopped gating on precisely the account the
@@ -144,7 +174,9 @@ said the run was ungated "for the rest of its life", which latches the gate off
 on states that are transient rather than structural -- an empty or badly stale
 cache while `retryUntil` forbids the one-shot fetch, or a snapshot whose only
 meter is `spend`, both representable and both repaired by the next refresh that
-a run which had stopped reading would never see.
+a run which had stopped reading would never see. quota.py now asks the provider
+itself when the shared reading is old, which leaves a provider that did not
+answer as the transient state.
 
 the CLAIM assertion tracks a MECHANISM that changed under this branch while it
 was paused. OLY-389 replaced the forge-label claim with an atomic git ref queue,
@@ -252,9 +284,8 @@ the one assertion that is not owed by every profile
 out of scope, deliberately
 
 pause does not release the merging claim on the way down, which the ticket
-names a separable mitigation. tools/claude-usage is read-only here, and the
-probe above exonerates it: the meter is not being dropped, it is not being
-sent.
+names a separable mitigation. what quota.py prints is check-quota-script.py's to
+drive.
 """
 
 
@@ -326,6 +357,15 @@ def refuse(problems, label, text, pattern, what, why):
         problems.append(f'{label}: {what} is back — {why}')
 
 
+def require_command(problems, label, section, command, why):
+    if not any(line.strip() == command for line in section):
+        problems.append(f'{label}: the command `{command}` is gone — {why}')
+    if any(CACHE_FILE in line for line in section):
+        problems.append(f'{label}: {CACHE_FILE} is read directly again — it holds '
+                        f'one provider\'s numbers, so the gate cannot see the '
+                        f'provider of the review')
+
+
 def check_step_0c(problems, profile, lines, claimed):
     label = f'{profile}/autopilot Step 0c'
     section = slice_at(problems, label, '"Step 0c:" heading(s)', lines,
@@ -334,6 +374,21 @@ def check_step_0c(problems, profile, lines, claimed):
         return
     text = plain(section)
 
+    require_command(problems, label, section, READ_CLAUDE,
+                    'the script is the one reading that covers both providers')
+    require(problems, label, text, STEP_0C_REVIEW_PROVIDER,
+            'the rule that a Codex review adds Codex to the reading',
+            'without it a review runs into a Codex limit that nothing watched, '
+            'with no pause and no return')
+    require(problems, label, text, LIMIT_IS_A_READING,
+            'the rule that a review stopped by a usage limit leads to a pause',
+            'a limit can be reached between two boundaries, and a run that '
+            'treats it as an ordinary failure starts the review again into the '
+            'same limit')
+    require(problems, label, text, NO_DIRECT_CALL,
+            'the refusal to call a usage endpoint',
+            'the request limits are per account, so every extra caller slows '
+            'the readings of every open editor and session')
     require(problems, label, text, TIGHTEST_WINDOW,
             'the "tightest window meter" reading',
             'the gate has to name what it reads without naming an id, and this '
@@ -364,6 +419,10 @@ def check_step_0c(problems, profile, lines, claimed):
                 f'where the gate\'s actions are stated, and requiring only the '
                 f'row this change added pins the smallest part of it')
 
+    require(problems, label, text, EXAMPLE_IDS,
+            'the worked example of the no-window-meter reading',
+            'its ids are checked below, and a missing example passes that check '
+            'without being read')
     for match in EXAMPLE_IDS.finditer(text):
         named = [part.strip() for part in match.group(1).split(',')]
         window = [name for name in named if name in WINDOW_GROUP_IDS]
@@ -454,6 +513,10 @@ def check_rule_13(problems, profile, lines):
             'the definition of the gating meter by `group`',
             'the rule is read on its own, away from Step 0c, so it carries the '
             'derivation rather than depending on the step being in context')
+    require(problems, label, text, RULE_13_REVIEW_PROVIDER,
+            'the statement that the reading covers the provider of the review',
+            'the rule is read on its own, and Claude alone is the gate that '
+            'missed every Codex limit')
     require(problems, label, text, RULE_13_NO_ASKING,
             'the prohibition on putting any meter to the user as a question',
             'this is the reversion with the best disguise — amending which '
@@ -487,6 +550,9 @@ def check_pause(problems, profile):
         return False
     text = plain(section)
 
+    require_command(problems, label, section, WAIT_FOR_RESET,
+                    'the script compares the clock with the reset time and '
+                    'prints a line on every end, for either provider')
     require(problems, label, text, PAUSE_SESSION_GROUP,
             'the restriction of an armed return to a session-group window',
             'a return armed against a weekly window is an abandonment with a '
@@ -521,6 +587,12 @@ def check_unpause(problems, profile):
         return False
     text = plain(section)
 
+    require_command(problems, label, section, READ_RECORDED,
+                    'a resume that checks one provider can start a review into '
+                    'the other\'s limit')
+    require(problems, label, text, UNPAUSE_EVERY_PROVIDER,
+            'the instruction to read every provider the state file records',
+            'the pause and the resume have to look at the same providers')
     require(problems, label, text, WINDOW_GROUP_DEF,
             'the definition of the recorded window by `group`',
             'the resume half keying on a different meter from the pause half is '

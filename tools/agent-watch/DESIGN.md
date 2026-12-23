@@ -172,6 +172,7 @@ manifest, journal or transcript for it. Its runner, `run-codex.js`, writes its o
 ~/.claude/review-runs/<run>/
   run.json                                              the run manifest above, plus sessionId and pid
   agent-<id>/events.jsonl                               the prompt, then every event `codex exec --json` prints
+  journal.jsonl                                         for `wfwatch` and a resume, not read here
 ```
 
 `run.json` has the manifest's own fields, so `parseManifest` reads it unchanged. Each row
@@ -191,8 +192,11 @@ workflow. The rules it follows:
 - **A review counts as activity of its session**, so the chip of a repo you are not looking at
   lights up. The time is the newest of `run.json` and the event files of the reviewers still
   running. The runs are read once per refresh, for the chips and the graph together.
-- **The rows name the agents, never the folder listing.** A review started again in the same
-  folder leaves the old reviewers' folders beside the new ones.
+- **The rows name the agents, never the folder listing.** A review that continues does so in the
+  same folder. A reviewer that had finished keeps its folder and gets a `done` row that names it.
+  One that was cut off runs again in a new folder, and its old folder stays there without a row.
+- **A review that continues moves to the session that continued it**, because `run.json` is
+  written again. One continued from a shell with no session stays where it was.
 - **The model comes from the row.** Codex prints no model of its own, except when it changes
   it: an item of type `error` that reads `model rerouted: <old> -> <new> (<reason>)`.
 - **No event has a time.** The last one gets the file's write time, which is what dates

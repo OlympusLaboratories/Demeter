@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { parseUsage } from './usage';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fetchUsage, parseUsage } from './usage';
 
 const modern = {
   five_hour: { utilization: 15.0, resets_at: '2026-09-23T05:00:00Z' },
@@ -103,5 +103,29 @@ describe('parseUsage', () => {
       0,
     )!;
     expect(snapshot.meters.map((meter) => meter.id)).toEqual(['scoped:scoped0', 'scoped:scoped1']);
+  });
+});
+
+describe('fetchUsage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('gives up on an answer that never comes', async () => {
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', (_url: string, { signal }: { signal: AbortSignal }) => {
+      signals.push(signal);
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason as Error));
+      });
+    });
+    expect(await fetchUsage('token', AbortSignal.timeout(10))).toMatchObject({ ok: false, kind: 'network' });
+    void fetchUsage('token');
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+  });
+
+  it('never repeats a token that cannot be sent', async () => {
+    const result = await fetchUsage('planted-token\nsecond-line');
+    expect(result).toEqual({ ok: false, kind: 'network', message: 'Claude gave no answer (TypeError).' });
   });
 });

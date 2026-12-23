@@ -1,8 +1,9 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { UsageSnapshot } from './cache';
 import { Meter, formatMoney } from './format';
-import { OAUTH_BETA, UsageSnapshot } from './usage';
+import { OAUTH_BETA } from './usage';
 
 export const PROFILE_URL = 'https://api.anthropic.com/api/oauth/profile';
 

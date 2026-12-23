@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { isDeepStrictEqual, parseArgs } = require('node:util')
 
 const CONCURRENCY = 6
@@ -15,6 +16,7 @@ const NOTHING_REVIEWED = 1
 const USAGE = 2
 const UNAVAILABLE = 3
 const INCOMPLETE = 4
+const LIMIT = 5
 const KEY = 'CODEX_API_KEY'
 const SCRIPTS = path.join(__dirname, '..', '..', 'scripts')
 const TOKEN_READER = path.join(SCRIPTS, 'forge-token.py')
@@ -28,12 +30,18 @@ const TOOLS_IN_HOME = ['.local/bin', '.local/share/mise/installs', '.local/share
 const temporary = []
 const SCRATCH = temporaryDir(path.join(os.tmpdir(), 'run-codex-'))
 const MODEL_REFUSED = /model.*(not supported|does not exist|not have access)/i
+const LIMIT_REACHED = /usage limit|out of credits|spend cap|quota exceeded\. check your plan/i
+const SHIMS = path.join(process.env.MISE_DATA_DIR || path.join(os.homedir(), '.local/share/mise'), 'shims')
+process.env.PATH = [process.env.PATH, SHIMS].filter(Boolean).join(path.delimiter)
 
 const children = new Set()
 let lastFailure = ''
+let journal = () => {}
+let continuation = ''
 let settleRun = () => {}
 
 class ModelRefused extends Error {}
+class LimitReached extends Error {}
 
 function killGroup(child) {
   try {
@@ -46,7 +54,7 @@ function killGroup(child) {
 
 function stop(status, message) {
   for (const child of children) killGroup(child)
-  console.error(`run-codex: ${message}`)
+  console.error(`run-codex: ${message}${status === USAGE ? '' : continuation}`)
   process.exit(status)
 }
 
@@ -343,13 +351,16 @@ async function runCodex(dir, visible, env, tier, prompt, schema, log) {
   fs.writeFileSync(path.join(dir, 'stderr.log'), errors)
   if (code === 0) return JSON.parse(fs.readFileSync(answerFile, 'utf8'))
   reason ||= errors.trim().split('\n').pop()
+  if (LIMIT_REACHED.test(reason)) throw new LimitReached(reason)
   if (MODEL_REFUSED.test(reason)) throw new ModelRefused(`${refusal(tier)}. Codex said: ${reason}`)
   throw new Error(`codex ended with ${code ?? signal}: ${reason}`)
 }
 
 function recordRun(runDir) {
   const file = path.join(runDir, 'run.json')
-  const run = { runId: path.basename(runDir), sessionId: process.env.CLAUDE_CODE_SESSION_ID, pid: process.pid, status: 'running', logs: [], workflowProgress: [] }
+  const earlier = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+  const sessionId = process.env.CLAUDE_CODE_SESSION_ID || earlier.sessionId
+  const run = { runId: path.basename(runDir), sessionId, pid: process.pid, status: 'running', logs: [], workflowProgress: [] }
   const save = () => {
     const { meta, ...record } = run
     writeNew(`${file}.part`, JSON.stringify({ ...record, workflowName: `${meta.name} · codex`, phases: meta.phases }))
@@ -363,30 +374,62 @@ function recordRun(runDir) {
   return { run, save }
 }
 
-async function review(runDir, values, change, visible, env) {
+function openJournal(runDir, resuming) {
+  const file = path.join(runDir, 'journal.jsonl')
+  const finished = new Map()
+  if (resuming && fs.existsSync(file)) {
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+      try {
+        const entry = JSON.parse(line)
+        if (entry.type === 'result') finished.set(entry.key, entry)
+      } catch {}
+    }
+  } else {
+    writeNew(file, '')
+  }
+  journal = (entry) => fs.appendFileSync(file, `${JSON.stringify(entry)}\n`)
+  if (resuming) journal({ type: 'resumed' })
+  continuation = `\nContinue this review with: ${process.argv[1]} resume '${runDir}'\n` +
+    'It keeps every reviewer that finished on the same code, and runs the rest'
+  return finished
+}
+
+async function review(runDir, values, change, visible, env, finished) {
   const tiers = await readTiers(env, values['repo-root'])
   const { run, save } = recordRun(runDir)
   const log = (line) => fs.appendFileSync(path.join(runDir, 'progress.log'), `${line}\n`)
   const limited = limiter(CONCURRENCY)
+  const reviewers = { replayed: 0, ran: 0 }
   const agent = (prompt, { label, phase, schema, model }) => limited(async () => {
     const tier = tiers[model]
     if (!tier) throw new Error(`workflow.js asks for the tier ${model}, which has no Codex model`)
-    const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
-    const row = { type: 'workflow_agent', agentId: path.basename(dir).slice('agent-'.length), label, phaseTitle: phase, model: tier.model, effort: tier.effort }
+    const key = createHash('sha256').update(JSON.stringify([change.against, prompt, schema, tier.model, tier.effort])).digest('hex')
+    const kept = finished.get(key)
+    const agentId = kept ? kept.agentId : path.basename(fs.mkdtempSync(path.join(runDir, 'agent-'))).slice('agent-'.length)
+    const row = { type: 'workflow_agent', agentId, label, phaseTitle: phase, model: tier.model, effort: tier.effort }
     run.workflowProgress.push(row)
     const mark = (state, line) => {
       row.state = state
       save()
       log(line)
     }
+    if (kept) {
+      reviewers.replayed += 1
+      mark('done', `replayed ${label}`)
+      return kept.result
+    }
+    reviewers.ran += 1
+    journal({ type: 'started', agentId, key })
     mark('progress', `started ${label} on ${tier.model} (${tier.effort})`)
     try {
-      const answer = await runCodex(dir, visible, env, tier, prompt, schema, (line) => log(`${label}: ${line}`))
+      const answer = await runCodex(path.join(runDir, `agent-${agentId}`), visible, env, tier, prompt, schema, (line) => log(`${label}: ${line}`))
+      journal({ type: 'result', agentId, key, result: answer })
       mark('done', `done ${label}`)
       return answer
     } catch (error) {
+      journal({ type: 'failed', agentId, key })
       mark('error', `FAILED ${label}: ${error.message}`)
-      if (error instanceof ModelRefused) throw error
+      if (error instanceof ModelRefused || error instanceof LimitReached) throw error
       lastFailure = error.message
       return null
     }
@@ -408,7 +451,8 @@ async function review(runDir, values, change, visible, env) {
   const AsyncFunction = (async () => {}).constructor
   const script = fs.readFileSync(path.join(__dirname, 'workflow.js'), 'utf8')
     .replace('export const meta =', 'const meta = run.meta =')
-  return new AsyncFunction('agent', 'parallel', 'log', 'args', 'run', script)(agent, parallel, logOfScript, args, run)
+  const result = await new AsyncFunction('agent', 'parallel', 'log', 'args', 'run', script)(agent, parallel, logOfScript, args, run)
+  return { result, reviewers }
 }
 
 function parse() {
@@ -419,7 +463,7 @@ function parse() {
         'repo-root': { type: 'string' },
         'default-branch': { type: 'string' },
         base: { type: 'string' },
-        scale: { type: 'string', default: '1' },
+        scale: { type: 'string' },
         branch: { type: 'string' },
       },
     })
@@ -428,15 +472,34 @@ function parse() {
   }
 }
 
+function stillReviews(pid, runDir) {
+  const { stdout } = spawnSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
+  return Boolean(stdout) && stdout.includes(path.basename(runDir))
+}
+
+function savedArguments(runDir, given) {
+  if (Object.keys(given).length) stop(USAGE, 'resume takes only the run dir. The review continues with the arguments it started with')
+  const file = path.join(runDir, 'arguments.json')
+  if (!fs.existsSync(file)) stop(USAGE, `there is no review to continue in ${runDir}`)
+  const { pid, ...values } = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (pid && stillReviews(pid, runDir)) {
+    stop(USAGE, `this review is still running, as process ${pid}. Let it finish, or stop it with: kill ${pid}`)
+  }
+  return values
+}
+
 async function main() {
-  const { values, positionals } = parse()
+  const { values: given, positionals } = parse()
   if (positionals.length === 1 && positionals[0] === 'check') {
     const tiers = await readTiers(await codexEnv([]))
     console.log(`codex is ready: ${TIERS.map((tier) => `${tiers[tier].model} (${tiers[tier].effort}) for ${tier} agents`).join(', ')}`)
     return
   }
+  const resuming = positionals.length === 2 && positionals[0] === 'resume'
+  if (resuming) positionals.shift()
+  const values = resuming ? savedArguments(positionals[0], given) : { scale: '1', ...given }
   if (positionals.length !== 1 || !values['repo-root'] || !values['default-branch'] || !['1', '2', '3'].includes(values.scale)) {
-    stop(USAGE, 'usage: run-codex.js check | run-codex.js <run dir> --repo-root <path> --default-branch <name> [--base <ref>] [--scale 1|2|3] [--branch <name of the incoming branch checked out there>]')
+    stop(USAGE, 'usage: run-codex.js check | run-codex.js resume <run dir> | run-codex.js <run dir> --repo-root <path> --default-branch <name> [--base <ref>] [--scale 1|2|3] [--branch <name of the incoming branch checked out there>]')
   }
   for (const [name, dir] of [['the run dir', positionals[0]], ['--repo-root', values['repo-root']]]) {
     if (!path.isAbsolute(dir) || !fs.existsSync(dir)) stop(USAGE, `${name} must be an absolute path that exists: ${dir}`)
@@ -450,30 +513,38 @@ async function main() {
   if (inside(runDir, repoRoot)) stop(USAGE, `the run dir is inside the repository under review: ${runDir}`)
   if (!inside(runDir, home)) {
     stop(USAGE, `the run dir is outside your home folder, where the reviewers of any repository can read it: ${runDir}\n` +
-      'Create one with: mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/XXXXXX')
+      'Create one with: mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/wf_codex-XXXXXX')
   }
+  writeNew(path.join(runDir, 'arguments.json'), JSON.stringify({ ...values, pid: process.pid }))
+  const finished = openJournal(runDir, resuming)
   const resultFile = path.join(runDir, 'result.json')
   fs.rmSync(resultFile, { force: true })
-  fs.rmSync(path.join(runDir, 'run.json'), { force: true })
+  if (!resuming) fs.rmSync(path.join(runDir, 'run.json'), { force: true })
   const change = readChange(runDir, values['repo-root'], values.base || values['default-branch'], Boolean(values.branch))
   const visible = [repoRoot, fs.realpathSync(gitPath(repoRoot, '--git-common-dir'))]
-  const result = await review(runDir, values, change, visible, await codexEnv(visible))
+  const { result, reviewers } = await review(runDir, values, change, visible, await codexEnv(visible), finished)
   writeNew(resultFile, JSON.stringify({ provider: 'codex', ...change.against, ...result }, null, 2))
   if (!result.complete) {
-    stop(INCOMPLETE, 'the review is INCOMPLETE and does not count as a review. Run it again in full.\n' +
+    if (result.shortVotes) {
+      continuation = '\nStart this review again in a new run dir. A finished reviewer left out a claim, and a resume would keep that answer'
+    }
+    stop(INCOMPLETE, 'the review is INCOMPLETE and does not count as a review.\n' +
       `failed lenses: ${result.failedLenses.join(', ') || 'none'}\n` +
       `locations the votes did not settle: ${result.unverified.join(', ') || 'none'}\n` +
       `skeptics that died: ${result.lostSkeptics}, claims short of a verdict: ${result.shortVotes}\n` +
       `last failure: ${lastFailure || 'none'}\npartial result: ${resultFile}`)
   }
   settleRun('completed')
-  console.log(`codex review finished: ${result.confirmed.length} confirmed, scale ${result.scale}\nresult: ${resultFile}`)
+  console.log(`codex review finished: ${result.confirmed.length} confirmed, scale ${result.scale}, ` +
+    `${reviewers.ran} reviewers ran and ${reviewers.replayed} were kept from before\nresult: ${resultFile}`)
 }
 
-process.on('exit', () => {
-  try {
-    settleRun('failed')
-  } catch {}
+process.on('exit', (code) => {
+  for (const record of [() => settleRun('failed'), () => journal({ type: 'ended', code })]) {
+    try {
+      record()
+    } catch {}
+  }
   for (const dir of temporary) {
     try {
       fs.rmSync(dir, { recursive: true, force: true })
@@ -487,5 +558,6 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
 
 main().catch((error) => {
   if (error instanceof ModelRefused) stop(UNAVAILABLE, error.message)
+  if (error instanceof LimitReached) stop(LIMIT, `codex reached a usage limit, so the review stopped: ${error.message}`)
   stop(NOTHING_REVIEWED, lastFailure ? `${error.message}. Last failure: ${lastFailure}` : error.message)
 })

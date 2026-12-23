@@ -42,14 +42,14 @@ afterEach(() => {
 
 describe('defaultCacheDir', () => {
   it('uses a per-user location outside any one editor installation', () => {
-    expect(defaultCacheDir('darwin', {}, '/Users/x')).toBe('/Users/x/Library/Caches/claude-usage');
-    expect(defaultCacheDir('linux', {}, '/home/x')).toBe('/home/x/.cache/claude-usage');
-    expect(defaultCacheDir('linux', { XDG_CACHE_HOME: '/c' }, '/home/x')).toBe('/c/claude-usage');
-    expect(defaultCacheDir('win32', { LOCALAPPDATA: 'C:\\l' }, 'C:\\u')).toMatch(/^C:\\l[\\/]claude-usage$/);
+    expect(defaultCacheDir('claude-usage', 'CLAUDE_USAGE_CACHE_DIR', 'darwin', {}, '/Users/x')).toBe('/Users/x/Library/Caches/claude-usage');
+    expect(defaultCacheDir('claude-usage', 'CLAUDE_USAGE_CACHE_DIR', 'linux', {}, '/home/x')).toBe('/home/x/.cache/claude-usage');
+    expect(defaultCacheDir('claude-usage', 'CLAUDE_USAGE_CACHE_DIR', 'linux', { XDG_CACHE_HOME: '/c' }, '/home/x')).toBe('/c/claude-usage');
+    expect(defaultCacheDir('claude-usage', 'CLAUDE_USAGE_CACHE_DIR', 'win32', { LOCALAPPDATA: 'C:\\l' }, 'C:\\u')).toMatch(/^C:\\l[\\/]claude-usage$/);
   });
 
   it('honours an explicit override', () => {
-    expect(defaultCacheDir('darwin', { CLAUDE_USAGE_CACHE_DIR: '/tmp/x' }, '/Users/x')).toBe('/tmp/x');
+    expect(defaultCacheDir('claude-usage', 'CLAUDE_USAGE_CACHE_DIR', 'darwin', { CLAUDE_USAGE_CACHE_DIR: '/tmp/x' }, '/Users/x')).toBe('/tmp/x');
   });
 });
 
@@ -112,6 +112,39 @@ describe('UsageCache', () => {
     const cache = new UsageCache(dir);
     expect(await cache.withLock(60_000, async () => 'one')).toBe('one');
     expect(await cache.withLock(60_000, async () => 'two')).toBe('two');
+  });
+
+  it('leaves a lock alone that another window took over', async () => {
+    const cache = new UsageCache(dir);
+    const lockFile = path.join(dir, 'usage.lock');
+    await cache.withLock(60_000, () => fsp.writeFile(lockFile, 'somebody else'));
+    expect(await fsp.readFile(lockFile, 'utf8')).toBe('somebody else');
+  });
+
+  it('lets one of ten windows take over a lock left behind', async () => {
+    const lockFile = path.join(dir, 'usage.lock');
+    for (let round = 0; round < 20; round += 1) {
+      await fsp.writeFile(lockFile, '99999');
+      const old = Date.now() / 1000 - 120;
+      await fsp.utimes(lockFile, old, old);
+      let running = 0;
+      let most = 0;
+      const windows = Array.from({ length: 10 }, () => new UsageCache(dir));
+      const results = await Promise.all(
+        windows.map((each) =>
+          each.withLock(60_000, async () => {
+            running += 1;
+            most = Math.max(most, running);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            running -= 1;
+            return true;
+          }),
+        ),
+      );
+      expect(most).toBe(1);
+      expect(results.filter(Boolean).length).toBeGreaterThanOrEqual(1);
+      expect(fs.readdirSync(dir)).toEqual([]);
+    }
   });
 
   it('releases the lock even when the task throws', async () => {

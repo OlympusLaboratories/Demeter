@@ -5,8 +5,8 @@ Profile-independent projects, one directory each, symlinked into `~/.claude/tool
 by step 13 — the symlink alone gives no signal that an installed artefact is older than
 the source.
 
-Three of them are VS Code extensions on the same stack (TypeScript, esbuild, vitest):
-`agent-watch`, `claude-usage`, `worktree-sync`. `rdev-bootstrap`, `forge-watch` and
+Four of them are VS Code extensions on the same stack (TypeScript, esbuild, vitest):
+`agent-watch`, `claude-usage`, `codex-usage`, `worktree-sync`. `rdev-bootstrap`, `forge-watch` and
 `merge-queue` need no build and share none of this, so step 13 never offers them one.
 
 `forge-watch/watch.sh` is the watcher autopilot Step 5 points at, and it exists because
@@ -27,7 +27,7 @@ repository but one is private. → `merge-queue/README.md`
 
 ## The shared scaffold
 
-The three extensions were written at different times and carried byte-identical build
+The first three extensions were written at different times and carried byte-identical build
 files differing only by the tool name. Nothing kept the copies in step and two had
 drifted silently, so the scaffolding now lives here once:
 
@@ -60,6 +60,10 @@ relative paths in an extended config against the file they are written in, so a 
 `rootDir` explicit, which TS 6 — the compiler VS Code paints the Problems tab with —
 requires rather than inferring from `include`. For the same reason, never put a shared
 source file outside a tool's `src/` and import it *from* `src/`: that is `TS6059`.
+`claude-usage` and `codex-usage` therefore carry identical copies of `reading.ts`,
+`cache.ts`, `pacing.ts` and `format.ts`, which decide who asks for a reading, when, and how
+a meter looks. They name no provider. `tests/check-usage-shared.py` fails when the copies
+differ, so change both.
 
 **Neither shared JS file may import its own package.** There is no `node_modules` at
 `tools/` or any parent, so a bare `import 'esbuild'` here does not resolve.
@@ -68,7 +72,7 @@ and `esbuild.base.mjs` takes the esbuild module as an argument.
 
 **`install.sh`'s `tool_has_install_target` follows the include.** It decides whether to
 offer a tool a build by grepping for `^install:`; reading only the tool's own Makefile
-would silently stop step 13 offering any of these three.
+would silently stop step 13 offering any of these four.
 
 ## The packaging guards
 
@@ -79,7 +83,7 @@ against `claude-usage`'s 6 / 24KB — all of `src/`, every `*.test.ts`, both sou
 the 64KB `DESIGN.md`, and a production dependency esbuild had already bundled into
 `dist/extension.js` — and the installer called it a success.
 
-Pick the ceiling from both ends. The current packages are 38/23/14KB, so 120KB leaves
+Pick the ceiling from both ends. The current packages are 38/32/19/14KB, so 120KB leaves
 room to grow; the bloated one measured 239KB, so a generous 400KB would have passed it
 and guarded nothing.
 
@@ -101,7 +105,7 @@ hard failure on containers, overlay and network filesystems, or a box that has e
 `src/testing/vscodeStub.ts` stays **per-tool**. It must cover the whole `vscode` surface
 that tool's `activate()` touches; a missing property throws inside fire-and-forget
 background work and surfaces as a vitest *unhandled error*, so the suite reports every
-test passing while the process exits non-zero. Converging the three was considered and
+test passing while the process exits non-zero. Converging the first three was considered and
 rejected — the genuinely shared surface is about 25 lines and the rest was rename churn.
 
 ## Verifying a change to the scaffold
@@ -124,7 +128,7 @@ It ships `typescript.js` and `_tsserver.js` but no `tsc.js`, so there is no bina
 The reasoning and the incidents behind the rules here are in [agents-tools.md](../docs/rationale/agents-tools.md), one copy for every profile. Each line names the rule as the root `CLAUDE.md` does.
 
 - **Shared tools**: before changing a tool's install target, read [Shared tools](../docs/rationale/agents-tools.md#shared-tools).
-- **The three editor extensions share one scaffold**: before changing `tools/extension.mk` or a tool's build files, read [The three editor extensions share one scaffold, and the drift it ended had already shipped](../docs/rationale/agents-tools.md#the-three-editor-extensions-share-one-scaffold-and-the-drift-it-ended-had-already-shipped).
+- **The editor extensions share one scaffold**: before changing `tools/extension.mk` or a tool's build files, read [The three editor extensions share one scaffold, and the drift it ended had already shipped](../docs/rationale/agents-tools.md#the-three-editor-extensions-share-one-scaffold-and-the-drift-it-ended-had-already-shipped).
 - **A README link to a sibling file fails `vsce package`**: before changing a tool's README links, read [A README link to a sibling file fails `vsce package`](../docs/rationale/agents-tools.md#a-readme-link-to-a-sibling-file-fails-vsce-package).
 - **Never gate an install on OS-dependent behaviour**: before changing a tool's tests, read [Never gate an install on OS-dependent behaviour](../docs/rationale/agents-tools.md#never-gate-an-install-on-os-dependent-behaviour).
 - **The editor's tsserver runs ahead of the pinned compiler**: before changing a tool's `tsconfig`, read [The editor's tsserver runs ahead of the pinned compiler](../docs/rationale/agents-tools.md#the-editors-tsserver-runs-ahead-of-the-pinned-compiler).

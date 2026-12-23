@@ -78,8 +78,8 @@ async function readFileStore(): Promise<string | undefined> {
 }
 
 export async function readClaudeCodeToken(platform: NodeJS.Platform = process.platform): Promise<ClaudeCodeToken | undefined> {
-  const fromEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN'];
-  if (typeof fromEnv === 'string' && fromEnv.length > 0) {
+  const fromEnv = process.env['CLAUDE_CODE_OAUTH_TOKEN']?.trim();
+  if (fromEnv) {
     return { accessToken: fromEnv };
   }
   const sources = platform === 'darwin' ? [readKeychain, readFileStore] : [readFileStore, readKeychain];

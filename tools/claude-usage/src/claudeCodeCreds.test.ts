@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isUsable, parseCredentials } from './claudeCodeCreds';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isUsable, parseCredentials, readClaudeCodeToken } from './claudeCodeCreds';
 
 describe('parseCredentials', () => {
   it('reads the shape Claude Code stores', () => {
@@ -46,5 +46,14 @@ describe('isUsable', () => {
 
   it('rejects a missing token', () => {
     expect(isUsable(undefined, now)).toBe(false);
+  });
+});
+
+describe('readClaudeCodeToken', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('takes the token of the environment without the line break after it', async () => {
+    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'given-token\r\n');
+    expect(await readClaudeCodeToken()).toEqual({ accessToken: 'given-token' });
   });
 });

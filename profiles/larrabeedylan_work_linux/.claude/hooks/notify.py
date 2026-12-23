@@ -20,6 +20,7 @@ STATE = os.path.join(CLAUDE, "notify-state")
 AWAY_PATH = os.path.join(STATE, "away.json")
 SESSIONS = os.path.join(STATE, "sessions")
 PROJECTS = os.environ.get("CLAUDE_PROJECTS", os.path.join(CLAUDE, "projects"))
+REVIEW_RUNS = os.path.join(CLAUDE, "review-runs")
 WORKFLOW_HANDLE = re.compile(r"\bworkflow\s+(wf_[A-Za-z0-9][A-Za-z0-9-]*)",
                              re.IGNORECASE)
 LOG_PATH = os.path.join(STATE, "notify.log")
@@ -1197,16 +1198,25 @@ CHECKLIST_FORK = (
 )
 
 
+def workflow_ended(handle):
+    if next(glob.iglob(os.path.join(PROJECTS, "*", "*", "workflows",
+                                    handle + ".json")), None):
+        return True
+    try:
+        with open(os.path.join(REVIEW_RUNS, handle, "journal.jsonl"), "rb") as journal:
+            return json.loads(journal.read().splitlines()[-1])["type"] == "ended"
+    except (OSError, ValueError, LookupError, TypeError):
+        return False
+
+
 def finished_workflow(waiting_on):
     if not isinstance(waiting_on, str):
         return ""
     handles = WORKFLOW_HANDLE.findall(waiting_on)
     if not handles:
         return ""
-    for handle in handles:
-        if not next(glob.iglob(os.path.join(PROJECTS, "*", "*", "workflows",
-                                            handle + ".json")), None):
-            return ""
+    if not all(map(workflow_ended, handles)):
+        return ""
     return ", ".join(handles)
 
 

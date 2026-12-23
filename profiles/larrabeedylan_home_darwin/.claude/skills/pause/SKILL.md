@@ -56,7 +56,7 @@ Order matters: stop what spends tokens before writing the file, because writing 
 2. **Stop in-flight Workflow swarms.** Every agent that already finished is in the run's journal on disk and replays for free later. Only the handful actually in flight is lost. Record, for each logical swarm, in this shape:
    - the **ordered list** of every `wf_` run id it has accumulated, oldest first. A resumed run writes only its *live* agents to its own journal, so resuming off the newest id alone throws away the first generation. The chain is what `/unpause` merges.
    - the base and head SHA the swarm was launched against, and the owning skill's script hash. A swarm's cache is keyed on each agent's whole prompt, and the diff is embedded in that prompt — so if the branch moved, the cache is void and `/unpause` needs to know that without discovering it by spending a fleet.
-   - **A Codex review is a background command, not a Workflow.** `TaskStop` it, and record its run directory, its scale, its head SHA, its base and its merge base. The runner prints the last two on its first line. For an Incoming review, record the branch too. It keeps no cache, so stopping it loses every agent that already finished.
+   - **A Codex review is recorded by its run id alone.** `TaskStop` it like the others. It keeps one id, `wf_codex-…`, however often it is continued, so there is no chain. Its run directory, `~/.claude/review-runs/<run id>`, already holds its arguments and every reviewer that finished.
    - **Do not record `cleanPrefix`.** It stops at the first gap in launch order, so a 26-agent run missing agent 3 reports `2` while 23 results sit cached. `/unpause` recomputes it.
 3. **Stop free-standing subagents** and record their exact prompts — subagents are stateless, so a prompt is the only way back. **Workflow agents are excluded from this**: their prompts are reproduced from the script plus the journal, and writing 26 of them means writing the diff 26 times at the moment you have least budget.
 4. **Flush the decision ledger into the state file as text.** The ledger lives in the session scratchpad, which is session-scoped and reaped by the OS — a path to it is worthless after a reboot or from a fresh session. Inline the content. **A resumed run with an empty ledger and a published fold is the case this prevents**: a refresh replaces the fold rather than appending beside it, so the text being lost here is the difference between a record a reviewer can read and one the resume would have had to leave alone.
@@ -84,7 +84,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 ### What it carries
 
 **Identity and position**
-- repo, repo root, **worktree path**, branch, run id, session id, timestamp, reason (`quota` / `manual`), and the quota snapshot at pause.
+- repo, repo root, **worktree path**, branch, run id, session id, timestamp, reason (`quota` / `manual`), the providers the run was using, and the lines `quota.py read` printed for them at the pause.
 - **One record per stage in another repository**: its `slug`, its `path`, its branch, its change request, and its worktree path while that worktree exists. The checklist carries the first four already. Copy them anyway, because the file has to stand alone.
 - Skill, step and round — `autopilot Step 6, round 2 of 3`.
 - **`next_action`**: the single next thing to do, written as an instruction, not a description. This is the item that earns its place; everything else supports it.
@@ -114,18 +114,22 @@ Create `~/.claude/pause-state/` if it does not exist.
 
 Only for a **`session`-group** window. That one refills in hours, so a return armed against it brings the run back the same day.
 
-**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Under `--ping off` the chat line and the run checklist are. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there.
+**Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the reading at all, which is the ordinary state on a plan exposing no session window: there is no time to wait for, so there is nothing to arm and the ping is the whole of the hand-over. Under `--ping off` the chat line and the run checklist are. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there.
 
-Launch a detached background poll — not a `Monitor`, whose deadline is capped at 30 minutes and would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. A detached background command keeps running across turns and re-invokes the session once, when it exits.
+**`~/.claude/scripts/quota.py read` already made that decision**, for every provider it was asked about: its `return` line holds a time only when each window at the floor is a `session`-group one, and `none` otherwise. With both providers at the floor the time is the later of the two, so one return covers both. A pause the user asked for can come below the floor, and then there is no `return` line. When its reason is a `session`-group window, use the reset time on that window's own line. Otherwise there is nothing to arm.
 
-Four rules for that poller, each one a way it silently fails:
+Give that time to the script, as a detached background command (`run_in_background: true`):
 
-- **Condition on wall-clock against `resetsAt`, not on the usage percentage.** Once the editor windows are closed, nothing refreshes the usage cache — a poller waiting for the percentage to drop waits forever, with no notification. Compare `date +%s` against the recorded reset time; treat the percentage as corroboration only.
-- **Compare timestamps; never count iterations.** A `sleep` loop stops accumulating while the laptop is suspended, so counting sleeps fires late by however long the lid was shut.
-- **Emit on every terminal state, not just a clean reset.** Cache missing, cache far too old, `retryUntil` still in the future, max-wait backstop reached — each gets a line. Silence must never be indistinguishable from success. Age the cache off `snapshot.fetchedAt`, falling back to the top-level `updatedAt`, against the file's own `intervalMs`: the top-level field is when the file was last written, not how old the numbers are.
-- **Keep any single-shot API fallback outside the loop.** Inside it, a poller hammers the usage endpoint every iteration while the account is already rate-limited.
+```bash
+~/.claude/scripts/quota.py wait '<the time after return>'
+```
 
-Record in the file whether the return is armed and the reset timestamp it is waiting for.
+A detached command keeps running across turns and re-invokes the session once, when it exits. **Never use a `Monitor` here**: its deadline is capped at 30 minutes, so it would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. The script compares the clock with that time and asks no provider while it waits, so a closed editor or a suspended laptop cannot leave it waiting. It ends on one of two lines, and each wakes the session:
+
+- `RESET …`: the window has reset. Run `/unpause`.
+- `WAIT STOPPED …`: something ended it early, and no return is armed any more. Launch it again with the same time.
+
+Record in the file whether the return is armed and the time it is waiting for.
 
 ## Step 5: Ping and Report
 

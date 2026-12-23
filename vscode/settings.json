@@ -161,6 +161,7 @@
     "worktreeSync.direction": "both",
     "claudeCode.claudeProcessWrapper": "/Users/dylanlarrabee/Demeter/vscode/claude-wrapper.sh",
     "claudeUsage.barStyle": "squares",
+    "codexUsage.barStyle": "squares",
     "terminal.integrated.mouseWheelScrollSensitivity": 3,
     "terminal.integrated.gpuAcceleration": "off",
     "docker.extension.dockerEngineAvailabilityPrompt": false,

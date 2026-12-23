@@ -5,10 +5,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as stub from './testing/vscodeStub';
-import { AuthManager } from './auth';
-import { CacheRecord, UsageCache } from './cache';
-import { Logger } from './log';
-import { UsageController, activate } from './extension';
+import { CacheRecord } from './cache';
+import { activate } from './extension';
 
 vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
 
@@ -105,6 +103,14 @@ async function settle(): Promise<void> {
       return;
     }
   }
+}
+
+function storedToken(expiresAt: number): void {
+  fs.mkdirSync(path.join(cacheDir, '.claude'), { recursive: true });
+  fs.writeFileSync(
+    path.join(cacheDir, '.claude', '.credentials.json'),
+    JSON.stringify({ claudeAiOauth: { accessToken: 'stored-token', expiresAt } }),
+  );
 }
 
 let context: ReturnType<typeof makeContext>;
@@ -872,75 +878,89 @@ describe('logging out of Claude Code', () => {
   });
 });
 
-describe('adopting another window reading', () => {
-  const CEILING_MS = 15 * 60_000;
+describe('a closed window', () => {
+  it('draws nothing when its reading ends later', async () => {
+    let answer = (_response: unknown) => undefined as void;
+    const fetchMock = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    vi.stubGlobal('fetch', fetchMock);
+    activate(context as never);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    context.subscriptions.forEach((disposable) => disposable.dispose());
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({}, 404)));
+    answer(jsonResponse(payload()));
+    await vi.waitFor(() => expect(fs.existsSync(path.join(cacheDir, 'usage.json'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stub.visibleItems()).toEqual([]);
+  });
+});
 
-  interface Internals {
-    adopt(cached: CacheRecord): void;
-    applyBackoff(explicitMs?: number): void;
-    schedule(): void;
-    effectiveIntervalMs(): number;
-    backoffMs: number;
-    retryUntil: number | undefined;
-    dispose(): void;
-  }
+describe('a rejected Claude Code token', () => {
+  it('is not tried again by a second window until it changes', async () => {
+    delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+    vi.stubEnv('HOME', cacheDir);
+    storedToken(Date.now() + 3_600_000);
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse({}, 401)));
+    vi.stubGlobal('fetch', fetchMock);
+    activate(context as never);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(fs.existsSync(path.join(cacheDir, 'usage.json'))).toBe(true));
 
-  let controller: Internals;
+    const second = makeContext();
+    activate(second as never);
+    const recorded = () => JSON.parse(fs.readFileSync(path.join(cacheDir, 'usage.json'), 'utf8')) as CacheRecord;
+    const signIns = () => stub.visibleItems().filter((item) => item.text === '$(sign-in) Claude usage');
+    await vi.waitFor(() => expect(signIns()).toHaveLength(2));
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(recorded())).not.toContain('stored-token');
 
-  function healthyRecord(): CacheRecord {
+    storedToken(Date.now() + 7_200_000);
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(payload())));
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const disposable of second.subscriptions) {
+      disposable.dispose();
+    }
+  });
+});
+
+describe('an expired Claude Code token', () => {
+  it('leaves the last reading in place, and a renewed token is used at once', async () => {
+    delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+    vi.stubEnv('HOME', cacheDir);
+    storedToken(Date.now() - 1_000);
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(payload())));
+    vi.stubGlobal('fetch', fetchMock);
+    const hourAgo = Date.now() - 3_600_000;
+    const meters = [{ id: 'session', group: 'session', label: 'Session', shortLabel: '5h', title: 'Session', percent: 40, severity: 'normal' }];
+    const saved = JSON.stringify({ updatedAt: hourAgo, snapshot: { meters, fetchedAt: hourAgo } });
+    fs.writeFileSync(path.join(cacheDir, 'usage.json'), saved);
+    activate(context as never);
+    await vi.waitFor(() => expect(meterItems().map((item) => item.text)).toEqual([expect.stringContaining('40%')]));
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(fs.readFileSync(path.join(cacheDir, 'usage.json'), 'utf8')).toBe(saved);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    storedToken(Date.now() + 3_600_000);
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(meterItems()[0]!.text).toContain('32%');
+  });
+});
+
+describe('changing the login during a backoff', () => {
+  it('asks at once instead of waiting for the retry time', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
     const now = Date.now();
-    return { updatedAt: now, snapshot: { meters: [], fetchedAt: now } };
-  }
+    fs.writeFileSync(
+      path.join(cacheDir, 'usage.json'),
+      JSON.stringify({ updatedAt: now - 1_000, retryUntil: now + 600_000, notice: 'Sign in to show Claude usage.', signIn: true }),
+    );
+    activate(context as never);
+    await vi.waitFor(() => expect(stub.visibleItems().some((item) => item.text.includes('Claude usage'))).toBe(true));
+    expect(meterItems()).toHaveLength(0);
 
-  beforeEach(() => {
-    const logger = new Logger();
-    const auth = new AuthManager(new FakeSecretStorage() as never, logger);
-    controller = new UsageController(auth, logger, new UsageCache(cacheDir)) as unknown as Internals;
-  });
-
-  afterEach(() => {
-    controller.dispose();
-  });
-
-  it('drops the backoff entirely when the reading it adopts is healthy', () => {
-    controller.applyBackoff(60 * 60_000);
-    expect(controller.backoffMs).toBe(CEILING_MS);
-
-    controller.adopt(healthyRecord());
-
-    expect(controller.backoffMs).toBe(0);
-    expect(controller.retryUntil).toBeUndefined();
-  });
-
-  it('still takes the backoff from a reading that is itself backing off', () => {
-    const retryUntil = Date.now() + 5 * 60_000;
-
-    controller.adopt({ updatedAt: Date.now(), retryUntil });
-
-    expect(controller.retryUntil).toBe(retryUntil);
-    expect(controller.backoffMs).toBeGreaterThan(4 * 60_000);
-    expect(controller.backoffMs).toBeLessThanOrEqual(5 * 60_000);
-  });
-
-  it('goes back to the normal interval instead of the inherited ceiling', () => {
-    const delays: number[] = [];
-    const realSetTimeout = globalThis.setTimeout;
-    vi.stubGlobal('setTimeout', (handler: () => void, ms?: number) => {
-      if (ms !== undefined) {
-        delays.push(ms);
-      }
-      return realSetTimeout(handler, ms);
-    });
-
-    controller.applyBackoff(60 * 60_000);
-    controller.schedule();
-    expect(delays.at(-1)).toBeGreaterThanOrEqual(CEILING_MS);
-
-    controller.adopt(healthyRecord());
-    controller.schedule();
-
-    const interval = controller.effectiveIntervalMs();
-    expect(delays.at(-1)).toBeGreaterThanOrEqual(interval);
-    expect(delays.at(-1)).toBeLessThan(interval * 1.2);
+    await stub.state.commands.get('claudeUsage.signOut')!();
+    expect(meterItems()).toHaveLength(2);
   });
 });
