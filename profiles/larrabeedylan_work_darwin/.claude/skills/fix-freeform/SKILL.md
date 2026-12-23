@@ -647,7 +647,7 @@ When both conditions hold, invoke the `review-code` skill using the `Skill` tool
 
 Invoking it is the opt-in — `--review true` was the user asking for a swarm, and `review-code` sizes its own fleet to the diff — so do not stop to confirm that one is warranted.
 
-It launches in the background and yields the turn, with a `wf_…` run ID for Claude or a run directory for Codex. Yield with it, present the findings when the completion notification arrives, and name `/fix-feedback` as the way to work through them. If the skill is not installed on this machine, say so in one line rather than hand-rolling a review. A Codex review that did not run is a review that did not happen: say that, and never run it on Claude instead.
+It launches in the background and yields the turn, with a `wf_…` run ID for Claude or a run directory for Codex. Yield with it, present the findings when the completion notification arrives, and name `/fix-feedback` as the way to work through them. If the skill is not installed on this machine, say so in one line rather than hand-rolling a review. A Codex review that did not run is a review that did not happen: say that, and never run it on Claude instead. An incomplete review does not satisfy `--review` either: run it again, as `review-code` says.
 
 **On `--branch default` the findings are about code bound for the default branch with no merge request.** On `--autopilot false` it is already committed there; on a hand-off `autopilot` Step 2 commits and pushes it. Say so when you present them: a confirmed finding is a further commit on the default branch rather than a comment on a merge request.
 

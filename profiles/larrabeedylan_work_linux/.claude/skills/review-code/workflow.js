@@ -27,7 +27,75 @@ for (const k of ['diff', 'files', 'repoRoot']) {
     )
   }
 }
-const scale = A.scale || 1
+// Files actually touched by the diff — the only legitimate finding locations.
+//
+// Do NOT filter on "looks like a filename" (an earlier version required a dot
+// in the path). Extensionless files are real review surface — Makefile,
+// Dockerfile, Jenkinsfile, a hack/ script — and dropping them here does not
+// stop reviewers seeing them in the diff, it just discards any finding they
+// raise about one, as an out-of-scope stray. The run then reports full
+// coverage having quietly excluded those files. Take every path git printed
+// and let scopePath do the work.
+const changedFiles = new Set(
+  A.files.split('\n')
+    .map((l) => l.trim().split(l.includes('\t') ? '\t' : /\s+/).pop() || '')
+    .filter((p) => p && p !== '/dev/null')
+)
+if (!changedFiles.size) {
+  throw new Error(`review-code: could not parse any file path out of args.files:\n${A.files}\nRefusing to run with an unenforceable scope filter.`)
+}
+
+const NO_HUNKS = /\n(Binary files|similarity index|old mode|new file mode|deleted file mode) /
+const measure = (section) => {
+  let before = 0, after = 0, hunks = 0, changed = 0, whole = true
+  for (const line of section.split('\n')) {
+    const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/)
+    if (hunk) {
+      whole = whole && before <= 0 && after <= 0
+      before = Number(hunk[1] || 1)
+      after = Number(hunk[2] || 1)
+      hunks += 1
+      continue
+    }
+    if (!hunks) continue
+    const sign = line[0] || ' '
+    if (sign === '-' || sign === ' ') before -= 1
+    if (sign === '+' || sign === ' ') after -= 1
+    if (sign === '-' || sign === '+') changed += 1
+  }
+  const noHunks = NO_HUNKS.test(section) && !section.includes('\n+++ ')
+  return { changed, whole: whole && before <= 0 && after <= 0 && (hunks > 0 || noHunks) }
+}
+const sections = `\n${A.diff}`.split('\ndiff --git ').slice(1)
+const names = (section, file) => {
+  const head = section.split('\n', 1)[0].trimEnd()
+  const quote = file.startsWith('"') ? '"' : ''
+  return ['b/', 'w/', 'i/', ''].some((prefix) => head.endsWith(` ${quote}${prefix}${file.slice(quote.length)}`))
+}
+const copies = new Map(A.diff.split('\n')
+  .map((line) => line.match(/^\[IDENTICAL COPY: (.+) has the same hunks as (.+)\]$/))
+  .filter(Boolean)
+  .map((note) => [note[1], note[2]]))
+const measured = [...changedFiles].map((file) => {
+  const section = sections.find((s) => names(s, copies.get(file) || file))
+  return { file, ...(section ? measure(section) : { changed: 0, whole: false }) }
+})
+const missing = measured.filter((m) => !m.whole).map((m) => m.file)
+if (missing.length) {
+  throw new Error(
+    `review-code: the diff is not whole. These changed files have no complete diff section and no ` +
+    `[IDENTICAL COPY: <path> has the same hunks as <path shown>] line: ${missing.join(', ')}. ` +
+    `Pass the whole diff. Never trim it.`
+  )
+}
+
+const changedLines = measured.reduce((sum, m) => sum + m.changed, 0)
+const floor = changedLines > 1000 || changedFiles.size > 40 ? 3 : changedLines > 150 || changedFiles.size > 5 ? 2 : 1
+const requested = Number(A.scale) || 1
+const scale = Math.max(requested, floor)
+if (requested < floor) {
+  log(`review-code: scale ${requested} was asked for and raised to ${floor}: ${changedLines} changed lines in ${changedFiles.size} files`)
+}
 const VOTES = scale >= 3 ? 5 : 3
 
 const DIMENSIONS = [
@@ -104,23 +172,6 @@ const mutationRule = `- Verifying by mutation is encouraged — deleting a line 
 const changeLabel = (A.changeLabel && String(A.changeLabel).trim()) || 'proposed LOCAL changes'
 const context = `Default branch: ${A.defaultBranch}\nRepo root under review: ${repoRoot}${scopeRule}\n\nChanged files (name-status):\n${A.files}\n\nUnified diff of the ${changeLabel}:\n\n${A.diff}`
 
-// Files actually touched by the diff — the only legitimate finding locations.
-//
-// Do NOT filter on "looks like a filename" (an earlier version required a dot
-// in the path). Extensionless files are real review surface — Makefile,
-// Dockerfile, Jenkinsfile, a hack/ script — and dropping them here does not
-// stop reviewers seeing them in the diff, it just discards any finding they
-// raise about one, as an out-of-scope stray. The run then reports full
-// coverage having quietly excluded those files. Take every path git printed
-// and let scopePath do the work.
-const changedFiles = new Set(
-  A.files.split('\n')
-    .map((l) => l.trim().split(/\s+/).pop() || '')
-    .filter((p) => p && p !== '/dev/null')
-)
-if (!changedFiles.size) {
-  throw new Error(`review-code: could not parse any file path out of args.files:\n${A.files}\nRefusing to run with an unenforceable scope filter.`)
-}
 // Fails CLOSED. An empty or unparseable file list must never mean "allow
 // everything" — that is precisely how out-of-scope findings reached the report.
 const scopePath = (f) => {
@@ -205,6 +256,7 @@ for (const group of byFile.values()) {
 
 const unverified = []
 let shortVotes = 0
+let lostSkeptics = 0
 const verified = (await parallel(panels.map((panel) => () => {
   const numbered = panel.flatMap((c) => c.claims)
   const claimNo = (x) => numbered.indexOf(x) + 1
@@ -216,6 +268,7 @@ const verified = (await parallel(panels.map((panel) => () => {
     )
   )).then((votes) => {
     const clean = votes.filter(Boolean)
+    lostSkeptics += votes.length - clean.length
     return panel.map((c) => {
       const judged = c.claims.map((x) => {
         const cast = clean
@@ -235,7 +288,7 @@ const verified = (await parallel(panels.map((panel) => () => {
       const upheld = judged.filter((x) => x.upheld)
       const head = upheld.slice().sort((a, b) => rank(a.severity) - rank(b.severity))[0]
       const panelVotes = Math.max(0, ...judged.map((x) => x.votes_total))
-      if (!panelVotes) unverified.push(`${c.file}:${c.line}`)
+      if (judged.some((x) => !x.votes_total)) unverified.push(`${c.file}:${c.line}`)
       return {
         ...c,
         claims: judged,
@@ -255,7 +308,7 @@ const verified = (await parallel(panels.map((panel) => () => {
 }))).flat()
 
 if (unverified.length) {
-  log(`review-code: ${unverified.length} location(s) returned NO usable skeptic votes and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
+  log(`review-code: ${unverified.length} location(s) hold a claim NO skeptic gave a verdict on and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
 }
 if (shortVotes) {
   log(`review-code: ${shortVotes} claim(s) drew fewer verdicts than their panel had skeptics; each was judged on the votes it did get`)
@@ -276,4 +329,7 @@ const raw = candidates.length + strays.length
 const collapsed = candidates.length - clusters.length
 log(`review-code: ${dimsRun.length} lenses, ${raw} candidate findings, ${strays.length} out-of-scope, ${collapsed} collapsed into a location another lens already raised, ${clusters.length} locations verified by ${panels.length} panel(s), ${confirmed.length} confirmed after ${VOTES}-vote adversarial verification`)
 
-return { confirmed, dimensions: dimsRun, failedLenses, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
+const complete = !failedLenses.length && !unverified.length && !lostSkeptics
+if (!complete) log('review-code: this review is INCOMPLETE, so it does not count as a review')
+
+return { complete, scale, changedLines, confirmed, dimensions: dimsRun, failedLenses, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, lostSkeptics, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }

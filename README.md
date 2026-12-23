@@ -359,7 +359,8 @@ the harder checks and the cheaper one for the rest, as it does on Claude:
 | `review_codex_sonnet` | `gpt-6-luna high` | Edge cases and tests, and checking minor findings |
 
 Each value is a model name and a reasoning effort. When OpenAI retires a model, the review stops
-and names the setting to change. The model and effort in your own Codex settings do not apply to reviews.
+and names the setting to change. Your own Codex settings and rules
+do not apply to reviews. That includes the model, the effort, and a custom provider or base URL.
 
 ### Fable usage consent
 
@@ -780,7 +781,7 @@ The published page embeds the diff of every changed function, so anyone it is sh
 
 `/review-code` runs an adversarial review swarm over a diff — a fleet of reviewers working from independent angles, then a panel of skeptics attacking every candidate finding, so only what survives refutation is reported. It catches things a single-shot reviewer misses, which is the reason it is wired into the fix flow rather than left to be remembered by hand.
 
-The reviewers run on OpenAI Codex by default, so the model that wrote the change is not the one that reviews it. `--provider claude` uses Claude, and `--provider [codex, claude]` runs one full review on each and reports both as one list. See *Codex for review swarms* above for the login. When Codex cannot run, the review stops with the reason, and the report names any single reviewer that failed. A Codex review prints a log to follow in place of a `wfwatch` id, and one that was stopped starts again from the beginning.
+The reviewers run on OpenAI Codex by default, so the model that wrote the change is not the one that reviews it. `--provider claude` uses Claude, and `--provider [codex, claude]` runs one full review on each and reports both as one list. See *Codex for review swarms* above for the login. When Codex cannot run, the review stops with the reason. The size of the change sets how many reviewers run, and `--scale` can only raise it. The whole change is always reviewed. When any single reviewer fails, the review is incomplete: it does not satisfy `--review`, it blocks the merge, and it runs again. A Codex review prints a log to follow in place of a `wfwatch` id, and one that was stopped starts again from the beginning.
 
 `--review` comes from `fix_review` — on at work, off at home unless the ticket turns it on — and **where** the swarm runs depends on whether the run has a change request to post findings to:
 
