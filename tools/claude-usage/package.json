@@ -117,8 +117,8 @@
         },
         "claudeUsage.newChatIcon": {
           "type": "string",
-          "default": "sparkle",
-          "description": "Codicon name drawn on the new-chat button, without the $() wrapper. Try sparkle, comment-discussion, add, or robot. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
+          "default": "comment-discussion",
+          "description": "Codicon name drawn on the new-chat button, without the $() wrapper. Try comment-discussion, sparkle, add, or robot. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
         },
         "claudeUsage.historyButton": {
           "type": "boolean",
@@ -127,8 +127,8 @@
         },
         "claudeUsage.historyIcon": {
           "type": "string",
-          "default": "list-unordered",
-          "description": "Codicon name drawn on the session-history button, without the $() wrapper. Try list-unordered, archive, clock, or list-tree. Not history, which is the glyph the age chip already draws. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
+          "default": "archive",
+          "description": "Codicon name drawn on the session-history button, without the $() wrapper. Try archive, list-unordered, clock, or list-tree. Not history, which is the glyph the age chip already draws. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
         },
         "claudeUsage.labelStyle": {
           "type": "string",
@@ -138,8 +138,8 @@
           ],
           "default": "long",
           "enumDescriptions": [
-            "Credit, Session, Weekly.",
-            "$, 5h, 7d."
+            "Claude credit, Claude 5h, Claude 7d.",
+            "Cl $, Cl 5h, Cl 7d."
           ],
           "description": "How each meter is labelled. Short labels take less room in the status bar."
         },

@@ -3,12 +3,12 @@
 Puts your Codex limits in the VS Code status bar, next to the Claude ones.
 
 ```
-▤ 💬   Codex 5h ■■□□□□ 33% 1h20m   Codex 7d ■■■□□□ 53% 5d20h   ⟳ now
+Codex 5h ■■□□□□ 33% 1h20m   Codex 7d ■■■□□□ 53% 5d20h   ⟳ now
 ```
 
-It has the same bars, settings and buttons as **Claude Usage**. Each meter is a label,
-a bar, the percentage used and the time until that window resets. Hover a meter for
-every limit with its reset time. Click it to refresh.
+It has the same bars and settings as **Claude Usage**, without its two buttons. Each
+meter is a label, a bar, the percentage used and the time until that window resets.
+Hover a meter for every limit with its reset time. Click it to refresh.
 
 Three more meters show themselves when they matter, without being added to
 `codexUsage.show`:
@@ -77,10 +77,6 @@ ends the wait at once.
 | `codexUsage.idlePollSeconds` | `600` | Slowest interval, used once readings are steady. |
 | `codexUsage.steadyAfter` | `2` | Equal readings in a row before the interval grows. |
 | `codexUsage.show` | `["session","weekly"]` | Any of `session`, `weekly`, `scoped`, `spend`, shown at all times. |
-| `codexUsage.newChatButton` | `true` | Show the new-chat button. |
-| `codexUsage.newChatIcon` | `comment-discussion` | Codicon on that button. |
-| `codexUsage.historyButton` | `true` | Show the session-history button. |
-| `codexUsage.historyIcon` | `archive` | Codicon on that button. |
 | `codexUsage.labelStyle` | `long` | `long` gives `Codex 5h`, `short` gives `Cx 5h`. |
 | `codexUsage.age` | `always` | `always`, `whenStale`, or `never` for the age chip. |
 | `codexUsage.barWidth` | `6` | Cells per bar; `0` drops the bar and keeps the percentage. |
@@ -94,10 +90,6 @@ ends the wait at once.
 ## Commands
 
 - **Codex Usage: Refresh Now**
-- **Codex Usage: New Codex Chat** — a new Codex tab when OpenAI's Codex extension is
-  installed, otherwise `codex` in a terminal.
-- **Codex Usage: Open Codex Session History** — the Codex sidebar when that extension is
-  installed, otherwise `codex resume` in a terminal.
 - **Codex Usage: Choose Bar Style** — previews each style in the status bar.
 - **Codex Usage: Sign In to Codex**
 - **Codex Usage: Log Out of Codex**
@@ -127,5 +119,3 @@ make link       # symlink into ~/.vscode/extensions for live iteration
   `make install` runs the tests and a real reading would use the network and the login.
 - **The app-server interface is marked experimental.** An error from it is shown as Codex
   words it, through `appendText`, because the tooltip is trusted and can run commands.
-- **`chatgpt.newCodexPanel` and `chatgpt.openSidebar` belong to another extension.** They are
-  looked up before each use, with a terminal as the other way in.

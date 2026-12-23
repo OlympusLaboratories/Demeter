@@ -37,14 +37,6 @@
       {
         "command": "codexUsage.pickBarStyle",
         "title": "Codex Usage: Choose Bar Style"
-      },
-      {
-        "command": "codexUsage.newChat",
-        "title": "Codex Usage: New Codex Chat"
-      },
-      {
-        "command": "codexUsage.sessionHistory",
-        "title": "Codex Usage: Open Codex Session History"
       }
     ],
     "configuration": {
@@ -90,26 +82,6 @@
           },
           "uniqueItems": true,
           "description": "Which meters to show at all times: the 5-hour session window, the 7-day window, limits that apply to one model, and credits or a spending cap. Two appear without being listed: the credit and cap meters while a plan limit is spent, and the limit of a model that Codex is set to or that has reached 50%."
-        },
-        "codexUsage.newChatButton": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show a button to the left of the meters that opens a new Codex chat: a tab when the Codex extension is installed, otherwise Codex in a terminal."
-        },
-        "codexUsage.newChatIcon": {
-          "type": "string",
-          "default": "comment-discussion",
-          "description": "Codicon name drawn on the new-chat button, without the $() wrapper. Try comment-discussion, sparkle, add, or robot. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
-        },
-        "codexUsage.historyButton": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show a button to the left of the new-chat button that opens the past Codex sessions: the sidebar when the Codex extension is installed, otherwise the codex resume list in a terminal."
-        },
-        "codexUsage.historyIcon": {
-          "type": "string",
-          "default": "archive",
-          "description": "Codicon name drawn on the session-history button, without the $() wrapper. Try archive, list-unordered, clock, or list-tree. Not history, which is the glyph the age chip already draws. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
         },
         "codexUsage.labelStyle": {
           "type": "string",

@@ -147,8 +147,8 @@ describe('activate', () => {
 
     const texts = meterItems().map((item) => item.text);
     expect(texts).toHaveLength(2);
-    expect(texts[0]).toMatch(/^Session [●○]{6} 32% 1h20m$/);
-    expect(texts[1]).toMatch(/^Weekly [●○]{6} 53% 5d$/);
+    expect(texts[0]).toMatch(/^Claude 5h [●○]{6} 32% 1h20m$/);
+    expect(texts[1]).toMatch(/^Claude 7d [●○]{6} 53% 5d$/);
   });
 
   it('shows how long ago the reading was taken', async () => {
@@ -192,8 +192,8 @@ describe('activate', () => {
     await settle();
 
     const texts = meterItems().map((item) => item.text);
-    expect(texts[0]).toMatch(/^5h /);
-    expect(texts[1]).toMatch(/^7d /);
+    expect(texts[0]).toMatch(/^Cl 5h /);
+    expect(texts[1]).toMatch(/^Cl 7d /);
   });
 
   it('can hide the age chip entirely', async () => {
@@ -406,7 +406,7 @@ describe('activate', () => {
     await settle();
 
     const button = newChatButton()!;
-    expect(button.text).toBe('$(sparkle)');
+    expect(button.text).toBe('$(comment-discussion)');
     expect(button.alignment).toBe(stub.StatusBarAlignment.Right);
     for (const meter of meterItems()) {
       expect(button.priority).toBeGreaterThan(meter.priority);
@@ -469,7 +469,7 @@ describe('activate', () => {
 
     const history = historyButton()!;
     const newChat = newChatButton()!;
-    expect(history.text).toBe('$(list-unordered)');
+    expect(history.text).toBe('$(archive)');
     expect(history.alignment).toBe(stub.StatusBarAlignment.Right);
     expect(history.priority).toBeGreaterThan(newChat.priority);
     for (const meter of meterItems()) {
@@ -590,8 +590,8 @@ describe('the credit bar', () => {
 
     const texts = leftToRight();
     expect(texts).toHaveLength(2);
-    expect(texts[0]).toMatch(/^Credit [●○]{6} 65%$/);
-    expect(texts[1]).toMatch(/^Weekly [●○]{6} 100%$/);
+    expect(texts[0]).toMatch(/^Claude credit [●○]{6} 65%$/);
+    expect(texts[1]).toMatch(/^Claude 7d [●○]{6} 100%$/);
     expect(fetchMock.mock.calls.map((call) => call[0])).toContain(
       'https://api.anthropic.com/api/oauth/organizations/org-1/prepaid/credits',
     );
@@ -604,7 +604,7 @@ describe('the credit bar', () => {
     activate(context as never);
     await settle();
 
-    expect(leftToRight()[0]).toBe('Credit $65.06 spent');
+    expect(leftToRight()[0]).toBe('Claude credit $65.06 spent');
     expect(stub.state.logLines.join(' ')).toContain('Credit balance unavailable (HTTP 403)');
   });
 
@@ -614,7 +614,7 @@ describe('the credit bar', () => {
     await settle();
 
     expect(leftToRight()).toHaveLength(1);
-    expect(leftToRight()[0]).toMatch(/^Weekly /);
+    expect(leftToRight()[0]).toMatch(/^Claude 7d /);
     expect((meterItems()[0]!.tooltip as stub.MarkdownString).value).toContain('Extra usage credits: **65%**');
   });
 
@@ -629,7 +629,7 @@ describe('the credit bar', () => {
 });
 
 describe('the selected model', () => {
-  it('shows the weekly bar of the model Claude Code is set to, after Weekly', async () => {
+  it('shows the weekly bar of the model Claude Code is set to, after the weekly bar', async () => {
     fs.writeFileSync(path.join(cacheDir, 'settings.json'), JSON.stringify({ model: 'fable' }));
     vi.stubGlobal('fetch', routedFetch(creditPayload(53), { body: balance }));
     activate(context as never);
@@ -637,8 +637,8 @@ describe('the selected model', () => {
 
     const texts = leftToRight();
     expect(texts).toHaveLength(2);
-    expect(texts[0]).toMatch(/^Weekly /);
-    expect(texts[1]).toMatch(/^Fable [●○]{6} 12%$/);
+    expect(texts[0]).toMatch(/^Claude 7d /);
+    expect(texts[1]).toMatch(/^Claude Fable [●○]{6} 12%$/);
   });
 
   it('leaves another model out', async () => {
@@ -647,7 +647,7 @@ describe('the selected model', () => {
     activate(context as never);
     await settle();
 
-    expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+    expect(leftToRight().some((text) => text.startsWith('Claude Fable'))).toBe(false);
   });
 });
 
@@ -666,7 +666,7 @@ describe('the advisor model', () => {
   it('lists the advisor model in the hover but keeps its bar off below 50%', async () => {
     await showWith({ advisorModel: 'fable' }, 12);
 
-    expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+    expect(leftToRight().some((text) => text.startsWith('Claude Fable'))).toBe(false);
     expect(hover()).toContain('Current week (Fable): **12%**');
   });
 
@@ -675,19 +675,19 @@ describe('the advisor model', () => {
 
     const texts = leftToRight();
     expect(texts).toHaveLength(2);
-    expect(texts[1]).toMatch(new RegExp(`^Fable [●○]{6} ${percent}%$`));
+    expect(texts[1]).toMatch(new RegExp(`^Claude Fable [●○]{6} ${percent}%$`));
   });
 
   it.each([12, 50, 100])('shows no Fable bar at %i%% without an advisor model', async (percent) => {
     await showWith({}, percent);
 
-    expect(leftToRight().some((text) => text.startsWith('Fable'))).toBe(false);
+    expect(leftToRight().some((text) => text.startsWith('Claude Fable'))).toBe(false);
   });
 
   it('keeps the bar on below 50% when the advisor model is also the selected model', async () => {
     await showWith({ model: 'fable', advisorModel: 'fable' }, 12);
 
-    expect(leftToRight()[1]).toMatch(/^Fable [●○]{6} 12%$/);
+    expect(leftToRight()[1]).toMatch(/^Claude Fable [●○]{6} 12%$/);
   });
 
   it('drops a window that reports no percent, without failing', async () => {
@@ -699,7 +699,7 @@ describe('the advisor model', () => {
 });
 
 describe('bar order', () => {
-  it('keeps Session left of Weekly when Session first appears on a later reading', async () => {
+  it('keeps the session bar left of the weekly bar when it first appears on a later reading', async () => {
     const weeklyOnly = { limits: [{ kind: 'weekly_all', percent: 53, severity: 'normal' }] };
     const fetchMock = vi
       .fn()
@@ -713,8 +713,8 @@ describe('bar order', () => {
     await stub.state.commands.get('claudeUsage.refresh')!();
 
     const texts = leftToRight();
-    expect(texts[0]).toMatch(/^Session /);
-    expect(texts[1]).toMatch(/^Weekly /);
+    expect(texts[0]).toMatch(/^Claude 5h /);
+    expect(texts[1]).toMatch(/^Claude 7d /);
   });
 });
 

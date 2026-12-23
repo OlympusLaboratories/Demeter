@@ -4,25 +4,25 @@ Puts your Claude quota in the VS Code status bar, so you stop having to run the
 usage skill to find out how close you are to a limit.
 
 ```
-Session ●●○○○○ 33% 1h20m   Weekly ●●●○○○ 53% 5d20h   ⟳ now
+Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⟳ now
 ```
 
 ```
-☰ ✨   Session ●●○○○○ 33% 1h20m   Weekly ●●●○○○ 53% 5d20h   ⟳ now
+▤ 💬   Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⟳ now
 ```
 
-The two buttons on the left open Claude Code. The sparkle opens a **new** chat as
-a tab in its own locked editor group — see
-[The new-chat button](#the-new-chat-button). The list opens your **past** chats
-without starting one — see
+The two buttons on the left open Claude Code. The speech bubble opens a **new**
+chat as a tab in its own locked editor group — see
+[The new-chat button](#the-new-chat-button). The archive box opens your **past**
+chats without starting one — see
 [The session-history button](#the-session-history-button).
 
 Each meter is a separate status bar item: a label, a bar, the percentage used,
 and how long until that window resets. The 5-hour session window and the 7-day
 window are shown by default. Set `claudeUsage.labelStyle` to `short` for
-`$` / `5h` / `7d` if you want the room back.
+`Cl $` / `Cl 5h` / `Cl 7d` if you want the room back.
 
-The order is fixed: **Credit, Session, Weekly**, then any per-model window. Each
+The order is fixed: **credit, 5h, 7d**, then any per-model window. Each
 meter owns a slot, so one that appears later — the session window coming back
 after a reset, the credit meter switching on — lands in its place rather than
 wherever it happened to be created.
@@ -31,10 +31,10 @@ Three more meters show themselves when they matter, without being added to
 `claudeUsage.show`:
 
 ```
-Credit ●●●●○○ 65%   Weekly ●●●●●● 100% 1d20h   Fable ●○○○○○ 12% 1d20h   ⟳ now
+Claude credit ●●●●○○ 65%   Claude 7d ●●●●●● 100% 1d20h   Claude Fable ●○○○○○ 12% 1d20h   ⟳ now
 ```
 
-- **Credit** appears while a session or weekly limit is at 100% and extra usage
+- **Claude credit** appears while a session or weekly limit is at 100% and extra usage
   is switched on — the moment work starts drawing on usage credits. Its bar is
   the share of your purchased credit already used, and hovering gives the
   amounts: `65% ($34.94 left of $100.00)`. See
@@ -43,7 +43,7 @@ Credit ●●●●○○ 65%   Weekly ●●●●●● 100% 1d20h   Fable ●
   model separately. The extension reads `model` from Claude Code's
   `settings.json` (`~/.claude/`, or `$CLAUDE_CONFIG_DIR`) on every poll and shows
   the per-model window whose name it contains, so `fable` and
-  `claude-fable-5[1m]` both bring up **Fable**. A `/model` change made inside one
+  `claude-fable-5[1m]` both bring up **Claude Fable**. A `/model` change made inside one
   session is not written there and is not seen.
 - **The advisor model** gets its own weekly bar at 50% or more. The extension
   reads `advisorModel` from the same `settings.json` and matches it the same
@@ -60,9 +60,9 @@ The chip on the end says how old the reading is, and turns into a warning when
 something is wrong:
 
 ```
-Session ●●○○○○ 33% 1h20m   Weekly ●●●○○○ 53% 5d20h   ⟳ 45s
-Session ●●○○○○ 33% 1h20m   Weekly ●●●○○○ 53% 5d20h   ⚠ 6m
-Session ●●○○○○ 33% 1h20m   Weekly ●●●○○○ 53% 5d20h   ⚠ 4m · retry 2m
+Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⟳ 45s
+Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⚠ 6m
+Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⚠ 4m · retry 2m
 ```
 
 A reading more than 2.5 poll intervals old goes yellow, so a percentage that has
@@ -110,7 +110,7 @@ no grant to measure against — the meter stops pretending to be a bar and shows
 the one figure it has:
 
 ```
-Credit $65.06 spent
+Claude credit $65.06 spent
 ```
 
 No bar and no percentage, because there is nothing to take a percentage of. The
@@ -199,10 +199,10 @@ the last two minutes the display also ticks every second rather
 than every ten, so the final countdown runs smoothly:
 
 ```
-Session ●●●●●● 100% 1m     one fetch, then
-Session ●●●●●● 100% 35s    rendered locally
-Session ●●●●●● 100% 5s     no network
-Session ●●●●●● 100% now    → poll fires here, new window picked up at once
+Claude 5h ●●●●●● 100% 1m     one fetch, then
+Claude 5h ●●●●●● 100% 35s    rendered locally
+Claude 5h ●●●●●● 100% 5s     no network
+Claude 5h ●●●●●● 100% now    → poll fires here, new window picked up at once
 ```
 
 **And it asks once for all of your windows.** Every editor window runs its own copy of the extension, so without coordination
@@ -259,10 +259,10 @@ Signing in or out ends a backoff at once, also while another reading is on its w
 | `claudeUsage.credentials` | `auto` | `auto`, `claudeCode`, or `browser`. |
 | `claudeUsage.show` | `["session","weekly"]` | Any of `session`, `weekly`, `scoped`, `spend`, shown at all times. The credit meter, the selected model's window and the advisor model's window at 50% or more also appear on their own. |
 | `claudeUsage.newChatButton` | `true` | Show the new-chat button to the left of the meters. |
-| `claudeUsage.newChatIcon` | `sparkle` | Codicon on that button, without the `$()` wrapper. |
+| `claudeUsage.newChatIcon` | `comment-discussion` | Codicon on that button, without the `$()` wrapper. |
 | `claudeUsage.historyButton` | `true` | Show the session-history button to the left of the new-chat button. |
-| `claudeUsage.historyIcon` | `list-unordered` | Codicon on that button, without the `$()` wrapper. |
-| `claudeUsage.labelStyle` | `long` | `long` gives `Credit`/`Session`/`Weekly`, `short` gives `$`/`5h`/`7d`. |
+| `claudeUsage.historyIcon` | `archive` | Codicon on that button, without the `$()` wrapper. |
+| `claudeUsage.labelStyle` | `long` | `long` gives `Claude credit`/`Claude 5h`/`Claude 7d`, `short` gives `Cl $`/`Cl 5h`/`Cl 7d`. |
 | `claudeUsage.age` | `always` | `always`, `whenStale`, or `never` for the age chip. |
 | `claudeUsage.barWidth` | `6` | Cells per bar; `0` drops the bar and keeps the percentage. |
 | `claudeUsage.barStyle` | `dots` | `dots` `●●○○`, `squares` `■■□□`, `bars` `▮▮▯▯`, `blocks` `██░░`, `shaded` `▰▰▱▱`, `line` `━━──`, `ascii` `##--`. |
@@ -310,7 +310,7 @@ The button is hidden by `claudeUsage.newChatButton: false`, and by
 extension in the window there is nothing to open, and clicking says so.
 
 `claudeUsage.newChatIcon` takes any [codicon](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
-name — `sparkle` by default, `comment-discussion`, `add` and `robot` are the
+name — `comment-discussion` by default, `sparkle`, `add` and `robot` are the
 other obvious ones. Unlike the bars, this is a codicon rather than a text glyph,
 so it comes from VS Code's own bundled font and cannot fall back to a mismatched
 one.
@@ -361,7 +361,7 @@ The button is hidden by `claudeUsage.historyButton: false`, and by
 `claudeUsage.enabled: false` along with everything else. Without the Claude Code
 extension in the window there is nothing to open, and clicking says so.
 
-`claudeUsage.historyIcon` takes any codicon name. `list-unordered` is the default,
+`claudeUsage.historyIcon` takes any codicon name. `archive` is the default,
 and `history` — the obvious choice — is deliberately not, because the age chip
 already draws that glyph and two identical glyphs in one status bar are worse than
 an imperfect one.
@@ -369,8 +369,8 @@ an imperfect one.
 ## Commands
 
 - **Claude Usage: Refresh Now** — also what clicking a meter does.
-- **Claude Usage: New Claude Chat in a Locked Group** — what the sparkle does.
-- **Claude Usage: Open Claude Session History** — what the list does.
+- **Claude Usage: New Claude Chat in a Locked Group** — what the speech bubble does.
+- **Claude Usage: Open Claude Session History** — what the archive box does.
 - **Claude Usage: Choose Bar Style** — live preview of each bar style.
 - **Claude Usage: Sign In With Browser**
 - **Claude Usage: Sign Out (Forget Browser Login)** — clears only this
@@ -432,4 +432,4 @@ the VS Code status bar renders in the **UI font** (SF Pro on macOS), not a monos
 
 ### Driving another extension's commands
 
-`tools/claude-usage/`'s new-chat button runs the Claude Code extension's `claude-vscode.editor.open`, which is a contributed command and not API — it can be renamed or absent, and `executeCommand` on a missing id rejects with a raw `command 'x' not found`. Probe `vscode.commands.getCommands(true)` first and say something useful instead. Claude Code locks the new group **itself**, but only when that call created a new column *and* `claudeCode.lockEditorGroups` is on, so claude-usage locks unconditionally afterwards and tolerates the failure — `workbench.action.lockEditorGroup` sets the flag rather than toggling it, and its `activeEditorGroupLocked` precondition gates menus and keybindings, not `executeCommand`. The group it locks only ever holds Claude tabs, because Claude Code opens `ViewColumn.Beside` or reuses a column that already has one. Status bar priority is "higher sits further left" on **both** sides, so the new-chat button is `priority + 1`, the session-history button is `priority + 2`, and the meters are `priority - index`. The session-history button runs `workbench.view.extension.claude-sessions-sidebar`, which VS Code generates per contributed view container rather than the extension registering it — so it exists whenever Claude Code is installed, and probing it cannot tell you whether Claude Code has **activated** yet. A container's `pinned: false` does not stop that command: the handler reaches the pane-composite registry and un-hides the sidebar part without consulting it, and the adjacent `visible` field in the global `workbench.activity.pinnedViewlets2` key is write-frozen — VS Code copies the old value forward and routes the live one to a workspace-scoped key — so it must never be read as a signal. A new button must also not reuse a glyph already on the bar: `history` belongs to the age chip, which is why the session-history button defaults to `list-unordered`
+`tools/claude-usage/`'s new-chat button runs the Claude Code extension's `claude-vscode.editor.open`, which is a contributed command and not API — it can be renamed or absent, and `executeCommand` on a missing id rejects with a raw `command 'x' not found`. Probe `vscode.commands.getCommands(true)` first and say something useful instead. Claude Code locks the new group **itself**, but only when that call created a new column *and* `claudeCode.lockEditorGroups` is on, so claude-usage locks unconditionally afterwards and tolerates the failure — `workbench.action.lockEditorGroup` sets the flag rather than toggling it, and its `activeEditorGroupLocked` precondition gates menus and keybindings, not `executeCommand`. The group it locks only ever holds Claude tabs, because Claude Code opens `ViewColumn.Beside` or reuses a column that already has one. Status bar priority is "higher sits further left" on **both** sides, so the new-chat button is `priority + 1`, the session-history button is `priority + 2`, and the meters are `priority - index`. The session-history button runs `workbench.view.extension.claude-sessions-sidebar`, which VS Code generates per contributed view container rather than the extension registering it — so it exists whenever Claude Code is installed, and probing it cannot tell you whether Claude Code has **activated** yet. A container's `pinned: false` does not stop that command: the handler reaches the pane-composite registry and un-hides the sidebar part without consulting it, and the adjacent `visible` field in the global `workbench.activity.pinnedViewlets2` key is write-frozen — VS Code copies the old value forward and routes the live one to a workspace-scoped key — so it must never be read as a signal. A new button must also not reuse a glyph already on the bar: `history` belongs to the age chip, which is why the session-history button defaults to `archive`
