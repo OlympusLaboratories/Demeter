@@ -27,8 +27,88 @@ for (const k of ['diff', 'files', 'repoRoot']) {
     )
   }
 }
-const scale = A.scale || 1
+// Files actually touched by the diff — the only legitimate finding locations.
+//
+// Do NOT filter on "looks like a filename" (an earlier version required a dot
+// in the path). Extensionless files are real review surface — Makefile,
+// Dockerfile, Jenkinsfile, a hack/ script — and dropping them here does not
+// stop reviewers seeing them in the diff, it just discards any finding they
+// raise about one, as an out-of-scope stray. The run then reports full
+// coverage having quietly excluded those files. Take every path git printed
+// and let scopePath do the work.
+const changedFiles = new Set(
+  A.files.split('\n')
+    .map((l) => (l.includes('\t') ? l.replace(/\r$/, '').split('\t') : l.trim().split(/\s+/)).pop())
+    .filter((p) => p && p !== '/dev/null')
+)
+if (!changedFiles.size) {
+  throw new Error(`review-code: could not parse any file path out of args.files:\n${A.files}\nRefusing to run with an unenforceable scope filter.`)
+}
+
+const NO_HUNKS = /\n(Binary files|similarity index|old mode|new file mode|deleted file mode) /
+const measure = (section) => {
+  let before = 0, after = 0, hunks = 0, changed = 0, whole = true
+  for (const line of section.split('\n')) {
+    const hunk = line.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/)
+    if (hunk) {
+      whole = whole && before <= 0 && after <= 0
+      before = Number(hunk[1] || 1)
+      after = Number(hunk[2] || 1)
+      hunks += 1
+      continue
+    }
+    if (!hunks) continue
+    const sign = line[0] || ' '
+    if (sign === '-' || sign === ' ') before -= 1
+    if (sign === '+' || sign === ' ') after -= 1
+    if (sign === '-' || sign === '+') changed += 1
+  }
+  const noHunks = NO_HUNKS.test(section) && !section.includes('\n+++ ')
+  return { changed, whole: whole && before <= 0 && after <= 0 && (hunks > 0 || noHunks) }
+}
+const pathOf = (section) => {
+  const moved = section.split('\n@@ ', 1)[0].match(/\n(?:rename|copy) to (.+)/)
+  if (moved) return moved[1]
+  const head = section.split('\n', 1)[0]
+  const middle = (head.length - 1) / 2
+  const [before, after] = [head.slice(0, middle), head.slice(middle + 1)]
+  return before === after ? after : after.replace(/^("?)\w\//, '$1')
+}
+const sections = `\n${A.diff.replace(/\n$/, '')}`.split('\ndiff --git ').slice(1).map((text) => ({ path: pathOf(text), text }))
+const copies = A.diff.split('\n').map((line) => line.match(/^\[IDENTICAL COPY: (.+) has the same hunks as (.+)\]$/)).filter(Boolean)
+const copiesOf = (file) => copies.filter((note) => note[1] === file)
+const shown = (file) => sections.filter((s) => s.path === file && !copiesOf(file).some((note) => s.text.includes(note[0])))
+const measured = [...changedFiles].map((file) => {
+  const parts = [...new Set([file, ...copiesOf(file).map((note) => note[2])])].flatMap(shown).map((s) => measure(s.text))
+  return { file, changed: parts.reduce((sum, p) => sum + p.changed, 0), whole: parts.length > 0 && parts.every((p) => p.whole) }
+})
+const missing = measured.filter((m) => !m.whole).map((m) => m.file)
+if (missing.length) {
+  throw new Error(
+    `review-code: the diff is not whole. These changed files have no complete diff section and no ` +
+    `[IDENTICAL COPY: <path> has the same hunks as <path shown>] line: ${missing.join(', ')}. ` +
+    `Pass the whole diff. Never trim it.` +
+    (/^\[TRUNCATED: /m.test(A.diff) ? ` This payload holds a [TRUNCATED: …] note, which an older review-code wrote. Do not resume that run. Start the review again.` : '') +
+    (/^Submodule /m.test(A.diff) ? ` Git printed a submodule as a log. Read the diff again with --submodule=short.` : '')
+  )
+}
+const unlisted = sections.map((s) => s.path).filter((path) => !changedFiles.has(path))
+if (unlisted.length) {
+  throw new Error(
+    `review-code: the diff changes file(s) that args.files does not list: ${unlisted.join(', ')}. ` +
+    `Every finding about them would be dropped. Read the file list and the diff again, from the same commit.`
+  )
+}
+
+const changedLines = measured.reduce((sum, m) => sum + m.changed, 0)
+const floor = changedLines > 1000 || changedFiles.size > 40 ? 3 : changedLines > 150 || changedFiles.size > 5 ? 2 : 1
+const requested = Number(A.scale) || 1
+const scale = Math.max(requested, floor)
+if (requested < floor) {
+  log(`review-code: scale ${requested} was asked for and raised to ${floor}: ${changedLines} changed lines in ${changedFiles.size} files`)
+}
 const VOTES = scale >= 3 ? 5 : 3
+const MAX_ASKS = 3
 
 const DIMENSIONS = [
   { key: 'correctness', model: 'opus', prompt: 'Correctness bugs: logic errors, off-by-one, null/undefined deref, inverted or wrong conditionals, broken control flow, incorrect API/library usage, bad error handling, resource leaks.' },
@@ -59,7 +139,7 @@ const FINDINGS_SCHEMA = {
           summary: { type: 'string' },
           failure_scenario: { type: 'string' },
         },
-        required: ['file', 'line', 'severity', 'summary', 'failure_scenario'],
+        required: ['file', 'line', 'severity', 'category', 'summary', 'failure_scenario'],
         additionalProperties: false,
       },
     },
@@ -99,28 +179,13 @@ const scopeRule = repoRoot
   ? `\n\nSCOPE — NON-NEGOTIABLE:\nThe checkout under review is rooted at ${repoRoot}. Your shell's working directory is NOT this root; do not assume it is.\n- Every Read/Grep/Glob must be issued against an absolute path under ${repoRoot}.\n- Do NOT search your working directory. If a Grep returns a path outside ${repoRoot}, that file is not under review — ignore it entirely, no matter how relevant it looks.\n- Every finding's \`file\` must be a path under ${repoRoot} (or repo-relative to it). A finding about any other file will be discarded, and the effort spent on it is wasted.\n- If you cannot find the changed files under ${repoRoot}, return an empty list and stop. Do NOT substitute similar-looking code from elsewhere.\n`
   : ''
 
-const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.\n- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
+const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d "\${TMPDIR:-/tmp}/review.XXXXXX"\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.\n- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
+
+const openRule = `BEFORE YOU ANSWER, open every file you judge, at its absolute path under ${repoRoot}, with a file-reading tool or a shell command. You can read every file there. The diff shows only the lines that changed, so an answer given from the diff alone is a guess, and so is an empty one.`
 
 const changeLabel = (A.changeLabel && String(A.changeLabel).trim()) || 'proposed LOCAL changes'
 const context = `Default branch: ${A.defaultBranch}\nRepo root under review: ${repoRoot}${scopeRule}\n\nChanged files (name-status):\n${A.files}\n\nUnified diff of the ${changeLabel}:\n\n${A.diff}`
 
-// Files actually touched by the diff — the only legitimate finding locations.
-//
-// Do NOT filter on "looks like a filename" (an earlier version required a dot
-// in the path). Extensionless files are real review surface — Makefile,
-// Dockerfile, Jenkinsfile, a hack/ script — and dropping them here does not
-// stop reviewers seeing them in the diff, it just discards any finding they
-// raise about one, as an out-of-scope stray. The run then reports full
-// coverage having quietly excluded those files. Take every path git printed
-// and let scopePath do the work.
-const changedFiles = new Set(
-  A.files.split('\n')
-    .map((l) => l.trim().split(/\s+/).pop() || '')
-    .filter((p) => p && p !== '/dev/null')
-)
-if (!changedFiles.size) {
-  throw new Error(`review-code: could not parse any file path out of args.files:\n${A.files}\nRefusing to run with an unenforceable scope filter.`)
-}
 // Fails CLOSED. An empty or unparseable file list must never mean "allow
 // everything" — that is precisely how out-of-scope findings reached the report.
 const scopePath = (f) => {
@@ -143,9 +208,17 @@ const rank = (s) => (RANK[s] === undefined ? RANK.low : RANK[s])
 
 // Stage 1 — review through one lens
 const reviews = await parallel(DIMENSIONS.map((d) => () => agent(
-  `You are one reviewer in an adversarial code-review swarm. Review the ${changeLabel} through the "${d.key}" lens ONLY.\n\nFocus: ${d.prompt}\n\nRules:\n- Report ONLY defects introduced or newly exposed by THIS diff — not pre-existing issues elsewhere.\n- Before asserting anything, use Read/Grep/Glob to inspect the surrounding code and confirm the code path really behaves as you claim.\n- Each finding needs: file, line (best estimate in the new file), severity, a one-sentence summary, and a concrete failure_scenario (specific inputs/state -> wrong output or crash).\n- Prefer a few high-confidence findings over many speculative ones. If you find nothing real, return an empty list.\n- Every finding must name a file that appears in the changed-files list below. Findings about any other file are discarded unread — returning none is a fine outcome, returning the wrong file's is not.\n${mutationRule}\n\n${context}`,
+  `You are one reviewer in an adversarial code-review swarm. Review the ${changeLabel} through the "${d.key}" lens ONLY.\n\nFocus: ${d.prompt}\n\nRules:\n- Report ONLY defects introduced or newly exposed by THIS diff — not pre-existing issues elsewhere.\n- Before asserting anything, use Read/Grep/Glob to inspect the surrounding code and confirm the code path really behaves as you claim.\n- Each finding needs: file, line (best estimate in the new file), severity, a one-sentence summary, and a concrete failure_scenario (specific inputs/state -> wrong output or crash).\n- Prefer a few high-confidence findings over many speculative ones. If you find nothing real, return an empty list.\n- Every finding must name a file that appears in the changed-files list below. Findings about any other file are discarded unread — returning none is a fine outcome, returning the wrong file's is not.\n${mutationRule}\n\n${context}\n\n${openRule}`,
   { label: `review:${d.key}`, phase: 'Review', schema: FINDINGS_SCHEMA, model: d.model }
 )))
+
+const failedLenses = DIMENSIONS.filter((_d, i) => !reviews[i]).map((d) => d.key)
+if (failedLenses.length === DIMENSIONS.length) {
+  throw new Error('review-code: every lens failed, so nothing was reviewed')
+}
+if (failedLenses.length) {
+  log(`review-code: ${failedLenses.length} lens(es) FAILED and reviewed nothing: ${failedLenses.join(', ')}`)
+}
 
 // Out-of-scope findings are dropped BEFORE verification: a stray finding
 // would otherwise burn VOTES skeptics apiece confirming a defect in a file
@@ -197,17 +270,30 @@ for (const group of byFile.values()) {
 
 const unverified = []
 let shortVotes = 0
+let lostSkeptics = 0
 const verified = (await parallel(panels.map((panel) => () => {
   const numbered = panel.flatMap((c) => c.claims)
   const claimNo = (x) => numbered.indexOf(x) + 1
   const locations = panel.map((c) => `Location: ${c.file}:${c.line}\nRaised by ${c.lenses.length} review lens(es): ${c.lenses.join(', ')}\n\n${c.claims.map((x) => `Claim ${claimNo(x)} (${x.dimension}, severity ${x.severity}): ${x.summary}\nClaimed failure: ${x.failure_scenario}`).join('\n\n')}`).join('\n\n---\n\n')
-  return parallel(Array.from({ length: VOTES }, (_unused, i) => () =>
-    agent(
-      `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\n${locations}\n\nReturn one verdict for EVERY claim above, each carrying that claim's number — ${numbered.length} verdict(s) in all. A claim you return no verdict for counts as unverified, never as refuted. Claims at one location may be entirely unrelated defects, and claims at different locations are separate findings: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}`,
-      { label: `verify:${panel[0].file}:${panel.map((c) => c.line).join(',')}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: panel.some((c) => rank(c.severity) <= RANK.high) ? 'opus' : 'sonnet' }
-    )
-  )).then((votes) => {
+  const leftOut = (ballot) => numbered.map(claimNo).filter((n) => !(ballot.verdicts || []).some((w) => w && w.claim === n))
+  const askSkeptic = async (i) => {
+    let fullest = null
+    for (let ask = 1; ask <= MAX_ASKS; ask += 1) {
+      const again = fullest ? `\n\nThis is ask ${ask} of ${MAX_ASKS}. Your earlier ballot gave no verdict for claim(s) ${leftOut(fullest).join(', ')}. Return a verdict for every claim, those included.` : ''
+      const ballot = await agent(
+        `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\n${locations}\n\nReturn one verdict for EVERY claim above, each carrying that claim's number — ${numbered.length} verdict(s) in all. A claim you return no verdict for counts as unverified, never as refuted. Claims at one location may be entirely unrelated defects, and claims at different locations are separate findings: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}\n\n${openRule}${again}`,
+        { label: `verify:${panel[0].file}:${panel.map((c) => c.line).join(',')}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: panel.some((c) => rank(c.severity) <= RANK.high) ? 'opus' : 'sonnet' }
+      )
+      if (!ballot) break
+      if (!fullest || leftOut(ballot).length < leftOut(fullest).length) fullest = ballot
+      if (!leftOut(fullest).length) break
+      log(`review-code: skeptic #${i + 1} on ${panel[0].file} left out claim(s) ${leftOut(ballot).join(', ')} on ask ${ask} of ${MAX_ASKS}`)
+    }
+    return fullest
+  }
+  return parallel(Array.from({ length: VOTES }, (_unused, i) => () => askSkeptic(i))).then((votes) => {
     const clean = votes.filter(Boolean)
+    lostSkeptics += votes.length - clean.length
     return panel.map((c) => {
       const judged = c.claims.map((x) => {
         const cast = clean
@@ -217,7 +303,7 @@ const verified = (await parallel(panels.map((panel) => () => {
         const realCount = cast.filter((w) => w.real).length
         return {
           ...x,
-          upheld: cast.length > 0 && realCount > cast.length / 2,
+          upheld: realCount > VOTES / 2,
           votes_real: realCount,
           votes_total: cast.length,
           grounds: cast.filter((w) => w.real).map((w) => w.reason).slice(0, 3),
@@ -227,7 +313,7 @@ const verified = (await parallel(panels.map((panel) => () => {
       const upheld = judged.filter((x) => x.upheld)
       const head = upheld.slice().sort((a, b) => rank(a.severity) - rank(b.severity))[0]
       const panelVotes = Math.max(0, ...judged.map((x) => x.votes_total))
-      if (!panelVotes) unverified.push(`${c.file}:${c.line}`)
+      if (judged.some((x) => Math.max(x.votes_real, x.votes_total - x.votes_real) <= VOTES / 2)) unverified.push(`${c.file}:${c.line}`)
       return {
         ...c,
         claims: judged,
@@ -247,7 +333,7 @@ const verified = (await parallel(panels.map((panel) => () => {
 }))).flat()
 
 if (unverified.length) {
-  log(`review-code: ${unverified.length} location(s) returned NO usable skeptic votes and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
+  log(`review-code: ${unverified.length} location(s) hold a claim that no majority of its skeptics settled, and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
 }
 if (shortVotes) {
   log(`review-code: ${shortVotes} claim(s) drew fewer verdicts than their panel had skeptics; each was judged on the votes it did get`)
@@ -268,4 +354,7 @@ const raw = candidates.length + strays.length
 const collapsed = candidates.length - clusters.length
 log(`review-code: ${dimsRun.length} lenses, ${raw} candidate findings, ${strays.length} out-of-scope, ${collapsed} collapsed into a location another lens already raised, ${clusters.length} locations verified by ${panels.length} panel(s), ${confirmed.length} confirmed after ${VOTES}-vote adversarial verification`)
 
-return { confirmed, dimensions: dimsRun, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
+const complete = !failedLenses.length && !unverified.length && !lostSkeptics && !shortVotes
+if (!complete) log('review-code: this review is INCOMPLETE, so it does not count as a review')
+
+return { complete, scale, changedLines, confirmed, dimensions: dimsRun, failedLenses, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, lostSkeptics, shortVotes, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }

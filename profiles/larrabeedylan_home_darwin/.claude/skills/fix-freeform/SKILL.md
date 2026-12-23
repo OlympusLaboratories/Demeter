@@ -15,7 +15,7 @@ Implement a change the user described in plain words, and — unless you are tol
 | `--branch new\|default` | `fix_branch` | `new` cuts `<FIRST_NAME>/<slug>` off the default branch in its own git worktree. `default` commits onto the repository's default branch — no feature branch, no worktree, no pull request. **Step 2** owns this, and three conditions can force `new` whatever the flag said. |
 | `--quick-description [true\|false]` | `fix_quick_description` | `true` passes `--inline` to `changes-description`: **no workflow at all**, the description written in the same turn against that skill's template, measured word budget and fact-check. The run then goes straight on to the hand-off. `false` runs the full four-persona debate, which yields the turn until the swarm reports. |
 | `--diagram [true\|false]` | `fix_diagram` | Run `changes-diagram` and attach the published page to the pull request. |
-| `--review [true\|false]` | `fix_review` | Run the `review-code` adversarial swarm over this branch's diff, and feed its confirmed findings through `fix-feedback`. |
+| `--review [true\|false\|codex\|claude\|codex,claude]` | `fix_review` | Run the `review-code` adversarial swarm over this branch's diff, and feed its confirmed findings through `fix-feedback`. A provider name turns the review on and picks who reviews. `codex,claude` gives a review from each. Brackets and spaces are optional, as in `[codex]` or `[codex, claude]`. `true` uses this machine's `review_provider`. |
 | `--autopilot [true\|false]` | `fix_autopilot` | `true` hands the finished implementation to `autopilot`, which pushes, opens the pull request, works the review and merges. `false` stops at the commit and the description, and nothing leaves this machine. |
 | `--merge [true\|false]` | `fix_merge` | `autopilot`'s flag, forwarded. `false` drives the run to a green pipeline, a clean review and a ready pull request, then stops without merging. |
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
@@ -23,6 +23,8 @@ Implement a change the user described in plain words, and — unless you are tol
 | `--spec [true\|false]` | `fix_spec` | `true` asks the user up to 5 questions, one at a time, after the investigation and before the plan. The plan and the change description then carry requirements with acceptance criteria. **Step 3** owns it. |
 
 **No default is written in this file.** Every one of them differs between machines, so **Step 0** reads them out of `skill-env.sh` and a flag in the invocation overrides whatever came back. A bare flag means `true` — `--diagram` and `--diagram true` are the same thing. Run `~/.claude/scripts/skill-env.sh check` to see what an unflagged run does here.
+
+**`--review` takes what follows only when it is one of its values.** Any other word starts the problem statement, so `--review fix the login page` is a bare `--review`. A problem statement that itself starts with `codex` or `claude` needs `--review true` in front of it.
 
 **The flag surface and the defaults are identical to `fix-linear`'s**, because the user types the two interchangeably.
 
@@ -41,6 +43,8 @@ Then state the resolution in one line before doing anything else:
 > `branch new · one-shot description · no diagram · no swarm · autopilot, merging when green · pings at warn · no spec questions`
 
 Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
+
+**Name who reviews in that line, as `review by codex`.** It is the provider `--review` named, or `review_provider` for a plain `true`. Everywhere below, a `--review` that names a provider counts as `true`.
 
 **Under `--ping off`, silence the session now, before the checklist publish**, so no ping sent between the two can arm it:
 
@@ -65,7 +69,7 @@ Seed it from the values Step 0 just resolved, so the page cannot list an obligat
 ~/.claude/scripts/run-checklist.py publish <items>.json
 ```
 
-Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**: this machine then serializes merges in a git ref queue, and the run owes an item for its place in it. An empty value means the forge serializes merges, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
+Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true (a `--review` that names a provider did), and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**: this machine then serializes merges in a git ref queue, and the run owes an item for its place in it. An empty value means the forge serializes merges, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
 
 **Record the url and the hash beside the nine flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
 
@@ -119,6 +123,16 @@ A bare `/autopilot` token inside the *initial* invocation is now redundant rathe
 **Tick `arm` with the outcome**: `done` on a send, `skipped` with the reason on a failed send.
 
 Strip a `/ping` token from the problem statement. `/ping --info` or `/ping --warn` sets `--ping`, and `/ping off` sets `--ping off`. A note it carries — `/ping tell me when the plan is up` — is a body hint for the `ping` skill.
+
+### Check the reviewer, when `--review` is on
+
+When the review's provider includes `codex`, find out now, while the user is still here, whether it can run:
+
+```bash
+~/.claude/skills/review-code/run-codex.js check
+```
+
+Exit `3` with a login message is a dead credential: fire **The re-auth gate** in `autopilot`, with `codex login` as the command. On any other failure, give the user its message and carry on, with the review still owed. Never switch the review to Claude yourself: which model reviews is the user's choice.
 
 ## Step 1: Understand What Is Being Asked
 
@@ -657,11 +671,11 @@ When both conditions hold, invoke the `review-code` skill using the `Skill` tool
 
 **Run it after the description, never at the same time.** A confirmed finding usually changes the code, which makes the description stale, and two swarms in flight together are not correctly sized.
 
-**Pass the base explicitly on the `--branch default` path** — `--base <DEFAULT_BRANCH>`, the bare branch name rather than `origin/<DEFAULT_BRANCH>`, since `review-code` prepends the remote itself when it computes the merge-base. On an escalated `--branch new` run pass no argument at all and let it infer the base from the branch, which is what it does best.
+**Pass the base explicitly on the `--branch default` path** — `--base <DEFAULT_BRANCH>`, the bare branch name rather than `origin/<DEFAULT_BRANCH>`, since `review-code` prepends the remote itself when it computes the merge-base. On an escalated `--branch new` run pass no base and let it infer one from the branch, which is what it does best. On either path, add `--provider <list>` when `--review` named one.
 
 Invoking it is the opt-in — `--review true` was the user asking for a swarm, and `review-code` sizes its own fleet to the diff — so do not stop to confirm that one is warranted.
 
-It launches as a background workflow and yields the turn with a `wf_…` run ID. Yield with it, present the findings when the completion notification arrives, and name `/fix-feedback` as the way to work through them. If the skill is not installed on this machine, say so in one line rather than hand-rolling a review.
+It launches in the background and yields the turn, with a `wf_…` run ID for Claude or a run directory for Codex. Yield with it, present the findings when the completion notification arrives, and name `/fix-feedback` as the way to work through them. If the skill is not installed on this machine, say so in one line rather than hand-rolling a review. A Codex review that did not run is a review that did not happen: say that, and never run it on Claude instead. An incomplete review does not satisfy `--review` either: run it again, as `review-code` says.
 
 **On `--branch default` the findings are about code bound for the default branch with no pull request.** On `--autopilot false` it is already committed there; on a hand-off `autopilot` Step 2 commits and pushes it. Say so when you present them: a confirmed finding is a further commit on the default branch rather than a comment on a pull request.
 

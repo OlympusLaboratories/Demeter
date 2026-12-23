@@ -139,13 +139,12 @@ what it checks, and what each one is written against:
   that scan runs BEFORE the node gate, and the ordering is the assertion. it is
   pure filesystem work and needs no node, and an earlier draft put it after the
   gate - so on a box without node a profile whose carrier was deleted printed
-  `note: node is absent` and exited 0, never naming the missing file. the gate
-  now only skips the driving, a problem found before it still exits 1, and the
+  `note: node is absent` and exited 0, never naming the missing file. a
+  problem found before the gate is now reported first, and the
   note counts the runs that were going to be driven rather than every profile
   discovered
 
-  the driving is skipped when node is absent, which is reported rather than
-  passed over in silence."""
+  without node nothing is driven, and that fails."""
 
 IN_PLACE = (
     'the in-place prohibition',
@@ -545,7 +544,7 @@ def main():
 
     if not have_node:
         print(f'note: node is absent, so the {runs} run(s) were not driven')
-        return 0
+        return 1
 
     print(f'ok: the write prohibition reaches every agent prompt in {len(SKILLS)} swarm '
           f'skill(s) over {driven} driven run(s) across {len(found)} discovered '
