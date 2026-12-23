@@ -91,7 +91,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 - **`goal`**: what the run is trying to achieve, in the user's terms, plus the ticket id or problem statement.
 
 **Authority**
-- The resolved flag values, as values, `--ping` among them. `/unpause` must not re-read machine defaults — that silently reverts a mid-run `/autopilot` amendment.
+- The resolved flag values, as values, `--ping` and `--approve-plan` among them. `/unpause` must not re-read machine defaults — that silently reverts a mid-run `/autopilot` amendment.
 
 **Forge state** — recorded as *inputs to a diff*, never as substitutes for looking:
 - change request URL and iid, pushed or not, last-seen pipeline state.

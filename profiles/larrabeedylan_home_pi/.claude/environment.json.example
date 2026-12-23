@@ -29,5 +29,6 @@
   "fix_merge": true,
   "fix_ping": "warn",
   "fix_spec": false,
+  "fix_approve_plan": false,
   "fix_max_rounds": 3
 }
