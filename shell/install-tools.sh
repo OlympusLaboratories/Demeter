@@ -113,7 +113,11 @@ install_with_brew() {
 }
 
 apt_get() {
-  sudo ${SUDO_ASKPASS:+-A} DEBIAN_FRONTEND=noninteractive apt-get "$@"
+  if [[ "${DEMETER_ASSUME_YES:-}" == true ]]; then
+    sudo -A DEBIAN_FRONTEND=noninteractive apt-get "$@"
+  else
+    sudo apt-get "$@"
+  fi
 }
 
 install_with_apt() {

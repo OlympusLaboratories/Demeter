@@ -77,8 +77,9 @@ answer. The flag reads nothing from stdin, so piping into it still works if you
 have a script that does; `--yes` is simply the version whose exit status is the
 installer's own, rather than `141` from `yes` taking a `SIGPIPE` on the way out.
 
-The tools it runs cannot stop to ask either. mise trusts this repo's own tool
-configs without a question, with or without the flag. Under `--yes`, a tool that
+The tools it runs cannot stop to ask either. With or without the flag, mise
+trusts this repo's own tool configs for the length of the run, and reads no
+project config from the folders above the repo. Under `--yes`, a tool that
 needs a password, such as `sudo` or a git login, fails at once instead of
 waiting.
 

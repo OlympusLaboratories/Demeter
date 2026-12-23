@@ -64,9 +64,12 @@ looks like nothing happened, so `install.sh` runs `install-tools.sh --check` and
 install what is missing. The script is idempotent, skips anything already present, and exits
 immediately on an rdev box because the image ships all of it. It exits 1 when anything is still
 missing at the end, and `install.sh` records that as a failed step instead of aborting. Its
-`apt-get` calls go through `apt_get`, which passes `-A` to `sudo` when `SUDO_ASKPASS` is set:
-`install.sh --yes` sets it to a program that fails, because `sudo` reads the terminal even when
-stdin is closed, and the run would wait for a password nobody types.
+`apt-get` calls go through `apt_get`, a plain `sudo apt-get` unless `install.sh --yes` set
+`DEMETER_ASSUME_YES`. Then it passes `-A`, with `SUDO_ASKPASS` set to a program that fails,
+because `sudo` reads the terminal even when stdin is closed, and the run would wait for a
+password nobody types. It also sets `DEBIAN_FRONTEND=noninteractive`. Never key either on
+`SUDO_ASKPASS` alone: a user can have a working one, and a strict sudoers file can refuse the
+assignment.
 
 Plugins are cloned to `~/.local/share/zsh/<name>` — **the same paths rdev uses**, which is
 what lets one code path serve both kinds of machine. Override with `$DEMETER_ZSH_PLUGINS`.
