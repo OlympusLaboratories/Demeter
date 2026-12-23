@@ -241,6 +241,15 @@ If the tree is dirty with work that is not yours, escalate: committing on top of
 
 **Escalation is one-way within a run.** Once a check has fired, `--branch default` is off the table for the rest of the run even if the user restates the flag — explain why rather than complying, because the commits now live on a branch created for exactly that reason. The dirty-tree check is the one that can clear: if the user commits or stashes their own work themselves, re-run `git status --porcelain` and `default` is available again.
 
+**An escalation that fires once planning has begun also moves the saved `--spec` file to the new branch's name**, when this run has written one, whether it holds the answers or the approved block. Run it before 2d, while the session is still outside the worktree:
+
+```bash
+mv -f ~/.claude/pause-state/<repo>--<old branch>.spec.md \
+  ~/.claude/pause-state/<repo>--<new branch>.spec.md
+```
+
+Write each `/` in both names as `-`, and name the new path in the pause state's `next_action`. Every later step looks the file up by the branch the run is on, so a file left under the old name is a requirements block the description never gets.
+
 Record which checks fired. It goes in the summary and in the commit context.
 
 ### 2c. `--branch default` — work on the default branch
@@ -586,6 +595,8 @@ It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is
 
 On the Artifact-tool path, update the artifact at `run.plan_page` with that tool's own update form, because a publish naming no existing artifact creates a new page. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, its `read` mode as `shared_live` when that is not `owner`, and its `title` as `artifact_title` when that mode is `public`. An empty `run.plan_page` means the first publish failed, so the revision runs the first command instead. Then send the link and ask again, in the same turn.
 
+**An answer that asks to spec it out turns `--spec` on.** On a run where the flag is off, `spec`, `/spec`, `--spec` or "help me spec this" in reply to the approval question is that request. Set the recorded `--spec` value to `true` and run the question round above: `implementer` drafts up to 5 questions against the plan it already wrote, and this session asks them. `implementer` then revises that plan and adds `requirements`. Tick `plan=in-flight:approval of the plan` again, republish over the same plan page, send the link and ask for approval again. The run is a `--spec true` run from here on: the approval saves the requirements block, Step 6 appends it, and the hand-off passes `--spec true`. **Never invoke the `/spec` skill or write a Linear document for this**, unless the user asks for a design document.
+
 Once the user approves, tick it, and pass the URL again as a backup for a first tick that never landed:
 
 ```bash
@@ -596,7 +607,7 @@ Once the user approves, tick it, and pass the URL again as a backup for a first 
 
 A run whose publish failed has no URL and records none: the field stays empty and Step 4b writes no line.
 
-**When the approved plan carries `requirements`, save their block in the same batch**, over the answers the question round left in that file. Write both paths out in full, because a redirect takes no variable here:
+**When the approved plan carries `requirements`, save their block in the same batch**, over the answers the question round left in that file. Write both paths out in full, because a redirect takes no variable here, and write each `/` in the branch as `-`:
 
 ```bash
 mkdir -p ~/.claude/pause-state && ~/.claude/scripts/render-plan.py <plan>.json --requirements \
@@ -605,7 +616,7 @@ mkdir -p ~/.claude/pause-state && ~/.claude/scripts/render-plan.py <plan>.json -
 
 The plan's JSON sits in this session's scratch directory, which a pause can lose, and Step 6 reads the block from this file.
 
-**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe once the approval tick has landed, and `--carry` keeps `plan=done` and `plan_page`; if it does not, say so in one line and pass nothing.
+**This is also where a deferred `--iac` lands.** Where Step 2b check 1 found `*.tf` files and left open whether this change reaches them, exploring the codebase has just answered it. If it does, re-seed with `--iac` per that step's recipe once the approval tick has landed, and `--carry` keeps `plan=done` and `plan_page`. On a `--branch default` run, then escalate by Step 2b before the first edit, which also moves the saved `--spec` file. If it does not, say so in one line and pass nothing.
 
 **When the approved plan spans several repositories, or has a step only the user can take, put the whole sequence on the run checklist in the same batch as the approval tick.** The order has to survive a compaction, a pause and a fresh session, and the page is the only thing all three read. Seed a stage per change request, record each repository on its stage, and add every step the template does not seed. A stack's items carry an `@<stage>` suffix, so the re-seed moves `implement` to `implement@1`:
 
@@ -758,7 +769,7 @@ Immediately after implementation is complete — do not wait for the user to com
    **`true` means no workflow, not a cheaper one.** A workflow of any size prints a run ID and ends the turn, so everything after it arrives one completion notification later. `--inline` writes the description in this same turn, against the template, the measured word budget and a fact-check against the diff. Its `--one-shot` and `--quick` are unreachable from here; invoke `/changes-description --one-shot` by hand for a middle setting.
 
    **The turn only yields on `--quick-description false`.** There, `changes-description` launches a background workflow, prints a run ID and hands the turn back before the description exists — that is correct, not a stall. Yield with it: blocking on it (`TaskOutput`, `Monitor`, a poll loop) only takes the user's prompt line away for the length of the run, and the description arrives when the completion notification does. On `--quick-description true` there is nothing to wait for and nothing to watch, so continue to step 3 and the hand-off in the same turn.
-   **Then append the requirements block, when this run's approved plan carries `requirements`.** Take the `<details>` block out of `~/.claude/pause-state/<repo>--<branch>.spec.md` and put it straight after the description text, unchanged.
+   **Then append the requirements block, when this run's approved plan carries `requirements`.** Take the `<details>` block out of `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, and put it straight after the description text, unchanged.
 
    It stays outside the word budget and the fact-check, so never hand it to `changes-description`. On `--quick-description false` it waits for the swarm's text. It goes wherever the description goes, `--autopilot false` and `--branch default` included.
 
@@ -795,7 +806,7 @@ With autopilot off nothing pushes this branch, and on `--branch default` no merg
 
 Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
-**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md` if this run wrote it. Under autopilot, its Step 11 sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
+**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, if this run wrote it. Under autopilot, its Step 11 sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
 
 Close out this run.
 

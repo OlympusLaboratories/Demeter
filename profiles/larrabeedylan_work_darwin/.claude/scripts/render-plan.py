@@ -174,6 +174,8 @@ DECISION_COLUMNS = (("question", "Question"), ("chose", "I chose"),
 CHECK_COLUMNS = (("check", "Check"), ("expected", "Expected"))
 
 CODE = re.compile(r"`([^`\n]+)`")
+RUN = re.compile(r"\\.|`+")
+SWALLOWS = re.compile(r"[\[$]|(?:://|www\.)\S*`", re.IGNORECASE)
 LINK = re.compile(r"https?://[^\s<>\"'`]*[^\s<>\"'`.,;:!?)\]]")
 URL = re.compile(r"^https?://\S+$")
 PLAN_PREFIX = re.compile(r"^\s*plan(?:\s*:|\s+[-–—])", re.IGNORECASE)
@@ -222,8 +224,9 @@ character is escaped, so markdown, html and javascript: urls arrive inert.
 
 sections render in one fixed order and an empty optional section is left out. lists
 keep the order they were written in. --text prints the same sections in the same
-order as markdown. --requirements escapes < outside backticks, so a value can never
-close the block it sits in.
+order as markdown. --requirements puts each value on one line and escapes every <
+outside a plain `code` span, so a value can never close the block it sits in. a <
+inside code stays escaped when a renderer could read the backticks another way.
 
 the page embeds the document as <script type="application/json" id="plan">, so a
 revision reads the plan back as data rather than parsing prose.
@@ -548,15 +551,34 @@ def render_text(plan):
     return "\n".join(lines) + "\n"
 
 
+def fold_line(value):
+    text = " ".join(value.split())
+    out, done, at, settled = "", 0, 0, 0
+    while True:
+        opener = RUN.search(text, at)
+        if not opener or SWALLOWS.search(text[settled:opener.end()]):
+            return out + text[done:].replace("<", "&lt;")
+        at = opener.end()
+        run = opener.group()
+        closer = run[0] == "`" and re.compile("(?<!`)%s(?!`)" % run).search(text, at)
+        if not closer:
+            continue
+        code = text[at:closer.start()]
+        if run == "`" and code[-1] != "\\":
+            out += text[done:at].replace("<", "&lt;") + code
+            done = closer.start()
+        at = settled = closer.end()
+
+
 def render_fold(plan):
-    entries = plan.get("requirements")
+    entries = [{"requirement": fold_line(entry["requirement"]),
+                "accept": [fold_line(criterion) for criterion in entry["accept"]]}
+               for entry in plan.get("requirements", ())]
     if not entries:
         return ""
-    body = "\n".join(text_body("requirements", plan))
     return "<details>\n<summary>%s (%d)</summary>\n\n%s\n\n</details>\n" % (
-        HEADINGS["requirements"], len(entries), "".join(
-            "`%s`" % part if index % 2 else part.replace("<", "&lt;")
-            for index, part in enumerate(CODE.split(body))))
+        HEADINGS["requirements"], len(entries),
+        "\n".join(text_body("requirements", {"requirements": entries})))
 
 
 def load(path):

@@ -60,7 +60,12 @@ render-plan.py, the one way a fix run's plan becomes a page
                                    every requirement and criterion of a full plan
                                    and nothing else from it; a </details> in a
                                    value stays inert, `code` keeps its <, and a
-                                   plan with no requirements prints nothing
+                                   plan with no requirements prints nothing. a
+                                   value stays on one line, and a < is escaped
+                                   wherever a renderer could read its backticks
+                                   as anything but one plain code span
+  a criterion                      sits inside its own requirement, on the page, in
+                                   --text and in --requirements
   a value at its cap               accepted
   each of these is refused         exit 2, no page written, the field named:
                                    every required field missing, each wrong type,
@@ -157,6 +162,12 @@ REFUSED = (
     ("a fifth criterion on one requirement",
      put([{"requirement": "x", "accept": list("abcde")}], "requirements"),
      "requirements[0].accept has 5 entries; the cap is 4"),
+    ("a requirement one over its cap",
+     put([{"requirement": "x" * 301, "accept": ["y"]}], "requirements"),
+     "requirements[0].requirement is 301 characters"),
+    ("a criterion one over its cap",
+     put([{"requirement": "x", "accept": ["y", "y" * 301]}], "requirements"),
+     "requirements[0].accept[1] is 301 characters"),
     ("a criterion with no requirement", put([{"accept": ["x"]}], "requirements"),
      "requirements[0].requirement is required"),
     ("a ninth requirement",
@@ -195,7 +206,30 @@ AT_CAP = (
     ("a title at its cap", put("x" * 90, "title")),
     ("an approving line at its cap", put(["x" * 300], "approving")),
     ("problem.today at its cap", put("x" * 400, "problem", "today")),
+    ("a requirement and its criterion at their caps",
+     put([{"requirement": "x" * 300, "accept": ["y" * 300]}], "requirements")),
     ("a title with a hyphenated Plan- compound", put("Plan-gate hold on a revision", "title")),
+)
+
+FOLDED = (
+    ("r ``</details>` tail", "r ``&lt;/details>` tail"),
+    ("A \\`</details>` here", "A \\`&lt;/details>` here"),
+    ("Strip ``` and `a` but keep </details> in `b`",
+     "Strip ``` and `a` but keep &lt;/details> in `b`"),
+    ("ends `a\\` </details> `b`", "ends `a\\` &lt;/details> `b`"),
+    ("`a<b>\\` tail", "`a&lt;b>\\` tail"),
+    ("[x](`)</details>`", "[x](`)&lt;/details>`"),
+    ("[x][`]</details>`", "[x][`]&lt;/details>`"),
+    ("[^`]</details>`", "[^`]&lt;/details>`"),
+    ("[[`]]</details>`", "[[`]]&lt;/details>`"),
+    ("$a`b$ </details> `", "$a`b$ &lt;/details> `"),
+    ("`a[0]` and `$b` are `a<b>`", "`a[0]` and `$b` are `a<b>`"),
+    ("http://a.b/`</details>`", "http://a.b/`&lt;/details>`"),
+    ("www.a.b/` x ` y `</details>`", "www.a.b/` x ` y `&lt;/details>`"),
+    ("``a<b>`` then `a<b>`", "``a&lt;b>`` then `a<b>`"),
+    ("`http://a.b` answers `a<b>`", "`http://a.b` answers `a<b>`"),
+    ("Line one\n```", "Line one ```"),
+    ("a\n\n</details>\r\n\tb", "a &lt;/details> b"),
 )
 
 
@@ -269,6 +303,17 @@ def walk_keys(value):
     elif isinstance(value, list):
         for inner in value:
             yield from walk_keys(inner)
+
+
+def nested(out):
+    return [re.match(r"( *)(\d+\.|-) zz-(\S+)-zz", line).groups()
+            for line in out.splitlines() if "zz-requirements[" in line]
+
+
+NESTED = [("" if leaf == "requirement" else "   ",
+           "%d." % (index + 1) if leaf == "requirement" else "-",
+           "requirements[%d].%s" % (index, leaf))
+          for index in range(2) for leaf in ("requirement", "accept[0]", "accept[1]")]
 
 
 def main_of(page):
@@ -345,6 +390,15 @@ def check_full(suite, profile, script, work, schema):
         suite.ok("%s %s renders %s the details" % (profile, path,
                                                    "inside" if detail else "outside"),
                  tag(path) in home and tag(path) not in away)
+    items = re.findall(r"<li>([^<]*)<ul[^>]*><li>([^<]*)</li><li>([^<]*)</li></ul></li>", before)
+    suite.ok("%s each criterion sits inside its own requirement on the page" % profile,
+             [re.findall(r"zz-(requirements\S+)-zz", " ".join(item)) for item in items]
+             == [[path for _, _, path in NESTED[:3]], [path for _, _, path in NESTED[3:]]],
+             items)
+    for option in ("--text", "--requirements"):
+        shape = nested(run(script, source, option).stdout)
+        suite.ok("%s each criterion sits inside its own requirement in %s" % (profile, option),
+                 shape == NESTED, shape)
     suite.ok("%s the reader's sections render in the fixed order" % profile,
              re.findall(r"<h2>([^<]*)</h2>", before) == PAGE_HEADINGS,
              re.findall(r"<h2>([^<]*)</h2>", before))
@@ -403,6 +457,12 @@ def check_block(suite, profile, script, work, schema):
     suite.ok("%s a value cannot close the block or open a script" % profile,
              block.count("</details>") == 1 and "<script" not in block
              and "&lt;/details>" in block and "`a<b>`" in block, block)
+    for value, line in FOLDED:
+        hostile = dict(PLAN, requirements=[{"requirement": value, "accept": [value]}])
+        done = run(script, write(os.path.join(work, "hostile.json"), hostile), "--requirements")
+        suite.ok("%s --requirements renders %r as one inert line" % (profile, value),
+                 done.stdout == "<details>\n<summary>Requirements (1)</summary>\n\n"
+                 "1. %s\n   - %s\n\n</details>\n" % (line, line), done.stderr or done.stdout)
     bare = run(script, write(os.path.join(work, "bare.json"), PLAN), "--requirements")
     suite.ok("%s --requirements prints nothing for a plan with none" % profile,
              bare.returncode == 0 and bare.stdout == "", bare.stderr or bare.stdout)
