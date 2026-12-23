@@ -87,7 +87,8 @@ what each autopilot copy owes
 
 what each review-code copy owes
 
-  Step 0 lists the --scale flag, and Step 2 lets it outrank the size table.
+  Step 0 lists the --scale flag, and Step 2 lets it raise the size table's
+  scale and never lower it. so --scale 2 here is the least the swarm runs at.
 
 the slices
 
@@ -199,8 +200,8 @@ def check_review_code(problems, label, lines):
     if None not in (flag, zero, one) and not zero < flag < one:
         problems.append(f'{label}: the --scale flag is listed outside Step 0')
     _, step_2 = span(problems, label, lines, mask, STEP_2, STEP_3, '"## Step 2:" heading(s)')
-    need(problems, label, 'Step 2', step_2, '--scale outranking the size table',
-         re.compile(r'A `--scale` from Step 0 outranks this table'))
+    need(problems, label, 'Step 2', step_2, '--scale raising the size table and never lowering it',
+         re.compile(r'A `--scale` from Step 0 can raise the scale and never lower it'))
 
 
 def main():

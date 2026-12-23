@@ -69,8 +69,7 @@ what it checks, and what each one is written against:
   is the worst place to hand the reporting step an undefined
 
   the discovered profile copies are driven independently and must agree.
-  skipped when node is absent, which is reported rather than passed over in
-  silence.
+  without node nothing is driven, and that fails.
 
   the roster comes from profile_discovery.discover("skills"), the one owner of
   which profiles are real. this file carried its own copy of the guards and
@@ -93,8 +92,8 @@ what it checks, and what each one is written against:
   pure filesystem work and needs no node, and the first draft put it after the
   gate - so on a box without node a profile whose script was deleted printed
   `note: node is absent` and exited 0, never naming the missing file. caught in
-  review. the gate now only skips the driving, a problem found before it still
-  exits 1, and the note counts the profiles that were going to be driven rather
+  review. an absent node now fails too, a problem found before the gate is
+  reported first, and the note counts the profiles that were going to be driven rather
   than every profile discovered. the pi profile is the box this matters on."""
 
 DRIVER = r"""
@@ -385,7 +384,7 @@ def main():
 
     if not have_node:
         print(f'note: node is absent, so the {len(present)} profile(s) were not driven')
-        return 0
+        return 1
 
     print(f'ok: review-kludge Stage 2 driven under node across {driven} discovered '
           f'profile(s): {", ".join(found)}')

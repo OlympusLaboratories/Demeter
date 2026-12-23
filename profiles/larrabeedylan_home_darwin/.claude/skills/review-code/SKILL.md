@@ -4,11 +4,11 @@ Run a thorough, multi-agent **adversarial review** of the changes currently bein
 
 The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md`; read it before changing a rule here.
 
-**Parameter:** `$ARGUMENTS` — optional. Either a **base** to diff your own work against (`main`, `origin/main`, `HEAD~3`) or an **incoming branch** written by somebody else that you have been asked to review (`dylan/ENG-441`, `origin/feature-x`). Step 0 decides which, and `--base <ref>` / `--branch <ref>` force the choice. With no argument, the skill reviews everything that differs from the repository's default branch, including uncommitted work.
+**Parameter:** `$ARGUMENTS` — optional. Either a **base** to diff your own work against (`main`, `origin/main`, `HEAD~3`) or an **incoming branch** written by somebody else that you have been asked to review (`dylan/ENG-441`, `origin/feature-x`). Step 0 decides which, and `--base <ref>` / `--branch <ref>` force the choice. `--provider <codex|claude|codex,claude>` picks who reviews. With no argument, the skill reviews everything that differs from the repository's default branch, including uncommitted work.
 
 In **Incoming mode** the skill fetches the branch, checks it out into its own worktree, runs the same adversarial review, and then produces a second deliverable: a pack of ready-to-paste PR comments with verified line anchors, so the review can be left on the author's PR without rewriting it by hand.
 
-This skill uses the **Workflow** tool to orchestrate the swarm. Invoking it is an explicit opt-in to multi-agent orchestration — proceed without asking for further permission, but do respect the scaling rules below so the run stays proportional to the diff.
+One script, `workflow.js`, holds the whole swarm. Codex runs it through `run-codex.js`, and Claude runs it through the **Workflow** tool. Codex is the usual default, so the model that wrote the code is not the one that reviews it. Invoking this skill is an explicit opt-in to multi-agent orchestration — proceed without asking for further permission, but do respect the scaling rules below so the run stays proportional to the diff.
 
 ## Step 0: Resolve What You Are Reviewing
 
@@ -22,8 +22,25 @@ This skill uses the **Workflow** tool to orchestrate the swarm. Invoking it is a
 Flags override the heuristic and are the escape hatch when it guesses wrong:
 
 - `--base <ref>` — force Local mode against `<ref>`.
-- `--branch <ref>` — force Incoming mode on `<ref>`.
-- `--scale <1|2|3>` — force Step 2's scale. Strip it, with its value, before resolving the mode.
+- `--branch <ref>` — force Incoming mode on `<ref>`. With `--base` too, the review is Incoming, against that base.
+- `--scale <1|2|3>` — force Step 2's scale up, never down. Strip it, with its value, before resolving the mode.
+- `--provider <codex|claude|codex,claude>` — who reviews. Brackets and spaces are optional: `[codex]` is `codex`, and `[codex, claude]` is `codex,claude`. Strip it, with its whole value, before resolving the mode.
+
+Without `--provider`, this machine's setting decides. A `by_host` block can change it for one repository, so read it **from inside the repository under review**. When your working directory is somewhere else, put `cd '<that repository>' &&` in front of both commands below. In Incoming mode the review worktree does not exist yet, so use the checkout you will fetch the branch in: it has the same remote.
+
+```bash
+~/.claude/scripts/skill-env.sh get review_provider
+```
+
+The answer is `codex`, `claude` or the pair `codex,claude`. Anything else, an empty answer included, stops this skill: say which values are valid.
+
+When the provider includes `codex`, check Codex now, before gathering anything:
+
+```bash
+~/.claude/skills/review-code/run-codex.js check
+```
+
+It prints `codex is ready`, with the two models it will use, and exits 0. On any other exit, give the user its message and stop. **Never run Claude in its place**, and never drop Codex from a pair: the user would read a review by one model as a review by the other.
 
 Resolve the default branch first, one command per call, and **write the answer down**: every
 later command takes it as a literal in place of `<DEFAULT_BRANCH>`.
@@ -38,10 +55,10 @@ refs/remotes/origin/HEAD is not a symbolic ref`, and the exit status says nothin
 because a pipeline takes `sed`'s.
 
 ```bash
-git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@'
+git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/main refs/remotes/origin/master
 ```
 
-Still nothing and the default branch is `main`.
+Take the first line. Still nothing and the default branch is `main`.
 
 Then fetch, on its own. It is cheap, and an incoming branch may not be known locally yet:
 
@@ -50,10 +67,11 @@ git fetch origin --prune
 ```
 
 Then decide whether the argument names a branch. `NAME` below is the invocation's argument with
-any flag stripped and any leading `origin/` removed:
+any flag stripped and any leading `origin/` removed. A branch name can hold a `$(…)` or a `'`, so
+keep the single quotes, and write each `'` inside the name as `'\''`:
 
 ```bash
-NAME="<the argument, with any flag and any leading origin/ stripped>"
+NAME='<the argument, with any flag and any leading origin/ stripped>'
 IS_BRANCH=no
 if [ "$NAME" != HEAD ]; then
   git show-ref --verify --quiet "refs/remotes/origin/$NAME" && IS_BRANCH=yes
@@ -74,7 +92,7 @@ A local branch of the same name does **not** make it Local mode. You may already
 
 If the argument resolves to nothing even after the fetch, stop and ask which branch was meant. Do not fall back to reviewing local work — that produces a confident, clean-looking review of entirely the wrong change.
 
-**State the resolution in one line before continuing**, e.g. `Incoming review of dylan/ENG-441 (17 commits, 9 files) against its merge-base with main.` A wrong guess costs one sentence to correct now and a whole swarm to correct later.
+**State the resolution in one line before continuing**, e.g. `Incoming review of dylan/ENG-441 (17 commits, 9 files) against its merge-base with main, by codex.` A wrong guess costs one sentence to correct now and a whole swarm to correct later.
 
 ## Step 1: Gather the Proposed Changes
 
@@ -84,24 +102,33 @@ Step 0 already resolved the default branch, so do not re-derive it here. The bas
 own argument with any flag stripped, or `<DEFAULT_BRANCH>` when there was no argument.
 
 ```bash
-git merge-base HEAD origin/<base>
+git merge-base HEAD 'origin/<base>'
 ```
 
-A failure there means `<base>` is not a remote branch — retry it as `git merge-base HEAD <base>`,
-and use `<base>` itself if that fails too. **Write the merge-base commit down**: every command
+A failure there means `<base>` is not a remote branch — retry it as `git merge-base HEAD '<base>'`,
+and use `<base>` itself if that fails too. A base that starts with `HEAD` goes straight to the retry,
+because `origin/HEAD~3` counts back from the default branch. **Write the merge-base commit down**: every command
 below takes that SHA literally, in place of `<merge base>`.
 
 The full set of proposed changes is committed-on-branch plus staged plus unstaged, against that
-base:
+base, plus every untracked file. **Keep every flag of these commands**: without them, the user's git settings change what git prints, and `workflow.js` refuses it.
 
 ```bash
-git --no-pager diff --stat <merge base> -- . ; echo "--- names ---"; git --no-pager diff --name-status <merge base> -- .
+git --no-pager diff --stat --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <merge base> -- .
+```
+
+```bash
+git --no-pager diff --name-status --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <merge base> -- .
+```
+
+```bash
+git ls-files --others --exclude-standard
 ```
 
 Then capture the **full unified diff** (with a few lines of context) for the workflow:
 
 ```bash
-git --no-pager diff <merge base> -- .
+git --no-pager diff --unified=3 --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <merge base> -- .
 ```
 
 Also capture the repo root of the checkout being reviewed — the workflow needs it to keep reviewers in bounds:
@@ -113,13 +140,11 @@ git rev-parse --show-toplevel
 Store as `REPO_ROOT`.
 
 **Handle these cases before proceeding:**
-- **No changes** (empty diff): tell the user there's nothing to review and stop.
+- **No changes** (no changed file and no untracked file): tell the user there's nothing to review and stop.
 - **Never reuse a merge-base from earlier in the conversation** (e.g. one `/changes-branch` printed). Recompute it now. The branch may have been rebased onto a newer default branch in between. A stale merge-base then diffs in every commit `main` gained, and the file list balloons to hundreds of unrelated paths. If `--name-status` lists far more files than expected, run `git reflog -5` and `git range-diff <old-base>..<old-head> <new-base>..HEAD` to confirm a rebase before going on.
-- **Huge diff** (say, >4000 changed lines, >40 files, **or >64KB of diff text**): note it to the user. Pass the **file list** plus per-file diffs to the workflow rather than one giant blob, and let reviewers `Read`/`Grep` files directly for context. Reviewers always have file-system access, so the diff is a map, not the whole territory.
-
-  **Measure the bytes with `git --no-pager diff <merge base> -- . | wc -c`; the line and file counts cannot see them.** A `CLAUDE.md` Conventions bullet is one line of several thousand characters, so a one-bullet edit is 1 changed line and tens of kilobytes. The payload reaches every lens and every skeptic, because `context` is interpolated into both. This trigger is about the payload, never the fleet: **Step 2's scale table is sized on the change itself**, so do not reach for it here.
-
-- **Several profile copies of one change: collapse the identical ones to a single copy, on every diff rather than only a big one.** A change under `profiles/<profile>/.claude/` lands in three profile copies, and `profiles/check-transform.py` *enforces* in CI that the work pair is byte-identical and the home copy is their transform. That is what makes the collapse lossless. Pass one copy of each repeated hunk plus a `[TRUNCATED: …]` note naming the count and the omitted paths, so a reviewer can `Read` them.
+- **A big change goes in whole.** Never trim the diff, summarize it, or leave out a file or a hunk, for either provider and whatever it costs. `workflow.js` refuses a diff in which a changed file has no section, or a hunk has lines missing. A change too big for the model fails with that reason: report it, and let the user split the change.
+- **Untracked files are part of the change.** `git diff` does not show them. For each one that `git ls-files` listed, add an `A` line to the file list, and the output of `git --no-pager diff --no-index --unified=3 --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short /dev/null '<path>'` to the diff. Leave out a path that ends in `/`: it is a git repository of its own, such as another worktree. `run-codex.js` does all of this itself, and names each repository it leaves out.
+- **Several profile copies of one change: collapse the identical ones to a single copy, on every diff rather than only a big one.** A change under `profiles/<profile>/.claude/` lands in three profile copies, and `profiles/check-transform.py` *enforces* in CI that the work pair is byte-identical and the home copy is their transform. That is what makes the collapse lossless. Pass one copy of each repeated hunk. After the diff, add one line for each file you left out, in exactly this form, which `workflow.js` reads: `[IDENTICAL COPY: <path left out> has the same hunks as <path shown>]`. `run-codex.js` does this itself, for hunks that are byte-identical.
 
   **Hash the hunk content, never the whole per-file section**: every line above the first `@@` carries the path, so two copies' sections never match. **Take each section from its first `@@` to the end and hash that**, which excludes every header git emits. **A section carrying no `@@` at all — a pure rename, a mode change — is never collapsed**, since every such section would hash alike. **Only the work pair is guaranteed identical**, so hash all three and collapse whichever actually match. And **collapse `diff` only, never `files`**: the workflow parses both its scope filter and its `reviewedFiles` out of the name-status list, so leaving that list whole keeps every changed copy in scope and `discarded` at zero.
 - **Diff lives outside the session's working directory** (a worktree of another repo, a sibling checkout, any `REPO_ROOT` that isn't the cwd): run every Step 1 command with `cd <that path>` and pass that path as `repoRoot`. This case has burned a real run — see the containment rules in Step 3, which you must not skip. Subagents inherit the *session's* cwd, not yours, so a reviewer told only "the file is over there" will still `Grep` the cwd, latch onto whatever unrelated code matches the diff's vocabulary, and review that instead. Nothing about the output will look wrong: agents complete cleanly, findings are specific and well-argued, and the verification panel confirms them — against the wrong file.
@@ -146,12 +171,12 @@ echo "$HOME/.claude/review-worktrees"
 
 `REVIEW_WT` below is `<that root>/<repo name>/<NAME>` — an **absolute** path, written out in full on every command. Two separate things need it absolute rather than a `~`. A variable holding it does not survive the call, which is why it is written out at all; and `REPO_ROOT` is this same path, which Step 3 hands to the workflow, where it is compared against the absolute paths reviewers report — see the `REPO_ROOT` paragraph below for what an unexpanded `~` costs there.
 
-**Quote every operand you substitute.** `<NAME>` is somebody else's branch name on a remote, which is the one value in this step the user does not control, so a space, a `;` or a backtick in it splits the command or runs. The form this replaced quoted its expansions; writing a literal in is not a reason to stop quoting it.
+**Put every operand you substitute in single quotes, as the commands below do, and write each `'` inside a value as `'\''`.** `<NAME>` is somebody else's branch name on a remote, which is the one value in this step the user does not control. Git accepts a `'`, a `;`, a backtick and a `$(…)` in one, and `<REVIEW_WT>` ends in it. Double quotes would run the last two.
 
-Then the base:
+Then the base. When the invocation named a `--base`, use it in place of `<DEFAULT_BRANCH>`, and without the `origin/` when that fails:
 
 ```bash
-git merge-base origin/<NAME> origin/<DEFAULT_BRANCH>
+git merge-base 'origin/<NAME>' 'origin/<DEFAULT_BRANCH>'
 ```
 
 **Write that SHA down.** Every command below takes it literally in place of `<base sha>`.
@@ -165,17 +190,17 @@ git worktree list --porcelain
 If `<REVIEW_WT>` is listed, refresh it in place — two calls, because the `&&` pair they replace carried no value between them anyway:
 
 ```bash
-git -C <REVIEW_WT> fetch origin <NAME>
+git -C '<REVIEW_WT>' fetch origin '<NAME>'
 ```
 
 ```bash
-git -C <REVIEW_WT> checkout --detach FETCH_HEAD
+git -C '<REVIEW_WT>' checkout --detach FETCH_HEAD
 ```
 
 If it is not listed, create it:
 
 ```bash
-git worktree add --detach <REVIEW_WT> origin/<NAME>
+git worktree add --detach '<REVIEW_WT>' 'origin/<NAME>'
 ```
 
 `--detach` is deliberate. This is a review, not a checkout to work in: nothing can be committed onto their branch by accident, there is no collision with a local branch of the same name, and re-running after they push more commits is a fetch plus a checkout rather than a merge.
@@ -184,18 +209,26 @@ git worktree add --detach <REVIEW_WT> origin/<NAME>
 
 > **Never `cd` into the review worktree.** The `cd` runs, and the shell's working directory is then **reset** to the session's own worktree, so later `git` calls run against the wrong tree and report nothing. Use `git -C <REVIEW_WT>` on every call.
 
+Then check that nothing in the worktree differs from what the author pushed, because reviewers open its files:
+
+```bash
+git -C '<REVIEW_WT>' status --porcelain --untracked-files=all --ignore-submodules=untracked
+```
+
+If it prints anything, stop and name those files. They can be the user's notes, so never delete or move them without asking.
+
 Then gather everything from the review worktree, against the merge-base, one call each:
 
 ```bash
-git -C <REVIEW_WT> --no-pager diff --name-status <base sha>
+git -C '<REVIEW_WT>' --no-pager diff --name-status --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <base sha> HEAD
 ```
 
 ```bash
-git -C <REVIEW_WT> --no-pager diff <base sha>
+git -C '<REVIEW_WT>' --no-pager diff --unified=3 --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <base sha> HEAD
 ```
 
 ```bash
-git -C <REVIEW_WT> --no-pager log --oneline <base sha>..HEAD
+git -C '<REVIEW_WT>' --no-pager log --no-color --oneline <base sha>..HEAD
 ```
 
 The first is the file list, the second is the diff the workflow is given, and the third is orientation — what they say they did. **`REPO_ROOT` is `<REVIEW_WT>` itself, and it has to reach the workflow as that absolute path** rather than as a `~` form. `workflow.js` tells every reviewer to read and grep under `repoRoot`, and its scope filter drops any finding whose file is absolute and does not start with it — so a `~` nothing expanded discards every absolute-path finding as a stray, leaving a quiet partial review rather than an error, since the count it logs is not something this skill surfaces. The path was written down absolute before the worktree existed, which is the one value in this step that never had to be read back.
@@ -208,19 +241,33 @@ Pass `changeLabel` to the workflow as `incoming changes on branch <NAME>` so the
 
 **Never let domain context name symbols that exist in the cwd but not in the diff.** When you write the orientation blurb for the reviewers (what the service does, what the change is for), keep it in the diff's own vocabulary. Borrowing identifiers from a sibling branch or a design doc — a Go type, a function name, a field like `Dataset.access[]` — hands every agent a search term that resolves somewhere other than the code under review, and that is exactly how the drift above happens.
 
+### Step 1c: Create the run directory — Codex only
+
+`run-codex.js` writes its payload, its log and its result into a run directory. Create a new one for each review:
+
+```bash
+mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/XXXXXX
+```
+
+Write the path it prints down as `<run dir>`. **It has to be inside the home folder, and never in a temporary directory.** Reviewers cannot read the home folder, and any reviewer of any repository can read `/tmp`. The script refuses a run directory anywhere else.
+
+**It reads the change from git itself, so there is no diff to hand it.** It takes the committed, uncommitted and untracked work since the merge base, or only the commits in Incoming mode, and prints the name of every file it collapsed. When the provider includes `codex`, skip the full-diff command in Step 1 and in Step 1b, because nothing reads its output.
+
 ## Step 2: Choose the Scale
 
-Size the swarm to the change so a one-line fix doesn't summon a fleet:
+`workflow.js` works the scale out from the change it is given, for both providers:
 
-| Diff size | `scale` | Verifier votes per finding |
-|---|---|---|
-| Small (≤ ~150 lines, ≤ 5 files) | `1` | 3 |
-| Medium | `2` | 3 |
-| Large / "be exhaustive" / user asks for thorough | `3` | 5 |
+| Change | `scale` | Lenses | Verifier votes per finding |
+|---|---|---|---|
+| At most 150 changed lines and at most 5 files | `1` | 6 | 3 |
+| At most 1000 changed lines and at most 40 files | `2` | 6 | 3 |
+| Anything larger | `3` | 8 | 5 |
 
-If the user explicitly asks to be exhaustive or comprehensive, use `scale: 3` regardless of size. A `--scale` from Step 0 outranks this table and that rule.
+Changed lines are added plus removed lines, and an identical copy counts in full. Pass `scale: 1`, or `3` when the user asks for an exhaustive or comprehensive review. A `--scale` from Step 0 can raise the scale and never lower it, and so can the number you pass. The result's `scale` is the one that ran.
 
-When the swarm's setup cost exceeds the change — a one-file, few-dozen-line diff — say so and offer to read it yourself instead.
+**Quota is never a reason for a smaller review.** Never narrow the base, split the diff or drop a provider to save it. A review the quota cannot pay for waits until the quota resets.
+
+When the swarm's setup cost exceeds the change — a one-file, few-dozen-line diff — say so and offer to read it yourself instead. Only the user can accept that offer.
 
 **One swarm, whatever the harness lists.** This repo ships a copy of this skill per profile, so
 a session working in it is offered directory-scoped variants — `profiles/<profile>:review-code`,
@@ -230,7 +277,11 @@ per variant over one diff. Decline the variants, size one swarm here, and run it
 skill. The user-level `CLAUDE.md` carries the mechanism and `autopilot` Rule 18 carries the
 budget; neither makes the variants a scale decision.
 
+**Two providers are one review.** `codex,claude` gives both the same scale, and the pair is one invocation of this skill. Each half spends its own provider's quota.
+
 ## Step 3: Run the Review Swarm
+
+For `claude`, launch the Workflow as this step says. For `codex`, launch the command in Step 3a instead. For `codex,claude`, launch both in this turn, Codex first.
 
 Call the **Workflow** tool with `scriptPath` set to this skill's `workflow.js`. The tool does not expand `~`, so resolve the absolute path first:
 
@@ -250,7 +301,7 @@ Pass `args` as a JSON object:
 
 It uses `repoRoot` a third time, to **canonicalise** each finding's path against the changed-file list, and that is what makes the collapse work: one lens writes `src/thing.py`, another writes the absolute path, and a key built from the raw strings puts the same defect in two different clusters. The filter's accept/reject set is unchanged — what changed is that it returns the path it matched instead of a boolean.
 
-**After launch, confirm the reviewers got the diff before trusting any result.** Read the first agent transcript in the run's directory and check that the prompt ends with real diff text, not `undefined`:
+**After launch, confirm the reviewers got the diff before trusting any result.** Read the first agent transcript in the run's directory and check that the prompt holds real diff text, not `undefined`:
 
 ```bash
 python3 - <<'PY'
@@ -274,6 +325,32 @@ The script lives in [`workflow.js`](workflow.js) beside this file and encodes th
 
 **Never point `scriptPath` at a Workflow snapshot (`…/<session>/workflows/scripts/review-code-wf_<id>.js`), and never pass `resumeFromRunId` yourself.** A snapshot is frozen when it is taken, so replaying it discards every fix made since. The live `workflow.js` is re-read on every invocation and has no stale copy to replay. The diff still goes inline in `args` on every launch, because the resume cache is content-addressed over each agent's whole prompt: that is what voids the cache when a paused branch moves. `/workflow-resume` is the one route back into a dead run. It pairs `resumeFromRunId` with this live `workflow.js` and recovers the original `args` with `workflow-runs.py args <run_id>`.
 
+## Step 3a: Run the Swarm on Codex
+
+Run this as a background Bash command (`run_in_background: true`), with every value written in as a literal in single quotes, because a branch name can hold a `$(…)` that double quotes would run. Write each `'` inside a value as `'\''`: git accepts one in a branch name, and `<REPO_ROOT>` can end in that name.
+
+```bash
+~/.claude/skills/review-code/run-codex.js '<run dir>' --repo-root '<REPO_ROOT>' --default-branch '<DEFAULT_BRANCH>' --scale <1|2|3>
+```
+
+Add `--base '<base>'` only when the invocation named a base. Without it, the base is the default branch. In Incoming mode, add `--branch '<NAME>'`: it reviews only what the author pushed, and refuses a worktree that holds anything else.
+
+**With `codex,claude`, give Claude the change that Codex read.** Once this command prints `reviewing`, read `<run dir>/files.txt` and `<run dir>/diff.txt`, and pass their whole text to the Workflow as `files` and `diff`. A diff you captured yourself can be of another moment, and the two would then review different changes. If the command ends without that line, give the user its message and stop.
+
+It runs the same `workflow.js`, so the lenses, the collapse and the skeptic panels are the ones Claude gets. Each agent is one `codex exec` call, on the model and effort its tier maps to: `review_codex_opus` for an agent `workflow.js` puts on `opus`, and `review_codex_sonnet` for one it puts on `sonnet`. `skill-env.sh` holds both. It can read the repository, write only in its own scratch folder, and reach no network from its commands. It cannot read the rest of your home folder, except installed tools. Those commands do not get this session's environment variables, and the user's own Codex settings and rules do not apply.
+
+On both providers, a skeptic whose ballot leaves out a claim is asked again, at most twice. A ballot still short after that leaves the review incomplete.
+
+| Exit | Meaning |
+|---|---|
+| `0` | `<run dir>/result.json` holds the result. |
+| `1` | Nothing was reviewed: every lens failed, or the run was stopped. |
+| `2` | A wrong argument, a run directory outside the home folder, no change to review, an Incoming worktree that is not clean, or a repository that changed while its diff was read. Nothing started. |
+| `3` | Codex is missing or logged out, its sandbox does not start or does not hide files, or it does not offer a model to this login. There is no result. |
+| `4` | The review is incomplete. `result.json` holds the partial result, with `"complete": false`. |
+
+A Codex run has no resume cache, so `/workflow-resume` cannot bring one back. Run it again in full.
+
 ## Step 3b: Surface the Run ID for `wfwatch`
 
 In the turn that launches the workflow, print the real `runId` from the tool result, verbatim, with the command that watches it:
@@ -284,9 +361,26 @@ In the turn that launches the workflow, print the real `runId` from the tool res
    One-shot snapshot instead:          wfwatch wf_ab12cd34 --once
 ```
 
+`wfwatch` cannot see a Codex run. Print its run directory and its log instead:
+
+```
+🛰  review-code swarm launched on codex — run dir: <run dir>
+   Watch it live in another terminal:  tail -F <run dir>/progress.log
+```
+
 Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `ScheduleWakeup`; answer other prompts normally. The completion notification is the only thing that resumes this skill, at Step 4.
 
 ## Step 4: Present the Report
+
+**Collect every review you launched before reporting.** A Codex review's result is `<run dir>/result.json`: the same object the Workflow returns, plus `provider`. With two providers, the first to finish earns one line naming the one still running, then the turn ends again. One report covers both.
+
+**A provider that failed did not review.** Say so in the report's first line, with its error message, and never let the other provider's findings stand for it. Where it was the only provider, there is no report: say that the review did not happen.
+
+**An incomplete review is not a review.** `complete: false` in a result, from either provider, means a lens failed, a skeptic died, or a claim is short of a verdict. Say that first, and present the findings as partial. It does not satisfy `--review`, and nothing merges on it. Run the whole review again with the same scale, base and provider. This is not a second swarm: the flag bought one review, and that review has not arrived. When a usage limit caused it, wait for the limit to reset first. When the second run is incomplete too, stop and ask the user.
+
+**Report `failedLenses` before any finding.** Each lens it names died, so nothing was checked from that angle. For a Codex review, give the reason from its `FAILED` line in `<run dir>/progress.log`.
+
+**From two results, make one list.** Include every confirmed finding from each. Show a defect both raised once, naming both providers. Do not discount a finding only one raised: it survived its own skeptic panel. Name the provider beside each finding here, and never in a comment on the pull request.
 
 When the workflow returns, read `journal.jsonl` semantics from the returned object — do **not** invent findings. Present the confirmed findings to the user, ranked most-severe first. For each:
 
@@ -299,7 +393,7 @@ Then a short summary line built from the returned counts: how many lenses ran, `
 
 **Group confirmed findings that sit within a few lines of each other in one file.** The swarm collapses candidates on an exact `file:line` match and deliberately goes no wider. Within a line it is safe, because each claim keeps its own verdict; across lines it would not be, because the cluster is what each verdict is attached to, and three findings three lines apart may be one defect described three times or three separate defects. Deciding that needs the file open, which the swarm cannot do and you can. Present such a group under one heading listing each line, rather than as separate discoveries, and say that is what you did.
 
-**Check `unverified` too, and never read it as a clean result.** A location listed there got no usable skeptic votes at all — every agent on its panel died, or no ballot named its claims — so it is neither confirmed nor refuted, and nothing else covered it. Name those locations and read them yourself; silence from a dead panel is the one failure that looks exactly like a defect that was not there.
+**Check `unverified` too, and never read it as a clean result.** A location listed there holds a claim that no majority of its skeptics settled — agents on its panel died, or ballots skipped that claim — so the claim is neither confirmed nor refuted, and nothing else covered it. Name those locations, and do not settle them yourself; silence from a dead panel is the one failure that looks exactly like a defect that was not there.
 
 **Check `discarded` before you report anything.** If it is non-zero, reviewers strayed outside the diff, and `discardedFiles` names where they went. Say so plainly and up front — and if `discarded` is a large share of `candidates`, do not present the run as a clean review at all. "Zero confirmed findings" and "the swarm never looked at the right file" produce the same empty list and mean opposite things; conflating them tells the user their change is safe when it is merely unexamined. In that case, say the review did not happen, and offer to review a small diff directly yourself rather than re-running a fleet.
 
@@ -337,7 +431,7 @@ Findings carry `line` as the reviewer's **best estimate** in the new file. That 
 For each file that has findings, print the changed ranges in new-file coordinates. `<REVIEW_WT>` and `<base sha>` are the two literals Step 1b wrote down — this step runs in the same session and the same mode, so it inherits that step's rule rather than restating it: the path goes in as a literal because shell state does not survive between calls, and it is reached with `git -C` rather than a `cd` because a `cd` into the review worktree is undone the moment the call returns.
 
 ```bash
-git -C <REVIEW_WT> --no-pager diff -U0 <base sha> -- <file> | grep '^@@'
+git -C '<REVIEW_WT>' --no-pager diff --unified=0 --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <base sha> HEAD -- '<file>' | grep '^@@'
 ```
 
 `@@ -a,b +c,d @@` means the new file changed at lines `c` through `c + d - 1`. **When the count is 1 git omits it** — `@@ -5 +5 @@` is a one-line change at line 5, not a malformed header, and reading it as `d = 0` puts the anchor a line early on every single-line fix.
@@ -373,7 +467,7 @@ Rules for the comment text itself — it will be read by somebody who did not as
 2. **Lead with the mechanism, not the verdict.** "A zero `cfg.Timeout` makes `deadline` fire on the first pass, so the loop exits before any retry" beats "this retry logic is broken".
 3. **Ask where you are inferring intent.** If the code could be deliberate, a question gets a better answer than an assertion — "was zero meant to mean 'no timeout' here?". Never ask a question you already know the answer to; that reads as passive aggression rather than curiosity.
 4. **No praise sandwich, no preamble, no sign-off.** Not "nice work overall, one small thing". The author is here for the finding.
-5. **Never mention the swarm, the verification vote, the severity label, or this tool.** The comment is the user's own. Provenance in a review thread starts an argument about process instead of code.
+5. **Never mention the swarm, the provider, the verification vote, the severity label, or this tool.** The comment is the user's own. Provenance in a review thread starts an argument about process instead of code.
 6. **Offer a fix only when writing it is shorter than describing it** — then use a GitHub suggestion block so the author can apply it in one click. Anything larger is their call to make, not yours to design in a thread.
 7. **Plain language, no shared-context assumptions.** The author may not know the subsystem the reviewer went and read.
 8. **One finding per comment.** Two defects on adjacent lines are two threads, because they will get two different replies.
@@ -390,7 +484,7 @@ After the report, offer (as plain text, not `AskUserQuestion`):
 - Address the top N findings (you can implement fixes if the user picks some — fix the code and add no comments; the explanation of a fix goes in your response, not into the source). **Incoming mode:** their branch is not yours to edit — offer instead to draft the change as a suggestion block in the relevant comment.
 - Re-run at a higher `scale` for an even deeper pass. **Say whether the scale actually fit this diff rather than offering the re-run blindly** — a swarm that returned nothing from a large change and one that returned nothing from a two-line fix are the same empty report and opposite recommendations. Step 2 sized the swarm off line and file counts, which cannot see a small diff that rewires something central, so name it when the coverage looked thin for what the change does. **The re-run is the user's to authorise, however thin the coverage looked** — offer it and stop there, because the invocation that reached this skill bought one swarm and a second costs the window again. That is the global `CLAUDE.md`'s rule and it outranks any reading of this bullet as a recommendation to act on.
 - Dive deeper into any single finding.
-- **Incoming mode:** re-run after the author pushes (a fetch and a re-checkout in the same worktree), or remove the review worktree with `git worktree remove <REVIEW_WT>` now that the review is posted — that path is outside the repository, and the removal was measured running from inside a worktree.
+- **Incoming mode:** re-run after the author pushes (a fetch and a re-checkout in the same worktree), or remove the review worktree with `git worktree remove '<REVIEW_WT>'` now that the review is posted — that path is outside the repository, and the removal was measured running from inside a worktree.
 
 ## Important Rules
 
@@ -402,4 +496,4 @@ After the report, offer (as plain text, not `AskUserQuestion`):
 6. **Check `reviewedFiles` against the diff's own file list before reporting anything** — the count, not just the paths. A file missing from it was excluded from the scope filter: name it and read it yourself. **Also check that every finding names a file from the diff.** If the paths in `confirmed` do not match `reviewedFiles`, the run is void regardless of how good the findings look, and `discarded: 0` proves nothing on its own.
 7. **Incoming branches are read-only.** Never commit, amend, push, rebase, or force anything on somebody else's branch, and never check it out over the user's working tree — it gets a detached worktree or it does not get reviewed.
 8. **Never remove the review worktree unless asked.** Offer it in Step 6 and leave it alone otherwise — a re-review after the author pushes wants that worktree still there.
-9. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. A review of the wrong branch reads exactly like a review of the right one.
+9. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. The report names the provider beside them. A review of the wrong branch reads exactly like a review of the right one.

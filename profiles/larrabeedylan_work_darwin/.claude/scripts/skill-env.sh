@@ -31,8 +31,11 @@ DEFAULTS = {
     "queue_folder": "",
 # end profile-only
     "default_remote": "origin",
+    "review_codex_opus": "gpt-6.2-sol high",
+    "review_codex_sonnet": "gpt-6-luna high",
 # profile-only: work
     "merge_claim_label": "",
+    "review_provider": "codex",
 # end profile-only
     "require_human_approval": False,
     "fix_autopilot": True,

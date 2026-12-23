@@ -31,8 +31,11 @@ DEFAULTS = {
     "queue_folder": "PRtifacts/Merge Queues",
 # end profile-only
     "default_remote": "origin",
+    "review_codex_opus": "gpt-6.2-sol high",
+    "review_codex_sonnet": "gpt-6-luna high",
 # profile-only: home
     "merge_claim_label": "merging",
+    "review_provider": "claude" if os.path.exists("/etc/rpi-issue") else "codex",
 # end profile-only
     "require_human_approval": False,
     "fix_autopilot": True,

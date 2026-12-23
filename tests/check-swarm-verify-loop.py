@@ -15,6 +15,8 @@ from profile_discovery import discover, vacuous
 SKILLS = os.path.join('.claude', 'skills')
 WORKFLOWS = ('review-code', 'changes-description', 'docs-humanize', 'review-kludge')
 ADVISOR = 'Advisor said:'
+OPENS = ['BEFORE YOU ANSWER, open every file you judge, at its absolute path under /planted/root', 'You can read every file there.',
+         'an answer given from the diff alone is a guess, and so is an empty one']
 
 RULES = """check-swarm-verify-loop.py - the swarm verify stages, driven rather than parsed,
 and the prose rules that tier the fix skills' implementer.
@@ -33,6 +35,46 @@ what it checks, and what each one is written against:
   skip a claim, and a skipped claim that read as a refutation would be the
   one silent loss this batching could cause. the driver makes every skeptic
   skip one claim and asserts its location lands in `unverified`
+
+  review-code sizes itself. an agent ran a large change at scale 1 to save
+  quota, so the scale is worked out from the payload, and the one passed in
+  can only raise it. driven on both sides of every threshold, with an
+  identical copy counted at its full size
+
+  review-code refuses a diff that is not whole: a changed file with no
+  section, a hunk with fewer lines than its own header counts, a header with
+  its hunks dropped, or a copy of a file that is not shown. renames, mode
+  changes, binaries, empty files, odd paths and stripped blank lines are whole.
+  a section belongs to a file by its exact name: `a z.py` once stood in for
+  `z.py`. a file with two sections, which is how git shows a link that became a
+  file, counts both. the newline that ends the diff is not a context line. a
+  section for a file that the list leaves out is refused too: every finding
+  about that file was dropped as out of scope, and the review counted. a
+  payload an older version saved, with a [TRUNCATED note, is refused with the
+  instruction to start again, and a submodule printed as a log with the git
+  option that prints a diff
+  NOT caught, because the script cannot read the repository: a whole hunk
+  dropped, a file dropped from both the list and the diff, and a false claim
+  that a file is an identical copy
+
+  `complete` is false when a location went unverified, when one claim of a
+  location drew no verdict although its neighbour did, and when one skeptic of
+  a panel died. a usage limit reached mid-run leaves exactly that last one, and
+  the two votes left still confirm every finding. it is false too when any
+  skeptic skipped a claim, and a claim whose majority is not reached is
+  UNVERIFIED: one refutation beside two silences once dropped a finding. such a
+  claim is never confirmed as well: one vote of three once put a claim in both
+  lists, and a finding can be acted on before the review is run again
+
+  a skeptic whose ballot leaves out a claim is ASKED AGAIN, at most twice, and
+  told which claims it left out. two skeptics once returned an empty ballot, and
+  the whole review had to run again. the fullest of its ballots counts, one that
+  is still short leaves the review incomplete, and a skeptic that dies when asked
+  again keeps the ballot it gave
+
+  every reviewer and skeptic prompt says AFTER THE DIFF to open the files first,
+  and that it can read them. in one run 22 of 23 agents on the cheaper Codex
+  model ran no command at all
 
   the fix-list executors are RE-CHECKED, with a bound. changes-description's
   editor:fact-fix and docs-humanize's editor:repair apply an Opus checker's
@@ -82,8 +124,8 @@ what it checks, and what each one is written against:
   the roster comes from profile_discovery.discover("skills"). zero
   discovered profiles is an error. a missing artefact is reported against
   its profile, and that scan runs before the node gate, so a box without
-  node still names it. without node the driven half is reported as not
-  run, never as passed"""
+  node still names it. without node the driven half does not run, and
+  that fails"""
 
 DRIVER = r"""
 const fs = require('node:fs')
@@ -101,15 +143,24 @@ const LOCATIONS = [['a.py', 1], ['a.py', 2], ['a.py', 3], ['a.py', 4], ['a.py', 
 function responder(skill, scenario) {
   if (skill === 'review-code') {
     let lens = 0
+    let skeptics = 0
     return (prompt, opts) => {
       if (opts.phase === 'Review') {
         lens += 1
-        if (lens > 1) return { findings: [] }
-        return { findings: LOCATIONS.map(([file, line]) => ({ file, line, severity: line === 7 ? 'low' : 'high', summary: 's' + file + line, failure_scenario: 'f' })) }
+        if (lens > (scenario === 'shared' ? 2 : 1)) return { findings: [] }
+        return { findings: LOCATIONS.map(([file, line]) => ({ file, line, severity: line === 7 ? 'low' : 'high', summary: 's' + file + line + (lens > 1 ? ' again' : ''), failure_scenario: 'f' })) }
       }
+      skeptics += 1
+      if (scenario === 'one dead' && skeptics === 1) return null
       const numbers = [...prompt.matchAll(/^Claim (\d+) \(/gm)].map((m) => Number(m[1]))
-      const named = scenario === 'skip' ? numbers.filter((n) => n !== 1) : numbers
-      return { verdicts: named.map((claim) => ({ claim, real: true, reason: 'r' })) }
+      const first = prompt.startsWith('You are skeptic #1 ')
+      const ask = Number((prompt.match(/^This is ask (\d+) of 3\./m) || ['', '1'])[1])
+      if (scenario === 'dies when asked again' && ask > 1) return null
+      if (first && (scenario === 'empty twice' && ask < 3 || scenario === 'worse each time' && ask > 1)) return { verdicts: [] }
+      const silent = ['skip', 'shared'].includes(scenario) || ['one refutes', 'one upholds'].includes(scenario) && !first
+        || first && ['one silent', 'worse each time', 'dies when asked again'].includes(scenario)
+      const named = silent ? numbers.filter((n) => n !== 1) : numbers
+      return { verdicts: named.map((claim) => ({ claim, real: !(scenario === 'one refutes' && claim === 1), reason: 'r' })) }
     }
   }
   if (skill === 'changes-description') {
@@ -149,7 +200,7 @@ function responder(skill, scenario) {
 const respond = responder(plan.skill, plan.scenario)
 const calls = []
 const agent = async (prompt, opts) => {
-  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
+  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), opens: plan.opens.every((needle) => prompt.lastIndexOf(needle) > prompt.lastIndexOf(plan.args.diff)), leftOut: (prompt.match(/gave no verdict for claim\(s\) ([\d, ]+)\./) || [])[1], locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
   return respond(prompt, opts)
 }
 
@@ -166,8 +217,78 @@ const body = new Function(
 })
 """
 
+
+
+def section(name, lines):
+    return (f'diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -0,0 +1,{lines} @@\n' + '+x\n' * lines)
+
+
+def change(files, lines):
+    names = [f'f{number}.py' for number in range(files)]
+    return {'files': '\n'.join(f'M\t{name}' for name in names),
+            'diff': section(names[0], lines - files + 1) + ''.join(section(name, 1) for name in names[1:])}
+
+
+def replaced_link(name, lines):
+    return (f'diff --git a/{name} b/{name}\ndeleted file mode 120000\n--- a/{name}\n+++ /dev/null\n@@ -1 +0,0 @@\n-target\n'
+            + section(name, lines).replace('--- a/', 'new file mode 100644\n--- a/'))
+
+
+HEAD_ONLY = 'diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n'
+COPY = '[IDENTICAL COPY: b.py has the same hunks as a.py]\n'
+SCALES = (
+    ('5 files and 150 lines', change(5, 150), 1, 1), ('5 files and 151 lines', change(5, 151), 1, 2),
+    ('6 files', change(6, 6), 1, 2), ('1000 lines', change(1, 1000), 1, 2), ('1001 lines', change(1, 1001), 1, 3),
+    ('1001 lines at scale 2', change(1, 1001), 2, 3), ('40 files', change(40, 40), 1, 2), ('41 files', change(41, 41), 1, 3),
+    ('one line at scale 3', change(1, 1), 3, 3), ('one line with no scale', change(1, 1), None, 1),
+    ('an identical copy counted', {'files': 'M\ta.py\nM\tb.py', 'diff': section('a.py', 100) + COPY}, 1, 2),
+    ('a small file whose name ends in the name of a large one', {'files': 'M\ta z.py\nM\tz.py', 'diff': section('a z.py', 1) + section('z.py', 1001)}, 1, 3),
+    ('a link replaced by a large file', {'files': 'T\tlink', 'diff': replaced_link('link', 1001)}, 1, 3),
+    ('a second link replaced, with only the removal alike', {'files': 'T\ta.py\nT\tb.py', 'diff': replaced_link('a.py', 1) + HEAD_ONLY + COPY
+     + section('b.py', 1001)}, 1, 3),
+)
+WHOLE = {
+    'a rename, a mode change, a binary and an empty file': {
+        'files': 'R100\told.py\tnew.py\nM\trun.sh\nM\tlogo.png\nA\tempty.txt',
+        'diff': 'diff --git a/old.py b/new.py\nsimilarity index 100%\nrename from old.py\nrename to new.py\n'
+                'diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n'
+                'diff --git a/logo.png b/logo.png\nindex 1..2 100644\nBinary files a/logo.png and b/logo.png differ\n'
+                'diff --git a/empty.txt b/empty.txt\nnew file mode 100644\nindex 0000000..e69de29\n'},
+    'paths with a space and a quote': {
+        'files': 'M\ta b.py\nM\t"q\\"q.py"',
+        'diff': section('a b.py', 1) + section('q', 1).replace('a/q b/q', '"a/q\\"q.py" "b/q\\"q.py"')},
+    'names with no prefix, with other prefixes, and with a space at the end': {
+        'files': 'M\ta b.py\nM\tc.py\nM\tconfig ',
+        'diff': section('a b.py', 1).replace('a/a b.py b/a b.py', 'a b.py a b.py') + section('c.py', 1).replace('a/c.py b/c.py', 'i/c.py w/c.py')
+                + section('config ', 1)},
+    'a submodule in the short format': {
+        'files': 'M\tlib', 'diff': 'diff --git a/lib b/lib\nindex 1..2 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit 1\n+Subproject commit 2\n'},
+    'blank context lines': {'files': 'M\ta.py', 'diff': 'diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@\n\n-x\n+y\n\n'},
+}
+CUT = {
+    'a file with no section': section('a.py', 2),
+    'a hunk cut short': section('a.py', 2) + section('b.py', 9).replace('+x\n' * 9, '+x\n[... 8 lines omitted]\n'),
+    'a header with its hunks dropped': section('a.py', 2) + HEAD_ONLY,
+    'a replacement cut off at the end': section('a.py', 2) + HEAD_ONLY + '@@ -1,2 +1,2 @@\n-x\n+y\n',
+    'only a file whose name ends the same way': section('a.py', 2) + section('x b.py', 1),
+    'a bare header': section('a.py', 2) + 'diff --git a/b.py b/b.py\n',
+    'a copy of a file that is not shown': section('a.py', 2) + COPY.replace('as a.py', 'as c.py'),
+}
+
+REMEDIES = {
+    '[TRUNCATED: 1 file is identical to a.py: b.py]\n': 'Start the review again',
+    'Submodule b.py 1..2:\n  > a commit in it\n': '--submodule=short',
+}
+ASKS = {
+    'all': (9, True, 0, 0),
+    'empty twice': (15, True, 0, 0),
+    'one silent': (15, False, 3, 0),
+    'worse each time': (15, False, 3, 0),
+    'dies when asked again': (12, False, 3, 0),
+}
+
 ARGS = {
-    'review-code': {'defaultBranch': 'main', 'files': 'M\ta.py\nM\tb.py', 'diff': 'diff --git a/a.py b/a.py\n+x\n', 'repoRoot': '/planted/root', 'scale': 1},
+    'review-code': {'defaultBranch': 'main', 'files': 'M\ta.py\nM\tb.py', 'diff': section('a.py', 1) + section('b.py', 1), 'repoRoot': '/planted/root', 'scale': 1},
     'changes-description': {'defaultBranch': 'main', 'files': 'M\ta.py', 'diff': 'diff --git a/a.py b/a.py\n+x\n', 'context': 'the digest', 'rounds': 1, 'oneShot': False},
     'docs-humanize': {'source': '# The rota\n\nThe ingest service retries a failed batch three times before it gives up.\n', 'sourceMeta': {'kind': 'markdown', 'title': 'the rota', 'isOwn': True}, 'purpose': 'an on-call engineer reads this', 'rounds': 1},
     'review-kludge': {'scopeDescription': 'the driver', 'scale': 1, 'areas': [{'name': 'alpha', 'paths': 'alpha.ts', 'summary': 's'}]},
@@ -225,8 +346,9 @@ def node_available():
         return False
 
 
-def drive(artefact, skill, scenario):
-    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': ARGS[skill], 'advisor': [ADVISOR, '2-4 lines']})
+def drive(artefact, skill, scenario, **changed):
+    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [ADVISOR, '2-4 lines'],
+                       'opens': OPENS})
     with tempfile.NamedTemporaryFile('w', suffix='.cjs', delete=False) as handle:
         handle.write(DRIVER)
         driver = handle.name
@@ -284,6 +406,80 @@ def check_review_code(problems, where, artefact):
     if len(unverified) != 3 or any(f['file'] + ':' + str(f['line']) in unverified for f in skip['out'].get('confirmed') or []):
         problems.append(f'{where} review-code: the claim each ballot skipped must be UNVERIFIED on its own '
                         f'(3 panels, 3 locations), got unverified={unverified}')
+
+    shared, error = drive(artefact, 'review-code', 'shared')
+    if error or len(shared['out'].get('unverified') or []) != 3 or shared['out'].get('complete') is not False:
+        problems.append(f'{where} review-code: a claim no skeptic named must leave its location UNVERIFIED although another claim '
+                        f'there got votes: {error or shared["out"].get("unverified")}')
+    refuted, error = drive(artefact, 'review-code', 'one refutes')
+    if error or len(refuted['out'].get('unverified') or []) != 3 or refuted['out'].get('complete') is not False:
+        problems.append(f'{where} review-code: a claim one skeptic refuted and two skipped was dropped as settled: '
+                        f'{error or refuted["out"].get("unverified")}')
+    lone, error = drive(artefact, 'review-code', 'one upholds')
+    doubtful = lone['out'].get('unverified') or [] if lone else []
+    if error or len(doubtful) != 3 or any(f'{f["file"]}:{f["line"]}' in doubtful for f in lone['out'].get('confirmed') or []):
+        problems.append(f'{where} review-code: a claim one skeptic upheld and two skipped must be unverified and not confirmed: '
+                        f'{error or doubtful}')
+    silent, error = drive(artefact, 'review-code', 'one silent')
+    if error or (silent['out'].get('unverified'), silent['out'].get('shortVotes'), silent['out'].get('complete')) != ([], 3, False):
+        problems.append(f'{where} review-code: a claim one of three skeptics skipped must make the review incomplete: '
+                        f'{error or silent["out"]}')
+    dead, error = drive(artefact, 'review-code', 'one dead')
+    if error or (dead['out'].get('lostSkeptics'), dead['out'].get('complete'), len(dead['out'].get('confirmed') or [])) != (1, False, 8):
+        problems.append(f'{where} review-code: one dead skeptic must make the review incomplete and keep the findings: '
+                        f'{error or dead["out"]}')
+
+    if run['out'].get('complete') is not True or skip['out'].get('complete') is not False:
+        problems.append(f'{where} review-code: `complete` must be true for a whole review and false for one with an unverified '
+                        f'location, got {run["out"].get("complete")} and {skip["out"].get("complete")}')
+
+
+def check_asks(problems, where, artefact):
+    for scenario, expected in ASKS.items():
+        run, error = drive(artefact, 'review-code', scenario)
+        if error:
+            problems.append(f'{where}: {error}')
+            continue
+        ballots = [call for call in run['calls'] if call['label'].startswith('verify:')]
+        got = (len(ballots), run['out'].get('complete'), run['out'].get('shortVotes'), run['out'].get('lostSkeptics'))
+        if got != expected:
+            problems.append(f'{where} review-code/{scenario}: (skeptic calls, complete, shortVotes, lostSkeptics) is {got}, expected {expected}')
+        again = [call['leftOut'] for call in ballots if call.get('leftOut')]
+        if len(again) != expected[0] - 9 or scenario != 'empty twice' and set(again) - {'1'}:
+            problems.append(f'{where} review-code/{scenario}: a skeptic asked again must be told which claims it left out, got {again}')
+        for call in run['calls']:
+            if not call['opens']:
+                problems.append(f'{where} review-code/{scenario}: agent {call["label"]!r} is not told, after the diff, to open the files first')
+
+
+def check_whole_change(problems, where, artefact):
+    for name, payload, asked, expected in SCALES:
+        run, error = drive(artefact, 'review-code', 'all', scale=asked, **payload)
+        if error:
+            problems.append(f'{where}: {name}: {error}')
+            continue
+        lenses = sum(call['label'].startswith('review:') for call in run['calls'])
+        got = (run['out'].get('scale'), run['out'].get('votes'), lenses)
+        if got != (expected, *((5, 8) if expected == 3 else (3, 6))):
+            problems.append(f'{where} review-code: {name}, asked for scale {asked}, ran as (scale, votes, lenses) {got}; expected scale {expected}')
+    for name, payload in WHOLE.items():
+        _, error = drive(artefact, 'review-code', 'all', **payload)
+        if error:
+            problems.append(f'{where}: {name}: a whole diff was refused: {error}')
+    for name, diff in CUT.items():
+        _, error = drive(artefact, 'review-code', 'all', diff=diff)
+        if 'the diff is not whole' not in (error or '') or 'b.py' not in error:
+            problems.append(f'{where} review-code: {name}: a trimmed diff was not refused by name: {error}')
+    _, error = drive(artefact, 'review-code', 'all', diff=section('a.py', 1) + section('b.py', 1) + section('late.py', 1))
+    if 'does not list: late.py' not in (error or ''):
+        problems.append(f'{where} review-code: a diff that changes a file missing from the file list was not refused: {error}')
+
+
+def check_remedies(problems, where, artefact):
+    for payload, remedy in REMEDIES.items():
+        _, error = drive(artefact, 'review-code', 'all', diff=section('a.py', 2) + payload)
+        if 'the diff is not whole' not in (error or '') or remedy not in error:
+            problems.append(f'{where} review-code: a diff with {payload!r} is not refused with the way out: {error}')
 
 
 def check_loop(problems, where, artefact, skill):
@@ -358,6 +554,9 @@ def main():
         for profile, skill, artefact in present:
             if skill == 'review-code':
                 check_review_code(problems, profile, artefact)
+                check_whole_change(problems, profile, artefact)
+                check_remedies(problems, profile, artefact)
+                check_asks(problems, profile, artefact)
             elif skill == 'review-kludge':
                 check_kludge(problems, profile, artefact)
             else:
@@ -371,7 +570,7 @@ def main():
 
     if not have_node:
         print(f'note: node is absent, so {len(present)} workflow(s) were not driven; the prose pins passed')
-        return 0
+        return 1
 
     print(f'ok: verify panels, re-check loops, model pins and the advisor rule hold across '
           f'{len(found)} discovered profile(s): {", ".join(found)}')

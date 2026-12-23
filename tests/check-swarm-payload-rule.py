@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assert the swarm skills size their diff payload in bytes and collapse duplicate copies."""
+"""Assert review-code never trims its diff, changes-description sizes its own in bytes, and both collapse duplicate copies."""
 
 import os
 import re
@@ -19,6 +19,9 @@ CHANGES_DESC = os.path.join('.claude', 'skills', 'changes-description', 'SKILL.m
 LINE_TRIGGER = re.compile(r'>\s*[\d,]+\s*(?:changed\s+)?lines?\b')
 BYTE_TRIGGER = re.compile(r'>\s*[\d,.]+\s*(?:[KMG]i?B|bytes?)\b')
 
+TRIMS = re.compile(r'\[TRUNCATED|\btrim(?:med|s)?\b(?! the diff, summarize)', re.I)
+WHOLE_RULE = '**A big change goes in whole.** Never trim the diff'
+
 CACHE_RULE = 'content-addressed over each agent'
 
 SLICES = {
@@ -36,9 +39,6 @@ SLICES = {
 
 # Claims every slice owes, as (needle, why it is pinned).
 SHARED_CLAIMS = (
-    ('wc -c',
-     'the byte reading has to be measured rather than estimated, and naming the '
-     'command is the difference between a trigger and a feeling'),
     ('check-transform.py',
      'the collapse is only lossless because CI enforces the identity, so a '
      'collapse with no guarantee named is indistinguishable from a guess'),
@@ -66,14 +66,20 @@ SHARED_CLAIMS = (
 # Claims owed by one slice only, keyed by file.
 OWN_CLAIMS = {
     REVIEW_CODE: (
-        ('scale table',
-         "the ticket's own anti-scope: deduplicated content still sizes to the "
-         'same fleet, so a reader must be told not to reach for the table'),
+        (WHOLE_RULE,
+         'an agent trimmed a large diff by hand to save quota, and the review it '
+         'got was reported as a review of the whole change'),
+        ('[IDENTICAL COPY: <path left out> has the same hunks as <path shown>]',
+         'workflow.js reads this exact line, and refuses a diff that leaves a '
+         'file out without it'),
         ('reviewedFiles',
          'the mechanical consequence of collapsing `files` here is a scope '
          'filter that drops the omitted copies and still reports full coverage'),
     ),
     CHANGES_DESC: (
+        ('wc -c',
+         'the byte reading has to be measured rather than estimated, and naming the '
+         'command is the difference between a trigger and a feeling'),
         ('eight',
          "this skill's multiplier is its own and differs from its sibling's: "
          'CONTEXT reaches eight prompt sites, not a lens roster'),
@@ -88,6 +94,17 @@ OWN_CLAIMS = {
 RULES = """check-swarm-payload-rule.py - the swarm skills' diff-payload sizing, per profile.
 
 what it checks, and what each one is written against:
+
+  review-code NEVER TRIMS its diff, for any size. its Step 1 used to carry the
+  same size trigger as changes-description, and an agent used that licence to
+  hand a large change over with a hand-trimmed diff at scale 1, to save quota.
+  so its slice must carry the whole-change rule and must name no changed-line
+  trigger, no payload-size trigger, no [TRUNCATED marker and no other trim. the
+  collapse of identical copies stays, with the exact line workflow.js reads.
+  that workflow.js refuses a diff that is not whole is driven in
+  check-swarm-verify-loop.py. the trigger rules below now bind
+  changes-description alone, where a trimmed diff costs a description and not
+  a review
 
   the payload trigger is named IN THE SAME BULLET as the line and file counts.
   review-code Step 1 and changes-description Step 1a both decided whether to
@@ -210,11 +227,6 @@ what it checks, and what each one is written against:
     file. the suite would go green with the duplication back on every diff under
     the bar, which is the state this change exists to leave behind
 
-  THE SCALE TABLE IS PINNED AS ANTI-SCOPE, in review-code only. deduplicated
-  content still sizes to the same fleet, so the table is not the defect - and it
-  is the obvious thing for a reader holding a payload complaint to reach for.
-  the ticket said in terms not to touch it
-
   THE NO-PATH-INDIRECTION PARAGRAPH IS PINNED AS SURVIVING, in both files, and
   it is the reversion with the best disguise. hiding the diff behind a path
   removes the whole payload at a stroke, reads in review as the obvious
@@ -326,6 +338,17 @@ def bullet_containing(region, index):
     return ' '.join(body)
 
 
+def assert_never_trims(problems, profile, rel, label, region, mask):
+    for index, line in enumerate(region):
+        if mask[index]:
+            continue
+        for what, pattern in (('a changed-line trigger', LINE_TRIGGER), ('a payload-size trigger', BYTE_TRIGGER),
+                              ('a trim', TRIMS)):
+            if pattern.search(line):
+                problems.append(f'{profile}: {rel} {label} states {what}, and a review never '
+                                f'shrinks its diff: {line.strip()[:120]}')
+
+
 def assert_trigger(problems, profile, rel, label, region, mask):
     hits = [bullet_containing(region, index) for index, line in enumerate(region)
             if not mask[index] and LINE_TRIGGER.search(line)]
@@ -394,7 +417,8 @@ def main():
             if got is None:
                 continue
             label, region, mask = got
-            assert_trigger(problems, profile, rel, label, region, mask)
+            check = assert_never_trims if rel == REVIEW_CODE else assert_trigger
+            check(problems, profile, rel, label, region, mask)
             assert_claims(problems, profile, rel, label, region, mask, SHARED_CLAIMS)
             assert_claims(problems, profile, rel, label, region, mask, OWN_CLAIMS[rel])
 
@@ -404,7 +428,7 @@ def main():
         print(f'{len(problems)} problem(s)', file=sys.stderr)
         return 1
 
-    print(f'ok: the payload trigger and the duplicate-copy collapse are prescribed in '
+    print(f'ok: review-code never trims, changes-description has its payload trigger, and the duplicate-copy collapse is prescribed in '
           f'{checked} skill file(s) across {len(profiles)} profile(s) '
           f'({", ".join(profiles)})')
     return 0
