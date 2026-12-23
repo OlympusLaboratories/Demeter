@@ -228,7 +228,9 @@ share one reading through a small cache on disk:
   guaranteed by the `stat`; `fs.watch` only makes it instant.
 - Failures are shared too: one window's `429` or error parks all of them until the
   retry time, and the number of failures in a row travels with it, so the wait
-  keeps doubling whichever window tries next.
+  keeps doubling whichever window tries next. The last numbers stay in the file.
+- With no usable login there is nobody to ask, so there is no failure to share. The
+  last numbers stay, and the next refresh, focus or timer looks for a login again.
 - A Claude Code token that was refused is tried once, not once per window. The
   cache carries that token's expiry time, and every window skips the token with
   that expiry until Claude Code stores a new one.
@@ -244,7 +246,7 @@ carry a small random jitter so windows opened together do not stay in lockstep.
 
 **Claude Usage: Refresh Now** makes a real request, bypassing the cache, except while
 a shared backoff is in effect or when another window has just answered the same click.
-Signing in or out ends a backoff at once.
+Signing in or out ends a backoff at once, also while another reading is on its way.
 
 ## Settings
 

@@ -11,6 +11,7 @@ export interface UsageSnapshot {
 
 export interface CacheRecord {
   updatedAt: number;
+  askedAt?: number;
   snapshot?: UsageSnapshot;
   source?: string;
   notice?: string;
@@ -21,7 +22,7 @@ export interface CacheRecord {
   intervalMs?: number;
 }
 
-const NUMBERS = ['retryUntil', 'failures', 'refused', 'intervalMs'] as const;
+const NUMBERS = ['askedAt', 'retryUntil', 'failures', 'refused', 'intervalMs'] as const;
 
 export function defaultCacheDir(
   name: string,

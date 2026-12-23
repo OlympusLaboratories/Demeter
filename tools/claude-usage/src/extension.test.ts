@@ -105,6 +105,14 @@ async function settle(): Promise<void> {
   }
 }
 
+function storedToken(expiresAt: number): void {
+  fs.mkdirSync(path.join(cacheDir, '.claude'), { recursive: true });
+  fs.writeFileSync(
+    path.join(cacheDir, '.claude', '.credentials.json'),
+    JSON.stringify({ claudeAiOauth: { accessToken: 'stored-token', expiresAt } }),
+  );
+}
+
 let context: ReturnType<typeof makeContext>;
 let cacheDir: string;
 
@@ -870,15 +878,23 @@ describe('logging out of Claude Code', () => {
   });
 });
 
-describe('a rejected Claude Code token', () => {
-  function storedToken(expiresAt: number) {
-    fs.mkdirSync(path.join(cacheDir, '.claude'), { recursive: true });
-    fs.writeFileSync(
-      path.join(cacheDir, '.claude', '.credentials.json'),
-      JSON.stringify({ claudeAiOauth: { accessToken: 'stored-token', expiresAt } }),
-    );
-  }
+describe('a closed window', () => {
+  it('draws nothing when its reading ends later', async () => {
+    let answer = (_response: unknown) => undefined as void;
+    const fetchMock = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+    vi.stubGlobal('fetch', fetchMock);
+    activate(context as never);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    context.subscriptions.forEach((disposable) => disposable.dispose());
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({}, 404)));
+    answer(jsonResponse(payload()));
+    await vi.waitFor(() => expect(fs.existsSync(path.join(cacheDir, 'usage.json'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stub.visibleItems()).toEqual([]);
+  });
+});
 
+describe('a rejected Claude Code token', () => {
   it('is not tried again by a second window until it changes', async () => {
     delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
     vi.stubEnv('HOME', cacheDir);
@@ -892,18 +908,43 @@ describe('a rejected Claude Code token', () => {
     const second = makeContext();
     activate(second as never);
     const recorded = () => JSON.parse(fs.readFileSync(path.join(cacheDir, 'usage.json'), 'utf8')) as CacheRecord;
-    await vi.waitFor(() => expect(recorded().failures).toBe(1));
+    const signIns = () => stub.visibleItems().filter((item) => item.text === '$(sign-in) Claude usage');
+    await vi.waitFor(() => expect(signIns()).toHaveLength(2));
+    await stub.state.commands.get('claudeUsage.refresh')!();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(recorded())).not.toContain('stored-token');
 
     storedToken(Date.now() + 7_200_000);
     fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(payload())));
-    fs.writeFileSync(path.join(cacheDir, 'usage.json'), JSON.stringify({ ...recorded(), retryUntil: undefined }));
     await stub.state.commands.get('claudeUsage.refresh')!();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     for (const disposable of second.subscriptions) {
       disposable.dispose();
     }
+  });
+});
+
+describe('an expired Claude Code token', () => {
+  it('leaves the last reading in place, and a renewed token is used at once', async () => {
+    delete process.env['CLAUDE_CODE_OAUTH_TOKEN'];
+    vi.stubEnv('HOME', cacheDir);
+    storedToken(Date.now() - 1_000);
+    const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(payload())));
+    vi.stubGlobal('fetch', fetchMock);
+    const hourAgo = Date.now() - 3_600_000;
+    const meters = [{ id: 'session', group: 'session', label: 'Session', shortLabel: '5h', title: 'Session', percent: 40, severity: 'normal' }];
+    const saved = JSON.stringify({ updatedAt: hourAgo, snapshot: { meters, fetchedAt: hourAgo } });
+    fs.writeFileSync(path.join(cacheDir, 'usage.json'), saved);
+    activate(context as never);
+    await vi.waitFor(() => expect(meterItems().map((item) => item.text)).toEqual([expect.stringContaining('40%')]));
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(fs.readFileSync(path.join(cacheDir, 'usage.json'), 'utf8')).toBe(saved);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    storedToken(Date.now() + 3_600_000);
+    await stub.state.commands.get('claudeUsage.refresh')!();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(meterItems()[0]!.text).toContain('32%');
   });
 });
 

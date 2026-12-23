@@ -123,4 +123,9 @@ describe('fetchUsage', () => {
     void fetchUsage('token');
     expect(signals[1]).toBeInstanceOf(AbortSignal);
   });
+
+  it('never repeats a token that cannot be sent', async () => {
+    const result = await fetchUsage('planted-token\nsecond-line');
+    expect(result).toEqual({ ok: false, kind: 'network', message: 'Claude gave no answer (TypeError).' });
+  });
 });

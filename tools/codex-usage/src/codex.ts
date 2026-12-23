@@ -11,6 +11,7 @@ const DAY_MINUTES = 24 * 60;
 const LIMITS = 2;
 const CONFIG = 3;
 const MODELS = 4;
+const LIKE_A_TOKEN = /[\w.-]{25,}/g;
 const REQUESTS = [
   { id: 1, method: 'initialize', params: { clientInfo: { name: 'codex-usage', title: null, version: '1' }, capabilities: null } },
   { method: 'initialized' },
@@ -167,18 +168,18 @@ export function loginChangedAt(env: NodeJS.ProcessEnv = process.env, home: strin
 
 function failure(message: string): Outcome {
   if (message.includes('chatgpt authentication required')) {
-    return { kind: 'missing', notice: 'Codex is logged in with an API key, which has no plan limits to show.', signIn: false };
+    return { kind: 'missing', notice: 'Codex is logged in with an API key, which has no plan limits to show.', signIn: false, asked: true };
   }
   if (message.includes('authentication required')) {
-    return { kind: 'missing', notice: 'Sign in to Codex to show its usage.', signIn: true };
+    return { kind: 'missing', notice: 'Sign in to Codex to show its usage.', signIn: true, asked: true };
   }
   if (/\b401\b/.test(message)) {
-    return { kind: 'missing', notice: 'The Codex login expired. Sign in again.', signIn: true };
+    return { kind: 'missing', notice: 'The Codex login expired. Sign in again.', signIn: true, asked: true };
   }
   if (/\b429\b/.test(message)) {
     return { kind: 'failed', notice: 'Rate limited; backing off.' };
   }
-  return { kind: 'failed', notice: message.replace(/\s+/g, ' ').trim().slice(0, 200) };
+  return { kind: 'failed', notice: message.replace(LIKE_A_TOKEN, '…').replace(/\s+/g, ' ').trim().slice(0, 200) };
 }
 
 function start(args: string[]): ChildProcess {
@@ -186,8 +187,17 @@ function start(args: string[]): ChildProcess {
     cwd: path.parse(os.homedir()).root,
     env: codexEnv(),
     shell: process.platform === 'win32',
+    detached: process.platform !== 'win32',
     stdio: ['pipe', 'pipe', 'ignore'],
   });
+}
+
+function killGroup(child: ChildProcess): void {
+  try {
+    process.kill(-(child.pid ?? NaN), 'SIGKILL');
+  } catch {
+    child.kill();
+  }
 }
 
 export function readUsage(timeoutMs: number = READ_TIMEOUT_MS): Promise<Outcome> {
@@ -204,9 +214,9 @@ export function readUsage(timeoutMs: number = READ_TIMEOUT_MS): Promise<Outcome>
       settled = true;
       clearTimeout(timer);
       child.stdin?.end();
-      const kill = setTimeout(() => child.kill(), EXIT_GRACE_MS);
+      const kill = setTimeout(() => killGroup(child), EXIT_GRACE_MS);
       kill.unref?.();
-      child.once('exit', () => clearTimeout(kill));
+      child.once('close', () => clearTimeout(kill));
       resolve(outcome);
     };
 
@@ -233,8 +243,8 @@ export function readUsage(timeoutMs: number = READ_TIMEOUT_MS): Promise<Outcome>
     child.on('error', (error: NodeJS.ErrnoException) =>
       finish(
         error.code === 'ENOENT'
-          ? { kind: 'missing', notice: 'Codex is not installed, or this window cannot find it.', signIn: false }
-          : { kind: 'failed', notice: error.message },
+          ? { kind: 'missing', notice: 'Codex is not installed, or this window cannot find it.', signIn: false, asked: false }
+          : { kind: 'failed', notice: `Codex does not start (${error.code ?? error.name}).` },
       ),
     );
     child.on('close', () => finish(answer('Codex ended before it answered.')));
@@ -264,6 +274,6 @@ export function readUsage(timeoutMs: number = READ_TIMEOUT_MS): Promise<Outcome>
 export function logOut(): Promise<string | undefined> {
   return new Promise((resolve) => {
     const options = { env: codexEnv(), shell: process.platform === 'win32', timeout: 30_000 };
-    execFile('codex', ['logout'], options, (error) => resolve(error?.message));
+    execFile('codex', ['logout'], options, (error) => resolve(error?.message.replace(LIKE_A_TOKEN, '…')));
   });
 }

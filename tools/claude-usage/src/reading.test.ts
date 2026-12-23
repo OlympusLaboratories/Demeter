@@ -48,6 +48,19 @@ function record(): CacheRecord {
   return JSON.parse(fs.readFileSync(path.join(dir, 'usage.json'), 'utf8')) as CacheRecord;
 }
 
+function hold(outcome: Outcome): () => void {
+  let release = () => undefined as void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  answer = async () => {
+    await released;
+    return outcome;
+  };
+  return release;
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+const started = (count: number) => vi.waitFor(() => expect(reads).toBe(count));
+
 function expireBackoff(): void {
   plant({ ...record(), retryUntil: Date.now() - 1 });
 }
@@ -160,6 +173,61 @@ describe('ten windows on one shared reading', () => {
     expect(record().retryUntil).toBeUndefined();
   });
 
+  it('all skip a refused login after another login was read, also a window opened later', async () => {
+    answer = () => ({ kind: 'refused', notice: 'Rejected', signIn: true, login: 1234 });
+    await windows[0]!.refresh('timer');
+    answer = () => ({ kind: 'read', snapshot: snapshot() });
+    await windows[0]!.refresh('manual');
+    answer = () => ({ kind: 'refused', notice: 'Expired', signIn: true });
+    await tick();
+    await windows[0]!.refresh('manual');
+    refusals = [];
+    await openWindow().refresh('timer');
+    expect(refusals).toContain(1234);
+  });
+
+  it('keep the numbers they show when a new window cannot read', async () => {
+    const old = Date.now() - 3 * MINUTE;
+    plant({ updatedAt: old, intervalMs: MINUTE, snapshot: snapshot(95, Date.now() + HOUR, old) });
+    await windows[0]!.follow();
+    answer = () => ({ kind: 'failed', notice: 'offline' });
+    const late = openWindow();
+    await late.refresh('startup');
+    await windows[0]!.follow();
+    expect([late, windows[0]!].map((each) => [each.snapshot?.meters[0]?.percent, each.notice])).toEqual(Array(2).fill([95, 'offline']));
+    expect(record().snapshot?.meters[0]?.percent).toBe(95);
+  });
+
+  it('read again when the login changes while one of them is reading', async () => {
+    const release = hold({ kind: 'missing', notice: 'Sign in', signIn: true, asked: true });
+    const before = windows[1]!.refresh('focus');
+    await started(1);
+    const changedAt = Date.now();
+    await tick();
+    const here = windows[1]!.refresh('focus', changedAt);
+    const elsewhere = windows[0]!.refresh('manual', changedAt);
+    await tick();
+    answer = () => ({ kind: 'read', snapshot: snapshot(7) });
+    release();
+    await Promise.all([before, here, elsewhere]);
+    expect(windows.slice(0, 2).map((each) => [each.snapshot?.meters[0]?.percent, each.signIn])).toEqual(Array(2).fill([7, false]));
+    expect(record().retryUntil).toBeUndefined();
+  });
+
+  it('all drop a reading that another window began before a logout, with no login left to ask', async () => {
+    const release = hold({ kind: 'read', snapshot: snapshot() });
+    const elsewhere = windows[1]!.refresh('focus');
+    await started(1);
+    await windows[0]!.forget();
+    const checked = windows[0]!.refresh('manual', Date.now());
+    await tick();
+    answer = () => ({ kind: 'missing', notice: 'Sign in', signIn: true, asked: false });
+    release();
+    await Promise.all([elsewhere, checked]);
+    await Promise.all(windows.map((each) => each.follow()));
+    expect(windows.map((each) => each.snapshot)).toEqual(Array(10).fill(undefined));
+  });
+
   it('ask once, at once, after a new login ends a wait', async () => {
     plant({ updatedAt: Date.now() - 1_000, retryUntil: Date.now() + HOUR, signIn: true });
     await all('focus');
@@ -171,10 +239,11 @@ describe('ten windows on one shared reading', () => {
 });
 
 describe('one window', () => {
-  it('turns a read that throws into a failure with its reason', async () => {
-    answer = () => Promise.reject(new Error('boom'));
+  it('turns a read that throws into a failure, and keeps the text of the error to itself', async () => {
+    answer = () => Promise.reject(new TypeError('"Bearer planted-token" is an invalid header value'));
     await windows[0]!.refresh('timer');
-    expect(windows[0]!.notice).toBe('boom');
+    expect(windows[0]!.notice).toBe('The reading failed (TypeError).');
+    expect(JSON.stringify(record())).not.toContain('planted-token');
     expect(fs.existsSync(path.join(dir, 'usage.lock'))).toBe(false);
   });
 
@@ -184,9 +253,66 @@ describe('one window', () => {
     await windows[0]!.refresh('manual');
     expect(windows[0]!.snapshot).toBeDefined();
     expireBackoff();
-    answer = () => ({ kind: 'missing', notice: 'Sign in', signIn: true });
+    answer = () => ({ kind: 'missing', notice: 'Sign in', signIn: true, asked: true });
     await windows[0]!.refresh('manual');
     expect(windows[0]!.snapshot).toBeUndefined();
+  });
+
+  it('keeps the numbers, and tries again at the next chance, when there was nobody to ask', async () => {
+    const old = Date.now() - 3 * MINUTE;
+    plant({ updatedAt: old, intervalMs: MINUTE, snapshot: snapshot(40, Date.now() + HOUR, old) });
+    const shared = record();
+    answer = () => ({ kind: 'missing', notice: 'Sign in', signIn: true, asked: false });
+    await windows[0]!.refresh('timer');
+    expect(windows[0]).toMatchObject({ notice: 'Sign in', signIn: true, retryUntil: undefined });
+    expect(windows[0]!.snapshot?.meters[0]?.percent).toBe(40);
+    expect(record()).toEqual(shared);
+
+    answer = () => ({ kind: 'read', snapshot: snapshot(41) });
+    await windows[0]!.refresh('focus');
+    expect(windows[0]).toMatchObject({ notice: undefined, signIn: false });
+    expect(windows[0]!.snapshot?.meters[0]?.percent).toBe(41);
+  });
+
+  it('never brings back a reading that began before a logout', async () => {
+    await windows[0]!.refresh('timer');
+    const release = hold({ kind: 'read', snapshot: snapshot(40) });
+    const before = windows[0]!.refresh('manual');
+    await started(2);
+    const published = vi.spyOn(UsageCache.prototype, 'write');
+    await windows[0]!.forget();
+    const after = windows[0]!.refresh('manual', Date.now());
+    await tick();
+    answer = () => ({ kind: 'missing', notice: 'Sign in', signIn: true, asked: true });
+    release();
+    await Promise.all([before, after]);
+    expect(reads).toBe(3);
+    expect(windows[0]!.signIn).toBe(true);
+    expect(published.mock.calls.map(([written]) => written.snapshot)).toEqual([undefined, undefined]);
+  });
+
+  it('drops the numbers from before a login change when the new login cannot be read', async () => {
+    await windows[0]!.refresh('timer');
+    await tick();
+    answer = () => ({ kind: 'failed', notice: 'offline' });
+    await windows[0]!.refresh('focus', Date.now());
+    expect(windows[0]!.snapshot).toBeUndefined();
+    expect(record().snapshot).toBeUndefined();
+  });
+
+  it('dates a reading from when it was asked for, so that a login change during it counts', async () => {
+    const release = hold({ kind: 'missing', notice: 'Sign in', signIn: true, asked: true });
+    const reading = windows[0]!.refresh('timer');
+    await started(1);
+    const changedAt = Date.now();
+    await tick();
+    release();
+    await reading;
+    await windows[1]!.follow();
+    expect(windows[1]!.updatedAt).toBeLessThanOrEqual(changedAt);
+    answer = () => ({ kind: 'read', snapshot: snapshot() });
+    await windows[1]!.refresh('focus', changedAt);
+    expect(windows[1]!.signIn).toBe(false);
   });
 
   it('goes back to its own pace when it follows a healthy reading', async () => {

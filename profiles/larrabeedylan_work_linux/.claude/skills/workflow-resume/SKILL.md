@@ -26,7 +26,7 @@ The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md` an
 
 Its run id starts with `wf_codex-`, and its run directory is `~/.claude/review-runs/<run id>`. With no argument, look there too, and take the newer run. The journal keeps the same kind of record, so the rules above hold: do not pay twice, and never present a part as the whole. Three commands replace Steps 1 to 4.
 
-1. **See how far it got.** `wfwatch <run id> --once` says how many reviewers finished. A last line of `ended` means that the run is over. Without that line it is still running, or it was killed: stop it with `TaskStop` when this session has its task. When `result.json` in the run directory has `shortVotes` above 0, do not resume it: Step 2 says why.
+1. **See how far it got.** `wfwatch <run id> --once` says how many reviewers finished. A last line of `ended` means that the run is over. Without that line it is still running, or it was killed: stop it with `TaskStop` when this session has its task. `resume` refuses a review that is still running, and names its process. When `result.json` in the run directory has `shortVotes` above 0, do not resume it: Step 2 says why.
 2. **When a usage limit ended it, check that the limit has reset** with `~/.claude/scripts/quota.py read codex --new`. On `pause`, say when it resets and stop here.
 3. **Continue it** as a background command, then yield:
 

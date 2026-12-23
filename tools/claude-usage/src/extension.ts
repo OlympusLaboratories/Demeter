@@ -229,7 +229,7 @@ export class UsageController {
         ? 'Sign in to show Claude usage.'
         : 'No usable Claude Code login found. Open Claude Code and sign in there.';
       this.logger.info(notice);
-      return { kind: 'missing', notice, signIn };
+      return { kind: 'missing', notice, signIn, asked: false };
     }
     const { source } = token;
     const result = await fetchUsage(token.accessToken);
@@ -448,6 +448,7 @@ export class UsageController {
   }
 
   dispose(): void {
+    this.settings = { ...this.settings, enabled: false };
     if (this.timer) {
       clearTimeout(this.timer);
     }
@@ -536,7 +537,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('claudeUsage.logoutClaudeCode', async () => {
       if (await logOutOfClaudeCode(logger)) {
         await controller.forgetReading();
-        await controller.refreshNow();
+        await controller.loginChanged();
       }
     }),
     vscode.commands.registerCommand('claudeUsage.showDetails', () => logger.show()),

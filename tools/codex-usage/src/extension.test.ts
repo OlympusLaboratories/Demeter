@@ -21,6 +21,11 @@ function codexAnswers(limits: Reply, model: string | null = null): void {
   spawnMock.mockImplementation(() => new FakeCodex(answers(limits, model)));
 }
 
+function answerLate(codex: FakeCodex): void {
+  const replies = Object.values(answers({ result: rateLimits() }));
+  codex.stdout.write(replies.map((reply, at) => `${JSON.stringify({ id: at + 1, ...reply })}\n`).join(''));
+}
+
 function meterTexts(): string[] {
   return stub
     .visibleItems()
@@ -112,6 +117,18 @@ describe('the status bar', () => {
     expect((notice.tooltip as stub.MarkdownString).value).toContain('(command:codexUsage.refresh)');
   });
 
+  it('draws nothing when a reading ends after the window has closed', async () => {
+    const slow = new FakeCodex({});
+    spawnMock.mockReturnValue(slow);
+    activate(context as never);
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledTimes(1));
+    context.subscriptions.forEach((disposable) => disposable.dispose());
+    answerLate(slow);
+    await vi.waitFor(() => expect(fs.existsSync(path.join(folder, 'usage.json'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stub.visibleItems()).toEqual([]);
+  });
+
   it('hides everything when it is switched off', async () => {
     stub.state.config['enabled'] = false;
     activate(context as never);
@@ -159,6 +176,34 @@ describe('the login', () => {
     codexAnswers(NO_LOGIN);
     await run('logout');
     expect(execFileMock.mock.calls[0]!.slice(0, 2)).toEqual(['codex', ['logout']]);
+    expect(stub.state.infoMessages).toHaveLength(1);
+    expect(meterTexts()).toEqual([]);
+  });
+
+  it('checks the logout while the meters are switched off', async () => {
+    stub.state.config['enabled'] = false;
+    activate(context as never);
+    stub.state.warningAnswer = 'Log Out';
+    codexAnswers(NO_LOGIN);
+    await run('logout');
+    expect(stub.state.infoMessages).toHaveLength(1);
+    expect(stub.visibleItems()).toEqual([]);
+  });
+
+  it('checks the logout itself while an older reading is on its way', async () => {
+    codexAnswers({ result: rateLimits() });
+    await start();
+    const slow = new FakeCodex({});
+    spawnMock.mockImplementationOnce(() => slow);
+    const older = run('refresh');
+    await vi.waitFor(() => expect(spawnMock).toHaveBeenCalledTimes(2));
+
+    stub.state.warningAnswer = 'Log Out';
+    codexAnswers(NO_LOGIN);
+    const loggedOut = run('logout');
+    await vi.waitFor(() => expect(execFileMock).toHaveBeenCalledTimes(1));
+    answerLate(slow);
+    await Promise.all([older, loggedOut]);
     expect(stub.state.infoMessages).toHaveLength(1);
     expect(meterTexts()).toEqual([]);
   });

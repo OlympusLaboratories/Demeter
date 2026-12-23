@@ -519,8 +519,9 @@ unset _gcloud_dir
 
 # wfwatch <run_id> [--once] — watch ANY Claude Code workflow's progress by run id.
 # Resolves the journal across sessions/projects and reports only the universal
-# signals the Workflow harness emits for every run (started/result events), plus
-# a truncated preview of each agent's result. No workflow-/schema-specific fields,
+# signals the Workflow harness emits for every run (started/result events), what
+# a Codex review adds to them (failed/ended/resumed), plus a truncated preview
+# of each agent's result. No workflow-/schema-specific fields,
 # so it never breaks on a particular prompt. Live tail by default; --once = snapshot.
 wfwatch() {
   local rid="$1" mode="$2"
@@ -531,9 +532,14 @@ wfwatch() {
   _hits=( "${HOME}"/.claude/projects/*/*/subagents/workflows/"$rid"/journal.jsonl(Nom) "${HOME}"/.claude/review-runs/"$rid"/journal.jsonl(N) )
   local j="${_hits[1]}"
   if [ -z "$j" ]; then echo "wfwatch: no journal found for run id '$rid'"; return 1; fi
-  local started done_
-  started=$(grep -c '"type":"started"' "$j")
-  done_=$(grep -c '"type":"result"' "$j")
+  local started done_ running
+  read -r started done_ running <<< "$(jq -Rnr 'reduce (inputs | fromjson? | .type) as $type ({launched: 0, done: 0, running: 0};
+    if $type == "started" then .launched += 1 | .running += 1
+    elif $type == "result" then .done += 1 | .running -= 1
+    elif $type == "failed" then .running -= 1
+    elif $type == "ended" then .running = 0
+    elif $type == "resumed" then .launched = .done | .running = 0
+    else . end) | "\(.launched) \(.done) \(.running)"' "$j")"
   # ANSI colors only when stdout is a terminal (so piping/redirect stays clean).
   local C_RUN='' C_DONE='' C_DIM='' C_RST='' cflag=0
   if [ -t 1 ]; then C_RUN=$'\033[36m'; C_DONE=$'\033[32m'; C_DIM=$'\033[2m'; C_RST=$'\033[0m'; cflag=1; fi
@@ -543,32 +549,37 @@ wfwatch() {
   # ▶launch / ✓done lines are visually linked without reading the hex id).
   local HASH='(.agentId // "") as $id | ($id|explode|reduce .[] as $c (0; (.*31+$c)%1048576)) as $h | ([39,45,51,75,81,111,117,147,183,203,209,215,221,227,159,123,120,84,48,44,214,170,141,213]) as $pal | ($pal[$h % ($pal|length)]) as $col |'
   if [ "$mode" = "--once" ] || [ "$mode" = "-1" ]; then
-    printf "run %s — %d done / %d launched (%d running)\n" "$rid" "$done_" "$started" "$((started-done_))"
+    printf "run %s — %d done / %d launched (%d running)\n" "$rid" "$done_" "$started" "$running"
     tail -n 8 "$j" | jq -rc --argjson C "$cflag" "$HASH"' (if $C==1 then "[38;5;\($col)m\($id[0:8])[0m" else ($id[0:8]) end) as $idc | if .type=="started" then "▶ launched \($idc)" elif .type=="result" then "✓ done     \($idc)  \((.result//{})|tostring|gsub("\n";" ")|.[0:200])" else "• \(.type)" end'
     return 0
   fi
   printf "watching %s — %d/%d done at start (Ctrl-C to stop)\n" "$rid" "$done_" "$started"
   # Per event: the agentId is colored by a hash of itself (same agent = same
-  # color across its launch/done lines); `running` = in-flight (launched - done)
-  # shows concurrency; `done N/M` is overall progress. `done` events get a rule +
+  # color across its launch/done lines); `running` = in-flight (launched - done
+  # - failed) shows concurrency; `done N/M` is overall progress. `done` events get a rule +
   # indented result preview so they're easy to separate.
   # --unbuffered: jq block-buffers a pipe, so without it nothing prints until the
   # `tail -f` EOF that never comes; this flushes each line as it arrives.
-  local nstart=0 ndone=0 id
+  local nstart=0 ndone=0 nrunning=0 id
   tail -n +1 -f "$j" \
     | jq --unbuffered -rc "$HASH"' if .type=="started" then "S\t\($id[0:8])\t\($col)\t" elif .type=="result" then "R\t\($id[0:8])\t\($col)\t\((.result//{})|tostring|gsub("\n";" ")|.[0:200])" else "O\t\(.type)\t\t" end' \
     | while IFS=$'\t' read -r kind id8 col preview; do
         if [ -n "$C_RST" ] && [ -n "$col" ]; then printf -v id '\033[38;5;%sm%s\033[0m' "$col" "$id8"; else id="$id8"; fi
         case "$kind" in
-          S) nstart=$((nstart+1))
+          S) nstart=$((nstart+1)) nrunning=$((nrunning+1))
              printf "%s▶ launch%s %s  %srunning %-2d  done %d/%d%s\n" \
-               "$C_RUN" "$C_RST" "$id" "$C_DIM" "$((nstart-ndone))" "$ndone" "$nstart" "$C_RST" ;;
-          R) ndone=$((ndone+1))
+               "$C_RUN" "$C_RST" "$id" "$C_DIM" "$nrunning" "$ndone" "$nstart" "$C_RST" ;;
+          R) ndone=$((ndone+1)) nrunning=$((nrunning-1))
              printf "%s%s%s\n" "$C_DIM" "$rule" "$C_RST"
              printf "%s✓ done  %s %s  %srunning %-2d  done %d/%d%s\n" \
-               "$C_DONE" "$C_RST" "$id" "$C_DIM" "$((nstart-ndone))" "$ndone" "$nstart" "$C_RST"
+               "$C_DONE" "$C_RST" "$id" "$C_DIM" "$nrunning" "$ndone" "$nstart" "$C_RST"
              printf "    %s\n" "$preview" ;;
-          *) printf "%s• %s%s\n" "$C_DIM" "$id8" "$C_RST" ;;
+          *) case "$id8" in
+               failed) nrunning=$((nrunning-1)) ;;
+               ended) nrunning=0 ;;
+               resumed) nstart=$ndone nrunning=0 ;;
+             esac
+             printf "%s• %s  running %-2d  done %d/%d%s\n" "$C_DIM" "$id8" "$nrunning" "$ndone" "$nstart" "$C_RST" ;;
         esac
       done
 }

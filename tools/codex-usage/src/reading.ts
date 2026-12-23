@@ -5,6 +5,7 @@ const MIN_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
 const MAX_DELAY_MS = 24 * 60 * 60_000;
 const LOCK_STALE_MS = 60_000;
+const LOCK_RETRY_MS = 100;
 const FRESH_FRACTION = 0.9;
 
 export type Reason = 'startup' | 'timer' | 'focus' | 'manual';
@@ -17,7 +18,7 @@ export interface Pace {
 
 export type Outcome =
   | { kind: 'read'; snapshot: UsageSnapshot; source?: string }
-  | { kind: 'missing'; notice: string; signIn: boolean }
+  | { kind: 'missing'; notice: string; signIn: boolean; asked: boolean }
   | { kind: 'refused'; notice: string; signIn: boolean; source?: string; login?: number }
   | { kind: 'failed'; notice: string; source?: string; retryAfterMs?: number };
 
@@ -32,6 +33,10 @@ function crossedReset(snapshot: UsageSnapshot, now: number): boolean {
   );
 }
 
+function askedAfter(record: CacheRecord, loginChangedAt: number): boolean {
+  return (record.askedAt ?? record.updatedAt) > loginChangedAt;
+}
+
 export class SharedReading {
   snapshot: UsageSnapshot | undefined;
   source: string | undefined;
@@ -44,7 +49,9 @@ export class SharedReading {
   private unchanged = 0;
   private lastReading = '';
   private adoptedAt = 0;
-  private busy = false;
+  private busySince: number | undefined;
+  private askedAt: number | undefined;
+  private logouts = 0;
 
   constructor(
     private readonly cache: UsageCache,
@@ -74,48 +81,48 @@ export class SharedReading {
   }
 
   async refresh(reason: Reason, loginChangedAt = 0): Promise<void> {
-    if (this.busy) {
+    if (this.busySince !== undefined && loginChangedAt < this.busySince) {
       return;
     }
-    this.busy = true;
     const startedAt = Date.now();
+    this.busySince = startedAt;
     const reuse = async (): Promise<boolean> => {
       const cached = await this.cache.read();
       if (cached === undefined) {
         return false;
       }
-      this.learn(cached);
-      if (!this.reusable(cached, reason, startedAt, loginChangedAt)) {
-        return false;
+      const sameLogin = askedAfter(cached, loginChangedAt);
+      this.adopt(sameLogin ? cached : { ...cached, snapshot: undefined });
+      return sameLogin && this.reusable(cached, reason, startedAt);
+    };
+    const readOnce = async (): Promise<true> => {
+      if (!(await reuse())) {
+        await this.ask();
       }
-      this.adopt(cached);
       return true;
     };
     try {
       if (await reuse()) {
         return;
       }
-      const ran = await this.cache.withLock(LOCK_STALE_MS, async () => {
-        if (!(await reuse())) {
-          this.settle(await this.attempt());
-          await this.publish();
-        }
-        return true;
-      });
-      if (ran === undefined) {
-        this.log(`Another window is fetching (${reason}); using the shared reading.`);
+      while ((await this.cache.withLock(LOCK_STALE_MS, readOnce)) === undefined && Date.now() - startedAt < LOCK_STALE_MS) {
         const shared = await this.cache.read();
-        if (shared !== undefined) {
+        if (shared !== undefined && askedAfter(shared, loginChangedAt)) {
+          this.log(`Another window is fetching (${reason}); using the shared reading.`);
           this.adopt(shared);
+          return;
         }
+        await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
       }
     } finally {
-      this.busy = false;
+      if (this.busySince === startedAt) {
+        this.busySince = undefined;
+      }
     }
   }
 
   async follow(): Promise<boolean> {
-    if (this.busy) {
+    if (this.busySince !== undefined) {
       return false;
     }
     const cached = await this.cache.read();
@@ -123,12 +130,12 @@ export class SharedReading {
       return false;
     }
     this.adoptedAt = cached.updatedAt;
-    this.learn(cached);
     this.adopt(cached);
     return true;
   }
 
   async forget(): Promise<void> {
+    this.logouts += 1;
     this.snapshot = undefined;
     this.notice = undefined;
     this.signIn = false;
@@ -140,19 +147,29 @@ export class SharedReading {
     await this.publish();
   }
 
+  private async ask(): Promise<void> {
+    const { logouts } = this;
+    this.askedAt = Date.now();
+    const outcome = await this.attempt();
+    if (logouts !== this.logouts) {
+      return;
+    }
+    this.settle(outcome);
+    if (outcome.kind !== 'missing' || outcome.asked || this.snapshot === undefined) {
+      await this.publish();
+    }
+  }
+
   private async attempt(): Promise<Outcome> {
     try {
       return await this.provider.read();
     } catch (error) {
-      return { kind: 'failed', notice: error instanceof Error ? error.message : String(error) };
+      return { kind: 'failed', notice: `The reading failed (${error instanceof Error ? error.name : 'unknown error'}).` };
     }
   }
 
-  private reusable(cached: CacheRecord, reason: Reason, startedAt: number, loginChangedAt: number): boolean {
+  private reusable(cached: CacheRecord, reason: Reason, startedAt: number): boolean {
     const now = Date.now();
-    if (cached.updatedAt < loginChangedAt) {
-      return false;
-    }
     if (cached.retryUntil !== undefined && now < cached.retryUntil) {
       return true;
     }
@@ -166,21 +183,18 @@ export class SharedReading {
     return now - cached.updatedAt < interval * FRESH_FRACTION;
   }
 
-  private learn(cached: CacheRecord): void {
+  private adopt(cached: CacheRecord): void {
     this.failures = cached.failures ?? 0;
     this.refused = cached.refused;
     if (cached.refused !== undefined) {
       this.provider.refuse?.(cached.refused);
     }
-  }
-
-  private adopt(cached: CacheRecord): void {
     this.snapshot = cached.snapshot;
     this.source = cached.source ?? this.source;
     this.notice = cached.notice;
     this.signIn = cached.signIn ?? false;
     this.retryUntil = cached.retryUntil;
-    this.updatedAt = cached.snapshot?.fetchedAt ?? cached.updatedAt;
+    this.updatedAt = cached.snapshot?.fetchedAt ?? cached.askedAt ?? cached.updatedAt;
     const reading = readingOf(cached.snapshot?.meters);
     if (reading !== this.lastReading) {
       this.unchanged = 0;
@@ -200,20 +214,22 @@ export class SharedReading {
       this.signIn = false;
       this.retryUntil = undefined;
       this.failures = 0;
-      this.refused = undefined;
       return;
     }
     this.notice = outcome.notice;
-    if (outcome.kind === 'missing') {
-      this.snapshot = undefined;
-    } else {
+    if (outcome.kind !== 'missing') {
       this.source = outcome.source ?? this.source;
+    } else if (outcome.asked) {
+      this.snapshot = undefined;
     }
+    this.updatedAt = this.snapshot?.fetchedAt ?? this.askedAt;
     if (outcome.kind !== 'failed') {
       this.signIn = outcome.signIn;
     }
     if (outcome.kind === 'refused') {
-      this.refused = outcome.login;
+      this.refused = outcome.login ?? this.refused;
+    }
+    if (outcome.kind === 'refused' || (outcome.kind === 'missing' && !outcome.asked)) {
       this.retryUntil = undefined;
       return;
     }
@@ -225,6 +241,7 @@ export class SharedReading {
   private async publish(): Promise<void> {
     await this.cache.write({
       updatedAt: Date.now(),
+      askedAt: this.askedAt,
       snapshot: this.snapshot,
       source: this.source,
       notice: this.notice,

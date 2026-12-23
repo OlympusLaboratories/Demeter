@@ -44,14 +44,16 @@ LONGEST_WAIT_SECONDS = 24 * 60 * 60
 RESET_BUFFER_SECONDS = 60
 CLAUDE_URL = 'https://api.anthropic.com/api/oauth/usage'
 KEYCHAIN_SERVICE = 'Claude Code-credentials'
+LIKE_A_TOKEN = re.compile(r'[\w.-]{25,}')
 CLAUDE_KINDS = {'session': 'session', 'weekly_all': 'weekly', 'weekly_scoped': 'scoped'}
 
 
 class NoReading(Exception):
-    def __init__(self, reason, asked=False, retry_after_ms=None):
+    def __init__(self, reason, asked=False, retry_after_ms=None, refused=False):
         super().__init__(reason)
         self.asked = asked
         self.retry_after_ms = retry_after_ms
+        self.refused = refused
 
 
 def now_ms():
@@ -75,7 +77,10 @@ def iso_to_ms(text):
     if not match:
         return None
     zone = match.group(3).replace('Z', '+0000').replace(':', '')
-    return int(datetime.strptime(f'{match.group(1)} {match.group(2)} {zone}', '%Y-%m-%d %H:%M:%S %z').timestamp() * 1000)
+    try:
+        return int(datetime.strptime(f'{match.group(1)} {match.group(2)} {zone}', '%Y-%m-%d %H:%M:%S %z').timestamp() * 1000)
+    except ValueError:
+        return None
 
 
 def ms_to_iso(ms):
@@ -95,8 +100,9 @@ def stored_claude_login():
 
 
 def claude_token():
-    if os.environ.get('CLAUDE_CODE_OAUTH_TOKEN'):
-        return os.environ['CLAUDE_CODE_OAUTH_TOKEN']
+    given = os.environ.get('CLAUDE_CODE_OAUTH_TOKEN', '').strip()
+    if given:
+        return given
     for text in stored_claude_login():
         try:
             login = json.loads(text)['claudeAiOauth']
@@ -128,11 +134,10 @@ def read_claude():
         with urllib.request.urlopen(request, timeout=ANSWER_SECONDS) as answer:
             body = json.load(answer)
     except urllib.error.HTTPError as error:
-        reason = {401: 'the Claude Code login was refused', 429: 'Claude limits how often this can be read'}
-        raise NoReading(reason.get(error.code, f'Claude answered HTTP {error.code}'), True,
-                        retry_after_ms(error.headers.get('retry-after'))) from None
-    except (OSError, ValueError) as error:
-        raise NoReading(f'Claude gave no answer: {error}', True) from None
+        if error.code == 401:
+            raise NoReading('the Claude Code login was refused', refused=True) from None
+        reason = 'Claude limits how often this can be read' if error.code == 429 else f'Claude answered HTTP {error.code}'
+        raise NoReading(reason, True, retry_after_ms(error.headers.get('retry-after'))) from None
     body = body if isinstance(body, dict) else {}
     meters = []
     for limit in body.get('limits') or []:
@@ -150,6 +155,11 @@ def read_claude():
     return meters
 
 
+def kill_group(leader):
+    with contextlib.suppress(OSError):
+        os.killpg(leader.pid, signal.SIGKILL)
+
+
 def ask_codex():
     shims = os.path.join(os.environ.get('MISE_DATA_DIR') or os.path.expanduser('~/.local/share/mise'), 'shims')
     env = {**os.environ, 'PATH': os.pathsep.join(filter(None, [os.environ.get('PATH'), shims]))}
@@ -160,11 +170,12 @@ def ask_codex():
         {'id': 2, 'method': 'account/rateLimits/read', 'params': {'excludeResetCreditDetails': True}},
     ]
     try:
-        codex = subprocess.Popen(['/usr/bin/env', 'codex', 'app-server', '--disable', 'plugins'], cwd='/', env=env, text=True,
+        codex = subprocess.Popen(['/usr/bin/env', 'codex', 'app-server', '--disable', 'plugins'], cwd='/', env=env,
+                                 encoding='utf-8', errors='replace', start_new_session=True,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError as error:
         raise NoReading(f'codex does not start: {error}') from None
-    deadline = threading.Timer(ANSWER_SECONDS, codex.kill)
+    deadline = threading.Timer(ANSWER_SECONDS, kill_group, [codex])
     deadline.start()
     try:
         with contextlib.suppress(OSError):
@@ -180,10 +191,10 @@ def ask_codex():
             codex.stdin.close()
         with contextlib.suppress(subprocess.TimeoutExpired):
             codex.wait(2)
-        codex.kill()
+        deadline.cancel()
+        kill_group(codex)
         codex.stdout.close()
         codex.wait()
-        deadline.cancel()
     if codex.returncode == 127:
         raise NoReading('codex is not installed')
     if codex.returncode == -signal.SIGKILL:
@@ -195,11 +206,15 @@ def read_codex():
     answer = ask_codex()
     error = answer.get('error')
     if error:
-        message = ' '.join(str(error.get('message')).split())[:200]
+        message = LIKE_A_TOKEN.sub('…', ' '.join(str(error.get('message')).split()))[:200]
         if 'chatgpt authentication required' in message:
             raise NoReading('codex is logged in with an API key, which has no plan limits')
         if 'authentication required' in message:
             raise NoReading('codex is not logged in')
+        if re.search(r'\b401\b', message):
+            raise NoReading('the Codex login expired. Log in again with: codex login', refused=True)
+        if re.search(r'\b429\b', message):
+            raise NoReading('Codex limits how often this can be read', True)
         raise NoReading(f'codex said: {message}', True)
     result = answer.get('result') or {}
     by_id = result.get('rateLimitsByLimitId') or {}
@@ -242,9 +257,11 @@ def load(path):
             'failures': int(number(record.get('failures')) or 0),
             'notice': record.get('notice'),
             'signIn': bool(record.get('signIn')),
+            'refusedAt': number(record.get('refusedAt')) or 0,
         }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {'meters': [], 'fetchedAt': 0, 'intervalMs': 0, 'retryUntil': 0, 'failures': 0, 'notice': None, 'signIn': False}
+        return {'meters': [], 'fetchedAt': 0, 'intervalMs': 0, 'retryUntil': 0, 'failures': 0, 'notice': None, 'signIn': False,
+                'refusedAt': 0}
 
 
 def still_true(record):
@@ -267,8 +284,10 @@ def save(path, record):
 def ask(provider):
     try:
         meters = READERS[provider]()
-    except (AttributeError, TypeError):
-        raise NoReading(f'{provider} answered in a form this script does not know', True) from None
+    except NoReading:
+        raise
+    except Exception as error:
+        raise NoReading(f'{provider} gave no answer that this script can use ({type(error).__name__})', True) from None
     if not meters:
         raise NoReading(f'{provider} reported no limits', True)
     return meters
@@ -289,6 +308,8 @@ def reading(provider, max_age_ms):
         waiting = [each for each in (extension, own) if each['retryUntil'] > now_ms() and not each['signIn']]
         if waiting:
             reason = waiting[0]['notice'] or 'waiting after an error'
+        elif now_ms() - own['refusedAt'] < min(OWN_MAX_AGE_MS, max_age_ms):
+            reason = own['notice']
         else:
             try:
                 meters = ask(provider)
@@ -296,13 +317,14 @@ def reading(provider, max_age_ms):
                 return load(path), None
             except NoReading as error:
                 reason = str(error)
+                kept = {'snapshot': {'meters': own['meters'], 'fetchedAt': own['fetchedAt']}, 'intervalMs': OWN_MAX_AGE_MS, 'notice': reason}
+                if error.refused:
+                    save(path, {**kept, 'refusedAt': now_ms()})
                 if error.asked:
                     wait = error.retry_after_ms
                     if wait is None:
                         wait = min(MAX_BACKOFF_MS, MIN_BACKOFF_MS * 2 ** min(own['failures'], 10))
-                    save(path, {'snapshot': {'meters': own['meters'], 'fetchedAt': own['fetchedAt']},
-                                'intervalMs': OWN_MAX_AGE_MS, 'retryUntil': now_ms() + wait,
-                                'failures': own['failures'] + 1, 'notice': reason})
+                    save(path, {**kept, 'retryUntil': now_ms() + wait, 'failures': own['failures'] + 1})
     last = max((extension, own), key=lambda each: each['fetchedAt'] if still_true(each) else -1)
     return (last if still_true(last) else None), reason
 

@@ -525,8 +525,6 @@ def check_finished_flight(suite, profile, directory):
 def check_codex_flight(suite, profile, home, projects):
     runs = os.path.join(home, ".claude", "review-runs")
     os.makedirs(os.path.join(runs, CODEX_HANDLE))
-    hook, _ = load_hook(profile, os.path.join(home, "hook"))
-    hook.PROJECTS, hook.REVIEW_RUNS = projects, runs
     alone = "workflow " + CODEX_HANDLE
     pair = "workflow %s and workflow " % CODEX_HANDLE
     started = {"type": "started", "agentId": "a", "key": "k"}
@@ -542,15 +540,14 @@ def check_codex_flight(suite, profile, home, projects):
         if lines:
             with open(os.path.join(runs, CODEX_HANDLE, "journal.jsonl"), "w") as handle:
                 handle.writelines(json.dumps(line) + "\n" for line in lines)
-        suite.ok("%s: the hook on %s" % (profile, name),
-                 bool(hook.finished_workflow(waiting)) == finished)
-        probe = subprocess.run(
-            [sys.executable, "-c", "import runpy, sys; print(bool(runpy.run_path("
-             "sys.argv[1])['finished_workflow'](sys.argv[2])))",
-             os.path.join(REPO, "profiles", profile, ".claude", "scripts", "run-checklist.py"), waiting],
-            capture_output=True, text=True, env={**os.environ, "HOME": home, "CLAUDE_PROJECTS": projects})
-        suite.ok("%s: the writer on %s" % (profile, name),
-                 probe.stdout.strip() == str(finished), probe.stdout + probe.stderr)
+        for reader, path in (("hook", "hooks/notify.py"), ("writer", "scripts/run-checklist.py")):
+            probe = subprocess.run(
+                [sys.executable, "-B", "-c", "import runpy, sys; print(bool(runpy.run_path("
+                 "sys.argv[1])['finished_workflow'](sys.argv[2])))",
+                 os.path.join(REPO, "profiles", profile, ".claude", path), waiting],
+                capture_output=True, text=True, env={**os.environ, "HOME": home, "CLAUDE_PROJECTS": projects})
+            suite.ok("%s: the %s on %s" % (profile, reader, name),
+                     probe.stdout.strip() == str(finished), probe.stdout + probe.stderr)
 
 
 def check_writer_seam(suite, profile, directory):

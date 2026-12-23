@@ -39,6 +39,7 @@ export class FakeCodex extends EventEmitter {
   readonly stdout = new PassThrough();
   readonly asked: Record<string, unknown>[] = [];
   killed = false;
+  pid: number | undefined;
 
   constructor(replies: Record<string, Reply>, pieces = 1) {
     super();
@@ -59,7 +60,7 @@ export class FakeCodex extends EventEmitter {
         this.stdout.write(output.slice(at, at + size));
       }
     });
-    this.stdin.on('end', () => this.emit('exit', 0));
+    this.stdin.on('end', () => this.emit('close', 0));
   }
 
   kill(): boolean {

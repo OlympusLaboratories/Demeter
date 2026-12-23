@@ -181,6 +181,11 @@ function retryAfterMs(header: string | null): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
+function errorCode(error: unknown): string {
+  const { name, cause } = error as { name?: string; cause?: { code?: string } };
+  return cause?.code ?? name ?? 'unknown error';
+}
+
 export async function fetchUsage(
   accessToken: string,
   signal: AbortSignal = AbortSignal.timeout(USAGE_TIMEOUT_MS),
@@ -196,7 +201,7 @@ export async function fetchUsage(
       signal,
     });
   } catch (error) {
-    return { ok: false, kind: 'network', message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, kind: 'network', message: `Claude gave no answer (${errorCode(error)}).` };
   }
 
   if (response.status === 401 || response.status === 403) {
@@ -219,7 +224,7 @@ export async function fetchUsage(
   try {
     body = await response.json();
   } catch (error) {
-    return { ok: false, kind: 'malformed', message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, kind: 'malformed', message: `Claude gave an answer that is not JSON (${errorCode(error)}).` };
   }
 
   const snapshot = parseUsage(body, Date.now());

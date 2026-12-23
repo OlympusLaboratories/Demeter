@@ -182,13 +182,13 @@ export class UsageController {
     await this.poll('manual');
   }
 
-  get needsSignIn(): boolean {
-    return this.reading.signIn;
-  }
-
-  async forgetReading(): Promise<void> {
+  async confirmLogout(): Promise<boolean> {
     await this.reading.forget();
     this.render();
+    await this.reading.refresh('manual', Date.now());
+    this.render();
+    this.schedule();
+    return this.reading.signIn;
   }
 
   onFocusChanged(focused: boolean): void {
@@ -404,6 +404,7 @@ export class UsageController {
   }
 
   dispose(): void {
+    this.settings = { ...this.settings, enabled: false };
     if (this.timer) {
       clearTimeout(this.timer);
     }
@@ -494,9 +495,7 @@ async function logOutOfCodex(controller: UsageController, logger: Logger): Promi
   if (error !== undefined) {
     logger.info(`codex logout failed: ${error}`);
   }
-  await controller.forgetReading();
-  await controller.refreshNow();
-  if (controller.needsSignIn) {
+  if (await controller.confirmLogout()) {
     void vscode.window.showInformationMessage('Logged out of Codex. Checked: no login remains on this computer.');
   } else {
     void vscode.window.showWarningMessage('Could not confirm the logout. See Codex Usage: Show Details.');

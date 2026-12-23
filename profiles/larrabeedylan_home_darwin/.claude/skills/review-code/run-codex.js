@@ -472,11 +472,20 @@ function parse() {
   }
 }
 
+function stillReviews(pid, runDir) {
+  const { stdout } = spawnSync('/bin/ps', ['-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' })
+  return Boolean(stdout) && stdout.includes(path.basename(runDir))
+}
+
 function savedArguments(runDir, given) {
   if (Object.keys(given).length) stop(USAGE, 'resume takes only the run dir. The review continues with the arguments it started with')
   const file = path.join(runDir, 'arguments.json')
   if (!fs.existsSync(file)) stop(USAGE, `there is no review to continue in ${runDir}`)
-  return JSON.parse(fs.readFileSync(file, 'utf8'))
+  const { pid, ...values } = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (pid && stillReviews(pid, runDir)) {
+    stop(USAGE, `this review is still running, as process ${pid}. Let it finish, or stop it with: kill ${pid}`)
+  }
+  return values
 }
 
 async function main() {
@@ -506,8 +515,8 @@ async function main() {
     stop(USAGE, `the run dir is outside your home folder, where the reviewers of any repository can read it: ${runDir}\n` +
       'Create one with: mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/wf_codex-XXXXXX')
   }
+  writeNew(path.join(runDir, 'arguments.json'), JSON.stringify({ ...values, pid: process.pid }))
   const finished = openJournal(runDir, resuming)
-  writeNew(path.join(runDir, 'arguments.json'), JSON.stringify(values))
   const resultFile = path.join(runDir, 'result.json')
   fs.rmSync(resultFile, { force: true })
   if (!resuming) fs.rmSync(path.join(runDir, 'run.json'), { force: true })

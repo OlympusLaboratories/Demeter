@@ -1,13 +1,16 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { codexEnv, loginChangedAt, parseLimits, readUsage } from './codex';
+import { codexEnv, logOut, loginChangedAt, parseLimits, readUsage } from './codex';
 import { FakeCodex, NOW_SECONDS, Reply, answers, rateLimits } from './testing/fakeCodex';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), execFile: vi.fn() }));
-const spawnMock = spawn as unknown as Mock<(file: string, args: string[], options: { cwd: string }) => FakeCodex>;
+const spawnMock = spawn as unknown as Mock<
+  (file: string, args: string[], options: { cwd: string; detached: boolean }) => FakeCodex
+>;
+const PLANTED_TOKEN = 'eyJ-planted.token_that-is-long-enough';
 
 function codexAnswers(limits: Reply, model: string | null = null, pieces = 1): FakeCodex {
   const child = new FakeCodex(answers(limits, model), pieces);
@@ -65,6 +68,7 @@ describe('readUsage', () => {
   it.each([
     ['failed to fetch codex rate limits: 429 Too Many Requests', 'Rate limited; backing off.'],
     ['error sending request\n for url', 'error sending request for url'],
+    [`bad header: Bearer ${PLANTED_TOKEN}\n${PLANTED_TOKEN}`, 'bad header: Bearer … …'],
   ])('turns "%s" into a failure to try again later', async (message, notice) => {
     refuses(message);
     expect(await readUsage()).toEqual({ kind: 'failed', notice });
@@ -76,6 +80,14 @@ describe('readUsage', () => {
     const outcome = readUsage();
     child.emit('error', Object.assign(new Error('spawn codex ENOENT'), { code: 'ENOENT' }));
     expect(await outcome).toMatchObject({ kind: 'missing', signIn: false });
+  });
+
+  it('names the reason when Codex cannot start', async () => {
+    const child = new FakeCodex({});
+    spawnMock.mockReturnValue(child);
+    const outcome = readUsage();
+    child.emit('error', Object.assign(new Error('planted text'), { code: 'EACCES' }));
+    expect(await outcome).toEqual({ kind: 'failed', notice: 'Codex does not start (EACCES).' });
   });
 
   it('fails when Codex ends early', async () => {
@@ -98,6 +110,33 @@ describe('readUsage', () => {
     expect(child.killed).toBe(true);
   });
 
+  it('leaves a Codex alone that ends by itself', async () => {
+    vi.useFakeTimers();
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    codexAnswers({ result: rateLimits() }).pid = 4321;
+    await readUsage();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(kill).not.toHaveBeenCalled();
+    kill.mockRestore();
+  });
+
+  it('ends every process that a hung Codex started', async () => {
+    vi.useFakeTimers();
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    const child = new FakeCodex({});
+    child.pid = 4321;
+    child.stdin.removeAllListeners('end');
+    spawnMock.mockReturnValue(child);
+    const outcome = readUsage();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await outcome;
+    child.emit('exit', 0);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(spawnMock.mock.calls[0]![2].detached).toBe(process.platform !== 'win32');
+    expect(kill.mock.calls).toEqual([[-4321, 'SIGKILL']]);
+    kill.mockRestore();
+  });
+
   it('still shows the limits when the model questions go unanswered', async () => {
     vi.useFakeTimers();
     const { 'model/list': _models, ...rest } = answers({ result: rateLimits() });
@@ -105,6 +144,15 @@ describe('readUsage', () => {
     const outcome = readUsage();
     await vi.advanceTimersByTimeAsync(20_000);
     expect((await outcome).kind).toBe('read');
+  });
+});
+
+describe('logOut', () => {
+  it('gives an error that has no token in it', async () => {
+    (execFile as unknown as Mock).mockImplementation((_file, _args, _options, callback) =>
+      callback(new Error(`Command failed: codex logout ${PLANTED_TOKEN}`)),
+    );
+    expect(await logOut()).toBe('Command failed: codex logout …');
   });
 });
 

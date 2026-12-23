@@ -345,7 +345,7 @@ On both providers, a skeptic whose ballot leaves out a claim is asked again, at 
 |---|---|
 | `0` | `<run dir>/result.json` holds the result. |
 | `1` | Nothing was reviewed: every lens failed, or the run was stopped. |
-| `2` | A wrong argument, a run directory outside the home folder, no change to review, an Incoming worktree that is not clean, or a repository that changed while its diff was read. Nothing started. |
+| `2` | A wrong argument, a run directory outside the home folder, no change to review, an Incoming worktree that is not clean, a repository that changed while its diff was read, or a `resume` of a review that is still running. Nothing started. |
 | `3` | Codex is missing or logged out, its sandbox does not start or does not hide files, or it does not offer a model to this login. There is no result. |
 | `4` | The review is incomplete. `result.json` holds the partial result, with `"complete": false`. |
 | `5` | Codex reached a usage limit, and the review stopped there. The message holds Codex's own words. |

@@ -17,6 +17,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, names, vacuous
+from rc_discovery import rc_copies, resolve_shells, span
 
 RULES = """check-review-provider.py - a review-code swarm runs on the provider asked for,
 and a provider that cannot run is an error, never a clean report.
@@ -134,7 +135,15 @@ no real provider is ever called. it asserts:
   whole review. so it does after one dead reviewer and after a SIGTERM. a commit
   that lands in between makes every reviewer run again. the journal has a
   started and a result line for each reviewer, and ends with an `ended` line on
-  each of these exits, which is how the Stop hook knows that a review is over
+  each of these exits, which is how the Stop hook knows that a review is over.
+  a resume adds a `resumed` line first, or the old `ended` line would still say so
+
+  a resume while the review runs exits 2, names the process and touches nothing,
+  also before run.json exists. a dead process, or another one that now has its
+  number, does not block a resume. every reviewer runs again when the model of
+  its tier changed, or only the effort. a resume with a further argument exits 2,
+  and so does one in a directory where no review began. a limit told as spent
+  credits, a spend cap or a quota exits 5 like a usage limit
 
   every reviewer dying exits 1, prints the reason codex gave and removes an
   older result.json. before this
@@ -197,6 +206,11 @@ autopilot gives one label for a review by one provider and one for a pair, and
 run-checklist.py and notify.py must read every run id in both.
 check-checklist-gate.py drives when such an item is finished.
 
+`wfwatch` counts the reviewers of a Codex review that are still running. every rc
+copy is driven under the shell that reads it, with --once and live, on a journal
+with a failed reviewer, an `ended` line and a resume. it once took launched less
+done for running, so a finished review showed reviewers at work for ever.
+
 no skill says again that a Codex review cannot be watched, continued or
 recorded like a Claude one. OLD_CAVEATS holds the sentences that said so, and
 each was true only because nothing had been built.
@@ -245,6 +259,7 @@ LATE_EDIT = "echo later >> '{repo}/b.py'"
 LATE_CHANGE = "echo later >> '{repo}/a.py'"
 HOSTILE_BRANCH = "review/it's-$(id)"
 OLD_COMMIT, NEW_COMMIT = '1' * 40, '2' * 40
+OTHER_LIMITS = ('Your workspace is out of credits.', 'You have reached your spend cap.', 'Quota exceeded. Check your plan and billing details.')
 
 STUB_CODEX = r"""#!/usr/bin/env python3
 import json, os, re, signal, subprocess, sys, time
@@ -313,7 +328,7 @@ if os.environ.get('STUB_UNWRITABLE') and lens and lens.group(1) == 'security':
     os.rename(events + '.link', events)
 if call['model'] == os.environ.get('STUB_REFUSED'):
     fail("The '%s' model is not supported when using Codex with a ChatGPT account." % call['model'])
-limit = "You've hit your usage limit. Try again at 3:15 PM."
+limit = os.environ.get('STUB_LIMIT_TEXT') or "You've hit your usage limit. Try again at 3:15 PM."
 if os.environ.get('STUB_LIMIT') == 'stderr' and not lens:
     sys.exit('ERROR: ' + limit)
 if os.environ.get('STUB_LIMIT') == 'event' and not lens:
@@ -517,7 +532,7 @@ class Run:
                  origin='https://elsewhere.planted/a/b.git', cwd=None, link=False, uncommitted=UNCOMMITTED, repo_root='',
                  same_second=False, nested=False, base_ref=None, late=None, stop_at=None, in_home=False, home_in_repo=False,
                  codex_home=None, branch=None, submodule=False, run_dir=None, no_index=False, shims=False, resume=None,
-                 resume_after=None, session=SESSION, **stub):
+                 resume_after=None, resume_settings=None, resume_args=(), session=SESSION, **stub):
         runner_env = os.path.join(os.path.dirname(runner), '..', '..', 'scripts', 'skill-env.sh')
         home, tools = os.path.join(base, 'home'), os.path.join(base, 'bin')
         main = self.repo = os.path.join(home if in_home else base, 'code', 'repo-\u00e9')
@@ -557,8 +572,7 @@ class Run:
             with open(os.path.join(home, '.secrets'), 'w', encoding='utf-8') as handle:
                 handle.write(secrets)
         if settings:
-            with open(os.path.join(home, '.claude', 'environment.json'), 'w', encoding='utf-8') as handle:
-                json.dump(settings, handle)
+            write_all(home, {'.claude/environment.json': json.dumps(settings)})
         self.victim = os.path.join(base, 'victim')
         with open(self.victim, 'w', encoding='utf-8') as handle:
             handle.write('untouched')
@@ -572,17 +586,16 @@ class Run:
         if codex_home:
             os.makedirs(self.codex_home, exist_ok=True)
             env['CODEX_HOME'] = self.codex_home
-        self.tiers = {tier: subprocess.run([sys.executable, runner_env, 'get', f'review_codex_{tier}'], capture_output=True,
-                                           text=True, env=env, cwd=self.repo).stdout.split() for tier in TIERS}
+        self.tiers = self.read_tiers(runner_env, env)
         env.setdefault('STUB_MODELS', ','.join(value[0] for value in self.tiers.values() if value))
         write_all(self.dir, {'diff.txt': HAND_WRITTEN, 'files.txt': HAND_WRITTEN, 'result.json': '{"stale": true}', 'run.json': '{"stale": true}'})
-        args = ['check'] if form == 'check' else [
+        args = ['check'] if form == 'check' else ['resume', self.dir] if form == 'resume' else [
             self.dir, '--repo-root', os.path.join(self.repo, repo_root), '--default-branch', 'main', '--scale', '1',
             *(['--base', base_ref] if base_ref else []), *(['--branch', branch] if branch else [])]
         started = subprocess.Popen([node, runner] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                    cwd=cwd or self.repo, env=env)
         if stop_at:
-            self.stop_when_started(started, stop_at)
+            self.stop_when_started(started, stop_at, [node, runner, 'resume', self.dir], env)
         self.pid = started.pid
         stopped = time.time()
         try:
@@ -597,14 +610,20 @@ class Run:
         if resume is not None:
             self.look()
             self.first = SimpleNamespace(**vars(self))
+            if not stop_at:
+                self.give_the_process_id_away()
+            if resume_settings:
+                write_all(home, {'.claude/environment.json': json.dumps(resume_settings)})
+                self.tiers = self.read_tiers(runner_env, env)
             if resume_after:
                 subprocess.run(['/bin/sh', '-c', resume_after.format(git=shutil.which('git'), repo=self.repo)], check=True, capture_output=True)
             changed = {name: value for name, value in {**env, **resume}.items() if value is not None}
             self.session = changed.get('CLAUDE_CODE_SESSION_ID') or session
-            self.again = subprocess.Popen([node, runner, 'resume', self.dir], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            self.again = subprocess.Popen([node, runner, 'resume', self.dir, *resume_args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                           cwd=os.path.dirname(self.repo), env=changed)
             self.pid = self.again.pid
             self.again.output, _ = self.again.communicate(timeout=120)
+            self.again.journal = self.read_journal()
         self.children = [int(name[4:]) for name in os.listdir(self.log) if name.startswith('pid-')]
         self.link_followed = read(self.victim) != 'untouched'
         git_after = snapshot(self.git_dir)
@@ -619,6 +638,14 @@ class Run:
         self.result = json.loads(read(result)) if os.path.exists(result) else None
         progress = os.path.join(self.dir, 'progress.log')
         self.progress = read(progress) if os.path.exists(progress) else ''
+
+    def read_tiers(self, runner_env, env):
+        return {tier: subprocess.run([sys.executable, runner_env, 'get', f'review_codex_{tier}'], capture_output=True,
+                                     text=True, env=env, cwd=self.repo).stdout.split() for tier in TIERS}
+
+    def give_the_process_id_away(self):
+        saved = json.loads(read(os.path.join(self.dir, 'arguments.json')))
+        write_all(self.dir, {'arguments.json': json.dumps({**saved, 'pid': os.getpid()})})
 
     def look(self):
         self.calls = self.take_calls()
@@ -637,10 +664,14 @@ class Run:
             os.unlink(file)
         return calls
 
-    def stop_when_started(self, started, stop_at):
+    def stop_when_started(self, started, stop_at, resume, env):
         deadline = time.time() + 30
         while len([name for name in os.listdir(self.log) if name.startswith('pid-')]) < stop_at and time.time() < deadline:
             time.sleep(0.1)
+        journal = self.read_journal()
+        answering = {name: value for name, value in env.items() if name not in ('STUB_HANG', 'STUB_SLOW_LIST')}
+        second = subprocess.run(resume, capture_output=True, text=True, env=answering, cwd=self.repo, timeout=60)
+        self.second = (second.returncode, f'still running, as process {started.pid}.' in second.stderr, self.read_journal() == journal)
         self.record_before_stop = record_in(self.dir)
         started.send_signal(signal.SIGTERM)
 
@@ -659,6 +690,11 @@ def check_survivors(run, say, at_least):
         time.sleep(0.1)
     if len(run.children) < at_least or any(alive(pid) for pid in run.children):
         say(f'{len(run.children)} codex processes and commands started, and {sum(map(alive, run.children))} outlived the stop')
+
+
+def check_second_runner(run, say):
+    if run.second != (2, True, True) or (run.first if run.again else run).calls:
+        say(f'a resume took over a review that still runs: exit, named, journal unchanged: {run.second}')
 
 
 def rules_of(profile):
@@ -1106,6 +1142,9 @@ def drive(problems, profile, node, runner):
     def expect_continued(run, say, lenses_again, skeptics_again):
         if run.again.returncode != 0 or (run.result or {}).get('complete') is not True:
             say(f'resume exits {run.again.returncode}, or the review is not complete: {run.again.output.strip()[:300]}')
+        kept = len(run.journal)
+        if run.again.journal[:kept + 1] != [*run.journal, {'type': 'resumed'}] or run.again.journal[-1] != {'type': 'ended', 'code': 0}:
+            say(f'the journal does not go on with a `resumed` line and close with the exit: {run.again.journal[kept:kept + 1]}, {run.again.journal[-1]}')
         again = [call['lens'] for call in run.calls]
         if sorted(filter(None, again)) != sorted(lenses_again) or again.count(None) != skeptics_again:
             say(f'resume ran {again}, expected {lenses_again} and {skeptics_again} skeptics')
@@ -1143,6 +1182,29 @@ def drive(problems, profile, node, runner):
     every_lens = [call['lens'] for call in run.first.calls if call['lens']]
     expect_continued(run, say, every_lens, 6)
 
+    other = {'review_codex_opus': 'planted-other xhigh', 'review_codex_sonnet': 'planted-light high'}
+    run, say = case('the model of one tier and the effort of the other change before the resume', settings=OVERRIDES,
+                    STUB_LOGIN='1', STUB_MODELS='planted-strong,planted-light,planted-other', resume={}, resume_settings=other)
+    expect_status(run, say, 0)
+    expect_continued(run, say, every_lens, 6)
+    check_tiers(run, say, lenses)
+
+    run, say = case('a resume with another argument', STUB_LOGIN='1', resume={}, resume_args=('--scale', '2'))
+    expect_status(run, say, 0)
+    if run.again.returncode != 2 or 'resume takes only the run dir' not in run.again.output or run.again.journal != run.journal:
+        say(f'exit {run.again.returncode}, or the review was touched: {run.again.output.strip()[:300]}')
+
+    run, say = case('a resume where no review began', form='resume', STUB_LOGIN='1')
+    expect_status(run, say, 2)
+    if run.calls or 'there is no review to continue' not in run.output:
+        say(f'the message does not say what is missing: {run.output.strip()[:300]}')
+
+    for text in OTHER_LIMITS:
+        run, say = case(f'a limit told as {text!r}', STUB_LOGIN='1', STUB_LIMIT='event', STUB_LIMIT_TEXT=text)
+        expect_status(run, say, 5)
+        if text not in run.output:
+            say(f'the message lacks the words of Codex: {run.output.strip()[:300]}')
+
     run, say = case('a finished review is resumed', secrets=f'export CODEX_API_KEY="{KEY}"\n', resume={})
     expect_status(run, say, 0)
     expect_continued(run, say, [], 0)
@@ -1159,6 +1221,7 @@ def drive(problems, profile, node, runner):
     run, say = case('stopped', stop_at=12, STUB_LOGIN='1', STUB_HANG='1', resume={'STUB_HANG': None})
     expect_status(run, say, 1)
     check_record(run.first, say, 'failed', ('progress',))
+    check_second_runner(run, say)
     if not run.record_before_stop:
         say('there is no run.json while the reviewers run')
     else:
@@ -1199,6 +1262,7 @@ def drive(problems, profile, node, runner):
 
     run, say = case('stopped while the model list hangs', stop_at=2, STUB_LOGIN='1', STUB_SLOW_LIST='1')
     expect_status(run, say, 1)
+    check_second_runner(run, say)
     check_survivors(run, say, 2)
     if run.took > 30:
         say(f'the stop took {run.took:.0f}s')
@@ -1312,6 +1376,37 @@ def check_waiting_label(problems, profile):
                 problems.append(f'{profile}: autopilot gives no label in which {reader} reads {" and ".join(wanted)}')
 
 
+def check_watcher(problems):
+    copies, _ = rc_copies(problems)
+    if not copies:
+        problems.append('no rc copy was found, so wfwatch was not driven')
+    shells = resolve_shells(problems, 'the copies of wfwatch that it reads were not driven')
+    kinds = ['started'] * 3 + ['result', 'failed', 'ended', 'resumed'] + ['started'] * 2 + ['result'] * 2 + ['ended']
+    once = {5: '1 done / 3 launched (1 running)', 6: '1 done / 3 launched (0 running)', 7: '1 done / 1 launched (0 running)',
+            9: '1 done / 3 launched (2 running)', 12: '3 done / 3 launched (0 running)'}
+    live = [('1', '0/1'), ('2', '0/2'), ('3', '0/3'), ('2', '1/3'), ('1', '1/3'), ('0', '1/3'), ('0', '1/1'),
+            ('1', '1/2'), ('2', '1/3'), ('1', '2/3'), ('0', '3/3'), ('0', '3/3')]
+    for copy in copies:
+        shell = 'bash' if 'bash' in copy.where else 'zsh'
+        source, problem = span(copy.lines, 'wfwatch() {', '}')
+        if problem:
+            problems.append(f'{copy.where}: wfwatch {problem}')
+        if problem or shell not in shells:
+            continue
+        with tempfile.TemporaryDirectory() as home:
+            executable(os.path.join(home, 'tail'), '#!/bin/sh\nfor last; do :; done\nexec cat "$last"\n')
+            env = {**os.environ, 'HOME': home, 'PATH': home + os.pathsep + os.environ['PATH']}
+            for length, wanted in once.items():
+                journal = ''.join(json.dumps({'type': kind, 'agentId': f'agent{at}'}, separators=(',', ':')) + '\n' for at, kind in enumerate(kinds[:length]))
+                write_all(home, {f'.claude/review-runs/{RUN_ID}/journal.jsonl': journal})
+                shown = subprocess.run([shell, '-c', f'{source}\nwfwatch {RUN_ID} --once'], capture_output=True, text=True, env=env)
+                if wanted not in shown.stdout or shown.stderr:
+                    problems.append(f'{copy.where}: wfwatch --once after {kinds[:length]} does not say {wanted!r}: {(shown.stdout + shown.stderr)[:200]}')
+            shown = subprocess.run([shell, '-c', f'{source}\nwfwatch {RUN_ID}'], capture_output=True, text=True, env=env)
+            if re.findall(r'running (\d+) +done (\S+)', shown.stdout) != live or shown.stderr:
+                problems.append(f'{copy.where}: the live wfwatch does not count {live}: {(shown.stdout + shown.stderr)[:900]}')
+
+
 def check_one_rule_for_both(problems, profile):
     for folder, _, names in os.walk(os.path.join(REPO, 'profiles', profile, SKILLS)):
         for name in names:
@@ -1348,6 +1443,7 @@ def main():
     if '"npm:@openai/codex"' not in read(os.path.join(REPO, 'mise', 'global.toml')):
         problems.append('mise/global.toml does not install npm:@openai/codex')
     check_defaults(problems, found)
+    check_watcher(problems)
     node = node_path()
     for profile in found:
         check_prose(problems, profile)
