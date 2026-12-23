@@ -72,6 +72,40 @@ async function stale(...files: string[]): Promise<void> {
   for (const file of files) await fs.utimes(file, when, when);
 }
 
+async function reviewRun(
+  projects: string,
+  name: string,
+  record: Record<string, unknown>,
+  events: Record<string, Record<string, unknown>[]> = {},
+): Promise<string> {
+  const dir = path.join(path.dirname(projects), 'review-runs', name);
+  await fs.mkdir(dir, { recursive: true });
+  for (const [agentId, lines] of Object.entries(events)) {
+    await fs.mkdir(path.join(dir, `agent-${agentId}`));
+    await fs.writeFile(
+      path.join(dir, `agent-${agentId}`, 'events.jsonl'),
+      lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+    );
+  }
+  await fs.writeFile(path.join(dir, 'run.json'), JSON.stringify({ runId: name, workflowName: 'review-code · codex', ...record }));
+  return dir;
+}
+
+function reviewer(agentId: string, phaseTitle: string, state: string, model = 'gpt-6.2-sol'): Record<string, unknown> {
+  return { type: 'workflow_agent', agentId, label: `${phaseTitle}:${agentId}`, phaseTitle, state, model, effort: 'high' };
+}
+
+const REVIEW_PHASES = [{ title: 'Review' }, { title: 'Verify' }];
+const NO_SUCH_PID = 2 ** 30;
+
+async function loaded(projects: string): Promise<Store> {
+  const store = new Store({ ...settings(projects), initialDepth: 3 });
+  await store.discover();
+  await store.loadSelected();
+  store.setActiveOnly(false);
+  return store;
+}
+
 afterEach(async () => {
   while (temps.length > 0) {
     const dir = temps.pop();
@@ -621,6 +655,188 @@ describe('Store', () => {
   it('exposes the poll interval in milliseconds with a floor of one second', () => {
     expect(new Store({ ...settings('/x'), pollSeconds: 5 }).pollMs()).toBe(5000);
     expect(new Store({ ...settings('/x'), pollSeconds: 0 }).pollMs()).toBe(1000);
+  });
+});
+
+describe('a Codex review', () => {
+  const PROMPT = { type: 'prompt', text: 'You are reviewing a change.' };
+  const COMMAND = { id: 'item_1', type: 'command_execution', command: 'cat a.py', aggregated_output: '', status: 'in_progress' };
+
+  it('sits under the session that started it, in its phases, with the model and effort of each reviewer', async () => {
+    const { projects } = await fixture();
+    const other = 'bbbbbbbb-1111-2222-3333-444444444444';
+    await fs.writeFile(
+      path.join(projects, '-tmp-repo', `${other}.jsonl`),
+      `${JSON.stringify({ type: 'user', cwd: '/tmp/repo', message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+    );
+    const dir = await reviewRun(
+      projects,
+      'run1',
+      {
+        sessionId: SESSION_ID,
+        pid: process.pid,
+        status: 'running',
+        logs: ['2 lenses'],
+        phases: REVIEW_PHASES,
+        workflowProgress: [
+          reviewer('r1', 'Review', 'done'),
+          reviewer('r2', 'Review', 'error', 'gpt-6-luna'),
+          reviewer('v1', 'Verify', 'progress'),
+        ],
+      },
+      {
+        r1: [PROMPT, { type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: '{}' } }],
+        r2: [
+          PROMPT,
+          { type: 'error', message: 'usage limit' },
+          { type: 'turn.failed', error: { message: 'usage limit' } },
+          { type: 'item.started', item: COMMAND },
+        ],
+        v1: [PROMPT, { type: 'item.started', item: COMMAND }],
+        'from-an-older-run': [PROMPT],
+      },
+    );
+    await stale(path.join(dir, 'agent-v1', 'events.jsonl'));
+
+    const store = await loaded(projects);
+    const { nodes, edges } = store.view(false).graph;
+    const cards = nodes.map(({ id, label, status, model, effort }) => ({ id, label, status, model, effort }));
+
+    expect(cards).toContainEqual({ id: 'workflow:run1', label: 'review-code · codex', status: 'running' });
+    expect(cards).toContainEqual({ id: 'agent:r1', label: 'Review:r1', status: 'done', model: 'gpt-6.2-sol', effort: 'high' });
+    expect(cards).toContainEqual({ id: 'agent:r2', label: 'Review:r2', status: 'error', model: 'gpt-6-luna', effort: 'high' });
+    expect(cards).toContainEqual({ id: 'agent:v1', label: 'Verify:v1', status: 'running', model: 'gpt-6.2-sol', effort: 'high' });
+    expect(nodes.find((node) => node.id === 'agent:v1')?.waiting).toBe('waiting on shell · 2h');
+    expect(nodes.find((node) => node.id === 'agent:r2')?.waiting).toBeUndefined();
+    expect(nodes.map((node) => node.id)).not.toContain('agent:from-an-older-run');
+    expect(edges.filter((edge) => edge.to === 'workflow:run1').map((edge) => edge.from)).toEqual([`session:${SESSION_ID}`]);
+    expect(edges.filter((edge) => edge.from.startsWith('phase:')).map((edge) => [edge.from, edge.to])).toEqual([
+      ['phase:run1:Review', 'agent:r1'],
+      ['phase:run1:Review', 'agent:r2'],
+      ['phase:run1:Verify', 'agent:v1'],
+    ]);
+    expect(store.detail('agent:r2')?.events.map((event) => event.text ?? event.name)).toEqual([PROMPT.text, 'usage limit', 'shell']);
+    expect(store.watchTargets()).toContain(path.join(dir, 'run.json'));
+    expect(store.watchTargets()).toContain(path.join(dir, 'agent-v1', 'events.jsonl'));
+  });
+
+  it('is failed, with the reviewers it left running, once its process is gone', async () => {
+    const { projects } = await fixture();
+    await reviewRun(
+      projects,
+      'run2',
+      {
+        sessionId: SESSION_ID,
+        pid: NO_SUCH_PID,
+        status: 'running',
+        phases: REVIEW_PHASES,
+        workflowProgress: [reviewer('r1', 'Review', 'done'), reviewer('r2', 'Review', 'progress')],
+      },
+      { r1: [PROMPT], r2: [PROMPT, { type: 'item.started', item: COMMAND }] },
+    );
+
+    const { nodes } = (await loaded(projects)).view(false).graph;
+
+    expect(nodes.filter((node) => node.id !== `session:${SESSION_ID}`).map((node) => [node.id, node.status])).toEqual([
+      ['workflow:run2', 'error'],
+      ['phase:run2:Review', 'error'],
+      ['agent:r1', 'done'],
+      ['agent:r2', 'error'],
+    ]);
+    const [finished, left] = ['agent:r1', 'agent:r2'].map((id) => nodes.find((node) => node.id === id));
+    expect(finished).toMatchObject({ model: 'gpt-6.2-sol', effort: 'high' });
+    expect(left?.waiting).toBeUndefined();
+  });
+
+  it('is failed when its record is older than the last restart, whoever has its process number now', async () => {
+    const { projects } = await fixture();
+    const record = { sessionId: SESSION_ID, pid: process.pid, status: 'running', phases: REVIEW_PHASES };
+    const dir = await reviewRun(projects, 'run3', { ...record, workflowProgress: [reviewer('r1', 'Review', 'progress')] });
+    const beforeBoot = new Date(Date.now() - os.uptime() * 1000 - 60_000);
+    await fs.utimes(path.join(dir, 'run.json'), beforeBoot, beforeBoot);
+
+    const { nodes } = (await loaded(projects)).view(false).graph;
+
+    expect(nodes.find((node) => node.id === 'workflow:run3')?.status).toBe('error');
+  });
+
+  it('stays done after its process has gone', async () => {
+    const { projects } = await fixture();
+    await reviewRun(
+      projects,
+      'run4',
+      {
+        sessionId: SESSION_ID,
+        pid: NO_SUCH_PID,
+        status: 'completed',
+        phases: REVIEW_PHASES,
+        workflowProgress: [reviewer('r1', 'Review', 'done'), reviewer('v1', 'Verify', 'done')],
+      },
+      { r1: [PROMPT], v1: [PROMPT] },
+    );
+
+    const { nodes } = (await loaded(projects)).view(false).graph;
+
+    expect(nodes.filter((node) => node.id !== `session:${SESSION_ID}`).map((node) => [node.id, node.status])).toEqual([
+      ['workflow:run4', 'done'],
+      ['phase:run4:Review', 'done'],
+      ['phase:run4:Verify', 'done'],
+      ['agent:r1', 'done'],
+      ['agent:v1', 'done'],
+    ]);
+  });
+
+  it('lights the chip of a repo you are not looking at while a reviewer writes there', async () => {
+    const { projects } = await fixture();
+    const sessionId = 'dddddddd-0000-0000-0000-000000000004';
+    const transcript = path.join(projects, '-tmp-elsewhere', `${sessionId}.jsonl`);
+    await fs.mkdir(path.dirname(transcript));
+    await fs.writeFile(
+      transcript,
+      `${JSON.stringify({ type: 'user', cwd: '/tmp/elsewhere', message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+    );
+    const dir = await reviewRun(
+      projects,
+      'run5',
+      {
+        sessionId,
+        pid: process.pid,
+        status: 'running',
+        phases: REVIEW_PHASES,
+        workflowProgress: [reviewer('r1', 'Review', 'progress')],
+      },
+      { r1: [PROMPT] },
+    );
+    const quiet = new Date(Date.now() - 300_000);
+    for (const file of [transcript, path.join(dir, 'run.json')]) await fs.utimes(file, quiet, quiet);
+
+    const store = new Store({ ...settings(projects), liveWindowSeconds: 60 });
+    store.setOnlyThisWindow(false);
+    const liveElsewhere = async (): Promise<number | undefined> => {
+      await store.discover();
+      store.selectRepo('-tmp-repo');
+      await store.loadSelected();
+      return store.view(false).repos.find((repo) => repo.slug === '-tmp-elsewhere')?.liveCount;
+    };
+
+    expect(await liveElsewhere()).toBe(1);
+    await fs.utimes(path.join(dir, 'agent-r1', 'events.jsonl'), quiet, quiet);
+    expect(await liveElsewhere()).toBe(0);
+  });
+
+  it('is left out when its record names no session, cannot be read, or is older than the window', async () => {
+    const { projects } = await fixture();
+    const record = { pid: process.pid, status: 'completed', phases: REVIEW_PHASES, workflowProgress: [] };
+    await reviewRun(projects, 'no-session', record);
+    const broken = await reviewRun(projects, 'broken', record);
+    await fs.writeFile(path.join(broken, 'run.json'), '{"runId": "bro');
+    await fs.mkdir(path.join(path.dirname(projects), 'review-runs', 'from-before'));
+    const old = await reviewRun(projects, 'old', { ...record, sessionId: SESSION_ID });
+    await fs.utimes(path.join(old, 'run.json'), new Date(0), new Date(0));
+
+    const { nodes } = (await loaded(projects)).view(false).graph;
+
+    expect(nodes.map((node) => node.id)).toEqual([`session:${SESSION_ID}`]);
   });
 });
 

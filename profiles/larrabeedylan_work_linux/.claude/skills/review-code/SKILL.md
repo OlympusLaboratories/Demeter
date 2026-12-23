@@ -361,7 +361,7 @@ In the turn that launches the workflow, print the real `runId` from the tool res
    One-shot snapshot instead:          wfwatch wf_ab12cd34 --once
 ```
 
-`wfwatch` cannot see a Codex run. Print its run directory and its log instead:
+`wfwatch` cannot see a Codex run. Agent Watch shows it under this session. Print its run directory and its log:
 
 ```
 🛰  review-code swarm launched on codex — run dir: <run dir>

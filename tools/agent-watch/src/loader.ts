@@ -1,6 +1,7 @@
 import type { Dirent } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { type CodexRun, loadCodexRun } from './codex';
 import type { ProjectDir, SessionFile } from './discovery';
 import { manifestPathFor, readManifest } from './manifest';
 import {
@@ -19,6 +20,7 @@ export interface LoadOptions {
   liveWindowSeconds: number;
   nowMs: number;
   cache?: TranscriptCache;
+  codexRuns?: CodexRun[];
 }
 
 export interface LoadedSession {
@@ -128,13 +130,15 @@ export async function loadSession(session: SessionFile, options: LoadOptions): P
   const subagentsDir = path.join(sessionDir, 'subagents');
   const subagents = await loadSubagentDir(subagentsDir, options.cache);
   const workflows = await loadWorkflows(subagentsDir, sessionDir, options.cache);
+  const ownCodexRuns = (options.codexRuns ?? []).filter((run) => run.sessionId === session.sessionId);
+  const codexReviews = await Promise.all(ownCodexRuns.map((run) => loadCodexRun(run, options.cache)));
 
   const tree = buildSessionTree({
     sessionId: session.sessionId,
     lines,
     mtimeMs: session.mtimeMs,
     subagents,
-    workflows,
+    workflows: [...workflows, ...codexReviews],
     liveWindowSeconds: options.liveWindowSeconds,
     nowMs: options.nowMs,
   });
@@ -147,6 +151,13 @@ export async function loadSession(session: SessionFile, options: LoadOptions): P
     watchPaths.push(manifestPathFor(sessionDir, workflow.runId));
     if (workflow.dir) watchPaths.push(workflow.dir, path.join(workflow.dir, 'journal.jsonl'));
     for (const agent of workflow.agents) {
+      if (agent.transcriptPath) watchPaths.push(agent.transcriptPath);
+    }
+  }
+
+  for (const review of codexReviews) {
+    if (review.dir) watchPaths.push(path.join(review.dir, 'run.json'));
+    for (const agent of review.agents) {
       if (agent.transcriptPath) watchPaths.push(agent.transcriptPath);
     }
   }

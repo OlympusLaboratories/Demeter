@@ -4,7 +4,8 @@ A VS Code extension that shows, as a node-and-edge graph, what every Claude Code
 on this machine is doing — including the subagents each one spawns, whether through the
 `Agent` tool or a `Workflow` swarm.
 
-It reads the JSONL transcripts Claude Code already writes under `~/.claude/projects`.
+It reads the JSONL transcripts Claude Code already writes under `~/.claude/projects`, and
+the records `review-code` writes under `~/.claude/review-runs` when Codex does the review.
 Nothing is launched, steered, or deleted; the extension is strictly a reader.
 
 See [DESIGN.md](DESIGN.md) for why it works the way it does — the data on disk, the
@@ -61,6 +62,15 @@ so a subagent shows the model it was really given, not the one its parent runs. 
 half is left out where the transcript does not record one (Haiku 4.5 agents, and sessions
 older than Claude Code 2.1.276), and the kicker names only the kind on a node with no transcript of its
 own — a workflow or a phase band — and on an agent that has not answered yet.
+
+**A Codex review sits under the session that started it**, as a `review-code · codex`
+workflow with the same Review and Verify bands a Claude review has. Each reviewer names the
+OpenAI model it runs on and its effort, such as `AGENT · GPT-6.2-SOL · HIGH`. If Codex moves a
+reviewer to another model, the node shows the new one, and its events say so. Open a reviewer for
+its prompt, its reasoning summaries where Codex prints them, and its commands with their output.
+Codex prints a command when it starts and when it ends, and nothing in between. A review whose
+process died reads `FAILED`, and so does one that is incomplete. A review from before this was
+added has no record, and is not shown.
 
 **A node that consulted the advisor tool gets one `advisor` child**, covering every call
 it made. The child's second line counts the calls and the advisor's tokens in and out, and
@@ -261,7 +271,7 @@ instead of overflowing.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `agentWatch.projectsDir` | `""` | Override the projects directory. Empty resolves `CLAUDE_CONFIG_DIR`, then `~/.claude/projects`. |
+| `agentWatch.projectsDir` | `""` | Override the projects directory. Empty resolves `CLAUDE_CONFIG_DIR`, then `~/.claude/projects`. Codex reviews are read from `review-runs` beside it. |
 | `agentWatch.liveWindowSeconds` | `60` | A transcript written this recently counts as live. |
 | `agentWatch.recentDays` | `7` | Only sessions touched this recently are listed. |
 | `agentWatch.maxSessionsPerRepo` | `12` | Most recent sessions loaded per repo. |
