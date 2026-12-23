@@ -112,6 +112,10 @@ install_with_brew() {
   brew install "${wanted[@]}" || warn "brew install reported an error"
 }
 
+apt_get() {
+  sudo ${SUDO_ASKPASS:+-A} DEBIAN_FRONTEND=noninteractive apt-get "$@"
+}
+
 install_with_apt() {
   local pkg wanted=()
   for pkg in "${APT_PKGS[@]}"; do
@@ -125,7 +129,7 @@ install_with_apt() {
   done
   if [[ "${#wanted[@]}" -gt 0 ]]; then
     info "sudo apt-get install ${wanted[*]}"
-    sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends "${wanted[@]}" \
+    apt_get update -qq && apt_get install -y --no-install-recommends "${wanted[@]}" \
       || warn "apt-get install reported an error"
   fi
   mkdir -p "$LOCAL_BIN"

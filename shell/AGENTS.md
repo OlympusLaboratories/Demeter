@@ -63,7 +63,10 @@ prompt, no fzf means the builtin `^R`. That is deliberate but it also means a mi
 looks like nothing happened, so `install.sh` runs `install-tools.sh --check` and offers to
 install what is missing. The script is idempotent, skips anything already present, and exits
 immediately on an rdev box because the image ships all of it. It exits 1 when anything is still
-missing at the end, and `install.sh` records that as a failed step instead of aborting.
+missing at the end, and `install.sh` records that as a failed step instead of aborting. Its
+`apt-get` calls go through `apt_get`, which passes `-A` to `sudo` when `SUDO_ASKPASS` is set:
+`install.sh --yes` sets it to a program that fails, because `sudo` reads the terminal even when
+stdin is closed, and the run would wait for a password nobody types.
 
 Plugins are cloned to `~/.local/share/zsh/<name>` — **the same paths rdev uses**, which is
 what lets one code path serve both kinds of machine. Override with `$DEMETER_ZSH_PLUGINS`.

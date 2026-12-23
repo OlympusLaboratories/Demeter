@@ -106,6 +106,14 @@ ask() {
   [[ "$reply" =~ ^[Yy]$ ]]
 }
 
+prevent_tool_prompts() {
+  export MISE_YES=1 GIT_TERMINAL_PROMPT=0
+  [[ "$ASSUME_YES" == true ]] || return 0
+  GIT_ASKPASS="$(type -P false)"
+  export GIT_ASKPASS SUDO_ASKPASS="$GIT_ASKPASS"
+  exec </dev/null
+}
+
 # ── profile selection & machine ───────────────────────────────────────────────
 
 # Usage / help text. Enumerates the available profiles under profiles/.
@@ -115,7 +123,8 @@ Usage: ${0##*/} [-y|--yes] [profile]
 
   -y, --yes Answer yes to every prompt instead of reading stdin. Needs an
             explicit profile when more than one exists, since there is no
-            safe default for which machine you are.
+            safe default for which machine you are. A tool that needs a
+            password fails at once instead of waiting.
   profile   Profile to install. Either the name of a directory under
             profiles/ (e.g. larrabeedylan_work_linux) or a path to a
             profile directory. If omitted, auto-selects when only one
@@ -656,6 +665,8 @@ main() {
   profile_dir="$(resolve_profile "$profile_arg")"
   profile="$(basename "$profile_dir")"
   machine="$(detect_machine)"
+  cd "$REPO_DIR"
+  prevent_tool_prompts
 
   info "Profile        : $profile"
   info "Profile dir    : $profile_dir"

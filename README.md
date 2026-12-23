@@ -77,6 +77,11 @@ answer. The flag reads nothing from stdin, so piping into it still works if you
 have a script that does; `--yes` is simply the version whose exit status is the
 installer's own, rather than `141` from `yes` taking a `SIGPIPE` on the way out.
 
+The tools it runs cannot stop to ask either. mise trusts this repo's own tool
+configs without a question, with or without the flag. Under `--yes`, a tool that
+needs a password, such as `sudo` or a git login, fails at once instead of
+waiting.
+
 Everything it says yes to is in the bullet list below. Three of them are slow
 rather than dangerous (building the shared tools, installing missing
 extensions, installing terminal tools), and one writes outside the repo: the
@@ -1210,7 +1215,7 @@ So the two halves stay separate. The notification tells you to come and look; Re
 `tools/claude-usage/` is a VS Code extension that shows your Claude session and weekly quota in the status bar, so you don't have to run the usage skill to find out how close you are to a limit:
 
 ```
-Session ●●○○○○ 33% 1h20m   Weekly ●●●○○○ 53% 5d20h   ⟳ now
+Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⟳ now
 ```
 
 Each meter is a label, a bar, the percent used, and the time until that window resets. Bar glyphs are configurable — run **Claude Usage: Choose Bar Style** to preview them live, since the status bar is drawn in the UI font and which glyphs look right depends on it. The chip on the end is the age of the reading; it turns yellow with a retry countdown when a fetch is failing or rate limited, so a percentage that has quietly stopped moving is obvious rather than silently wrong. It reads `https://api.anthropic.com/api/oauth/usage` — the endpoint behind Claude Code's `/usage` — once a minute while the window is focused, and not at all while it isn't.
@@ -1227,7 +1232,7 @@ Installed the same way as any tool here, and configurable down to the bar glyphs
 
 ### Codex Usage Extension
 
-`tools/codex-usage/` shows your Codex limits beside the Claude ones, with the same bars, settings and buttons:
+`tools/codex-usage/` shows your Codex limits beside the Claude ones, with the same bars and settings:
 
 ```
 Codex 5h ■■□□□□ 33% 1h20m   Codex 7d ■■■□□□ 53% 5d20h   ⟳ now
