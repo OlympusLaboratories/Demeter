@@ -21,6 +21,7 @@ Implement a change the user described in plain words, and — unless you are tol
 | `--max-rounds N` | `fix_max_rounds` | `autopilot`'s flag, forwarded. Review rounds with the same reviewer before escalating. |
 | `--ping info\|warn\|off` | `fix_ping` | The session's ping threshold for this run. `info` sends every notification; `warn` sends only questions, permission prompts, failures, a quota pause and the run's closing ping. `off`, or `false`, sends nothing at all and silences the session, questions included. The run's first ping passes it, so it applies in a session that is already armed too. |
 | `--spec [true\|false]` | `fix_spec` | `true` asks the user up to 5 questions, one at a time, after the investigation and before the plan. The plan and the change description then carry requirements with acceptance criteria. **Step 3** owns it. |
+| `--approve-plan [true\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking. The plan is still published and linked, and its open questions are still asked. **Step 3** owns it. |
 
 **No default is written in this file.** Every one of them differs between machines, so **Step 0** reads them out of `skill-env.sh` and a flag in the invocation overrides whatever came back. A bare flag means `true` — `--diagram` and `--diagram true` are the same thing. Run `~/.claude/scripts/skill-env.sh check` to see what an unflagged run does here.
 
@@ -36,15 +37,17 @@ Parse the flags out of `$ARGUMENTS` **first**; whatever remains is the problem s
 ~/.claude/scripts/skill-env.sh check
 ```
 
-Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_merge`, `fix_max_rounds`, `fix_ping` and `fix_spec`, lay any flag the user passed over the top, and **write the nine resolved values down where you can still see them hours later** — a todo, or a line in your notes. They are not read once: `--merge` decides the end of the run, and `/autopilot` can amend any of them mid-flight, at which point *what is this run set to* has to be answerable without re-deriving it.
+Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix_review`, `fix_merge`, `fix_max_rounds`, `fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top, and **write the ten resolved values down where you can still see them hours later** — a todo, or a line in your notes. They are not read once: `--merge` decides the end of the run, and `/autopilot` can amend any of them mid-flight, at which point *what is this run set to* has to be answerable without re-deriving it.
 
 Then state the resolution in one line before doing anything else:
 
-> `branch new · one-shot description · no diagram · no swarm · autopilot, merging when green · pings at warn · no spec questions`
+> `branch new · one-shot description · no diagram · no swarm · autopilot, merging when green · pings at warn · no spec questions · plan needs your approval`
 
 Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
 
 **Name who reviews in that line, as `review by codex`.** It is the provider `--review` named, or `review_provider` for a plain `true`. Everywhere below, a `--review` that names a provider counts as `true`.
+
+**On `--approve-plan true`, end that line with `plan approved in advance`.**
 
 **Under `--ping off`, silence the session now, before the checklist publish**, so no ping sent between the two can arm it:
 
@@ -71,7 +74,7 @@ Seed it from the values Step 0 just resolved, so the page cannot list an obligat
 
 Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true (a `--review` that names a provider did), and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**: this machine then serializes merges in a git ref queue, and the run owes an item for its place in it. An empty value means the forge serializes merges, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
 
-**Record the url and the hash beside the nine flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
+**Record the url and the hash beside the ten flag values.** Every later write is an `--update` against that hash. A second plain publish is not a cosmetic mistake: it mints a new link, leaves the one the user is holding frozen at step one, and nothing reports it.
 
 **Exit `3` means this machine has no self-hosted store.** Publish the rendered `page=` file with the **Artifact** tool instead, record the url it returns, and make every later write a publish with that same url. Then run `~/.claude/scripts/run-checklist.py record <items>.json <url>` with that url: it records it, opens the page once and prints `url=`. `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` stops the Artifact tool opening any page, so the checklist is the one page a run opens, and the plan and the diagram stay links on it. If neither store works, keep the local file, say so in one line, and carry on — the run is not contingent on the page.
 
@@ -372,7 +375,7 @@ Write each `/` in both names as `-`, and name the new path in the pause state's 
 
 ## Step 3: Plan the Implementation
 
-**The gate is not waivable, and the size of the change is not a reason.** A one-line edit gets the same approval as a thousand-line rewrite, because whether an approach needs the user's eyes is their judgement, not yours. There is no "it is a one-line change", no "the fix is obvious", no "the plan would be shorter than this sentence". The one legitimate exit is the **user** waiving it: tick `plan=skipped:<reason>` so the waiver lands on the page they refresh, and clearing a skip needs their word, never yours. `run-checklist.py tick` refuses to put `implement`, `commit`, `describe` or `open` in flight or done while `plan` is still `pending`.
+**The gate is not waivable, and the size of the change is not a reason.** A one-line edit gets the same approval as a thousand-line rewrite, because whether an approach needs the user's eyes is their judgement, not yours. There is no "it is a one-line change", no "the fix is obvious", no "the plan would be shorter than this sentence". Only the **user** opens it without an answer, in one of two ways. `--approve-plan true` approves the finished plan in advance, and that plan is still written, published and linked. A waiver means no plan: tick `plan=skipped:<reason>` so it lands on the page they refresh, and clearing a skip needs their word, never yours. **Never turn `--approve-plan` on yourself**, however simple or well specified the change looks. `run-checklist.py tick` refuses to put `implement`, `commit`, `describe` or `open` in flight or done while `plan` is still `pending`.
 
 **Plan, but never in plan *mode*.** The approval is the step; plan mode is the wrong way to get it. Inside it, **`permissions.allow` cannot cover a shell construct**, so an unattended run stops on a `Yes`/`No` prompt for a command that only reads files. Leaving it with `ExitPlanMode` drops the session into `acceptEdits` wherever auto mode is unavailable, which **prompts for every `Bash` call** for the rest of the run. Widening the allowlist fixes neither.
 
@@ -384,6 +387,7 @@ So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and p
 - Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with any open questions in its `questions` field and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
 - Whether `--spec` is on. When it is, it returns its draft questions first and the plan after the answers, by the question round below. When it is off, the plan carries no `requirements` field.
+- Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money, apart from the merge and the infrastructure apply, which `--merge` decides.
 - It makes no git write: no commit, push, stage, stash or checkout.
 - It writes no code comments, by the rule in Step 4, and it invokes the `ponytail` skill.
 - It reads Steps 3 and 4 of `~/.claude/skills/fix-freeform/SKILL.md` and follows their exploration and implementation rules. The spawn, publish, gate and task-list instructions in them are this session's, never its own.
@@ -419,7 +423,7 @@ Carry Step 1b's findings with you — the restatement, anything the code already
 2. **Design an implementation approach** — identify which files need changes, what the changes are, and in what order. **The plan has two readers, and each field is written for one of them.** The user decides on `approving`, `after_merge`, `problem`, `approach`, `decisions`, `out_of_scope` and `verification` without having seen the code: write those in plain words, the problem before the fix, by each field's `hint` in `render-plan.py schema`. The page folds `steps` and `files` away for the implementer, and only those carry the executor's detail. Write each entry in `steps` literally enough that a smaller model could carry it out with no judgement of its own: the exact paths, the exact edit, and the command that shows it worked. Tag each step `mechanical` or `judgement` in its `kind` field. A step is mechanical only when the plan states the exact old and new text, or the exact command, so the executor decides nothing: one quoted edit repeated across files or profile copies, a symbol rename listed by path, or a block quoted verbatim. Anything else is judgement, including an edit whose shape differs between sites, and a step in doubt is judgement. The plan's `Done when:` line is its `verification` list: each exact verification command as `check`, and the result it must give as `expected`.
 3. **Confirm the branch mode still holds.** If exploration shows the change reaches a `*.tf` file, or any other Step 2b condition, say so in the plan and escalate before implementing (Step 2e).
 4. **Ask clarifying questions** — if the problem statement is ambiguous or missing details, use `AskUserQuestion` to clarify with the user before finalizing the plan. Under `--spec true` the question round above has done this, so ask nothing more here.
-5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish: the output of `~/.claude/scripts/render-plan.py <plan>.json --text`, unchanged. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit.
+5. **Plan into the reply, publish, send the link alone, then gate on it — in that order.** Write the full plan into your reply for the terminal **first**, ahead of the publish: the output of `~/.claude/scripts/render-plan.py <plan>.json --text`, unchanged. Then publish it as a page, send the URL as **its own message carrying nothing but the URL**, and call `AskUserQuestion`. Options are `Approve` and `Change something`. Treat anything other than a clear approval as a revision, and send it to the implementer. Do **not** call `ExitPlanMode`; this skill never enters plan mode, so there is nothing to exit. Under `--approve-plan true` the flag stands in for the question, as below.
 
 **Publish the plan first, so the gate can hand over a link to the whole thing.** Save the implementer's JSON as `<plan>.json` in the scratch directory, and render the page with the script, never by hand:
 
@@ -471,6 +475,17 @@ It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is
 On the Artifact-tool path, update the artifact at `run.plan_page` with that tool's own update form, because a publish naming no existing artifact creates a new page. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, its `read` mode as `shared_live` when that is not `owner`, and its `title` as `artifact_title` when that mode is `public`. An empty `run.plan_page` means the first publish failed, so the revision runs the first command instead. Then send the link and ask again, in the same turn.
 
 **An answer that asks to spec it out turns `--spec` on.** On a run where the flag is off, `spec`, `/spec`, `--spec` or "help me spec this" in reply to the approval question is that request. Set the recorded `--spec` value to `true` and run the question round above: `implementer` drafts up to 5 questions against the plan it already wrote, and this session asks them. `implementer` then revises that plan and adds `requirements`. Tick `plan=in-flight:approval of the plan` again, republish over the same plan page, send the link and ask for approval again. The run is a `--spec true` run from here on: the approval saves the requirements block, 5b appends it, and the hand-off passes `--spec true`. **Never invoke the `/spec` skill or write a Linear document for this**, unless the user asks for a design document.
+
+**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty. Ask each open question first, one `AskUserQuestion` call for each, then get the plan back from `implementer` with the answers in it and no question left. Where `AskUserQuestion` is unavailable, stop and report the open questions. The plan in the reply, the publish and the `Plan: <url>` message stay as they are. After **every** plan publish, a revision included, send that message, then run this in the same turn instead of asking:
+
+```bash
+~/.claude/hooks/notify.py --gate-clear \
+  && ~/.claude/scripts/run-checklist.py tick <items>.json \
+    'plan=done:approved in advance by --approve-plan' 'implement=in-flight:the approved plan' \
+    --run plan_page=<the published plan url> --publish
+```
+
+**The clear comes first**, because every plan publish sets the turn-end hold again, and the tick exits `3` where there is no self-hosted store. After a failed publish, say what it printed in one line, omit `--run` and start the work. This is the approval tick that the paragraphs below wait for. A change the user asks for later is a revision, and it is approved the same way.
 
 Once the user approves, tick it, and pass the URL again as a backup for a first tick that never landed:
 
@@ -681,7 +696,7 @@ It launches in the background and yields the turn, with a `wf_…` run ID for Cl
 
 ### 5f. Hand the run to `autopilot`, unless `--autopilot false` was passed
 
-In the same turn that the description and the re-printed commit message go out, invoke the `autopilot` skill using the `Skill` tool and pass it the resolved flag state from Step 0 — `--branch`, `--diagram`, `--review`, `--merge`, `--max-rounds`, `--ping`, `--spec` — as **values, not as the user's original argument string**, so an amendment made mid-run is not silently rolled back to a machine default.
+In the same turn that the description and the re-printed commit message go out, invoke the `autopilot` skill using the `Skill` tool and pass it the resolved flag state from Step 0 — `--branch`, `--diagram`, `--review`, `--merge`, `--max-rounds`, `--ping`, `--spec`, `--approve-plan` — as **values, not as the user's original argument string**, so an amendment made mid-run is not silently rolled back to a machine default.
 
 **The checklist crosses the hand-off as state, not as a fresh publish.** Tick the commit-message and description items, then give `autopilot` the page's url, its update hash and **the items file**, where `plan_page` lives, along with the flags. It adopts that page and keeps writing to it.
 

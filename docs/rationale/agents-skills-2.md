@@ -12,7 +12,7 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 ### One flag surface across both fix skills, differing by machine and not by skill
 
-`fix-linear` and `fix-freeform` take the same nine flags with the same meanings, because the user types them interchangeably and a flag that meant one thing in one skill and something else in the other is a trap with no upside. They had diverged exactly that way — `--quick-description false` mapped to `changes-description --quick` in one and to the full panel in the other, a 4-agent difference behind an identical invocation. The split that *is* real runs the other way: work gets the full description panel and the swarm and stops one step short of the merge because three people and two bots are going to read the change; home gets the one-shot, no swarm and merges itself because nobody is. Neither draws a diagram by default. That belongs in `skill-env.sh` rather than the skill text for the reason every per-machine fact does — written into the prose, the two profiles' copies stop being transforms of each other and drift goes back to being invisible. `--branch` has exactly two values, `new` and `default`, in both skills; the old `in place` / `--here` / `no worktree` escape hatch is gone as a user-facing flag and survives only as the automatic fallback for a repo that cannot host worktrees, because a third value on that axis described a combination nobody reached for
+`fix-linear` and `fix-freeform` take the same ten flags with the same meanings, because the user types them interchangeably and a flag that meant one thing in one skill and something else in the other is a trap with no upside. They had diverged exactly that way — `--quick-description false` mapped to `changes-description --quick` in one and to the full panel in the other, a 4-agent difference behind an identical invocation. The split that *is* real runs the other way: work gets the full description panel and the swarm and stops one step short of the merge because three people and two bots are going to read the change; home gets the one-shot, no swarm and merges itself because nobody is. Neither draws a diagram by default. That belongs in `skill-env.sh` rather than the skill text for the reason every per-machine fact does — written into the prose, the two profiles' copies stop being transforms of each other and drift goes back to being invisible. `--branch` has exactly two values, `new` and `default`, in both skills; the old `in place` / `--here` / `no worktree` escape hatch is gone as a user-facing flag and survives only as the automatic fallback for a repo that cannot host worktrees, because a third value on that axis described a combination nobody reached for
 
 ### The question round is written once, and the requirements leave with the description
 
@@ -35,6 +35,22 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 **The design document's parent is a project or an initiative.** The user confirmed that place on 2026-12-22. The create tool also accepts the workspace, personal documents, a team, an issue, a cycle and a release, so the skill rules those out by name and compares the parent when it reads the document back.
 
 **`/spec` finds its Linear tools by keyword.** On 2026-12-22 a `select:` for `get_document`, `save_issue`, `get_issue`, `list_projects` and `save_document` matched nothing, and the connector offered `CreateDocument` and `RetrieveEntities` instead. `plan-subtasks` carries a fallback for the same reason. `fix-linear`, `plan-initiative`, `docs-humanize` and the `settings.json` permission lists still name the old tools. It is not confirmed that Claude Code has no built-in called `/spec`; a built-in with that name would win silently, as `/resume` does.
+
+### A plan approved in advance is still a plan, and never a waiver
+
+`--approve-plan` exists because some changes are so simple, or so well specified, that the approval question only delays them. The user asked for that question to go and for the plan page to stay. A waiver, `plan=skipped:<reason>`, already removed the question, but it means that no plan was written, so the page and its links would go with it.
+
+**No script or hook changed.** `notify.py --gate-clear` already covered a plan "approved in advance", and a done item on the checklist already carries a note. The note, `approved in advance by --approve-plan`, is what tells a later reader that nobody answered a question.
+
+**The clear runs before the tick.** `publish-artifact.sh --purpose plan` sets `gate_pending` on every successful publish, a revision included, whatever state the plan item is in. `run-checklist.py tick` sets it when it records a new plan link while the plan is open. The tick exits `3` where there is no self-hosted store, so a clear placed after it in one command would never run there. A run that skipped the clear would be held at its next turn end and told to ask the question that the flag exists to remove.
+
+**An open question is not a default.** With the flag on nobody reads the plan before the work starts, so a plan that still holds a question is not finished. The implementer also puts every step that cannot be undone or that costs money in `questions`. Letting the run answer would report its guess as the user's approval.
+
+**`autopilot` checks for the page.** Without the flag, a failed publish is noticed by the user who is asked to approve. With it nobody is asked, so the flag checkpoint publishes a missing page before the push. A second failure is reported and holds nothing, because the plan is also in the chat.
+
+**Three effects are accepted, and the user approved each one.** With `--branch default` nobody reads the plan or a change request before the push. At home, the labels that a plan proposes for an unclassified ticket are added, and can turn the review on, before the user reads them. A late `--approve-plan false` stops no work that has started.
+
+**The flag is an instruction, and the tests prove only that the text is present.** An approval question on a run with the flag on is the sign that a run did not follow it.
 
 ### `--quick-description` is about latency, not about agent count
 

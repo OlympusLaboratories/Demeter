@@ -121,6 +121,15 @@ what it checks, and what each one is written against:
   an initiative. questions.md is adapted from
   Spec Kit, so it keeps that project's copyright and permission notice
 
+  --approve-plan APPROVES A FINISHED PLAN IN ADVANCE and never waives one. both
+  fix skills resolve `fix_approve_plan`, forbid the run to turn it on itself,
+  keep every open question of the plan a question, and run one exact command
+  after every plan publish. the command clears the turn-end hold before the
+  tick, because the tick exits 3 on a machine with no self-hosted store and a
+  clear after it would never run. autopilot publishes a missing plan page
+  before the push and clears the hold that publish sets. amend.md has a row for
+  each late value, and pause and unpause carry the value over
+
   the roster comes from profile_discovery.discover("skills"). zero
   discovered profiles is an error. a missing artefact is reported against
   its profile, and that scan runs before the node gate, so a box without
@@ -301,34 +310,56 @@ LOOPS = {
 
 SAVED = '~/.claude/pause-state/<repo>--<%s>.spec.md'
 SPEC_RUN = (
-    '`fix_ping` and `fix_spec`, lay any flag the user passed over the top',
+    '`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',
     '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
     'render-plan.py <plan>.json --requirements \\\n  > ' + SAVED % 'branch' + '\n',
     '**Then append the requirements block',
     '**An answer that asks to spec it out turns `--spec` on.**',
-    '`--ping`, `--spec` — as',
+    '`--ping`, `--spec`, `--approve-plan` — as',
     'mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',
+)
+
+GATE_CLEAR = '~/.claude/hooks/notify.py --gate-clear \\\n  && ~/.claude/scripts/run-checklist.py tick <items>.json \\\n'
+IN_ADVANCE = "    'plan=done:approved in advance by --approve-plan'"
+PLAN_URL = ' \\\n    --run plan_page=<the published plan url> --publish\n'
+APPROVE_RUN = (
+    '| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
+    '**Never turn `--approve-plan` on yourself**',
+    '- Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money',
+    '**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty.',
+    'After **every** plan publish, a revision included',
+    GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL,
 )
 
 PROSE = {
     'fix-freeform/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                               '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
-                              'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN,
+                              'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN + APPROVE_RUN,
     'fix-linear/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                             '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
                             'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
-                            'escalate by Step 2b before the first edit, which also moves the saved `--spec` file') + SPEC_RUN,
+                            'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
+                            'Under `--approve-plan true`, say the same: there is no plan to approve.') + SPEC_RUN + APPROVE_RUN,
     'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
     'autopilot/SKILL.md': ('| `--spec true` |', '`fix_spec`',
                            "**The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block",
                            'When the description lacks a block it owes, put it straight after the description text, unchanged, from',
-                           '**The requirements block goes too**: put it back straight after the new text'),
+                           '**The requirements block goes too**: put it back straight after the new text',
+                           '`fix_approve_plan`', '| `--approve-plan true` | the plan\'s published page, its url in `run.plan_page` |',
+                           '**The one exception is the plan approval under `--approve-plan true`**',
+                           GATE_CLEAR + IN_ADVANCE + PLAN_URL),
     'autopilot/amend.md': ('| `--spec true` | before the plan is approved | Run the question round now',
                            '| `--spec true` | after the plan is approved | Say in one line that it is too late, and change nothing',
                            '| `--spec false` | before the plan is approved | Ask no further question.',
                            '| `--spec false` | after the plan is approved | A no-op.',
                            'then put back the requirements block of a `--spec` run',
-                           'and the saved `--spec` file (its "escalating after work has already started" step'),
+                           'and the saved `--spec` file (its "escalating after work has already started" step',
+                           '| `--approve-plan true` | before the plan is approved | Ask any question still open in the plan first',
+                           '| `--approve-plan true` | after the plan is approved | A no-op.',
+                           '| `--approve-plan false` | before the plan is approved | The plan gets its approval question.',
+                           '| `--approve-plan false` | after the plan is approved | Too late for this plan.'),
+    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them',),
+    'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',),
     'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',

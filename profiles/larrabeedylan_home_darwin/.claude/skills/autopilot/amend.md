@@ -19,4 +19,8 @@ Read from **Amending a run in flight**. The four rules there govern every row; `
 | `--spec true` | after the plan is approved | Say in one line that it is too late, and change nothing: requirements written now would only describe the code already written. |
 | `--spec false` | before the plan is approved | Ask no further question. The answers already given still count, the implementer settles the rest and lists each in `decisions`, and the plan drops `requirements`. |
 | `--spec false` | after the plan is approved | A no-op. The requirements are part of what the user approved, so they stay in the description. Say so in one line. |
+| `--approve-plan true` | before the plan is approved | Ask any question still open in the plan first, then approve the finished plan by the fix skill's planning step. A plan already published keeps its page, and an approval question already open needs no answer. |
+| `--approve-plan true` | after the plan is approved | A no-op. Say so in one line. |
+| `--approve-plan false` | before the plan is approved | The plan gets its approval question. |
+| `--approve-plan false` | after the plan is approved | Too late for this plan. Say so in one line with the plan's link, and carry on. A change the user then asks for is a revision, and that revision gets the approval question. |
 | `--autopilot true` | on a run that had it off | Engage from Step 2: commit if needed, push, and carry on as normal. **Check the notifications first** (Step 0d), unless the run is at `--ping off` — a fix run sent the run's first ping at its own Step 0 whatever `--autopilot` said, so on that route this is a confirmation; on work that was never a fix-skill run nothing has sent it, so send it with the run's threshold, in an armed session too. |
