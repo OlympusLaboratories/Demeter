@@ -15,6 +15,8 @@ from profile_discovery import discover, vacuous
 SKILLS = os.path.join('.claude', 'skills')
 WORKFLOWS = ('review-code', 'changes-description', 'docs-humanize', 'review-kludge')
 ADVISOR = 'Advisor said:'
+OPENS = ['BEFORE YOU ANSWER, open every file you judge, at its absolute path under /planted/root', 'You can read every file there.',
+         'an answer given from the diff alone is a guess, and so is an empty one']
 
 RULES = """check-swarm-verify-loop.py - the swarm verify stages, driven rather than parsed,
 and the prose rules that tier the fix skills' implementer.
@@ -47,7 +49,8 @@ what it checks, and what each one is written against:
   `z.py`. a file with two sections, which is how git shows a link that became a
   file, counts both. the newline that ends the diff is not a context line. a
   payload an older version saved, with a [TRUNCATED note, is refused with the
-  instruction to start again
+  instruction to start again, and a submodule printed as a log with the git
+  option that prints a diff
   NOT caught, because the script cannot read the repository: a whole hunk
   dropped, a file dropped from both the list and the diff, and a false claim
   that a file is an identical copy
@@ -57,7 +60,19 @@ what it checks, and what each one is written against:
   a panel died. a usage limit reached mid-run leaves exactly that last one, and
   the two votes left still confirm every finding. it is false too when any
   skeptic skipped a claim, and a claim whose majority is not reached is
-  UNVERIFIED: one refutation beside two silences once dropped a finding
+  UNVERIFIED: one refutation beside two silences once dropped a finding. such a
+  claim is never confirmed as well: one vote of three once put a claim in both
+  lists, and a finding can be acted on before the review is run again
+
+  a skeptic whose ballot leaves out a claim is ASKED AGAIN, at most twice, and
+  told which claims it left out. two skeptics once returned an empty ballot, and
+  the whole review had to run again. the fullest of its ballots counts, one that
+  is still short leaves the review incomplete, and a skeptic that dies when asked
+  again keeps the ballot it gave
+
+  every reviewer and skeptic prompt says AFTER THE DIFF to open the files first,
+  and that it can read them. in one run 22 of 23 agents on the cheaper Codex
+  model ran no command at all
 
   the fix-list executors are RE-CHECKED, with a bound. changes-description's
   editor:fact-fix and docs-humanize's editor:repair apply an Opus checker's
@@ -136,8 +151,12 @@ function responder(skill, scenario) {
       skeptics += 1
       if (scenario === 'one dead' && skeptics === 1) return null
       const numbers = [...prompt.matchAll(/^Claim (\d+) \(/gm)].map((m) => Number(m[1]))
-      const first = skeptics % 3 === 1
-      const silent = ['skip', 'shared'].includes(scenario) || scenario === 'one silent' && first || scenario === 'one refutes' && !first
+      const first = prompt.startsWith('You are skeptic #1 ')
+      const ask = Number((prompt.match(/^This is ask (\d+) of 3\./m) || ['', '1'])[1])
+      if (scenario === 'dies when asked again' && ask > 1) return null
+      if (first && (scenario === 'empty twice' && ask < 3 || scenario === 'worse each time' && ask > 1)) return { verdicts: [] }
+      const silent = ['skip', 'shared'].includes(scenario) || ['one refutes', 'one upholds'].includes(scenario) && !first
+        || first && ['one silent', 'worse each time', 'dies when asked again'].includes(scenario)
       const named = silent ? numbers.filter((n) => n !== 1) : numbers
       return { verdicts: named.map((claim) => ({ claim, real: !(scenario === 'one refutes' && claim === 1), reason: 'r' })) }
     }
@@ -179,7 +198,7 @@ function responder(skill, scenario) {
 const respond = responder(plan.skill, plan.scenario)
 const calls = []
 const agent = async (prompt, opts) => {
-  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
+  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), opens: plan.opens.every((needle) => prompt.lastIndexOf(needle) > prompt.lastIndexOf(plan.args.diff)), leftOut: (prompt.match(/gave no verdict for claim\(s\) ([\d, ]+)\./) || [])[1], locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
   return respond(prompt, opts)
 }
 
@@ -240,6 +259,8 @@ WHOLE = {
         'files': 'M\ta b.py\nM\tc.py\nM\tconfig ',
         'diff': section('a b.py', 1).replace('a/a b.py b/a b.py', 'a b.py a b.py') + section('c.py', 1).replace('a/c.py b/c.py', 'i/c.py w/c.py')
                 + section('config ', 1)},
+    'a submodule in the short format': {
+        'files': 'M\tlib', 'diff': 'diff --git a/lib b/lib\nindex 1..2 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit 1\n+Subproject commit 2\n'},
     'blank context lines': {'files': 'M\ta.py', 'diff': 'diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@\n\n-x\n+y\n\n'},
 }
 CUT = {
@@ -250,6 +271,18 @@ CUT = {
     'only a file whose name ends the same way': section('a.py', 2) + section('x b.py', 1),
     'a bare header': section('a.py', 2) + 'diff --git a/b.py b/b.py\n',
     'a copy of a file that is not shown': section('a.py', 2) + COPY.replace('as a.py', 'as c.py'),
+}
+
+REMEDIES = {
+    '[TRUNCATED: 1 file is identical to a.py: b.py]\n': 'Start the review again',
+    'Submodule b.py 1..2:\n  > a commit in it\n': '--submodule=short',
+}
+ASKS = {
+    'all': (9, True, 0, 0),
+    'empty twice': (15, True, 0, 0),
+    'one silent': (15, False, 3, 0),
+    'worse each time': (15, False, 3, 0),
+    'dies when asked again': (12, False, 3, 0),
 }
 
 ARGS = {
@@ -312,7 +345,8 @@ def node_available():
 
 
 def drive(artefact, skill, scenario, **changed):
-    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [ADVISOR, '2-4 lines']})
+    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [ADVISOR, '2-4 lines'],
+                       'opens': OPENS})
     with tempfile.NamedTemporaryFile('w', suffix='.cjs', delete=False) as handle:
         handle.write(DRIVER)
         driver = handle.name
@@ -379,6 +413,11 @@ def check_review_code(problems, where, artefact):
     if error or len(refuted['out'].get('unverified') or []) != 3 or refuted['out'].get('complete') is not False:
         problems.append(f'{where} review-code: a claim one skeptic refuted and two skipped was dropped as settled: '
                         f'{error or refuted["out"].get("unverified")}')
+    lone, error = drive(artefact, 'review-code', 'one upholds')
+    doubtful = lone['out'].get('unverified') or [] if lone else []
+    if error or len(doubtful) != 3 or any(f'{f["file"]}:{f["line"]}' in doubtful for f in lone['out'].get('confirmed') or []):
+        problems.append(f'{where} review-code: a claim one skeptic upheld and two skipped must be unverified and not confirmed: '
+                        f'{error or doubtful}')
     silent, error = drive(artefact, 'review-code', 'one silent')
     if error or (silent['out'].get('unverified'), silent['out'].get('shortVotes'), silent['out'].get('complete')) != ([], 3, False):
         problems.append(f'{where} review-code: a claim one of three skeptics skipped must make the review incomplete: '
@@ -391,6 +430,24 @@ def check_review_code(problems, where, artefact):
     if run['out'].get('complete') is not True or skip['out'].get('complete') is not False:
         problems.append(f'{where} review-code: `complete` must be true for a whole review and false for one with an unverified '
                         f'location, got {run["out"].get("complete")} and {skip["out"].get("complete")}')
+
+
+def check_asks(problems, where, artefact):
+    for scenario, expected in ASKS.items():
+        run, error = drive(artefact, 'review-code', scenario)
+        if error:
+            problems.append(f'{where}: {error}')
+            continue
+        ballots = [call for call in run['calls'] if call['label'].startswith('verify:')]
+        got = (len(ballots), run['out'].get('complete'), run['out'].get('shortVotes'), run['out'].get('lostSkeptics'))
+        if got != expected:
+            problems.append(f'{where} review-code/{scenario}: (skeptic calls, complete, shortVotes, lostSkeptics) is {got}, expected {expected}')
+        again = [call['leftOut'] for call in ballots if call.get('leftOut')]
+        if len(again) != expected[0] - 9 or scenario != 'empty twice' and set(again) - {'1'}:
+            problems.append(f'{where} review-code/{scenario}: a skeptic asked again must be told which claims it left out, got {again}')
+        for call in run['calls']:
+            if not call['opens']:
+                problems.append(f'{where} review-code/{scenario}: agent {call["label"]!r} is not told, after the diff, to open the files first')
 
 
 def check_whole_change(problems, where, artefact):
@@ -413,10 +470,11 @@ def check_whole_change(problems, where, artefact):
             problems.append(f'{where} review-code: {name}: a trimmed diff was not refused by name: {error}')
 
 
-def check_old_payload(problems, where, artefact):
-    _, error = drive(artefact, 'review-code', 'all', diff=section('a.py', 2) + '[TRUNCATED: 1 file is identical to a.py: b.py]\n')
-    if 'the diff is not whole' not in (error or '') or 'Start the review again' not in error:
-        problems.append(f'{where} review-code: a payload an older version saved is not refused with the way out: {error}')
+def check_remedies(problems, where, artefact):
+    for payload, remedy in REMEDIES.items():
+        _, error = drive(artefact, 'review-code', 'all', diff=section('a.py', 2) + payload)
+        if 'the diff is not whole' not in (error or '') or remedy not in error:
+            problems.append(f'{where} review-code: a diff with {payload!r} is not refused with the way out: {error}')
 
 
 def check_loop(problems, where, artefact, skill):
@@ -492,7 +550,8 @@ def main():
             if skill == 'review-code':
                 check_review_code(problems, profile, artefact)
                 check_whole_change(problems, profile, artefact)
-                check_old_payload(problems, profile, artefact)
+                check_remedies(problems, profile, artefact)
+                check_asks(problems, profile, artefact)
             elif skill == 'review-kludge':
                 check_kludge(problems, profile, artefact)
             else:

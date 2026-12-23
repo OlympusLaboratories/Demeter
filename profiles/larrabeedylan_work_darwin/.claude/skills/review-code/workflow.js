@@ -88,7 +88,8 @@ if (missing.length) {
     `review-code: the diff is not whole. These changed files have no complete diff section and no ` +
     `[IDENTICAL COPY: <path> has the same hunks as <path shown>] line: ${missing.join(', ')}. ` +
     `Pass the whole diff. Never trim it.` +
-    (/^\[TRUNCATED: /m.test(A.diff) ? ` This payload holds a [TRUNCATED: …] note, which an older review-code wrote. Do not resume that run. Start the review again.` : '')
+    (/^\[TRUNCATED: /m.test(A.diff) ? ` This payload holds a [TRUNCATED: …] note, which an older review-code wrote. Do not resume that run. Start the review again.` : '') +
+    (/^Submodule /m.test(A.diff) ? ` Git printed a submodule as a log. Read the diff again with --submodule=short.` : '')
   )
 }
 
@@ -100,6 +101,7 @@ if (requested < floor) {
   log(`review-code: scale ${requested} was asked for and raised to ${floor}: ${changedLines} changed lines in ${changedFiles.size} files`)
 }
 const VOTES = scale >= 3 ? 5 : 3
+const MAX_ASKS = 3
 
 const DIMENSIONS = [
   { key: 'correctness', model: 'opus', prompt: 'Correctness bugs: logic errors, off-by-one, null/undefined deref, inverted or wrong conditionals, broken control flow, incorrect API/library usage, bad error handling, resource leaks.' },
@@ -172,6 +174,8 @@ const scopeRule = repoRoot
 
 const mutationRule = `- Verifying by mutation is encouraged — deleting a line and re-running the suite proves a coverage gap in a way no amount of reading can. It NEVER happens in place: copy what you need into a scratch directory of your own (\`mktemp -d\`) and mutate the copy there.\n- Create, edit or delete NOTHING under ${repoRoot}. Other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your mutation mid-test and reports on it, and your restore races theirs. ${repoRoot} must be byte-identical when you finish, with a clean \`git status\`.\n- If you call the advisor tool, write a text message right after its reply that begins exactly with \`Advisor said:\` and restates its advice in 2-4 lines. Only you can read that reply.`
 
+const openRule = `BEFORE YOU ANSWER, open every file you judge, at its absolute path under ${repoRoot}, with a file-reading tool or a shell command. You can read every file there. The diff shows only the lines that changed, so an answer given from the diff alone is a guess, and so is an empty one.`
+
 const changeLabel = (A.changeLabel && String(A.changeLabel).trim()) || 'proposed LOCAL changes'
 const context = `Default branch: ${A.defaultBranch}\nRepo root under review: ${repoRoot}${scopeRule}\n\nChanged files (name-status):\n${A.files}\n\nUnified diff of the ${changeLabel}:\n\n${A.diff}`
 
@@ -197,7 +201,7 @@ const rank = (s) => (RANK[s] === undefined ? RANK.low : RANK[s])
 
 // Stage 1 — review through one lens
 const reviews = await parallel(DIMENSIONS.map((d) => () => agent(
-  `You are one reviewer in an adversarial code-review swarm. Review the ${changeLabel} through the "${d.key}" lens ONLY.\n\nFocus: ${d.prompt}\n\nRules:\n- Report ONLY defects introduced or newly exposed by THIS diff — not pre-existing issues elsewhere.\n- Before asserting anything, use Read/Grep/Glob to inspect the surrounding code and confirm the code path really behaves as you claim.\n- Each finding needs: file, line (best estimate in the new file), severity, a one-sentence summary, and a concrete failure_scenario (specific inputs/state -> wrong output or crash).\n- Prefer a few high-confidence findings over many speculative ones. If you find nothing real, return an empty list.\n- Every finding must name a file that appears in the changed-files list below. Findings about any other file are discarded unread — returning none is a fine outcome, returning the wrong file's is not.\n${mutationRule}\n\n${context}`,
+  `You are one reviewer in an adversarial code-review swarm. Review the ${changeLabel} through the "${d.key}" lens ONLY.\n\nFocus: ${d.prompt}\n\nRules:\n- Report ONLY defects introduced or newly exposed by THIS diff — not pre-existing issues elsewhere.\n- Before asserting anything, use Read/Grep/Glob to inspect the surrounding code and confirm the code path really behaves as you claim.\n- Each finding needs: file, line (best estimate in the new file), severity, a one-sentence summary, and a concrete failure_scenario (specific inputs/state -> wrong output or crash).\n- Prefer a few high-confidence findings over many speculative ones. If you find nothing real, return an empty list.\n- Every finding must name a file that appears in the changed-files list below. Findings about any other file are discarded unread — returning none is a fine outcome, returning the wrong file's is not.\n${mutationRule}\n\n${context}\n\n${openRule}`,
   { label: `review:${d.key}`, phase: 'Review', schema: FINDINGS_SCHEMA, model: d.model }
 )))
 
@@ -264,12 +268,23 @@ const verified = (await parallel(panels.map((panel) => () => {
   const numbered = panel.flatMap((c) => c.claims)
   const claimNo = (x) => numbered.indexOf(x) + 1
   const locations = panel.map((c) => `Location: ${c.file}:${c.line}\nRaised by ${c.lenses.length} review lens(es): ${c.lenses.join(', ')}\n\n${c.claims.map((x) => `Claim ${claimNo(x)} (${x.dimension}, severity ${x.severity}): ${x.summary}\nClaimed failure: ${x.failure_scenario}`).join('\n\n')}`).join('\n\n---\n\n')
-  return parallel(Array.from({ length: VOTES }, (_unused, i) => () =>
-    agent(
-      `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\n${locations}\n\nReturn one verdict for EVERY claim above, each carrying that claim's number — ${numbered.length} verdict(s) in all. A claim you return no verdict for counts as unverified, never as refuted. Claims at one location may be entirely unrelated defects, and claims at different locations are separate findings: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}`,
-      { label: `verify:${panel[0].file}:${panel.map((c) => c.line).join(',')}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: panel.some((c) => rank(c.severity) <= RANK.high) ? 'opus' : 'sonnet' }
-    )
-  )).then((votes) => {
+  const leftOut = (ballot) => numbered.map(claimNo).filter((n) => !(ballot.verdicts || []).some((w) => w && w.claim === n))
+  const askSkeptic = async (i) => {
+    let fullest = null
+    for (let ask = 1; ask <= MAX_ASKS; ask += 1) {
+      const again = fullest ? `\n\nThis is ask ${ask} of ${MAX_ASKS}. Your earlier ballot gave no verdict for claim(s) ${leftOut(fullest).join(', ')}. Return a verdict for every claim, those included.` : ''
+      const ballot = await agent(
+        `You are skeptic #${i + 1} on a verification panel. Your job is to REFUTE each review finding below. Assume every one of them is wrong until the code proves otherwise.\n\nInspect the actual code with Read/Grep. For EACH claim separately, set real=false unless you can trace a concrete, reachable code path that produces THAT claim's own failure with realistic inputs. Guarding code, callers that make the input impossible, or framework behavior that prevents it all count as refutation.\n\n${locations}\n\nReturn one verdict for EVERY claim above, each carrying that claim's number — ${numbered.length} verdict(s) in all. A claim you return no verdict for counts as unverified, never as refuted. Claims at one location may be entirely unrelated defects, and claims at different locations are separate findings: upholding one says nothing about the others, and a claim you cannot refute is not made true by a neighbour that holds. Agreement between lenses is not evidence of a defect either — judge the code, not how many lenses raised it.\n\nRules:\n${mutationRule}\n\n${context}\n\n${openRule}${again}`,
+        { label: `verify:${panel[0].file}:${panel.map((c) => c.line).join(',')}`, phase: 'Verify', schema: VERDICT_SCHEMA, model: panel.some((c) => rank(c.severity) <= RANK.high) ? 'opus' : 'sonnet' }
+      )
+      if (!ballot) break
+      if (!fullest || leftOut(ballot).length < leftOut(fullest).length) fullest = ballot
+      if (!leftOut(fullest).length) break
+      log(`review-code: skeptic #${i + 1} on ${panel[0].file} left out claim(s) ${leftOut(ballot).join(', ')} on ask ${ask} of ${MAX_ASKS}`)
+    }
+    return fullest
+  }
+  return parallel(Array.from({ length: VOTES }, (_unused, i) => () => askSkeptic(i))).then((votes) => {
     const clean = votes.filter(Boolean)
     lostSkeptics += votes.length - clean.length
     return panel.map((c) => {
@@ -281,7 +296,7 @@ const verified = (await parallel(panels.map((panel) => () => {
         const realCount = cast.filter((w) => w.real).length
         return {
           ...x,
-          upheld: cast.length > 0 && realCount > cast.length / 2,
+          upheld: realCount > VOTES / 2,
           votes_real: realCount,
           votes_total: cast.length,
           grounds: cast.filter((w) => w.real).map((w) => w.reason).slice(0, 3),

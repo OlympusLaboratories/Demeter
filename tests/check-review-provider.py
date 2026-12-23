@@ -44,12 +44,23 @@ no real provider is ever called. it asserts:
   result.json records the base, the merge base, the head and whether the tree
   was clean, which is what /unpause compares. a commit or a new file that lands
   while the diff is read exits 2: the runner once recorded that commit as
-  reviewed. `--base` decides what is compared, the base a result.json
+  reviewed. a second edit of a file that was changed already exits 2 as well, and
+  `git status` prints the same line for it. `--base` decides what is compared, the base a result.json
   recorded gives the same range again, and a base with no common commit is
   compared with directly
 
   nothing under the repository's .git is added, removed or rewritten, with a
   split index planted in it. the path of every planted repository holds an accent
+
+  --branch reviews only what the author pushed: a local edit and an untracked
+  file left in the review worktree stay out, and the prompt names the branch, a
+  quote and a $(...) in it included
+
+  a submodule's new commit is in the payload, although the planted git config
+  prints it as a log and ignores submodules
+
+  a skeptic that leaves out its claims is asked again, twice at most, and a
+  ballot still short after that exits 4
 
   no change, or a --repo-root that is not the top of its checkout, exits 2
 
@@ -63,6 +74,12 @@ no real provider is ever called. it asserts:
   setting is passed, because Codex then ignores the profile. the stub has no
   sandbox, so this proves the arguments and never what Codex does with them.
   the model list is asked of OpenAI too
+
+  Codex is told not to list the denied paths in the prompt. with that list in it,
+  22 of 23 agents on one model read no file
+
+  a run directory outside the home folder exits 2, because a reviewer of any
+  repository can read it there. the scratch directories of a finished run are gone
 
   a sandbox that does not hide a file exits 3 before any reviewer starts, and a
   repository that holds the home folder exits 2
@@ -107,7 +124,8 @@ no real provider is ever called. it asserts:
 
   a SIGTERM, which is what stops a paused review, ends every codex child and
   the commands it started. so does an agent's time limit, driven on a copy of
-  the runner with that limit shortened. both end a codex that ignores SIGTERM. a
+  the runner with that limit shortened. both end a codex that ignores SIGTERM, and
+  the time limit does so with dash as /bin/sh, where it is installed. a
   model list that hangs is cut off, and a stop works while it hangs
 
   the stub `claude` is never called: Claude cannot stand in for Codex
@@ -144,14 +162,17 @@ WHOLE_CHANGE = (
     '\n[IDENTICAL COPY: copy-2.txt has the same hunks as copy-1.txt]\n',
     'M\ta.py\nM\tb.py\nM\tcopy-1.txt\nM\tcopy-2.txt\nA\tnot added.txt\n')
 HAND_WRITTEN = 'a payload somebody wrote by hand'
-HOSTILE_GITCONFIG = '[color]\n\tui = always\n[diff]\n\tnoprefix = true\n\tcontext = 0\n\trenames = false\n'
+HOSTILE_GITCONFIG = '[color]\n\tui = always\n[diff]\n\tnoprefix = true\n\tcontext = 0\n\trenames = false\n\tsubmodule = log\n\tignoreSubmodules = all\n'
 FLAGS = ('--ephemeral', '--skip-git-repo-check', '--color never', '--ignore-user-config', '--ignore-rules')
 OLDER_SANDBOX = ('-s', '--sandbox', 'sandbox_mode', 'sandbox_workspace_write')
 SECRET_PLACES = ('.ssh/id', '.codex/auth.json', '.local/share/app/token', 'code/other/.env', '.cargo/credentials.toml',
-                 '.local/share/uv/credentials/credentials.toml')
+                 '.local/share/uv/credentials/credentials.toml', '.claude/review-runs/another/diff.txt')
 TOOL_PLACES = ('.local/share/mise/installs/node/bin/node', 'go/pkg/mod/m.go', '.cargo/bin/cargo', '.local/share/uv/tools/t/bin/t')
-LATE_COMMIT = 'commit --allow-empty -qm later'
-LATE_FILE = 'config --file late.txt a.b c'
+LATE_COMMIT = "'{git}' -C '{repo}' -c user.name=p -c user.email=p commit --allow-empty -qm later"
+LATE_FILE = "echo later > '{repo}/late.txt'"
+LATE_EDIT = "echo later >> '{repo}/b.py'"
+HOSTILE_BRANCH = "review/it's-$(id)"
+OLD_COMMIT, NEW_COMMIT = '1' * 40, '2' * 40
 
 STUB_CODEX = r"""#!/usr/bin/env python3
 import json, os, re, signal, subprocess, sys, time
@@ -193,7 +214,7 @@ with open(record + '.part', 'w') as handle:
     json.dump(call, handle)
 os.rename(record + '.part', record)
 if os.environ.get('STUB_LINK') and lens and lens.group(1) == 'security':
-    os.symlink(os.environ['STUB_LINK'], os.path.join(call['work'], '..', '..', 'result.json'))
+    os.symlink(os.environ['STUB_LINK'], os.path.join(os.path.dirname(args[args.index('-o') + 1]), '..', 'result.json'))
 if call['model'] == os.environ.get('STUB_REFUSED'):
     print("ERROR: The '%s' model is not supported when using Codex with a ChatGPT account." % call['model'], file=sys.stderr)
     sys.exit(1)
@@ -206,6 +227,8 @@ if lens:
     found = [{'file': planted[0], 'line': 1, 'severity': planted[1], 'category': 'c', 'summary': 'planted finding',
               'failure_scenario': 'f'}] if planted else []
     answer = {'findings': found}
+elif os.environ.get('STUB_SHORT') == 'always' or os.environ.get('STUB_SHORT') and 'This is ask ' not in prompt:
+    answer = {'verdicts': []}
 else:
     answer = {'verdicts': [{'claim': int(n), 'real': True, 'reason': 'r'} for n in re.findall(r'^Claim (\d+) \(', prompt, re.M)]}
 with open(args[args.index('-o') + 1], 'w') as handle:
@@ -222,7 +245,7 @@ GIT_THAT_IS_OVERTAKEN = """#!/bin/sh
 status=$?
 for name in GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_INDEX_FILE; do unset $name; done
 case " $* " in
-  *' --unified=3 '*) '{git}' -C '{repo}' -c user.name=p -c user.email=p {late} >/dev/null 2>&1 ;;
+  *' --unified=3 '*) ({late}) >/dev/null 2>&1 ;;
 esac
 exit $status
 """
@@ -232,7 +255,9 @@ PROSE = {
         '`--provider <codex|claude|codex,claude>`', '`[codex]`', '`[codex, claude]`', 'skill-env.sh get review_provider',
         '**from inside the repository under review**', "`cd '<that repository>' &&` in front of both",
         'The answer is `codex`, `claude` or the pair `codex,claude`.', 'write only in its own scratch folder, and reach no network',
-        'It cannot read the rest of your home folder',
+        'It cannot read the rest of your home folder', 'mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/XXXXXX',
+        "Write each `'` inside a value as `'\\''`: git accepts one in a branch name", "In Incoming mode, add `--branch '<NAME>'`",
+        "**With `codex,claude`, always add `--base '<the merge base>'`**", 'is asked again, at most twice',
         'run-codex.js check', '`review_codex_opus`', '`review_codex_sonnet`', '**Never run Claude in its place**',
         '**It reads the change from git itself, so there is no diff to hand it.**', '**A big change goes in whole.**',
         '**Untracked files are part of the change.**', 'can raise the scale and never lower it',
@@ -290,7 +315,7 @@ def wait_for_a_new_second():
     time.sleep(1.02 - time.time() % 1)
 
 
-def plant_repo(path, origin, uncommitted, same_second, nested, linked):
+def plant_repo(path, origin, uncommitted, same_second, nested, linked, submodule):
     env = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'p', 'GIT_AUTHOR_EMAIL': 'p@p',
            'GIT_COMMITTER_NAME': 'p', 'GIT_COMMITTER_EMAIL': 'p@p'}
 
@@ -303,11 +328,17 @@ def plant_repo(path, origin, uncommitted, same_second, nested, linked):
         wait_for_a_new_second()
     write_all(path, BEFORE)
     git('add', *BEFORE)
+    if submodule:
+        os.mkdir(os.path.join(path, 'lib'))
+        git('update-index', '--add', '--cacheinfo', f'160000,{OLD_COMMIT},lib')
     git('commit', '-qm', 'base')
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     base = git('rev-parse', 'HEAD')
     write_all(path, COMMITTED)
-    git('commit', '-qam', 'change')
+    git('add', *COMMITTED)
+    if submodule:
+        git('update-index', '--cacheinfo', f'160000,{NEW_COMMIT},lib')
+    git('commit', '-qm', 'change')
     git('branch', 'feature')
     git('branch', 'unrelated', git('commit-tree', '-m', 'no parent', f'{base}^{{tree}}'))
     git('config', 'core.splitIndex', 'true')
@@ -356,18 +387,18 @@ class Run:
     def __init__(self, base, node, runner, form='review', codex=True, secrets=None, inside=False, settings=None,
                  origin='https://elsewhere.planted/a/b.git', cwd=None, link=False, uncommitted=UNCOMMITTED, repo_root='',
                  same_second=False, nested=False, base_ref=None, late=None, stop_at=None, in_home=False, home_in_repo=False,
-                 codex_home=None, **stub):
+                 codex_home=None, branch=None, submodule=False, run_dir=None, **stub):
         runner_env = os.path.join(os.path.dirname(runner), '..', '..', 'scripts', 'skill-env.sh')
         home, tools = os.path.join(base, 'home'), os.path.join(base, 'bin')
         main = self.repo = os.path.join(home if in_home else base, 'code', 'repo-\u00e9')
-        self.dir = os.path.join(self.repo if inside else base, 'run')
-        self.log = os.path.join(base, 'log')
+        self.log, self.scratch = os.path.join(base, 'log'), os.path.join(base, 'tmp')
         if home_in_repo:
             home = os.path.join(self.repo, 'home')
-        for path in (self.repo, self.dir, self.log, home, tools):
+        self.dir = os.path.join(self.repo, 'run') if inside else os.path.join(base, run_dir or os.path.join(home, '.claude', 'review-runs', 'this'))
+        for path in (self.repo, self.dir, self.log, self.scratch, home, tools):
             os.makedirs(path, exist_ok=True)
-        linked = os.path.join(home, 'code', 'trees', 'one') if in_home else None
-        self.against = plant_repo(main, origin, uncommitted, same_second, nested, linked)
+        linked = os.path.join(home, '.claude', 'review-worktrees', 'repo', 'one') if in_home else None
+        self.against = plant_repo(main, origin, uncommitted, same_second, nested, linked, submodule)
         self.repo = linked or main
         os.makedirs(os.path.join(self.repo, repo_root), exist_ok=True)
         self.home, self.git_dir = home, os.path.join(main, '.git')
@@ -379,7 +410,7 @@ class Run:
         os.symlink(shutil.which('cat'), os.path.join(tools, 'cat'))
         os.symlink(shutil.which('sleep'), os.path.join(tools, 'sleep'))
         if late:
-            text = GIT_THAT_IS_OVERTAKEN.format(git=shutil.which('git'), repo=self.repo, late=late)
+            text = GIT_THAT_IS_OVERTAKEN.format(git=shutil.which('git'), late=late.format(git=shutil.which('git'), repo=self.repo))
             executable(os.path.join(tools, 'git'), text)
         else:
             os.symlink(shutil.which('git'), os.path.join(tools, 'git'))
@@ -390,7 +421,6 @@ class Run:
             with open(os.path.join(home, '.secrets'), 'w', encoding='utf-8') as handle:
                 handle.write(secrets)
         if settings:
-            os.makedirs(os.path.join(home, '.claude'))
             with open(os.path.join(home, '.claude', 'environment.json'), 'w', encoding='utf-8') as handle:
                 json.dump(settings, handle)
         self.victim = os.path.join(base, 'victim')
@@ -398,7 +428,7 @@ class Run:
             handle.write('untouched')
         if link:
             stub['STUB_LINK'] = self.victim
-        env = {'HOME': home, 'PATH': tools, 'STUB_LOG': self.log, **stub}
+        env = {'HOME': home, 'PATH': tools, 'STUB_LOG': self.log, 'TMPDIR': self.scratch, **stub}
         self.codex_home = codex_home and os.path.join(base, codex_home)
         if codex_home:
             os.makedirs(self.codex_home, exist_ok=True)
@@ -409,7 +439,7 @@ class Run:
         write_all(self.dir, {'diff.txt': HAND_WRITTEN, 'files.txt': HAND_WRITTEN, 'result.json': '{"stale": true}'})
         args = ['check'] if form == 'check' else [
             self.dir, '--repo-root', os.path.join(self.repo, repo_root), '--default-branch', 'main', '--scale', '1',
-            *(['--base', base_ref] if base_ref else [])]
+            *(['--base', base_ref] if base_ref else []), *(['--branch', branch] if branch else [])]
         started = subprocess.Popen([node, runner] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                    cwd=cwd or self.repo, env=env)
         if stop_at:
@@ -426,6 +456,7 @@ class Run:
         self.link_followed = read(self.victim) != 'untouched'
         git_after = snapshot(self.git_dir)
         self.git_changed = sorted(path for path in git_before.keys() | git_after.keys() if git_before.get(path) != git_after.get(path))
+        self.scratch_left = os.listdir(self.scratch)
         self.key_on_disk = [path for path, data in snapshot(self.dir).items() if KEY.encode() in data]
         self.calls = [json.loads(read(os.path.join(self.log, name)))
                       for name in sorted(os.listdir(self.log)) if name.startswith('codex-') and name.endswith('.json')]
@@ -474,7 +505,7 @@ def check_reads(run, say):
             say('a path has two rules, which Codex refuses to parse')
         if {place: access for place, access in rules if access != 'deny'} != {':root': 'read', call['work']: 'write'}:
             say(f'a reviewer can write more than its own directory: {rules}')
-        secrets = [os.path.join(run.home, name) for name in SECRET_PLACES + ('.gitconfig',)] + [run.codex_home or run.home + '/.codex']
+        secrets = [os.path.join(run.home, name) for name in SECRET_PLACES + ('.gitconfig',)] + [run.codex_home or run.home + '/.codex', run.dir]
         for place in secrets:
             if not hidden_from(call, place):
                 say(f'a reviewer can read {place}')
@@ -519,6 +550,7 @@ def check_calls(run, say):
         temp = f'TMPDIR={json.dumps(work)},TMPPREFIX={json.dumps(os.path.join(work, "zsh"))}'
         config = [value for flag, value in zip(call['args'], call['args'][1:]) if flag == '-c']
         for pinned in ('model_provider="openai"', 'approval_policy="never"', 'allow_login_shell=false',
+                       'include_permissions_instructions=false', 'include_environment_context=false',
                        f'shell_environment_policy={{inherit="core",set={{{temp},GIT_CONFIG_GLOBAL="/dev/null"}}}}'):
             if pinned not in config:
                 say(f'a codex exec call does not set {pinned}: {config}')
@@ -527,8 +559,10 @@ def check_calls(run, say):
     check_reads(run, say)
 
 
-def with_limits(base, runner, limits):
+def with_limits(base, runner, limits, shell):
     source = read(runner)
+    if shell:
+        source = source.replace("'/bin/sh'", f"'{shell}'")
     for name, value in limits.items():
         source, found = re.subn(rf'^const {name} = .*$', f'const {name} = {value}', source, flags=re.M)
         if found != 1:
@@ -544,10 +578,10 @@ def with_limits(base, runner, limits):
 def drive(problems, profile, node, runner):
     lenses = dict(LENS_TIER.findall(read(os.path.join(os.path.dirname(runner), 'workflow.js'))))
 
-    def case(name, limits=None, **options):
+    def case(name, limits=None, shell=None, **options):
         with tempfile.TemporaryDirectory() as base:
             base = os.path.realpath(base)
-            used = with_limits(base, runner, limits) if limits else runner
+            used = with_limits(base, runner, limits, shell) if limits else runner
             run = Run(base, node, used, **options)
         say = lambda text: problems.append(f'{profile}: {name}: {text}')
         if run.claude:
@@ -557,6 +591,8 @@ def drive(problems, profile, node, runner):
     def expect_status(run, say, status):
         if run.status != status:
             say(f'exit {run.status}, expected {status}: {run.output.strip()[:300]}')
+        if status == 0 and run.scratch_left:
+            say(f'the scratch folders of the reviewers are left behind: {run.scratch_left}')
 
     run, say = case('saved login', same_second=True, STUB_LOGIN='1', CODEX_API_KEY=KEY)
     expect_status(run, say, 0)
@@ -684,11 +720,40 @@ def drive(problems, profile, node, runner):
     if run.calls:
         say('a reviewer was started')
 
-    for name, late in (('a commit', LATE_COMMIT), ('a new file', LATE_FILE)):
+    for name, late in (('a commit', LATE_COMMIT), ('a new file', LATE_FILE), ('a second edit of a changed file', LATE_EDIT)):
         run, say = case(f'{name} lands while the diff is read', late=late, STUB_LOGIN='1')
         expect_status(run, say, 2)
         if run.calls or 'changed while its diff was read' not in run.output:
             say(f'the review ran on a diff that is not of the recorded state: {run.output.strip()[:300]}')
+
+    run, say = case('an incoming branch, in a worktree with leftovers', branch=HOSTILE_BRANCH, STUB_LOGIN='1')
+    expect_status(run, say, 0)
+    if not run.calls or any(COMMITTED['a.py'] not in call['prompt'] or f'incoming changes on branch {HOSTILE_BRANCH}' not in call['prompt']
+                            for call in run.calls):
+        say('a prompt lacks what the author pushed, or the name of the branch')
+    if any('+y = 2' in call['prompt'] or 'not added.txt' in call['prompt'] for call in run.calls):
+        say('a local edit or an untracked file of the review worktree is reviewed as the work of the author')
+
+    run, say = case('a submodule moves', submodule=True, STUB_LOGIN='1')
+    expect_status(run, say, 0)
+    if not run.calls or any(f'-Subproject commit {OLD_COMMIT}\n+Subproject commit {NEW_COMMIT}\n' not in call['prompt'] for call in run.calls):
+        say('the settings of the user hid the new commit of a submodule')
+
+    run, say = case('a run directory outside the home folder', run_dir='run', STUB_LOGIN='1')
+    expect_status(run, say, 2)
+    if run.calls or 'mktemp -d ~/.claude/review-runs/XXXXXX' not in run.output:
+        say(f'the diff was saved where the reviewers of another repository can read it: {run.output.strip()[:300]}')
+
+    run, say = case('every skeptic leaves out its claims once', STUB_LOGIN='1', STUB_SHORT='once')
+    expect_status(run, say, 0)
+    skeptics = len([call for call in run.calls if not call['lens']])
+    if skeptics != 12 or (run.result or {}).get('complete') is not True:
+        say(f'{skeptics} skeptic calls for 2 panels of 3, expected each asked twice: {run.output.strip()[:300]}')
+    run, say = case('every skeptic always leaves out its claims', STUB_LOGIN='1', STUB_SHORT='always')
+    expect_status(run, say, 4)
+    skeptics = len([call for call in run.calls if not call['lens']])
+    if skeptics != 18 or (run.result or {}).get('confirmed') != []:
+        say(f'{skeptics} skeptic calls for 2 panels of 3, expected each asked three times: {run.output.strip()[:300]}')
 
     run, say = case('a clean tree', uncommitted={}, STUB_LOGIN='1')
     expect_status(run, say, 0)
@@ -759,6 +824,14 @@ def drive(problems, profile, node, runner):
     check_survivors(run, say, 2)
     if run.took > 30:
         say(f'the run waited {run.took:.0f}s for agents that ignore SIGTERM')
+
+    dash = shutil.which('dash')
+    if dash:
+        run, say = case('timed out, and /bin/sh is dash', limits={**deaf, 'AGENT_TIMEOUT_MS': 2000}, shell=dash, STUB_LOGIN='1', STUB_HANG='1', STUB_DEAF='1')
+        expect_status(run, say, 1)
+        check_survivors(run, say, 2)
+        if run.took > 30:
+            say(f'dash refused the kill, and the run waited {run.took:.0f}s')
 
     run, say = case('the model list hangs', limits={'PROBE_TIMEOUT_MS': 6000}, STUB_LOGIN='1', STUB_SLOW_LIST='1')
     expect_status(run, say, 0)

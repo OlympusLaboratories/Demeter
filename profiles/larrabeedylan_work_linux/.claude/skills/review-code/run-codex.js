@@ -24,6 +24,7 @@ const OPENAI = ['-c', 'model_provider="openai"']
 const PROFILE = 'demeter_review'
 const TOOLS_IN_HOME = ['.local/bin', '.local/share/mise/installs', '.local/share/uv/python', '.local/share/uv/tools',
   '.nvm', '.pyenv', '.rustup', '.cargo/bin', '.cargo/registry', 'go/bin', 'go/pkg']
+const SCRATCH = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-codex-')))
 const MODEL_REFUSED = /model.*(not supported|does not exist|not have access)/i
 
 const children = new Set()
@@ -37,7 +38,7 @@ function killGroup(child) {
   } catch {
     return
   }
-  spawn('/bin/sh', ['-c', `sleep ${KILL_AFTER_SECONDS}; kill -KILL -- -${child.pid} 2>/dev/null`], { detached: true, stdio: 'ignore' }).unref()
+  spawn('/bin/sh', ['-c', `sleep ${KILL_AFTER_SECONDS}; kill -KILL -${child.pid} 2>/dev/null`], { detached: true, stdio: 'ignore' }).unref()
 }
 
 function stop(status, message) {
@@ -99,7 +100,7 @@ function collapse(diff) {
   return { diff: sections.map((section) => `diff --git ${section}\n`).join(''), copies }
 }
 
-function readChange(runDir, repoRoot, requestedBase) {
+function readChange(runDir, repoRoot, requestedBase, pushedOnly) {
   if (fs.realpathSync(gitPath(repoRoot, '--show-toplevel')) !== fs.realpathSync(repoRoot)) {
     stop(USAGE, `--repo-root must be the top of the checkout, not a directory inside it: ${repoRoot}`)
   }
@@ -124,14 +125,15 @@ function readChange(runDir, repoRoot, requestedBase) {
   if (added.length) {
     git(repoRoot, ['--literal-pathspecs', 'add', '--intent-to-add', '--pathspec-from-file=-', '--pathspec-file-nul'], env, added.join('\0'))
   }
-  const files = git(repoRoot, ['diff', '--name-status', '--no-relative', mergeBase, '--'], env)
+  const range = ['--no-relative', '--ignore-submodules=untracked', ...(pushedOnly ? [mergeBase, 'HEAD'] : [mergeBase]), '--']
+  const files = git(repoRoot, ['diff', '--name-status', ...range], env)
   if (!files.trim()) stop(USAGE, `nothing to review: no change since ${mergeBase}`)
-  const { diff, copies } = collapse(git(repoRoot, [
-    'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--unified=3',
-    '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--',
-  ], env))
+  const readDiff = () => git(repoRoot, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--submodule=short',
+    '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', ...range], env)
+  const whole = readDiff()
+  const { diff, copies } = collapse(whole)
   const now = standing(repoRoot)
-  if (now.head !== head || now.dirty !== dirty) stop(USAGE, 'the repository changed while its diff was read. Run the review again')
+  if (now.head !== head || now.dirty !== dirty || readDiff() !== whole) stop(USAGE, 'the repository changed while its diff was read. Run the review again')
   const change = { diff: utf8(diff), files: utf8(files) }
   writeNew(path.join(runDir, 'diff.txt'), change.diff)
   writeNew(path.join(runDir, 'files.txt'), change.files)
@@ -191,12 +193,11 @@ async function codexEnv(visible) {
     }
     env[KEY] = key.stdout
   }
-  const probe = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-codex-')))
+  const probe = fs.mkdtempSync(path.join(SCRATCH, 'probe-'))
   const [shown, hidden] = ['shown', 'hidden'].map((name) => path.join(probe, name))
   for (const file of [shown, hidden]) fs.writeFileSync(file, '')
   const hides = await succeeds('sandbox', '-P', PROFILE, '-C', probe, ...permissions(probe, visible, [hidden]),
     '--', '/bin/sh', '-c', 'cat "$1" && ! cat "$2"', 'sh', shown, hidden)
-  fs.rmSync(probe, { recursive: true })
   if (!hides) {
     stop(UNAVAILABLE, 'the codex sandbox does not start, or does not hide a file it was told to hide. ' +
       'On Linux, install the bubblewrap package. Update codex with: mise upgrade npm:@openai/codex\n' +
@@ -245,6 +246,8 @@ function isolation(work, visible) {
     '--ignore-user-config', '--ignore-rules', ...OPENAI,
     '-c', 'approval_policy="never"',
     '-c', 'allow_login_shell=false',
+    '-c', 'include_permissions_instructions=false',
+    '-c', 'include_environment_context=false',
     '-c', `default_permissions="${PROFILE}"`,
     ...permissions(work, visible),
     '-c', `shell_environment_policy={inherit="core",set={${temp},GIT_CONFIG_GLOBAL="/dev/null"}}`,
@@ -270,10 +273,9 @@ function codex(args, env, timeout, input = '') {
 
 async function runCodex(runDir, visible, env, tier, prompt, schema) {
   const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
-  const work = path.join(dir, 'work')
+  const work = fs.mkdtempSync(path.join(SCRATCH, 'work-'))
   const schemaFile = path.join(dir, 'schema.json')
   const answerFile = path.join(dir, 'answer.json')
-  fs.mkdirSync(work)
   fs.writeFileSync(schemaFile, JSON.stringify(schema))
   const { code, signal, stderr } = await codex([
     'exec', '-', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
@@ -314,7 +316,7 @@ async function review(runDir, values, change, visible, env) {
     repoRoot: values['repo-root'],
     defaultBranch: values['default-branch'],
     scale: Number(values.scale),
-    changeLabel: values.label,
+    changeLabel: values.branch && `incoming changes on branch ${values.branch}`,
   }
   const AsyncFunction = (async () => {}).constructor
   const script = fs.readFileSync(path.join(__dirname, 'workflow.js'), 'utf8')
@@ -331,7 +333,7 @@ function parse() {
         'default-branch': { type: 'string' },
         base: { type: 'string' },
         scale: { type: 'string', default: '1' },
-        label: { type: 'string' },
+        branch: { type: 'string' },
       },
     })
   } catch (error) {
@@ -347,20 +349,25 @@ async function main() {
     return
   }
   if (positionals.length !== 1 || !values['repo-root'] || !values['default-branch'] || !['1', '2', '3'].includes(values.scale)) {
-    stop(USAGE, 'usage: run-codex.js check | run-codex.js <run dir> --repo-root <path> --default-branch <name> [--base <ref>] [--scale 1|2|3] [--label <text>]')
+    stop(USAGE, 'usage: run-codex.js check | run-codex.js <run dir> --repo-root <path> --default-branch <name> [--base <ref>] [--scale 1|2|3] [--branch <name of the incoming branch checked out there>]')
   }
   for (const [name, dir] of [['the run dir', positionals[0]], ['--repo-root', values['repo-root']]]) {
     if (!path.isAbsolute(dir) || !fs.existsSync(dir)) stop(USAGE, `${name} must be an absolute path that exists: ${dir}`)
   }
   const runDir = fs.realpathSync(positionals[0])
   const repoRoot = fs.realpathSync(values['repo-root'])
-  if (inside(runDir, repoRoot)) stop(USAGE, `the run dir is inside the repository under review: ${runDir}`)
-  if (inside(fs.realpathSync(os.homedir()), repoRoot)) {
+  const home = fs.realpathSync(os.homedir())
+  if (inside(home, repoRoot)) {
     stop(USAGE, `the repository under review holds your home directory, so its credentials cannot be hidden from reviewers: ${repoRoot}`)
+  }
+  if (inside(runDir, repoRoot)) stop(USAGE, `the run dir is inside the repository under review: ${runDir}`)
+  if (!inside(runDir, home)) {
+    stop(USAGE, `the run dir is outside your home folder, where the reviewers of any repository can read it: ${runDir}\n` +
+      'Create one with: mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/XXXXXX')
   }
   const resultFile = path.join(runDir, 'result.json')
   fs.rmSync(resultFile, { force: true })
-  const change = readChange(runDir, values['repo-root'], values.base || values['default-branch'])
+  const change = readChange(runDir, values['repo-root'], values.base || values['default-branch'], Boolean(values.branch))
   const visible = [repoRoot, fs.realpathSync(gitPath(repoRoot, '--git-common-dir'))]
   const result = await review(runDir, values, change, visible, await codexEnv(visible))
   writeNew(resultFile, JSON.stringify({ provider: 'codex', ...change.against, ...result }, null, 2))
@@ -373,6 +380,12 @@ async function main() {
   }
   console.log(`codex review finished: ${result.confirmed.length} confirmed, scale ${result.scale}\nresult: ${resultFile}`)
 }
+
+process.on('exit', () => {
+  try {
+    fs.rmSync(SCRATCH, { recursive: true, force: true })
+  } catch {}
+})
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   process.on(signal, () => stop(NOTHING_REVIEWED, `stopped by ${signal}`))

@@ -368,6 +368,13 @@ It can still read secrets inside the repository, ignored files included, and fil
 home folder. What it reads goes to OpenAI. Before each review the runner proves that Codex can hide a
 file, and it stops if not.
 
+**What a review leaves behind.** Each one saves its diff, its log and its result in a folder under
+`~/.claude/review-runs`. Nothing deletes them. A large review takes about 12 MB, so delete old ones
+when you like.
+
+**Review somebody else's branch with `/review-code <branch>`.** Do not check it out in the clone you
+installed from: your machine runs that clone's hooks and scripts, and a branch can change them.
+
 ### Fable usage consent
 
 Every profile's advisor is Fable. Fable runs on usage credits, and Claude Code can ask

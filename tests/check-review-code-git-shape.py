@@ -26,6 +26,8 @@ TOP = re.compile(r'^## ')
 
 IN_REPO_WT = '.claude/worktrees/review'
 REVIEW_PATH = '~/.claude/review-worktrees'
+UNTRUSTED = re.compile(r'<NAME>|<REVIEW_WT>|<file>|<base>|<the argument[^>]*>')
+ESCAPED = r"`'\''`"
 
 RULES = """check-review-code-git-shape.py - the captured-git-output shape in review-code's fences,
 and the out-of-repo review worktree the Incoming-mode steps depend on.
@@ -164,6 +166,12 @@ what it checks, and what each one is written against:
     property the code did not have
     in review as a harmless relocation, and puts every command back on the
     refused side of the line the slice exists to stay on
+
+  every value somebody else can choose - the branch name, the worktree path that
+  ends in it, a file name - stands in single quotes in every fence, and Steps 0
+  and 1b say how to write a single quote inside one. an unquoted apostrophe in
+  a branch name stopped the command, and a $(...) in double quotes would run.
+  the diff commands pass --submodule=short, and Incoming mode's name HEAD
 
   the positive half is pinned too, because deleting a command satisfies a
   prohibition. Step 0 must still probe symbolic-ref, must still carry
@@ -342,6 +350,17 @@ def assert_no_variable_target(problems, profile, label, bodies):
                        f'add is covered as well as git -C')
 
 
+def assert_quoted(problems, profile, label, bodies):
+    for body in bodies:
+        for line in body.splitlines():
+            for found in UNTRUSTED.finditer(line):
+                if line.count("'", 0, found.start()) % 2 and "'" in line[found.end():]:
+                    continue
+                fail(problems, f'{profile}: {label} puts {found.group()} in a command outside single quotes: '
+                               f'{line.strip()!r}. git accepts a $(...), a backtick and a quote in a branch '
+                               f'name, and somebody else chose this one')
+
+
 def assert_outside_repo(problems, profile, label, bodies):
     for body in bodies:
         if IN_REPO_WT not in body:
@@ -417,6 +436,21 @@ def check(problems, profile, text):
         assert_no_variable_target(problems, profile, label, bodies)
         assert_outside_repo(problems, profile, label, bodies)
 
+    for label, bodies in (('Step 0', shell0), ('Step 1', shell1), ('Step 1b', shell1b), ('Step 4b', shell4b)):
+        assert_quoted(problems, profile, label, bodies)
+    for label, region in (('Step 0', region0), ('Step 1b', region1b)):
+        if ESCAPED not in normalise(region):
+            fail(problems, f'{profile}: {label} does not say to write a single quote inside a value as {ESCAPED}. '
+                           f'`it\'s-valid` is a branch name git accepts, and it ends the quoting')
+    for label, bodies in (('Step 1', shell1), ('Step 1b', shell1b)):
+        assert_present(problems, profile, label, bodies, 'diff --submodule=short <',
+                       'with diff.submodule=log git prints a submodule with no diff section, and workflow.js '
+                       'then refuses the whole diff')
+    for command in ('diff --name-status <base sha> HEAD', 'diff --submodule=short <base sha> HEAD'):
+        assert_present(problems, profile, 'Step 1b', shell1b, command,
+                       'Incoming mode reviews what the author pushed. with no HEAD the diff is of the working '
+                       'tree, which a reused review worktree can have edits in')
+
     assert_present(problems, profile, 'Step 0', shell0,
                    'git symbolic-ref refs/remotes/origin/HEAD',
                    'a prohibition is satisfied by deleting the command, so the probe is '
@@ -431,7 +465,7 @@ def check(problems, profile, text):
                    'placeholder that replaced it has to name that strip or an '
                    'origin/-prefixed argument falls through to Local mode')
     assert_present(problems, profile, 'Step 1', shell1,
-                   'git merge-base HEAD origin/',
+                   "git merge-base HEAD 'origin/",
                    'Step 1 has to read the merge base before it can write it in')
     assert_present(problems, profile, 'Step 1', shell1,
                    '<merge base>',
@@ -445,7 +479,7 @@ def check(problems, profile, text):
                    'main checkout, measured, so dropping it derives an empty repository '
                    'name everywhere except inside a linked worktree')
     assert_present(problems, profile, 'Step 1b', shell1b,
-                   'git merge-base origin/',
+                   "git merge-base 'origin/",
                    'Step 1b has to read the base before it can write it in, and its base is '
                    'the merge-base of their branch rather than of HEAD')
     assert_present(problems, profile, 'Step 1b', shell1b,
@@ -453,11 +487,11 @@ def check(problems, profile, text):
                    'the branch is reviewed in a detached worktree or it is not reviewed, so '
                    'the creating command is pinned beside the prohibitions')
     assert_present(problems, profile, 'Step 1b', shell1b,
-                   'git -C <REVIEW_WT>',
+                   "git -C '<REVIEW_WT>'",
                    'git -C against the literal out-of-repo path is the form that runs from '
                    'inside a worktree, so deleting it is not a way to satisfy the cd ban')
     assert_present(problems, profile, 'Step 4b', shell4b,
-                   'git -C <REVIEW_WT>',
+                   "git -C '<REVIEW_WT>'",
                    'Step 4b reads the changed ranges out of the same review worktree, and it '
                    'is reached the same way or not at all')
     for label, bodies in (('Step 1b', shell1b), ('Step 4b', shell4b)):
