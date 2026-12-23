@@ -35,5 +35,6 @@
   "fix_review": false,
   "fix_merge": true,
   "fix_ping": "warn",
+  "fix_spec": false,
   "fix_max_rounds": 3
 }

@@ -53,7 +53,7 @@ FLAT = {'forge': 'gitlab', 'review_job': 'flat-job'}
 BLOCK = {'forge': 'github', 'review_job': '', 'api_script': '~/.claude/scripts/github-api.sh'}
 HANDOVER = os.path.join('fix-feedback', 'github.md')
 FIX_KEYS = ('fix_quick_description', 'fix_review', 'fix_merge', 'fix_autopilot',
-            'fix_branch', 'fix_diagram', 'fix_ping', 'fix_max_rounds')
+            'fix_branch', 'fix_diagram', 'fix_ping', 'fix_spec', 'fix_max_rounds')
 
 
 def differ(value):

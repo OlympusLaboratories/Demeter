@@ -30,11 +30,15 @@ This skill writes to Linear, but only once, at the very end, after you show the 
 
 If no docs are given, ask for them and stop. If exactly one is given, ask whether it is the design doc, the implementation doc, or both in one page — do not guess.
 
+**The same link given for both is one document that does both jobs**, which is how `/spec` hands over. Read it once: its decision and requirements are the design, and its work outline is the breakdown. It is then one link everywhere below that says both.
+
 ---
 
 ## Step 1: Load the Docs
 
 Load `ToolSearch` tools as needed: `select:mcp__claude_ai_Notion__notion-fetch`, `select:mcp__claude_ai_Linear__get_document`, `select:WebFetch`.
+
+**A Linear `select:` that finds nothing usually means the connector renamed its tools**, and this holds for every Linear tool this file names. Search `ToolSearch` by keyword, such as `+Linear document`, `+Linear project` or `+Linear issue`, and use the tool whose description matches the job. Its own schema then wins over the field names written here. Only when the keyword search finds nothing either is Linear not connected.
 
 1. **Notion URLs** (`notion.so/…`, `notion.com/…`, `*.notion.site/…`) → `mcp__claude_ai_Notion__notion-fetch` with the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. If the Notion MCP server is unauthorized, say so plainly and stop — this skill has nothing to plan from without the docs.
 2. **Local paths** → `Read`. **Linear docs** → `get_document`. **Anything else** → `WebFetch`.

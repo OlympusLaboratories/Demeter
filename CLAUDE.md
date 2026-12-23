@@ -87,7 +87,7 @@ Demeter/
     check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
     check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
     check-swarm-payload-rule.py # review-code never trims its diff, changes-description's payload sizing, and the collapse of identical copies; `rules` prints it
-    check-swarm-verify-loop.py # review-code's per-file panels, scale floor and whole-diff refusal, the bounded fix re-check, swarm model pins, the implementer's tiering and the advisor rule, driven under node; `rules` prints it
+    check-swarm-verify-loop.py # review-code's per-file panels, scale floor and whole-diff refusal, the bounded fix re-check, swarm model pins, the implementer's tiering, the advisor rule and the --spec question round, driven under node; `rules` prints it
     check-slack-mention.py    # the Slack mention's position in the sent payload, on a thread's root only; `rules` prints it
     check-feedback-superset-rule.py # the superset rule across fix-feedback and autopilot branch 1; `rules` prints it
     check-review-code-git-shape.py # no $(git ...) in review-code's Step 0/1 fences; `rules` prints it
@@ -95,7 +95,7 @@ Demeter/
     check-watcher-cwd-rule.py # autopilot Step 5's watcher runs from outside the worktree; `rules` prints it
     check-scoped-variant-rule.py # the scoped-variant rule agrees across its three files; `rules` prints it
     check-verdict-provenance-rule.py # a review's commit_sha is not the commit its verdict was on; `rules` prints it
-    check-render-plan.py    # render-plan.py: schema caps refuse, fixed section order, hostile text inert, items round trip; `rules` prints it
+    check-render-plan.py    # render-plan.py: schema caps refuse, fixed section order, hostile text inert, items round trip, the --requirements block; `rules` prints it
     check-review-provider.py # run-codex.js against a stub codex and claude: strict schemas, the key's source, the payload it reads from git, the permission profile that hides the home folder, loud failures, an incomplete review's exit, no Claude stand-in, and the provider defaults and skill text; `rules` prints it
     check-page-determinism.py # plan, checklist, queue and diagram render byte-identical across hash seeds, time zones and locales; `rules` prints it
     check-page-theme.py     # pagekit.py: token parity, 4.5:1 text contrast, system fonts, icons, no style in a renderer; `rules` prints it
@@ -145,6 +145,7 @@ Demeter/
             fallback.md   # fix-freeform, fix-linear, review-kludge: the rare-path steps, read on demand
             github.md     # fix-feedback, work profiles only: a link to the home copy, read in a GitHub repository
             amend.md, multi-ticket.md  # autopilot only: a late flag, and a change covering several tickets
+            questions.md  # spec only: the question rules /spec and both fix skills' --spec read
         hooks/            # Hook scripts, synced to ~/.claude/hooks/
         scripts/          # Helper scripts used by skills
           skill-env.sh    # the per-machine seam; `check` prints what a skill will see
@@ -373,7 +374,8 @@ anything in its subtree. The full text of every bullet, with the incident behind
 - **Several correctly-sized swarms are not correctly sized**: **Rule 18** runs at most **one swarm across a whole stack** at a time, each swarm's completion notification triggering the next. It is not permission to skip a swarm. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **Autopilot is on by default**: the fix skills *hand over* rather than being wrapped, and it automates the **tail, not the thinking** — their gates stay open. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **`/autopilot <flags>` mid-run is an amendment**: change only the flags it names and leave the rest at their **current run value**, never the machine default. → `profiles/<p>/.claude/skills/AGENTS.md`
-- **One flag surface across both fix skills**: the same eight flags with the same meanings, and what differs is per machine and lives in `skill-env.sh`. One exception: home `fix-linear` lets the ticket's labels and priority decide an unflagged `--review`, in `profile-only: home` sections. → `profiles/<p>/.claude/skills/AGENTS.md`
+- **One flag surface across both fix skills**: the same nine flags with the same meanings, and what differs is per machine and lives in `skill-env.sh`. One exception: home `fix-linear` lets the ticket's labels and priority decide an unflagged `--review`, in `profile-only: home` sections. → `profiles/<p>/.claude/skills/AGENTS.md`
+- **The question round is written once, and the requirements leave with the description**: `skills/spec/questions.md` is the one copy of the question rules, adapted from Spec Kit with its MIT notice. `/spec`, `fix-freeform --spec` and `fix-linear --spec` point at it and never restate it. `--spec` asks up to 5 questions before the plan and `/spec` up to 10; with nobody to ask, ask nothing and never present an answer as the user's. A plan with no `requirements` renders the same bytes as before. The fix skill appends the `render-plan.py --requirements` block after the description text, outside its word budget and above the decision fold, and `autopilot` Step 4 checks for it. `/spec` writes one Linear document, only after the approval, with a project or an initiative as its parent and never another place unless the user asks, using tools found by keyword. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **`--quick-description` is about latency, not agent count**: `true` means `--inline`, with the budget **measured by a command** and the result reported as `self fact-checked`. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **A decision record that lands after the merge has been delivered to nobody**: `autopilot` writes the decision-record fold at Step 4b and rewrites it whenever the ledger has grown. The write replaces (matched on the `<summary>` prefix), owns the last position, writes nothing on an empty ledger, and never deletes a published entry. `tick` refuses `merge` or `ready` while the paired `ledger` item is `pending`. Never a comment. → `profiles/<p>/.claude/skills/AGENTS.md`
 - **"Merged" is not "deployed"**: establish the deploy path **before** the merge gate, tie verification to the landed SHA, never upgrade cannot-observe into success, and warn rather than remediate. → `profiles/<p>/.claude/skills/AGENTS.md`
