@@ -450,7 +450,7 @@ A `Workflow`-based skill — `review-code`, `changes-description`, `review-kludg
 **What was measured on Codex CLI 0.180.0.**
 
 - `codex login status` exits 1 when only `CODEX_API_KEY` is set, so it proves a saved login and nothing about a key. A wrong key shows only at the first real call, as a `401`.
-- A `workspace-write` sandbox on macOS read the repository, was refused a write to it, wrote its own directory and had no network. By default it can also write `/tmp` and `$TMPDIR`; `isolation()`, below, closes both. The Linux sandbox was not tested. `codex sandbox -- true` is the check that catches one that cannot start.
+- The sandbox was tested on macOS only. On Linux, the check that runs before every review is what catches a sandbox that does not start or does not hide files.
 - Codex sends the output schema as strict, and OpenAI's strict format requires every property in `required`. `FINDINGS_SCHEMA` left out `category`, so it now lists it.
 - mise's `codex` short name installed a bare binary one version older. The npm package carries its own `bwrap` and `rg` on Linux, so `mise/global.toml` names `npm:@openai/codex`.
 
@@ -469,16 +469,28 @@ The [pricing page](https://learn.chatgpt.com/docs/pricing) lists both for ChatGP
 
 **A reviewer reads untrusted code, so `isolation()` in `run-codex.js` shuts it in.** The runner itself has no sandbox, and it writes into the run directory. A reviewer that can write there can swap `result.json` for a link, and the runner then writes wherever the link points. The real CLI, 0.180.0 on macOS, ran shell commands sent by a local stub of OpenAI's API, which spends no tokens. Each argument closes a hole that was open without it:
 
-- `exclude_slash_tmp` and `exclude_tmpdir_env_var`: a reviewer could write the run directory, which is under one of the two.
-- `TMPDIR` in the reviewer's own directory: with both closed, the `mktemp -d` that the prompts ask for failed. `TMPPREFIX` too: zsh writes a heredoc to `/tmp`, so every heredoc failed.
+- A permission profile in which the reviewer's own directory is the only place it can write: the default sandbox also opens `/tmp` and `$TMPDIR`, and the run directory is under one of the two.
+- `deny` on the home folder's contents: `~/.secrets`, the Codex login and every other repository were readable.
+- `TMPDIR` in the reviewer's own directory: with `/tmp` closed, the `mktemp -d` that the prompts ask for failed. `TMPPREFIX` too: zsh writes a heredoc to `/tmp`, so every heredoc failed.
 - `inherit="core"`: `CODEX_API_KEY` and `GITHUB_PERSONAL_ACCESS_TOKEN` were in the environment of every command.
 - `allow_login_shell=false`: a login shell read the user's profile file, and what that file exports came back in spite of `inherit`.
 - `--ignore-rules`: a command that the user's own Codex rules allow ran outside the sandbox.
 - `--ignore-user-config`: `writable_roots` in the user's file opened the run directory again. `model_provider="openai"` alone did not keep the diff at OpenAI either, because `openai_base_url` moves that provider, and the prompt went to the planted address.
 
-Both logins still work without the user's file. A login kept in the system keychain through `cli_auth_credentials_store` was not tested. **A reviewer can still read any file the user can**, `~/.secrets` included, and what it reads goes to OpenAI.
+Both logins still work without the user's file. A login kept in the system keychain through `cli_auth_credentials_store` was not tested.
 
-**Stopping an agent kills its process group.** CLI 0.180.0 ends its own commands when it alone gets a `SIGTERM`, so the group kill covers a wrapper or a later version that does not pass the signal on. Each agent starts in a group of its own, so the runner's handler for `SIGTERM`, `SIGINT` and `SIGHUP` is what ends it. A `SIGKILL` to the runner leaves its agents running until they finish.
+**How the home folder is hidden.** Codex's [permission profiles](https://learn.chatgpt.com/docs/permissions) can deny reads, and the older `sandbox_mode` cannot. The two do not combine: passing `-s` makes Codex ignore the profile, so the runner never passes it. Measured on 0.180.0 for macOS, through `codex exec`: a command, `view_image` and a hard link were each refused a denied file. A `sandbox_mode` of `danger-full-access` in a lower config layer did not reopen it.
+
+- The entries of the home folder are denied one by one, and never the folder itself. With the folder denied, git could not stat the path down to the repository and every git command failed.
+- `TOOLS_IN_HOME` stays readable, so a reviewer can run the project's tests. It lists tool folders that hold no credentials. It names `~/.cargo/registry` and two folders of `~/.local/share/uv`, and never their parents, because `cargo login` and `uv auth login` save credentials there.
+- `GIT_CONFIG_GLOBAL=/dev/null`: git stops with an error when it may not read `~/.gitconfig`.
+- For a linked worktree, the shared `.git` directory stays readable and the main checkout does not.
+- `codexEnv()` first makes the sandbox read one file and fail to read another. A Codex that does not know profiles, or a sandbox that does not enforce them, stops the review with exit 3.
+- A repository that holds the home folder is refused, because hiding one would hide the other.
+
+Still readable: secrets inside the repository or its `.git`, files outside the home folder, and the target of a home-folder link that points outside it. What a reviewer reads goes to OpenAI.
+
+**Stopping an agent kills its process group.** CLI 0.180.0 ends its own commands when it alone gets a `SIGTERM`, so the group kill covers a wrapper or a later version that does not pass the signal on. `SIGTERM` goes first, because it is what lets Codex end its commands, and `SIGKILL` follows ten seconds later from a detached shell, which outlives the runner. The probes run the same way, with a limit of one minute: a model list that hung used to block the runner, its `SIGTERM` handler included. Each agent starts in a group of its own, so the runner's handler for `SIGTERM`, `SIGINT` and `SIGHUP` is what ends it. A `SIGKILL` to the runner leaves its agents running until they finish.
 
 **What a Codex run gives up.** It has no journal, so a stopped run starts again in full.
 
@@ -496,19 +508,22 @@ Both logins still work without the user's file. A login kept in the system keych
 
 The first row is the old table's. 40 files was the skill's own mark for a huge diff. About a third of the last 40 merges here passed 1000 lines. Scales 1 and 2 run the same six lenses and three votes, so the floor changes a run only at 3, which has eight lenses and five votes. An identical copy counts in full: collapsing it saves payload and makes the change no smaller.
 
-**`run-codex.js` reads the change from git.** It used to take a `diff.txt` that an agent wrote. It now finds the merge base, copies the index into the run directory, adds untracked files to that copy with `--intent-to-add`, and diffs against it. The repository is not written. Three details matter:
+**`run-codex.js` reads the change from git.** It used to take a `diff.txt` that an agent wrote. It now finds the merge base, copies the index into the run directory, adds untracked files to that copy with `--intent-to-add`, and diffs against it. The repository is not written. These details matter:
 
 - The copy keeps the index's own timestamp. With a new one, git did not notice a file edited in the same second at the same size, and the file dropped out of the review.
 - `--no-optional-locks` stops `git status` rewriting the repository's index.
+- `core.splitIndex=false` and an object directory of its own: `git add` on the copied index still wrote a shared index file and an empty blob into the repository's `.git`. When a repository already uses a split index, git updates the shared file's timestamp on every read, and that remains.
+- The head and `git status` are read before the diff and again after it. A commit that landed between the two was once recorded as reviewed. When they differ, the run exits 2.
+- A base that shares no commit with the head is compared with directly.
 - An untracked directory that is a git repository of its own, such as another worktree, is left out and named in the output. Git adds one as a `Subproject commit` line, and fails when it holds no commit.
 
 It collapses only byte-identical hunks, keeps each file's header, and names every copy.
 
 **Nothing is trimmed for size.** The Codex CLI refuses a prompt over 1,048,576 characters before it sends it, and delivers a shorter one whole. Both were measured on 0.180.0 against a local stub. A refused prompt fails every lens, so the run exits 1. A prompt under that limit and over the model's own window was not measured: OpenAI may refuse it, or Codex may compact it first, as the last paragraph of this section says.
 
-**On the Claude path the agent still passes the diff.** A Workflow script cannot run git or read a file, so `workflow.js` can check only that the payload agrees with itself. It refuses a changed file with no section, a hunk with fewer lines than its header counts, and a copy of a file that is not shown.
+**On the Claude path the agent still passes the diff.** A Workflow script cannot run git or read a file, so `workflow.js` can check only that the payload agrees with itself. It refuses a changed file with no section, a hunk with fewer lines than its header counts, and a copy of a file that is not shown. It matches a section to a file by its exact name, and counts every section a file has: git shows a link that became a file as two. A payload saved by an older version can hold a `[TRUNCATED: …]` note. It is refused with an instruction to start again, because that note never said what was left out in a form the script can check.
 
-**A partial review is incomplete.** A lens that failed, a skeptic that died, or a claim with no verdict sets `complete: false`. One dead skeptic counts, because a usage limit reached during the run can leave a panel of three deciding on one vote. `run-codex.js` then saves the partial result and exits 4. `autopilot` blocks the apply and the merge, and runs the same review again. That is not a second swarm, because the one the flag bought has not arrived.
+**A partial review is incomplete.** A lens that failed, a skeptic that died, or a claim that any skeptic skipped sets `complete: false`. One dead skeptic counts, because a usage limit reached during the run can leave a panel of three deciding on one vote. One skipped claim counts too: one refutation beside two silences used to drop a finding. In two live runs, 30 ballots skipped none of 105 claims, so this costs few reruns. `unverified` names each location where no majority was reached. `run-codex.js` then saves the partial result and exits 4. `autopilot` blocks the apply and the merge, and runs the same review again. That is not a second swarm, because the one the flag bought has not arrived.
 
 **What an agent can still get around.**
 

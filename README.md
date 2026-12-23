@@ -362,6 +362,12 @@ Each value is a model name and a reasoning effort. When OpenAI retires a model, 
 and names the setting to change. Your own Codex settings and rules
 do not apply to reviews. That includes the model, the effort, and a custom provider or base URL.
 
+**What a reviewer can read.** It reads the repository under review and your installed tools. It
+cannot read anything else in your home folder, such as `~/.secrets`, `~/.ssh` or another repository.
+It can still read secrets inside the repository, ignored files included, and files outside your
+home folder. What it reads goes to OpenAI. Before each review the runner proves that Codex can hide a
+file, and it stops if not.
+
 ### Fable usage consent
 
 Every profile's advisor is Fable. Fable runs on usage credits, and Claude Code can ask

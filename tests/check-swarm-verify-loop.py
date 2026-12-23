@@ -43,6 +43,11 @@ what it checks, and what each one is written against:
   section, a hunk with fewer lines than its own header counts, a header with
   its hunks dropped, or a copy of a file that is not shown. renames, mode
   changes, binaries, empty files, odd paths and stripped blank lines are whole.
+  a section belongs to a file by its exact name: `a z.py` once stood in for
+  `z.py`. a file with two sections, which is how git shows a link that became a
+  file, counts both. the newline that ends the diff is not a context line. a
+  payload an older version saved, with a [TRUNCATED note, is refused with the
+  instruction to start again
   NOT caught, because the script cannot read the repository: a whole hunk
   dropped, a file dropped from both the list and the diff, and a false claim
   that a file is an identical copy
@@ -50,7 +55,9 @@ what it checks, and what each one is written against:
   `complete` is false when a location went unverified, when one claim of a
   location drew no verdict although its neighbour did, and when one skeptic of
   a panel died. a usage limit reached mid-run leaves exactly that last one, and
-  the two votes left still confirm every finding
+  the two votes left still confirm every finding. it is false too when any
+  skeptic skipped a claim, and a claim whose majority is not reached is
+  UNVERIFIED: one refutation beside two silences once dropped a finding
 
   the fix-list executors are RE-CHECKED, with a bound. changes-description's
   editor:fact-fix and docs-humanize's editor:repair apply an Opus checker's
@@ -116,8 +123,10 @@ function responder(skill, scenario) {
       skeptics += 1
       if (scenario === 'one dead' && skeptics === 1) return null
       const numbers = [...prompt.matchAll(/^Claim (\d+) \(/gm)].map((m) => Number(m[1]))
-      const named = ['skip', 'shared'].includes(scenario) ? numbers.filter((n) => n !== 1) : numbers
-      return { verdicts: named.map((claim) => ({ claim, real: true, reason: 'r' })) }
+      const first = skeptics % 3 === 1
+      const silent = ['skip', 'shared'].includes(scenario) || scenario === 'one silent' && first || scenario === 'one refutes' && !first
+      const named = silent ? numbers.filter((n) => n !== 1) : numbers
+      return { verdicts: named.map((claim) => ({ claim, real: !(scenario === 'one refutes' && claim === 1), reason: 'r' })) }
     }
   }
   if (skill === 'changes-description') {
@@ -186,6 +195,11 @@ def change(files, lines):
             'diff': section(names[0], lines - files + 1) + ''.join(section(name, 1) for name in names[1:])}
 
 
+def replaced_link(name, lines):
+    return (f'diff --git a/{name} b/{name}\ndeleted file mode 120000\n--- a/{name}\n+++ /dev/null\n@@ -1 +0,0 @@\n-target\n'
+            + section(name, lines).replace('--- a/', 'new file mode 100644\n--- a/'))
+
+
 HEAD_ONLY = 'diff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n'
 COPY = '[IDENTICAL COPY: b.py has the same hunks as a.py]\n'
 SCALES = (
@@ -194,6 +208,10 @@ SCALES = (
     ('1001 lines at scale 2', change(1, 1001), 2, 3), ('40 files', change(40, 40), 1, 2), ('41 files', change(41, 41), 1, 3),
     ('one line at scale 3', change(1, 1), 3, 3), ('one line with no scale', change(1, 1), None, 1),
     ('an identical copy counted', {'files': 'M\ta.py\nM\tb.py', 'diff': section('a.py', 100) + COPY}, 1, 2),
+    ('a small file whose name ends in the name of a large one', {'files': 'M\ta z.py\nM\tz.py', 'diff': section('a z.py', 1) + section('z.py', 1001)}, 1, 3),
+    ('a link replaced by a large file', {'files': 'T\tlink', 'diff': replaced_link('link', 1001)}, 1, 3),
+    ('a second link replaced, with only the removal alike', {'files': 'T\ta.py\nT\tb.py', 'diff': replaced_link('a.py', 1) + HEAD_ONLY + COPY
+     + section('b.py', 1001)}, 1, 3),
 )
 WHOLE = {
     'a rename, a mode change, a binary and an empty file': {
@@ -205,12 +223,18 @@ WHOLE = {
     'paths with a space and a quote': {
         'files': 'M\ta b.py\nM\t"q\\"q.py"',
         'diff': section('a b.py', 1) + section('q', 1).replace('a/q b/q', '"a/q\\"q.py" "b/q\\"q.py"')},
+    'names with no prefix, with other prefixes, and with a space at the end': {
+        'files': 'M\ta b.py\nM\tc.py\nM\tconfig ',
+        'diff': section('a b.py', 1).replace('a/a b.py b/a b.py', 'a b.py a b.py') + section('c.py', 1).replace('a/c.py b/c.py', 'i/c.py w/c.py')
+                + section('config ', 1)},
     'blank context lines': {'files': 'M\ta.py', 'diff': 'diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@\n\n-x\n+y\n\n'},
 }
 CUT = {
     'a file with no section': section('a.py', 2),
     'a hunk cut short': section('a.py', 2) + section('b.py', 9).replace('+x\n' * 9, '+x\n[... 8 lines omitted]\n'),
     'a header with its hunks dropped': section('a.py', 2) + HEAD_ONLY,
+    'a replacement cut off at the end': section('a.py', 2) + HEAD_ONLY + '@@ -1,2 +1,2 @@\n-x\n+y\n',
+    'only a file whose name ends the same way': section('a.py', 2) + section('x b.py', 1),
     'a bare header': section('a.py', 2) + 'diff --git a/b.py b/b.py\n',
     'a copy of a file that is not shown': section('a.py', 2) + COPY.replace('as a.py', 'as c.py'),
 }
@@ -310,6 +334,14 @@ def check_review_code(problems, where, artefact):
     if error or len(shared['out'].get('unverified') or []) != 3 or shared['out'].get('complete') is not False:
         problems.append(f'{where} review-code: a claim no skeptic named must leave its location UNVERIFIED although another claim '
                         f'there got votes: {error or shared["out"].get("unverified")}')
+    refuted, error = drive(artefact, 'review-code', 'one refutes')
+    if error or len(refuted['out'].get('unverified') or []) != 3 or refuted['out'].get('complete') is not False:
+        problems.append(f'{where} review-code: a claim one skeptic refuted and two skipped was dropped as settled: '
+                        f'{error or refuted["out"].get("unverified")}')
+    silent, error = drive(artefact, 'review-code', 'one silent')
+    if error or (silent['out'].get('unverified'), silent['out'].get('shortVotes'), silent['out'].get('complete')) != ([], 3, False):
+        problems.append(f'{where} review-code: a claim one of three skeptics skipped must make the review incomplete: '
+                        f'{error or silent["out"]}')
     dead, error = drive(artefact, 'review-code', 'one dead')
     if error or (dead['out'].get('lostSkeptics'), dead['out'].get('complete'), len(dead['out'].get('confirmed') or [])) != (1, False, 8):
         problems.append(f'{where} review-code: one dead skeptic must make the review incomplete and keep the findings: '
@@ -338,6 +370,12 @@ def check_whole_change(problems, where, artefact):
         _, error = drive(artefact, 'review-code', 'all', diff=diff)
         if 'the diff is not whole' not in (error or '') or 'b.py' not in error:
             problems.append(f'{where} review-code: {name}: a trimmed diff was not refused by name: {error}')
+
+
+def check_old_payload(problems, where, artefact):
+    _, error = drive(artefact, 'review-code', 'all', diff=section('a.py', 2) + '[TRUNCATED: 1 file is identical to a.py: b.py]\n')
+    if 'the diff is not whole' not in (error or '') or 'Start the review again' not in error:
+        problems.append(f'{where} review-code: a payload an older version saved is not refused with the way out: {error}')
 
 
 def check_loop(problems, where, artefact, skill):
@@ -410,6 +448,7 @@ def main():
             if skill == 'review-code':
                 check_review_code(problems, profile, artefact)
                 check_whole_change(problems, profile, artefact)
+                check_old_payload(problems, profile, artefact)
             elif skill == 'review-kludge':
                 check_kludge(problems, profile, artefact)
             else:

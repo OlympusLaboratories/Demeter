@@ -2,12 +2,15 @@
 'use strict'
 
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
 const { parseArgs } = require('node:util')
 
 const CONCURRENCY = 6
 const AGENT_TIMEOUT_MS = 20 * 60 * 1000
+const PROBE_TIMEOUT_MS = 60 * 1000
+const KILL_AFTER_SECONDS = 10
 const NOTHING_REVIEWED = 1
 const USAGE = 2
 const UNAVAILABLE = 3
@@ -18,6 +21,9 @@ const TOKEN_READER = path.join(SCRIPTS, 'forge-token.py')
 const SKILL_ENV = path.join(SCRIPTS, 'skill-env.sh')
 const TIERS = ['opus', 'sonnet']
 const OPENAI = ['-c', 'model_provider="openai"']
+const PROFILE = 'demeter_review'
+const TOOLS_IN_HOME = ['.local/bin', '.local/share/mise/installs', '.local/share/uv/python', '.local/share/uv/tools',
+  '.nvm', '.pyenv', '.rustup', '.cargo/bin', '.cargo/registry', 'go/bin', 'go/pkg']
 const MODEL_REFUSED = /model.*(not supported|does not exist|not have access)/i
 
 const children = new Set()
@@ -28,7 +34,10 @@ class ModelRefused extends Error {}
 function killGroup(child) {
   try {
     process.kill(-child.pid)
-  } catch {}
+  } catch {
+    return
+  }
+  spawn('/bin/sh', ['-c', `sleep ${KILL_AFTER_SECONDS}; kill -KILL -- -${child.pid} 2>/dev/null`], { detached: true, stdio: 'ignore' }).unref()
 }
 
 function stop(status, message) {
@@ -42,17 +51,33 @@ function writeNew(file, text) {
   fs.writeFileSync(file, text, { flag: 'wx' })
 }
 
+const utf8 = (text) => Buffer.from(text, 'latin1').toString()
+
 function git(repoRoot, args, env = process.env, input = '') {
-  const done = spawnSync('git', ['--no-optional-locks', '-C', repoRoot, '-c', 'core.quotePath=false', ...args], { env, input: Buffer.from(input, 'latin1'), encoding: 'latin1', maxBuffer: Infinity })
+  const settings = ['core.quotePath=false', 'core.splitIndex=false', 'core.fsmonitor=false'].flatMap((setting) => ['-c', setting])
+  const done = spawnSync('git', ['--no-optional-locks', '-C', repoRoot, ...settings, ...args], { env, input: Buffer.from(input, 'latin1'), encoding: 'latin1', maxBuffer: Infinity })
   if (done.status !== 0) stop(USAGE, `git ${args[0]} failed in ${repoRoot}: ${(done.stderr || String(done.error)).trim()}`)
   return done.stdout
+}
+
+function gitPath(repoRoot, ...args) {
+  return path.resolve(repoRoot, utf8(git(repoRoot, ['rev-parse', ...args])).replace(/\n$/, ''))
+}
+
+function standing(repoRoot) {
+  return {
+    head: git(repoRoot, ['rev-parse', 'HEAD']).trim(),
+    dirty: git(repoRoot, ['status', '--porcelain', '--untracked-files=all']).trim(),
+  }
 }
 
 function resolveBase(repoRoot, base) {
   const remote = `refs/remotes/origin/${base}`
   const known = spawnSync('git', ['-C', repoRoot, 'show-ref', '--verify', '--quiet', remote]).status === 0
   const compared = known && base !== 'HEAD' ? remote : base
-  return { base: compared, mergeBase: git(repoRoot, ['merge-base', 'HEAD', compared]).trim() }
+  const unrelated = spawnSync('git', ['-C', repoRoot, 'merge-base', 'HEAD', compared]).status === 1
+  const from = unrelated ? ['rev-parse', '--verify', `${compared}^{commit}`] : ['merge-base', 'HEAD', compared]
+  return { base: compared, mergeBase: git(repoRoot, from).trim() }
 }
 
 function collapse(diff) {
@@ -75,16 +100,24 @@ function collapse(diff) {
 }
 
 function readChange(runDir, repoRoot, requestedBase) {
-  if (fs.realpathSync(git(repoRoot, ['rev-parse', '--show-toplevel']).trim()) !== fs.realpathSync(repoRoot)) {
+  if (fs.realpathSync(gitPath(repoRoot, '--show-toplevel')) !== fs.realpathSync(repoRoot)) {
     stop(USAGE, `--repo-root must be the top of the checkout, not a directory inside it: ${repoRoot}`)
   }
+  const { head, dirty } = standing(repoRoot)
   const { base, mergeBase } = resolveBase(repoRoot, requestedBase)
-  const ownIndex = path.resolve(repoRoot, git(repoRoot, ['rev-parse', '--git-path', 'index']).trim())
+  const ownIndex = gitPath(repoRoot, '--git-path', 'index')
   const index = path.join(runDir, 'index')
   const writtenAt = Math.floor(fs.statSync(ownIndex).mtimeMs / 1000)
   fs.copyFileSync(ownIndex, index)
   fs.utimesSync(index, writtenAt, writtenAt)
-  const env = { ...process.env, GIT_INDEX_FILE: index }
+  const objects = path.join(runDir, 'objects')
+  fs.mkdirSync(objects, { recursive: true })
+  const env = {
+    ...process.env,
+    GIT_INDEX_FILE: index,
+    GIT_OBJECT_DIRECTORY: objects,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: gitPath(repoRoot, '--git-path', 'objects'),
+  }
   const untracked = git(repoRoot, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean)
   const otherRepositories = untracked.filter((file) => file.endsWith('/'))
   const added = untracked.filter((file) => !file.endsWith('/'))
@@ -97,20 +130,15 @@ function readChange(runDir, repoRoot, requestedBase) {
     'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--unified=3',
     '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--',
   ], env))
-  const utf8 = (text) => Buffer.from(text, 'latin1').toString()
+  const now = standing(repoRoot)
+  if (now.head !== head || now.dirty !== dirty) stop(USAGE, 'the repository changed while its diff was read. Run the review again')
   const change = { diff: utf8(diff), files: utf8(files) }
   writeNew(path.join(runDir, 'diff.txt'), change.diff)
   writeNew(path.join(runDir, 'files.txt'), change.files)
-  console.log([`reviewing ${files.trim().split('\n').length} changed file(s) since ${mergeBase}`,
+  console.log([`reviewing ${files.trim().split('\n').length} changed file(s) since ${mergeBase}, base ${base}`,
     ...otherRepositories.map((dir) => `left out: ${utf8(dir)} is a git repository of its own`),
     ...copies.map((copy) => `collapsed: ${utf8(copy)}`)].join('\n'))
-  return {
-    ...change,
-    against: {
-      base, mergeBase, head: git(repoRoot, ['rev-parse', 'HEAD']).trim(),
-      clean: !git(repoRoot, ['status', '--porcelain', '--untracked-files=all']).trim(),
-    },
-  }
+  return { ...change, against: { base, mergeBase, head, clean: !dirty } }
 }
 
 function readTier(tier, repoRoot) {
@@ -128,9 +156,9 @@ function refusal({ setting, model }) {
     `or set ${setting} to "<model> <effort>" in ~/.claude/environment.json`
 }
 
-function readTiers(env, repoRoot) {
+async function readTiers(env, repoRoot) {
   const tiers = Object.fromEntries(TIERS.map((tier) => [tier, readTier(tier, repoRoot)]))
-  const catalog = spawnSync('codex', [...OPENAI, 'debug', 'models'], { env, encoding: 'utf8', maxBuffer: Infinity })
+  const catalog = await codex([...OPENAI, 'debug', 'models'], env, PROBE_TIMEOUT_MS)
   let models
   try {
     models = JSON.parse(catalog.stdout).models
@@ -145,14 +173,14 @@ function readTiers(env, repoRoot) {
   return tiers
 }
 
-function codexEnv() {
+async function codexEnv(visible) {
   const env = { ...process.env }
-  const succeeds = (...args) => spawnSync('codex', args, { env, stdio: 'ignore' }).status === 0
+  const succeeds = async (...args) => (await codex(args, env, PROBE_TIMEOUT_MS)).code === 0
 
-  if (!succeeds('--version')) {
+  if (!await succeeds('--version')) {
     stop(UNAVAILABLE, 'codex is not installed or does not run. Install it with: mise install npm:@openai/codex')
   }
-  if (succeeds('login', 'status')) {
+  if (await succeeds('login', 'status')) {
     delete env[KEY]
   } else if (!env[KEY]) {
     const key = spawnSync(TOKEN_READER, [KEY], { encoding: 'utf8' })
@@ -163,8 +191,16 @@ function codexEnv() {
     }
     env[KEY] = key.stdout
   }
-  if (!succeeds('sandbox', '--', 'true')) {
-    stop(UNAVAILABLE, 'the codex sandbox does not start. On Linux, install the bubblewrap package. See why with: codex sandbox -- true')
+  const probe = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-codex-')))
+  const [shown, hidden] = ['shown', 'hidden'].map((name) => path.join(probe, name))
+  for (const file of [shown, hidden]) fs.writeFileSync(file, '')
+  const hides = await succeeds('sandbox', '-P', PROFILE, '-C', probe, ...permissions(probe, visible, [hidden]),
+    '--', '/bin/sh', '-c', 'cat "$1" && ! cat "$2"', 'sh', shown, hidden)
+  fs.rmSync(probe, { recursive: true })
+  if (!hides) {
+    stop(UNAVAILABLE, 'the codex sandbox does not start, or does not hide a file it was told to hide. ' +
+      'On Linux, install the bubblewrap package. Update codex with: mise upgrade npm:@openai/codex\n' +
+      'See whether it starts with: codex sandbox -- true')
   }
   return env
 }
@@ -183,61 +219,77 @@ function limiter(slots) {
   }
 }
 
-function isolation(work) {
+const inside = (child, parent) => `${child}/`.startsWith(`${parent}/`)
+
+function hide(dir, visible) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(dir, entry.name)
+    if (entry.isSymbolicLink() || visible.includes(file)) return []
+    return visible.some((kept) => inside(kept, file)) ? hide(file, visible) : [file]
+  })
+}
+
+function permissions(work, visible, hidden = []) {
+  const home = fs.realpathSync(os.homedir())
+  const kept = [work, ...visible, ...TOOLS_IN_HOME.map((dir) => path.join(home, dir))]
+  const login = [process.env.CODEX_HOME].filter(Boolean).map((dir) => fs.realpathSync(dir))
+  const denied = [...new Set([...hide(home, kept), ...login, ...hidden])]
+  const rules = [[':root', 'read'], ...denied.map((file) => [file, 'deny']), [work, 'write']]
+    .map(([file, access]) => `${JSON.stringify(file)}="${access}"`)
+  return ['-c', `permissions.${PROFILE}={filesystem={${rules.join(',')}},network={enabled=false}}`]
+}
+
+function isolation(work, visible) {
   const temp = `TMPDIR=${JSON.stringify(work)},TMPPREFIX=${JSON.stringify(path.join(work, 'zsh'))}`
   return [
     '--ignore-user-config', '--ignore-rules', ...OPENAI,
     '-c', 'approval_policy="never"',
     '-c', 'allow_login_shell=false',
-    '-c', 'sandbox_workspace_write={exclude_slash_tmp=true,exclude_tmpdir_env_var=true,network_access=false,writable_roots=[]}',
-    '-c', `shell_environment_policy={inherit="core",set={${temp}}}`,
+    '-c', `default_permissions="${PROFILE}"`,
+    ...permissions(work, visible),
+    '-c', `shell_environment_policy={inherit="core",set={${temp},GIT_CONFIG_GLOBAL="/dev/null"}}`,
   ]
 }
 
-function runCodex(runDir, env, tier, prompt, schema) {
-  const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
-  const work = path.join(dir, 'work')
-  const schemaFile = path.join(dir, 'schema.json')
-  const answerFile = path.join(dir, 'answer.json')
-  const errorFile = path.join(dir, 'stderr.log')
-  fs.mkdirSync(work)
-  fs.writeFileSync(schemaFile, JSON.stringify(schema))
-  const errors = fs.openSync(errorFile, 'w')
-  const child = spawn('codex', [
-    'exec', '-', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
-    '-m', tier.model, '--effort', tier.effort, ...isolation(work),
-    '-s', 'workspace-write', '-C', work, '--output-schema', schemaFile, '-o', answerFile,
-  ], { env, stdio: ['pipe', 'ignore', errors], detached: true })
-  const timer = setTimeout(() => killGroup(child), AGENT_TIMEOUT_MS)
-  fs.closeSync(errors)
+function codex(args, env, timeout, input = '') {
+  const child = spawn('codex', args, { env, detached: true })
+  const timer = setTimeout(() => killGroup(child), timeout)
+  const printed = { stdout: '', stderr: '' }
   children.add(child)
+  for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (text) => { printed[stream] += text })
   child.stdin.on('error', () => {})
-  child.stdin.end(prompt)
-
-  return new Promise((resolve, reject) => {
-    child.on('error', reject)
-    child.on('close', (code, signal) => {
-      if (code !== 0) {
-        const lastLine = fs.readFileSync(errorFile, 'utf8').trim().split('\n').pop().replaceAll(env[KEY] || KEY, KEY)
-        reject(MODEL_REFUSED.test(lastLine)
-          ? new ModelRefused(`${refusal(tier)}. Codex said: ${lastLine}`)
-          : new Error(`codex ended with ${code ?? signal}: ${lastLine}`))
-        return
-      }
-      try {
-        resolve(JSON.parse(fs.readFileSync(answerFile, 'utf8')))
-      } catch (error) {
-        reject(error)
-      }
-    })
+  child.stdin.end(input)
+  return new Promise((resolve) => {
+    child.on('error', (error) => resolve({ ...printed, stderr: error.message }))
+    child.on('close', (code, signal) => resolve({ ...printed, code, signal }))
   }).finally(() => {
     clearTimeout(timer)
     children.delete(child)
   })
 }
 
-async function review(runDir, values, change, env) {
-  const tiers = readTiers(env, values['repo-root'])
+async function runCodex(runDir, visible, env, tier, prompt, schema) {
+  const dir = fs.mkdtempSync(path.join(runDir, 'agent-'))
+  const work = path.join(dir, 'work')
+  const schemaFile = path.join(dir, 'schema.json')
+  const answerFile = path.join(dir, 'answer.json')
+  fs.mkdirSync(work)
+  fs.writeFileSync(schemaFile, JSON.stringify(schema))
+  const { code, signal, stderr } = await codex([
+    'exec', '-', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
+    '-m', tier.model, '--effort', tier.effort, ...isolation(work, visible),
+    '-C', work, '--output-schema', schemaFile, '-o', answerFile,
+  ], env, AGENT_TIMEOUT_MS, prompt)
+  const errors = stderr.replaceAll(env[KEY] || KEY, KEY)
+  fs.writeFileSync(path.join(dir, 'stderr.log'), errors)
+  if (code === 0) return JSON.parse(fs.readFileSync(answerFile, 'utf8'))
+  const lastLine = errors.trim().split('\n').pop()
+  if (MODEL_REFUSED.test(lastLine)) throw new ModelRefused(`${refusal(tier)}. Codex said: ${lastLine}`)
+  throw new Error(`codex ended with ${code ?? signal}: ${lastLine}`)
+}
+
+async function review(runDir, values, change, visible, env) {
+  const tiers = await readTiers(env, values['repo-root'])
   const log = (line) => fs.appendFileSync(path.join(runDir, 'progress.log'), `${line}\n`)
   const limited = limiter(CONCURRENCY)
   const agent = (prompt, { label, schema, model }) => limited(async () => {
@@ -245,7 +297,7 @@ async function review(runDir, values, change, env) {
     if (!tier) throw new Error(`workflow.js asks for the tier ${model}, which has no Codex model`)
     log(`started ${label} on ${tier.model} (${tier.effort})`)
     try {
-      const answer = await runCodex(runDir, env, tier, prompt, schema)
+      const answer = await runCodex(runDir, visible, env, tier, prompt, schema)
       log(`done ${label}`)
       return answer
     } catch (error) {
@@ -290,7 +342,7 @@ function parse() {
 async function main() {
   const { values, positionals } = parse()
   if (positionals.length === 1 && positionals[0] === 'check') {
-    const tiers = readTiers(codexEnv())
+    const tiers = await readTiers(await codexEnv([]))
     console.log(`codex is ready: ${TIERS.map((tier) => `${tiers[tier].model} (${tiers[tier].effort}) for ${tier} agents`).join(', ')}`)
     return
   }
@@ -301,19 +353,22 @@ async function main() {
     if (!path.isAbsolute(dir) || !fs.existsSync(dir)) stop(USAGE, `${name} must be an absolute path that exists: ${dir}`)
   }
   const runDir = fs.realpathSync(positionals[0])
-  if (`${runDir}/`.startsWith(`${fs.realpathSync(values['repo-root'])}/`)) {
-    stop(USAGE, `the run dir is inside the repository under review: ${runDir}`)
+  const repoRoot = fs.realpathSync(values['repo-root'])
+  if (inside(runDir, repoRoot)) stop(USAGE, `the run dir is inside the repository under review: ${runDir}`)
+  if (inside(fs.realpathSync(os.homedir()), repoRoot)) {
+    stop(USAGE, `the repository under review holds your home directory, so its credentials cannot be hidden from reviewers: ${repoRoot}`)
   }
   const resultFile = path.join(runDir, 'result.json')
   fs.rmSync(resultFile, { force: true })
   const change = readChange(runDir, values['repo-root'], values.base || values['default-branch'])
-  const result = await review(runDir, values, change, codexEnv())
+  const visible = [repoRoot, fs.realpathSync(gitPath(repoRoot, '--git-common-dir'))]
+  const result = await review(runDir, values, change, visible, await codexEnv(visible))
   writeNew(resultFile, JSON.stringify({ provider: 'codex', ...change.against, ...result }, null, 2))
   if (!result.complete) {
     stop(INCOMPLETE, 'the review is INCOMPLETE and does not count as a review. Run it again in full.\n' +
       `failed lenses: ${result.failedLenses.join(', ') || 'none'}\n` +
-      `locations with no verdict: ${result.unverified.join(', ') || 'none'}\n` +
-      `skeptics that died: ${result.lostSkeptics}\n` +
+      `locations the votes did not settle: ${result.unverified.join(', ') || 'none'}\n` +
+      `skeptics that died: ${result.lostSkeptics}, claims short of a verdict: ${result.shortVotes}\n` +
       `last failure: ${lastFailure || 'none'}\npartial result: ${resultFile}`)
   }
   console.log(`codex review finished: ${result.confirmed.length} confirmed, scale ${result.scale}\nresult: ${resultFile}`)

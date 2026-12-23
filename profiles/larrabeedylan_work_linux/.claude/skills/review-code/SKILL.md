@@ -311,14 +311,14 @@ Run this as a background Bash command (`run_in_background: true`), with every va
 
 Add `--base '<base>'` only when the invocation named a base. Without it, the base is the default branch. In Incoming mode, add `--label 'incoming changes on branch <NAME>'`.
 
-It runs the same `workflow.js`, so the lenses, the collapse and the skeptic panels are the ones Claude gets. Each agent is one `codex exec` call, on the model and effort its tier maps to: `review_codex_opus` for an agent `workflow.js` puts on `opus`, and `review_codex_sonnet` for one it puts on `sonnet`. `skill-env.sh` holds both. It can read the repository, write only in its own scratch folder, and reach no network from its commands. Those commands do not get this session's environment variables, and the user's own Codex settings and rules do not apply.
+It runs the same `workflow.js`, so the lenses, the collapse and the skeptic panels are the ones Claude gets. Each agent is one `codex exec` call, on the model and effort its tier maps to: `review_codex_opus` for an agent `workflow.js` puts on `opus`, and `review_codex_sonnet` for one it puts on `sonnet`. `skill-env.sh` holds both. It can read the repository, write only in its own scratch folder, and reach no network from its commands. It cannot read the rest of your home folder, except installed tools. Those commands do not get this session's environment variables, and the user's own Codex settings and rules do not apply.
 
 | Exit | Meaning |
 |---|---|
 | `0` | `<run dir>/result.json` holds the result. |
 | `1` | Nothing was reviewed: every lens failed, or the run was stopped. |
-| `2` | A wrong argument, or no change to review. Nothing started. |
-| `3` | Codex is missing or logged out, cannot start its sandbox, or does not offer a model to this login. There is no result. |
+| `2` | A wrong argument, no change to review, or a repository that changed while its diff was read. Nothing started. |
+| `3` | Codex is missing or logged out, its sandbox does not start or does not hide files, or it does not offer a model to this login. There is no result. |
 | `4` | The review is incomplete. `result.json` holds the partial result, with `"complete": false`. |
 
 A Codex run has no resume cache, so `/workflow-resume` cannot bring one back. Run it again in full.
@@ -348,7 +348,7 @@ Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `Schedu
 
 **A provider that failed did not review.** Say so in the report's first line, with its error message, and never let the other provider's findings stand for it. Where it was the only provider, there is no report: say that the review did not happen.
 
-**An incomplete review is not a review.** `complete: false` in a result, from either provider, means a lens failed, a skeptic died, or a claim got no verdict. Say that first, and present the findings as partial. It does not satisfy `--review`, and nothing merges on it. Run the whole review again with the same scale, base and provider. This is not a second swarm: the flag bought one review, and that review has not arrived. When a usage limit caused it, wait for the limit to reset first. When the second run is incomplete too, stop and ask the user.
+**An incomplete review is not a review.** `complete: false` in a result, from either provider, means a lens failed, a skeptic died, or a claim is short of a verdict. Say that first, and present the findings as partial. It does not satisfy `--review`, and nothing merges on it. Run the whole review again with the same scale, base and provider. This is not a second swarm: the flag bought one review, and that review has not arrived. When a usage limit caused it, wait for the limit to reset first. When the second run is incomplete too, stop and ask the user.
 
 **Report `failedLenses` before any finding.** Each lens it names died, so nothing was checked from that angle. For a Codex review, give the reason from its `FAILED` line in `<run dir>/progress.log`.
 
@@ -365,7 +365,7 @@ Then a short summary line built from the returned counts: how many lenses ran, `
 
 **Group confirmed findings that sit within a few lines of each other in one file.** The swarm collapses candidates on an exact `file:line` match and deliberately goes no wider. Within a line it is safe, because each claim keeps its own verdict; across lines it would not be, because the cluster is what each verdict is attached to, and three findings three lines apart may be one defect described three times or three separate defects. Deciding that needs the file open, which the swarm cannot do and you can. Present such a group under one heading listing each line, rather than as separate discoveries, and say that is what you did.
 
-**Check `unverified` too, and never read it as a clean result.** A location listed there holds a claim that no skeptic gave a verdict on — every agent on its panel died, or no ballot named that claim — so the claim is neither confirmed nor refuted, and nothing else covered it. Name those locations, and do not settle them yourself; silence from a dead panel is the one failure that looks exactly like a defect that was not there.
+**Check `unverified` too, and never read it as a clean result.** A location listed there holds a claim that no majority of its skeptics settled — agents on its panel died, or ballots skipped that claim — so the claim is neither confirmed nor refuted, and nothing else covered it. Name those locations, and do not settle them yourself; silence from a dead panel is the one failure that looks exactly like a defect that was not there.
 
 **Check `discarded` before you report anything.** If it is non-zero, reviewers strayed outside the diff, and `discardedFiles` names where they went. Say so plainly and up front — and if `discarded` is a large share of `candidates`, do not present the run as a clean review at all. "Zero confirmed findings" and "the swarm never looked at the right file" produce the same empty list and mean opposite things; conflating them tells the user their change is safe when it is merely unexamined. In that case, say the review did not happen, and offer to review a small diff directly yourself rather than re-running a fleet.
 

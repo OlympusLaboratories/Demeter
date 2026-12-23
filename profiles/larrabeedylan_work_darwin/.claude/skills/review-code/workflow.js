@@ -38,7 +38,7 @@ for (const k of ['diff', 'files', 'repoRoot']) {
 // and let scopePath do the work.
 const changedFiles = new Set(
   A.files.split('\n')
-    .map((l) => l.trim().split(l.includes('\t') ? '\t' : /\s+/).pop() || '')
+    .map((l) => (l.includes('\t') ? l.replace(/\r$/, '').split('\t') : l.trim().split(/\s+/)).pop())
     .filter((p) => p && p !== '/dev/null')
 )
 if (!changedFiles.size) {
@@ -66,26 +66,29 @@ const measure = (section) => {
   const noHunks = NO_HUNKS.test(section) && !section.includes('\n+++ ')
   return { changed, whole: whole && before <= 0 && after <= 0 && (hunks > 0 || noHunks) }
 }
-const sections = `\n${A.diff}`.split('\ndiff --git ').slice(1)
-const names = (section, file) => {
-  const head = section.split('\n', 1)[0].trimEnd()
-  const quote = file.startsWith('"') ? '"' : ''
-  return ['b/', 'w/', 'i/', ''].some((prefix) => head.endsWith(` ${quote}${prefix}${file.slice(quote.length)}`))
+const pathOf = (section) => {
+  const moved = section.split('\n@@ ', 1)[0].match(/\n(?:rename|copy) to (.+)/)
+  if (moved) return moved[1]
+  const head = section.split('\n', 1)[0]
+  const middle = (head.length - 1) / 2
+  const [before, after] = [head.slice(0, middle), head.slice(middle + 1)]
+  return before === after ? after : after.replace(/^("?)\w\//, '$1')
 }
-const copies = new Map(A.diff.split('\n')
-  .map((line) => line.match(/^\[IDENTICAL COPY: (.+) has the same hunks as (.+)\]$/))
-  .filter(Boolean)
-  .map((note) => [note[1], note[2]]))
+const sections = `\n${A.diff.replace(/\n$/, '')}`.split('\ndiff --git ').slice(1).map((text) => ({ path: pathOf(text), text }))
+const copies = A.diff.split('\n').map((line) => line.match(/^\[IDENTICAL COPY: (.+) has the same hunks as (.+)\]$/)).filter(Boolean)
+const copiesOf = (file) => copies.filter((note) => note[1] === file)
+const shown = (file) => sections.filter((s) => s.path === file && !copiesOf(file).some((note) => s.text.includes(note[0])))
 const measured = [...changedFiles].map((file) => {
-  const section = sections.find((s) => names(s, copies.get(file) || file))
-  return { file, ...(section ? measure(section) : { changed: 0, whole: false }) }
+  const parts = [...new Set([file, ...copiesOf(file).map((note) => note[2])])].flatMap(shown).map((s) => measure(s.text))
+  return { file, changed: parts.reduce((sum, p) => sum + p.changed, 0), whole: parts.length > 0 && parts.every((p) => p.whole) }
 })
 const missing = measured.filter((m) => !m.whole).map((m) => m.file)
 if (missing.length) {
   throw new Error(
     `review-code: the diff is not whole. These changed files have no complete diff section and no ` +
     `[IDENTICAL COPY: <path> has the same hunks as <path shown>] line: ${missing.join(', ')}. ` +
-    `Pass the whole diff. Never trim it.`
+    `Pass the whole diff. Never trim it.` +
+    (/^\[TRUNCATED: /m.test(A.diff) ? ` This payload holds a [TRUNCATED: …] note, which an older review-code wrote. Do not resume that run. Start the review again.` : '')
   )
 }
 
@@ -288,7 +291,7 @@ const verified = (await parallel(panels.map((panel) => () => {
       const upheld = judged.filter((x) => x.upheld)
       const head = upheld.slice().sort((a, b) => rank(a.severity) - rank(b.severity))[0]
       const panelVotes = Math.max(0, ...judged.map((x) => x.votes_total))
-      if (judged.some((x) => !x.votes_total)) unverified.push(`${c.file}:${c.line}`)
+      if (judged.some((x) => Math.max(x.votes_real, x.votes_total - x.votes_real) <= VOTES / 2)) unverified.push(`${c.file}:${c.line}`)
       return {
         ...c,
         claims: judged,
@@ -308,7 +311,7 @@ const verified = (await parallel(panels.map((panel) => () => {
 }))).flat()
 
 if (unverified.length) {
-  log(`review-code: ${unverified.length} location(s) hold a claim NO skeptic gave a verdict on and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
+  log(`review-code: ${unverified.length} location(s) hold a claim that no majority of its skeptics settled, and are reported as UNVERIFIED, not refuted: ${unverified.join(', ')}`)
 }
 if (shortVotes) {
   log(`review-code: ${shortVotes} claim(s) drew fewer verdicts than their panel had skeptics; each was judged on the votes it did get`)
@@ -329,7 +332,7 @@ const raw = candidates.length + strays.length
 const collapsed = candidates.length - clusters.length
 log(`review-code: ${dimsRun.length} lenses, ${raw} candidate findings, ${strays.length} out-of-scope, ${collapsed} collapsed into a location another lens already raised, ${clusters.length} locations verified by ${panels.length} panel(s), ${confirmed.length} confirmed after ${VOTES}-vote adversarial verification`)
 
-const complete = !failedLenses.length && !unverified.length && !lostSkeptics
+const complete = !failedLenses.length && !unverified.length && !lostSkeptics && !shortVotes
 if (!complete) log('review-code: this review is INCOMPLETE, so it does not count as a review')
 
-return { complete, scale, changedLines, confirmed, dimensions: dimsRun, failedLenses, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, lostSkeptics, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
+return { complete, scale, changedLines, confirmed, dimensions: dimsRun, failedLenses, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, lostSkeptics, shortVotes, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
