@@ -69,8 +69,9 @@ OpenAI model it runs on and its effort, such as `AGENT · GPT-6.2-SOL · HIGH`. 
 reviewer to another model, the node shows the new one, and its events say so. Open a reviewer for
 its prompt, its reasoning summaries where Codex prints them, and its commands with their output.
 Codex prints a command when it starts and when it ends, and nothing in between. A review whose
-process died reads `FAILED`, and so does one that is incomplete. A review from before this was
-added has no record, and is not shown.
+process died reads `FAILED`, and so does one that is incomplete. When `/workflow-resume` continues
+it, it moves to the session that did so, with the reviewers it kept already done. A review from
+before this was added has no record, and is not shown.
 
 **A node that consulted the advisor tool gets one `advisor` child**, covering every call
 it made. The child's second line counts the calls and the advisor's tokens in and out, and

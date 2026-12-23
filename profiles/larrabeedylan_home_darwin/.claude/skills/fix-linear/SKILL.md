@@ -845,9 +845,9 @@ With autopilot off nothing pushes this branch, and on `--branch default` no pull
 
    **Run it after the description, never at the same time.** A confirmed finding usually changes the code, which makes the description stale, and two swarms in flight together are not correctly sized.
 
-   It launches in the background and yields the turn, with a `wf_…` run ID for Claude or a run directory for Codex, exactly as `changes-description` did. Yield with it — no `TaskOutput`, no `Monitor`, no poll loop. The findings arrive when the swarm's completion notification does; present them then, and close by naming `/fix-feedback` as the way to work through them.
+   It launches in the background and yields the turn, with a `wf_…` run ID for each provider, exactly as `changes-description` did. Yield with it — no `TaskOutput`, no `Monitor`, no poll loop. The findings arrive when the swarm's completion notification does; present them then, and close by naming `/fix-feedback` as the way to work through them.
 
-   **It must never fail this run**, on exactly the terms the diagram has: if `review-code` errors or is not installed, say so in one line and carry on. A Codex review that did not run is a review that did not happen: say that, and never run it on Claude instead. An incomplete review does not satisfy `--review` either: run it again, as `review-code` says.
+   **It must never fail this run**, on exactly the terms the diagram has: if `review-code` errors or is not installed, say so in one line and carry on. A Codex review that did not run is a review that did not happen: say that, and never run it on Claude instead. An incomplete review does not satisfy `--review` either: continue it, as `review-code` says.
 
 ## Step 7: Close Out the Run
 

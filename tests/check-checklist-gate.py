@@ -84,6 +84,8 @@ the run checklist gate, checked over every profile copy:
 
   notify.py re-judges the handles rather than trusting the verdict
     in flight on a finished workflow      blocks the Stop, naming handle and item
+    in flight on a finished codex review  does the same, and the writer agrees. one
+                                          that runs, or was resumed, never blocks
     that hold                             is spent, like every other one
     a live sibling in flight              never blocks
     a handle with no state file           never blocks - absence is not evidence
@@ -431,6 +433,7 @@ def check_hook(suite, profile, directory):
 DEAD_HANDLE = "wf_deadbeef-111"
 LIVE_HANDLE = "wf_nosuchrun-999"
 SEAM_HANDLE = "wf_seam0001-aaa"
+CODEX_HANDLE = "wf_codex-Ab12Cd"
 
 
 def check_finished_flight(suite, profile, directory):
@@ -514,7 +517,37 @@ def check_finished_flight(suite, profile, directory):
     suite.ok("%s: a stalled verdict still reports nothing in flight" % tag,
              bool(held) and "nothing is in flight" in held, held)
 
+    check_codex_flight(suite, profile, os.path.join(directory, profile, "codex"),
+                       projects)
     check_writer_seam(suite, profile, directory)
+
+
+def check_codex_flight(suite, profile, home, projects):
+    runs = os.path.join(home, ".claude", "review-runs")
+    os.makedirs(os.path.join(runs, CODEX_HANDLE))
+    alone = "workflow " + CODEX_HANDLE
+    pair = "workflow %s and workflow " % CODEX_HANDLE
+    started = {"type": "started", "agentId": "a", "key": "k"}
+    ended = {"type": "ended", "code": 5}
+    for name, lines, waiting, finished in (
+            ("a codex review with no journal", None, alone, False),
+            ("a running codex review", [started], alone, False),
+            ("an ended codex review", [started, ended], alone, True),
+            ("a resumed codex review", [started, ended, {"type": "resumed"}], alone, False),
+            ("an ended codex review beside a finished workflow", [ended], pair + DEAD_HANDLE, True),
+            ("an ended codex review beside a live workflow", [ended], pair + LIVE_HANDLE, False),
+            ("a running codex review beside a finished workflow", [started], pair + DEAD_HANDLE, False)):
+        if lines:
+            with open(os.path.join(runs, CODEX_HANDLE, "journal.jsonl"), "w") as handle:
+                handle.writelines(json.dumps(line) + "\n" for line in lines)
+        for reader, path in (("hook", "hooks/notify.py"), ("writer", "scripts/run-checklist.py")):
+            probe = subprocess.run(
+                [sys.executable, "-B", "-c", "import runpy, sys; print(bool(runpy.run_path("
+                 "sys.argv[1])['finished_workflow'](sys.argv[2])))",
+                 os.path.join(REPO, "profiles", profile, ".claude", path), waiting],
+                capture_output=True, text=True, env={**os.environ, "HOME": home, "CLAUDE_PROJECTS": projects})
+            suite.ok("%s: the %s on %s" % (profile, reader, name),
+                     probe.stdout.strip() == str(finished), probe.stdout + probe.stderr)
 
 
 def check_writer_seam(suite, profile, directory):

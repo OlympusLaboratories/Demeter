@@ -1,12 +1,9 @@
+import { UsageSnapshot } from './cache';
 import { Meter, MeterGroup, formatMoney, orderMeters, toSeverity } from './format';
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 export const OAUTH_BETA = 'oauth-2025-04-20';
-
-export interface UsageSnapshot {
-  meters: Meter[];
-  fetchedAt: number;
-}
+export const USAGE_TIMEOUT_MS = 20_000;
 
 export type UsageFailureKind = 'unauthorized' | 'rateLimited' | 'server' | 'network' | 'malformed';
 
@@ -184,7 +181,15 @@ function retryAfterMs(header: string | null): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-export async function fetchUsage(accessToken: string, signal?: AbortSignal): Promise<UsageResult> {
+function errorCode(error: unknown): string {
+  const { name, cause } = error as { name?: string; cause?: { code?: string } };
+  return cause?.code ?? name ?? 'unknown error';
+}
+
+export async function fetchUsage(
+  accessToken: string,
+  signal: AbortSignal = AbortSignal.timeout(USAGE_TIMEOUT_MS),
+): Promise<UsageResult> {
   let response: Response;
   try {
     response = await fetch(USAGE_URL, {
@@ -196,7 +201,7 @@ export async function fetchUsage(accessToken: string, signal?: AbortSignal): Pro
       signal,
     });
   } catch (error) {
-    return { ok: false, kind: 'network', message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, kind: 'network', message: `Claude gave no answer (${errorCode(error)}).` };
   }
 
   if (response.status === 401 || response.status === 403) {
@@ -219,7 +224,7 @@ export async function fetchUsage(accessToken: string, signal?: AbortSignal): Pro
   try {
     body = await response.json();
   } catch (error) {
-    return { ok: false, kind: 'malformed', message: error instanceof Error ? error.message : String(error) };
+    return { ok: false, kind: 'malformed', message: `Claude gave an answer that is not JSON (${errorCode(error)}).` };
   }
 
   const snapshot = parseUsage(body, Date.now());

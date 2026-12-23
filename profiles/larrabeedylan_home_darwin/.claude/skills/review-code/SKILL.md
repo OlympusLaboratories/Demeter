@@ -246,10 +246,10 @@ Pass `changeLabel` to the workflow as `incoming changes on branch <NAME>` so the
 `run-codex.js` writes its payload, its log and its result into a run directory. Create a new one for each review:
 
 ```bash
-mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/XXXXXX
+mkdir -p ~/.claude/review-runs && mktemp -d ~/.claude/review-runs/wf_codex-XXXXXX
 ```
 
-Write the path it prints down as `<run dir>`. **It has to be inside the home folder, and never in a temporary directory.** Reviewers cannot read the home folder, and any reviewer of any repository can read `/tmp`. The script refuses a run directory anywhere else.
+Write the path it prints down as `<run dir>`. **The last part of it, `wf_codex-…`, is the run ID.** The Stop hook, `wfwatch` and `/workflow-resume` all find the run by that name. **The run directory has to be inside the home folder, and never in a temporary directory.** Reviewers cannot read the home folder, and any reviewer of any repository can read `/tmp`. The script refuses a run directory anywhere else.
 
 **It reads the change from git itself, so there is no diff to hand it.** It takes the committed, uncommitted and untracked work since the merge base, or only the commits in Incoming mode, and prints the name of every file it collapsed. When the provider includes `codex`, skip the full-diff command in Step 1 and in Step 1b, because nothing reads its output.
 
@@ -345,28 +345,30 @@ On both providers, a skeptic whose ballot leaves out a claim is asked again, at 
 |---|---|
 | `0` | `<run dir>/result.json` holds the result. |
 | `1` | Nothing was reviewed: every lens failed, or the run was stopped. |
-| `2` | A wrong argument, a run directory outside the home folder, no change to review, an Incoming worktree that is not clean, or a repository that changed while its diff was read. Nothing started. |
+| `2` | A wrong argument, a run directory outside the home folder, no change to review, an Incoming worktree that is not clean, a repository that changed while its diff was read, or a `resume` of a review that is still running. Nothing started. |
 | `3` | Codex is missing or logged out, its sandbox does not start or does not hide files, or it does not offer a model to this login. There is no result. |
 | `4` | The review is incomplete. `result.json` holds the partial result, with `"complete": false`. |
+| `5` | Codex reached a usage limit, and the review stopped there. The message holds Codex's own words. |
 
-A Codex run has no resume cache, so `/workflow-resume` cannot bring one back. Run it again in full.
+**A review that ended early continues. It does not start again.** Run this in the background, as you ran the first one:
+
+```bash
+~/.claude/skills/review-code/run-codex.js resume '<run dir>'
+```
+
+It keeps every reviewer that finished, runs the rest, and says how many it kept. It takes no other option, because the run directory holds the first ones. When the code or its base changed since then, no answer fits any more, so every reviewer runs again and the review is still whole. For exit `3`, remove the cause first. For exit `5`, wait for the limit to reset first: `~/.claude/scripts/quota.py read codex --new` prints the time.
 
 ## Step 3b: Surface the Run ID for `wfwatch`
 
-In the turn that launches the workflow, print the real `runId` from the tool result, verbatim, with the command that watches it:
+In the turn that launches the review, print its real run ID, verbatim, with the command that watches it. For Claude it is the `runId` in the tool result. For Codex it is the name of the run directory. For a pair, print one block for each.
 
 ```
-🛰  review-code swarm launched — run ID: wf_ab12cd34
+🛰  review-code swarm launched on <provider> — run ID: wf_ab12cd34
    Watch it live in another terminal:  wfwatch wf_ab12cd34
    One-shot snapshot instead:          wfwatch wf_ab12cd34 --once
 ```
 
-`wfwatch` cannot see a Codex run. Agent Watch shows it under this session. Print its run directory and its log:
-
-```
-🛰  review-code swarm launched on codex — run dir: <run dir>
-   Watch it live in another terminal:  tail -F <run dir>/progress.log
-```
+Agent Watch shows either one too, under this session.
 
 Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `ScheduleWakeup`; answer other prompts normally. The completion notification is the only thing that resumes this skill, at Step 4.
 
@@ -376,7 +378,7 @@ Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `Schedu
 
 **A provider that failed did not review.** Say so in the report's first line, with its error message, and never let the other provider's findings stand for it. Where it was the only provider, there is no report: say that the review did not happen.
 
-**An incomplete review is not a review.** `complete: false` in a result, from either provider, means a lens failed, a skeptic died, or a claim is short of a verdict. Say that first, and present the findings as partial. It does not satisfy `--review`, and nothing merges on it. Run the whole review again with the same scale, base and provider. This is not a second swarm: the flag bought one review, and that review has not arrived. When a usage limit caused it, wait for the limit to reset first. When the second run is incomplete too, stop and ask the user.
+**An incomplete review is not a review.** `complete: false` in a result, from either provider, means a lens failed, a skeptic died, or a claim is short of a verdict. Say that first, and present the findings as partial. It does not satisfy `--review`, and nothing merges on it. Continue it with `/workflow-resume <run id>`, which keeps every reviewer that finished and runs the rest at the same scale, base and provider. **With `shortVotes` above 0, start it again in full instead**: a finished reviewer left out a claim, and a resume keeps that answer. Neither is a second swarm: the flag bought one review, and that review has not arrived. When a usage limit caused it, wait for the limit to reset first. When it is incomplete a second time, stop and ask the user.
 
 **Report `failedLenses` before any finding.** Each lens it names died, so nothing was checked from that angle. For a Codex review, give the reason from its `FAILED` line in `<run dir>/progress.log`.
 

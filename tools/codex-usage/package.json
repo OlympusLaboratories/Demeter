@@ -1,0 +1,221 @@
+{
+  "name": "codex-usage",
+  "displayName": "Codex Usage",
+  "description": "Shows Codex session and weekly quota usage as bars in the status bar.",
+  "version": "0.1.0",
+  "publisher": "dylanlarrabee",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codexUsage.refresh",
+        "title": "Codex Usage: Refresh Now"
+      },
+      {
+        "command": "codexUsage.signIn",
+        "title": "Codex Usage: Sign In to Codex"
+      },
+      {
+        "command": "codexUsage.logout",
+        "title": "Codex Usage: Log Out of Codex"
+      },
+      {
+        "command": "codexUsage.showDetails",
+        "title": "Codex Usage: Show Details"
+      },
+      {
+        "command": "codexUsage.pickBarStyle",
+        "title": "Codex Usage: Choose Bar Style"
+      },
+      {
+        "command": "codexUsage.newChat",
+        "title": "Codex Usage: New Codex Chat"
+      },
+      {
+        "command": "codexUsage.sessionHistory",
+        "title": "Codex Usage: Open Codex Session History"
+      }
+    ],
+    "configuration": {
+      "title": "Codex Usage",
+      "properties": {
+        "codexUsage.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Codex quota usage in the status bar."
+        },
+        "codexUsage.pollSeconds": {
+          "type": "number",
+          "default": 120,
+          "minimum": 15,
+          "description": "How often to refresh while the numbers are still moving, in seconds. The extension eases off toward codexUsage.idlePollSeconds once readings stop changing, shares one request across every editor window, skips polling while the window is not focused, and backs off on errors."
+        },
+        "codexUsage.idlePollSeconds": {
+          "type": "number",
+          "default": 600,
+          "minimum": 15,
+          "description": "Slowest refresh interval, used once the numbers have been steady for a while. Set it equal to codexUsage.pollSeconds to poll at a fixed rate."
+        },
+        "codexUsage.steadyAfter": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "How many identical readings in a row before the extension starts easing off."
+        },
+        "codexUsage.show": {
+          "type": "array",
+          "default": [
+            "session",
+            "weekly"
+          ],
+          "items": {
+            "type": "string",
+            "enum": [
+              "session",
+              "weekly",
+              "scoped",
+              "spend"
+            ]
+          },
+          "uniqueItems": true,
+          "description": "Which meters to show at all times: the 5-hour session window, the 7-day window, limits that apply to one model, and credits or a spending cap. Two appear without being listed: the credit and cap meters while a plan limit is spent, and the limit of a model that Codex is set to or that has reached 50%."
+        },
+        "codexUsage.newChatButton": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a button to the left of the meters that opens a new Codex chat: a tab when the Codex extension is installed, otherwise Codex in a terminal."
+        },
+        "codexUsage.newChatIcon": {
+          "type": "string",
+          "default": "comment-discussion",
+          "description": "Codicon name drawn on the new-chat button, without the $() wrapper. Try comment-discussion, sparkle, add, or robot. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
+        },
+        "codexUsage.historyButton": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a button to the left of the new-chat button that opens the past Codex sessions: the sidebar when the Codex extension is installed, otherwise the codex resume list in a terminal."
+        },
+        "codexUsage.historyIcon": {
+          "type": "string",
+          "default": "archive",
+          "description": "Codicon name drawn on the session-history button, without the $() wrapper. Try archive, list-unordered, clock, or list-tree. Not history, which is the glyph the age chip already draws. Browse the set at https://microsoft.github.io/vscode-codicons/dist/codicon.html."
+        },
+        "codexUsage.labelStyle": {
+          "type": "string",
+          "enum": [
+            "long",
+            "short"
+          ],
+          "default": "long",
+          "enumDescriptions": [
+            "Codex credit, Codex 5h, Codex 7d.",
+            "Cx $, Cx 5h, Cx 7d."
+          ],
+          "description": "How each meter is labelled. Short labels take less room in the status bar."
+        },
+        "codexUsage.age": {
+          "type": "string",
+          "enum": [
+            "always",
+            "whenStale",
+            "never"
+          ],
+          "default": "always",
+          "enumDescriptions": [
+            "Always show how long ago the reading was taken.",
+            "Only show it once the reading is overdue or a backoff is in effect.",
+            "Never show it; the tooltip still has it."
+          ],
+          "description": "Show a chip with the age of the reading, which turns into a warning with a retry countdown while backing off."
+        },
+        "codexUsage.barWidth": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Number of cells in each bar. Set to 0 to show percentages without a bar."
+        },
+        "codexUsage.barStyle": {
+          "type": "string",
+          "enum": [
+            "dots",
+            "squares",
+            "bars",
+            "blocks",
+            "shaded",
+            "line",
+            "ascii"
+          ],
+          "default": "dots",
+          "description": "Glyphs used to draw the bars. Run \"Codex Usage: Choose Bar Style\" to preview these live in your status bar.",
+          "enumDescriptions": [
+            "\u25cf\u25cf\u25cb\u25cb\u25cb\u25cb \u2014 circles, the most widely drawn shapes in UI fonts.",
+            "\u25a0\u25a0\u25a1\u25a1\u25a1\u25a1 \u2014 squares.",
+            "\u25ae\u25ae\u25af\u25af\u25af\u25af \u2014 upright bars.",
+            "\u2588\u2588\u2591\u2591\u2591\u2591 \u2014 block elements; solid but often font-fallback, so cells can mismatch.",
+            "\u25b0\u25b0\u25b1\u25b1\u25b1\u25b1 \u2014 parallelograms.",
+            "\u2501\u2501\u2500\u2500\u2500\u2500 \u2014 a continuous rule.",
+            "##---- \u2014 plain ASCII, guaranteed to render anywhere."
+          ]
+        },
+        "codexUsage.showReset": {
+          "type": "boolean",
+          "default": true,
+          "description": "Append the time remaining until each window resets."
+        },
+        "codexUsage.warnAtPercent": {
+          "type": "number",
+          "default": 75,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Colour a meter as a warning at or above this percentage."
+        },
+        "codexUsage.criticalAtPercent": {
+          "type": "number",
+          "default": 90,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Colour a meter as critical at or above this percentage."
+        },
+        "codexUsage.alignment": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "default": "right",
+          "description": "Which side of the status bar to place the meters on."
+        },
+        "codexUsage.priority": {
+          "type": "number",
+          "default": 40,
+          "description": "Status bar priority. Higher numbers sit further left within the chosen side. The default puts these meters to the right of the ones Claude Usage draws."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.93.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
