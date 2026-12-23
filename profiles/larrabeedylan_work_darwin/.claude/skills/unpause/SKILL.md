@@ -57,12 +57,18 @@ If several runs were paused, several pollers may fire at once. Handle them one a
 
 ## Step 4: Check There Is Budget To Resume Into
 
-Read the usage cache — `$CLAUDE_USAGE_CACHE_DIR`, else `~/Library/Caches/claude-usage/usage.json` on macOS, else `${XDG_CACHE_HOME:-~/.cache}/claude-usage/usage.json`. Read it; never take `usage.lock`, and never write into that directory. Freshness is `snapshot.fetchedAt`, falling back to the top-level `updatedAt`; the top-level field is when the file was last written, not how old the numbers are, and the cadence to judge it against is the file's own `intervalMs`.
+Read every provider the state file records, with one command:
+
+```bash
+~/.claude/scripts/quota.py read <claude, or claude,codex>
+```
+
+A state file that names no provider means `claude`, plus `codex` when one of its swarms is a `wf_codex-…` run. The decision line says whether there is budget. Never call a usage endpoint yourself.
 
 **A reset window is necessary, not sufficient.** Check all of it:
 
-- The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. `percent` is quota **used**. **Read it by `group` rather than by the id `session`**: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the file does carry.
-- `weekly` — **re-read it now, not at pause time**, whether or not it was the window that reset. It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause, which is a net loss.
+- The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. The percentage is quota **used**. **Read it by `group` rather than by the id `session`**: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the reading does carry.
+- `weekly`, of each provider — **re-read it now, not at pause time**, whether or not it was the window that reset. It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause, which is a net loss.
 - `scoped:<Model>` — a session at 40% with a model-scoped meter at 100% fails every agent while the headline number looks healthy.
 - `spend` — same reasoning.
 
@@ -102,7 +108,7 @@ What this skill is responsible for handing it:
 - **Both ids, kept separate**: the original run id, which is what `show`, `args` and `harvest` can resolve, and the merged id, which is what `resumeFromRunId` takes. A merged id has no manifest, so the cheap harvest path disappears if the original is lost.
 - **Whether HEAD moved**, from Step 5.
 
-**A Codex review is not one of these swarms, and `workflow-resume` cannot see it.** Read its `<run dir>/result.json` only where all of this is true: the file has both `complete` and `clean` true, its `head` is what `git rev-parse HEAD` prints and its `mergeBase` is what `git merge-base HEAD <its base>` prints, after the fetch, and `git status --porcelain --untracked-files=all` prints nothing. Otherwise run it again in full: `review-code --provider codex --scale <its scale> --base <its merge base>`, which covers the same range. When `HEAD` is no longer its `head`, pass `--base <its base>` instead. For an Incoming review, add `--branch <its branch>`.
+**A Codex review is restored the same way.** Hand over its `wf_codex-…` id. It has one id for its whole life, so there is no chain to merge. The resume reads the change from git again. It keeps every finished reviewer when neither the code nor its base moved, and otherwise runs all of them, so both cases below hold for it with no check of yours. **Never report from the `result.json` a pause left behind**: the code can have moved since. A review that had finished and was never reported is handed over too: where nothing moved, the resume starts no reviewer and writes the same result again.
 
 ### HEAD unchanged — the ordinary case
 

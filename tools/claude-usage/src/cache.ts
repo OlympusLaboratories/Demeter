@@ -3,33 +3,44 @@ import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Meter } from './format';
-import { UsageSnapshot } from './usage';
+
+export interface UsageSnapshot {
+  meters: Meter[];
+  fetchedAt: number;
+}
 
 export interface CacheRecord {
   updatedAt: number;
   snapshot?: UsageSnapshot;
   source?: string;
   notice?: string;
+  signIn?: boolean;
   retryUntil?: number;
+  failures?: number;
+  refused?: number;
   intervalMs?: number;
 }
 
+const NUMBERS = ['retryUntil', 'failures', 'refused', 'intervalMs'] as const;
+
 export function defaultCacheDir(
+  name: string,
+  overrideVariable: string,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
   home: string = os.homedir(),
 ): string {
-  const override = env['CLAUDE_USAGE_CACHE_DIR'];
+  const override = env[overrideVariable];
   if (override !== undefined && override.length > 0) {
     return override;
   }
   if (platform === 'darwin') {
-    return path.join(home, 'Library', 'Caches', 'claude-usage');
+    return path.join(home, 'Library', 'Caches', name);
   }
   if (platform === 'win32') {
-    return path.join(env['LOCALAPPDATA'] ?? path.join(home, 'AppData', 'Local'), 'claude-usage');
+    return path.join(env['LOCALAPPDATA'] ?? path.join(home, 'AppData', 'Local'), name);
   }
-  return path.join(env['XDG_CACHE_HOME'] ?? path.join(home, '.cache'), 'claude-usage');
+  return path.join(env['XDG_CACHE_HOME'] ?? path.join(home, '.cache'), name);
 }
 
 function isMeter(value: unknown): value is Meter {
@@ -72,11 +83,13 @@ export function parseRecord(text: string): CacheRecord | undefined {
   if (typeof record['notice'] === 'string') {
     result.notice = record['notice'] as string;
   }
-  if (typeof record['retryUntil'] === 'number') {
-    result.retryUntil = record['retryUntil'] as number;
+  if (typeof record['signIn'] === 'boolean') {
+    result.signIn = record['signIn'] as boolean;
   }
-  if (typeof record['intervalMs'] === 'number') {
-    result.intervalMs = record['intervalMs'] as number;
+  for (const key of NUMBERS) {
+    if (typeof record[key] === 'number') {
+      result[key] = record[key] as number;
+    }
   }
   return result;
 }
@@ -87,7 +100,7 @@ export class UsageCache {
   private readonly file: string;
   private readonly lockFile: string;
 
-  constructor(private readonly dir: string = defaultCacheDir()) {
+  constructor(private readonly dir: string) {
     this.file = path.join(dir, 'usage.json');
     this.lockFile = path.join(dir, 'usage.lock');
   }
@@ -111,10 +124,46 @@ export class UsageCache {
     }
   }
 
-  private async clearStaleLock(staleMs: number): Promise<void> {
+  private async create(file: string, owner: string): Promise<boolean> {
     try {
-      const stats = await fsp.stat(this.lockFile);
-      if (Date.now() - stats.mtimeMs > staleMs) {
+      await fsp.writeFile(file, owner, { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async isStale(file: string, staleMs: number): Promise<boolean> {
+    try {
+      return Date.now() - (await fsp.stat(file)).mtimeMs > staleMs;
+    } catch {
+      return false;
+    }
+  }
+
+  private async clearStaleLock(staleMs: number, owner: string): Promise<void> {
+    if (!(await this.isStale(this.lockFile, staleMs))) {
+      return;
+    }
+    const guard = `${this.lockFile}.clearing`;
+    if (await this.isStale(guard, staleMs)) {
+      await fsp.rm(guard, { force: true });
+    }
+    if (!(await this.create(guard, owner))) {
+      return;
+    }
+    try {
+      if (await this.isStale(this.lockFile, staleMs)) {
+        await fsp.rm(this.lockFile, { force: true });
+      }
+    } finally {
+      await fsp.rm(guard, { force: true });
+    }
+  }
+
+  private async release(owner: string): Promise<void> {
+    try {
+      if ((await fsp.readFile(this.lockFile, 'utf8')) === owner) {
         await fsp.rm(this.lockFile, { force: true });
       }
     } catch {
@@ -124,25 +173,17 @@ export class UsageCache {
 
   async withLock<T>(staleMs: number, task: () => Promise<T>): Promise<T | undefined> {
     await fsp.mkdir(this.dir, { recursive: true }).catch(() => undefined);
-    let handle: fsp.FileHandle | undefined;
-    try {
-      handle = await fsp.open(this.lockFile, 'wx');
-    } catch {
-      await this.clearStaleLock(staleMs);
-      try {
-        handle = await fsp.open(this.lockFile, 'wx');
-      } catch {
+    const owner = `${process.pid}.${Math.random().toString(36).slice(2)}`;
+    if (!(await this.create(this.lockFile, owner))) {
+      await this.clearStaleLock(staleMs, owner).catch(() => undefined);
+      if (!(await this.create(this.lockFile, owner))) {
         return undefined;
       }
     }
     try {
-      await handle.write(String(process.pid));
-      await handle.close();
-      handle = undefined;
       return await task();
     } finally {
-      await handle?.close().catch(() => undefined);
-      await fsp.rm(this.lockFile, { force: true }).catch(() => undefined);
+      await this.release(owner);
     }
   }
 

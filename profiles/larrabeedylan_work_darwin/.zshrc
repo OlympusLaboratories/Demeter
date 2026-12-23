@@ -558,7 +558,7 @@ wfwatch() {
   # Newest matching journal via zsh glob qualifiers: (N) nullglob so a no-match
   # expands to nothing instead of erroring, (om) orders by mtime newest-first.
   local -a _hits
-  _hits=( "${HOME}"/.claude/projects/*/*/subagents/workflows/"$rid"/journal.jsonl(Nom) )
+  _hits=( "${HOME}"/.claude/projects/*/*/subagents/workflows/"$rid"/journal.jsonl(Nom) "${HOME}"/.claude/review-runs/"$rid"/journal.jsonl(N) )
   local j="${_hits[1]}"
   if [ -z "$j" ]; then echo "wfwatch: no journal found for run id '$rid'"; return 1; fi
   local started done_

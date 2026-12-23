@@ -159,8 +159,9 @@ and `auto` mode quietly falls back to the browser login.
 Every `claudeUsage.pollSeconds` (default 60) while the numbers are moving, and
 immediately when the window regains focus. Timer polls are skipped entirely while the window is unfocused,
 so a backgrounded editor makes no requests. Failures back off exponentially from
-1 minute to 15 minutes, and a `429` honours `Retry-After`. The reset countdowns
-re-render every 30 seconds without hitting the network.
+1 minute to 15 minutes, and a `429` waits for the whole of its `Retry-After`,
+however long that is. A request with no answer after 20 seconds is a failure. The
+reset countdowns re-render every 10 seconds without hitting the network.
 
 You are not the only thing reading this endpoint. Claude Code itself polls
 `/api/oauth/usage` from **every running session** — that is where its own
@@ -193,7 +194,8 @@ goes stale. But the reset itself matters — that is the moment the percentage
 drops and a new window opens, and it is exactly when you are watching — so the
 next poll is never scheduled past the soonest reset. However relaxed the pacing
 has become, a window resetting in three minutes is fetched in three minutes, not
-in ten. Inside the last two minutes the display also ticks every second rather
+in ten, and a shared reading taken before a reset is never reused after it. Inside
+the last two minutes the display also ticks every second rather
 than every ten, so the final countdown runs smoothly:
 
 ```
@@ -215,23 +217,34 @@ share one reading through a small cache on disk:
 - A window that finds a reading younger than its poll interval renders it and
   makes no request at all.
 - When a reading *is* due, windows race for an exclusive lock file. One wins and
-  fetches; the rest read what it wrote. A lock left behind by a crashed window is
-  broken after 60 seconds.
+  fetches; the rest read what it wrote. The winner reads the cache once more first,
+  in case another window has just finished. A lock left behind by a crashed window
+  is broken after 60 seconds by one window, and only its owner removes a lock.
 - The winner's write is picked up by every other window through a directory
   watch, so they all update together rather than drifting a minute apart. That
   watch is best effort — `fs.watch` is silently useless on some filesystems, and
   Linux refuses new watches once `fs.inotify.max_user_watches` is exhausted — so
   it is backed by a cheap `stat` of the cache file every few seconds. Delivery is
   guaranteed by the `stat`; `fs.watch` only makes it instant.
-- Rate-limit backoff is shared too: one window's `429` parks all of them until
-  the retry time, instead of each discovering the limit separately.
+- Failures are shared too: one window's `429` or error parks all of them until the
+  retry time, and the number of failures in a row travels with it, so the wait
+  keeps doubling whichever window tries next.
+- A Claude Code token that was refused is tried once, not once per window. The
+  cache carries that token's expiry time, and every window skips the token with
+  that expiry until Claude Code stores a new one.
+
+Measured with ten windows against a local server: one request for a cold start, a
+reset, a leftover lock, an error, a refused token and a one-hour `Retry-After`. All
+of this is in `src/reading.ts` and `src/cache.ts`, which `tools/codex-usage` carries
+as identical copies.
 
 Only percentages, reset times and the credit amounts go in that file — never a
 token. Poll timers
 carry a small random jitter so windows opened together do not stay in lockstep.
 
-**Claude Usage: Refresh Now** always makes a real request, bypassing the cache,
-except while a shared rate-limit backoff is in effect.
+**Claude Usage: Refresh Now** makes a real request, bypassing the cache, except while
+a shared backoff is in effect or when another window has just answered the same click.
+Signing in or out ends a backoff at once.
 
 ## Settings
 

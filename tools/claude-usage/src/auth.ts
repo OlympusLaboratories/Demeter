@@ -19,6 +19,7 @@ export type TokenSource = 'claudeCode' | 'browser';
 export interface ResolvedToken {
   accessToken: string;
   source: TokenSource;
+  expiresAt?: number;
 }
 
 const SECRET_KEY = 'claudeUsage.browserTokens';
@@ -31,6 +32,7 @@ function fingerprint(token: string): string {
 
 export class AuthManager {
   private readonly rejected = new Set<string>();
+  private refusedExpiry: number | undefined;
   private cachedBrowserTokens: OAuthTokens | undefined;
   private loaded = false;
   private signInInFlight: Promise<boolean> | undefined;
@@ -44,7 +46,7 @@ export class AuthManager {
     if (mode !== 'browser') {
       const token = await this.claudeCodeToken();
       if (token) {
-        return { accessToken: token, source: 'claudeCode' };
+        return { accessToken: token.accessToken, source: 'claudeCode', expiresAt: token.expiresAt };
       }
     }
     if (mode === 'claudeCode') {
@@ -59,7 +61,11 @@ export class AuthManager {
     return this.cachedBrowserTokens !== undefined;
   }
 
-  private async claudeCodeToken(): Promise<string | undefined> {
+  refuse(expiresAt: number): void {
+    this.refusedExpiry = expiresAt;
+  }
+
+  private async claudeCodeToken(): Promise<ClaudeCodeToken | undefined> {
     let stored: ClaudeCodeToken | undefined;
     try {
       stored = await readClaudeCodeToken();
@@ -67,14 +73,16 @@ export class AuthManager {
       this.logger.info(`Could not read the Claude Code credentials: ${String(error)}`);
       return undefined;
     }
-    if (!isUsable(stored, Date.now())) {
+    if (stored === undefined || !isUsable(stored, Date.now())) {
       return undefined;
     }
-    const accessToken = stored!.accessToken;
-    if (this.rejected.has(fingerprint(accessToken))) {
+    if (this.rejected.has(fingerprint(stored.accessToken))) {
       return undefined;
     }
-    return accessToken;
+    if (stored.expiresAt !== undefined && stored.expiresAt === this.refusedExpiry) {
+      return undefined;
+    }
+    return stored;
   }
 
   private async browserToken(): Promise<string | undefined> {

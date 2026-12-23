@@ -20,6 +20,7 @@ Demeter/
 │   └── uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
 ├── tools/              # first-party projects, shared by every profile
 │   ├── claude-usage/   # VS Code extension, synced to ~/.claude/tools/
+│   ├── codex-usage/    # VS Code extension, the same for Codex limits
 │   └── worktree-sync/  # VS Code extension, synced to ~/.claude/tools/
 ├── shell/              # terminal experience, shared by every profile
 │   ├── terminal.zsh    # gap-filling zsh fragment, sourced last from each rc
@@ -285,8 +286,8 @@ filename, move the staged slot rather than gating the merge.
 reviewer opens, goes to OpenAI. Each machine where you review needs a Codex login. Without one,
 the review stops and prints the login command. It never switches to Claude on its own.
 
-The Pi needs nothing here. Its default is `claude`, because its services cannot see the tools
-that mise installs.
+The Pi needs nothing here, because its default is `claude`. To review with Codex there, log in on
+the Pi first, then change the default as below.
 
 **1. Choose a login.**
 
@@ -369,8 +370,12 @@ home folder. On Linux it can also read an entry that appears in your home folder
 What it reads goes to OpenAI. Before each review the runner proves that Codex hides a file in your
 home folder, and it stops if not.
 
+**When a review stops early**, it can continue. A limit, a crash, a closed session and a stop all
+count. `/workflow-resume <run id>` keeps every reviewer that finished and runs the rest, as it does
+for a Claude review. When the code changed in between, every reviewer runs again.
+
 **What a review leaves behind.** Each one saves its diff, its log and its result in a folder under
-`~/.claude/review-runs`. Nothing deletes them. A large review takes about 12 MB, so delete old ones
+`~/.claude/review-runs`, named after its run id. Nothing deletes them. A large review takes about 12 MB, so delete old ones
 when you like.
 
 **Review somebody else's branch with `/review-code <branch>`.** Do not check it out in the clone you
@@ -730,7 +735,7 @@ everything already.
 
 Third-party skills are listed in [_vendor/skills.txt](_vendor/skills.txt) and fetched from their authors on every install run, so they run unreviewed at whatever upstream HEAD holds. The profile `CLAUDE.md` says which one an agent uses when. The `astryx` command the Astryx skill calls comes from [mise/global.toml](mise/global.toml).
 
-Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.secrets` through `forge-token.py`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and the `GITHUB_PERSONAL_ACCESS_TOKEN` line in `~/.secrets` instead — see [Forge tokens](#forge-tokens)). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`.
+Any directory under `.claude/skills/` is linked individually into `~/.claude/skills/`. Skills use `~/.claude/scripts/gitlab-api.sh` for GitLab API access (token read from `~/.secrets` through `forge-token.py`, never exposed in conversation context; the GitHub profile uses `github-api.sh` and the `GITHUB_PERSONAL_ACCESS_TOKEN` line in `~/.secrets` instead — see [Forge tokens](#forge-tokens)). `fix-feedback` also writes through it: before fixing anything it posts each unique `review-code` finding to the MR as its own comment, anchored to the offending line, so the swarm's output survives the conversation — deduped against what the review bots already said, and gated on one batch approval. Swarm skills (`changes-description`, `docs-humanize`, `review-code`, `review-kludge`) run through the **Workflow** tool; `workflow-resume` rescues a run that died mid-swarm, reading the on-disk run manifests and agent caches through `~/.claude/scripts/workflow-runs.py`, and continues a Codex review from its own journal.
 
 `docs-humanize` is the one swarm that writes outside the repo: it rebuilds an AI-written Notion page, markdown file or Linear ticket into something a person can read, and the rewrite is only pasted back after an explicit yes — a Notion page the user does not own gets a suggested edit rather than an overwrite, a Linear ticket keeps its title, and the original is saved to the session scratchpad first.
 
@@ -800,7 +805,7 @@ The published page embeds the diff of every changed function, so anyone it is sh
 
 `/review-code` runs an adversarial review swarm over a diff — a fleet of reviewers working from independent angles, then a panel of skeptics attacking every candidate finding, so only what survives refutation is reported. It catches things a single-shot reviewer misses, which is the reason it is wired into the fix flow rather than left to be remembered by hand.
 
-The reviewers run on OpenAI Codex by default, so the model that wrote the change is not the one that reviews it. `--provider claude` uses Claude, and `--provider [codex, claude]` runs one full review on each and reports both as one list. See *Codex for review swarms* above for the login. When Codex cannot run, the review stops with the reason. The size of the change sets how many reviewers run, and `--scale` can only raise it. The whole change is always reviewed. When any single reviewer fails, the review is incomplete: it does not satisfy `--review`, it blocks the merge, and it runs again. A Codex review prints a log to follow in place of a `wfwatch` id, and one that was stopped starts again from the beginning.
+The reviewers run on OpenAI Codex by default, so the model that wrote the change is not the one that reviews it. `--provider claude` uses Claude, and `--provider [codex, claude]` runs one full review on each and reports both as one list. See *Codex for review swarms* above for the login. When Codex cannot run, the review stops with the reason. The size of the change sets how many reviewers run, and `--scale` can only raise it. The whole change is always reviewed. When any single reviewer fails, the review is incomplete: it does not satisfy `--review`, it blocks the merge, and it continues with the reviewers that are missing. Either provider's review prints a run id that `wfwatch` shows live and `/workflow-resume` continues.
 
 `--review` comes from `fix_review` — on at work, off at home unless the ticket turns it on — and **where** the swarm runs depends on whether the run has a change request to post findings to:
 
@@ -950,11 +955,13 @@ to look at, and a link to an empty queue is noise on every change request.
 
 A long `autopilot` run can outlive a 5-hour quota window. Running out mid-flight is not a graceful stop — swarms, watchers and in-flight subagents are left wherever they were, and nothing records what the run was doing or what to do next.
 
-`/pause` parks a run at a safe point and `/unpause` brings it back. Autopilot also pauses itself: it reads the quota at step boundaries and pauses at **90% of the tightest quota window the cache carries**, pings you, and — where that window is the 5-hour one — arms a return and resumes when it resets.
+`/pause` parks a run at a safe point and `/unpause` brings it back. Autopilot also pauses itself: it reads the quota at step boundaries and pauses at **90% of the tightest quota window of any provider it is using**: Claude always, and Codex while a Codex review is next or running. It pings you, and — where that window is the 5-hour one — arms a return and resumes when it resets.
 
 **The name is `/unpause`, not `/resume`,** because `/resume` is already a built-in Claude Code command (the past-session picker) and a skill by that name would be unreachable.
 
-**Quota comes from the `claude-usage` cache, never the API.** `/api/oauth/usage` is rate-limited per account and the CLI already polls it from every open session, so the skills read the shared cache the extension maintains — never taking `usage.lock` (which would make every editor window skip its own refresh) and never writing into that directory (a file-watch there fires in every window). **What an autopilot pause reads is the tightest *window* meter — the one whose `group` is `session` or `weekly` — worked out from the file rather than named in the skill.** That matters because the ids are not the same on every plan: this account's cache carries no `session` meter at all, so a gate that asked for it by name found nothing, read the absence as a comfortable budget, and had never once fired. `scoped:<Model>` and `spend` are never the gate — they are read at an `/unpause` wake and diagnostic in between, since a window at 40% with a model-scoped meter at 100% fails every agent you launch while the headline reads healthy. Worth knowing when something breaks; never a reason for a run to stop. **And where the cache carries no window meter at all, the run says so in one line and carries on ungated**, because the one thing worse than no budget gate is not knowing you have none.
+**One script reads the quota of both providers.** `~/.claude/scripts/quota.py read claude,codex` prints every limit with its reset time, then `pause` or `carry on`. It uses the reading that the two status bar extensions share. When that is old, for example because no editor is open, it asks the provider itself, at most once every two minutes on each computer. The limit on such requests is per account, so nothing else in the skills asks.
+
+**Only a 5-hour or weekly window pauses a run**, and the script finds them by their kind, not by name, because the names differ between plans. A limit for one model, credits and a spending cap are shown and never pause anything. When a provider reports no window at all, such as for an API key, the run says so in one line and carries on. A review that hits its limit in the middle leads to the same pause, and `/unpause` continues it.
 
 **The session window auto-resumes; the weekly window does not.** A refreshed 5-hour window is a reasonable thing to start back up on. A weekly window can be six days from its reset, which makes an armed return an abandonment with a timer on it rather than a pause — so a `/pause` taken there pings and waits, and parking work that long stays your decision. Autopilot will pause at the floor of whichever window it can see, and it will **never ask you about a quota reading**: the only two things it does with one are pause and carry on, and a run that stops to consult you about your own budget has invented a gate out of a number nobody asked it to police.
 
@@ -966,7 +973,7 @@ Three things make it actually work:
 
 Some states are not safe to park in, and the skill either finishes them or unwinds first: a half-applied refactor, a conflicted rebase, an armed auto-merge (it fires on green while you are away), a dangling question whose answer a paused session would swallow, and a merge whose deploy is not yet verified — where a ping saying "paused" would read as "nothing is wrong" while production may be broken. A running infrastructure apply is the exception: it can outlast a window on its own, so pausing is allowed there but the hazard is recorded and leads the ping.
 
-**Swarms come back from cache rather than being re-run.** `/workflow-resume` does that part, and it is cumulative: `workflow-runs.py merge` unions several partial runs' journals, so if a resumed swarm dies again the earlier generation's agents still count. One caveat that decides the cost — a swarm's cache is keyed on each agent's whole prompt and the diff is embedded in it, so if the branch moved while you were paused the cache is void and the swarm re-runs in full. That is deliberate: the cached findings describe code that no longer exists, and a partial review is not a review.
+**Swarms come back from cache rather than being re-run.** `/workflow-resume` does that part, and it is cumulative: `workflow-runs.py merge` unions several partial runs' journals, so if a resumed swarm dies again the earlier generation's agents still count. A Codex review keeps one run id however often it is continued. One thing decides the cost — a swarm's cache is keyed on each agent's whole prompt and the diff is embedded in it, so if the branch moved while you were paused the cache is void and the swarm re-runs in full. That is deliberate: the cached findings describe code that no longer exists, and a partial review is not a review.
 
 ### Worktrees
 
@@ -1213,6 +1220,16 @@ That is also once a minute *in total*, not per window. Every window runs its own
 By default it borrows the login Claude Code already has: the `Claude Code-credentials` keychain item on macOS, `~/.claude/.credentials.json` elsewhere. That read is one-way — it never writes to or refreshes Claude Code's token, so it can't disturb your CLI session. Claude Code's access token only lasts a day, though, and only Claude Code renews it. If you'd rather the meters not depend on that, run **Claude Usage: Sign In With Browser** once: the extension does its own PKCE login in your real default browser (never a webview, so Okta SSO works), keeps the tokens in VS Code's `SecretStorage`, and refreshes them itself.
 
 Installed the same way as any tool here, and configurable down to the bar glyphs. See [tools/claude-usage/README.md](tools/claude-usage/README.md) for the full settings table and the copy-paste sign-in fallback.
+
+### Codex Usage Extension
+
+`tools/codex-usage/` shows your Codex limits beside the Claude ones, with the same bars, settings and buttons:
+
+```
+Codex 5h ■■□□□□ 33% 1h20m   Codex 7d ■■■□□□ 53% 5d20h   ⟳ now
+```
+
+It asks the `codex` program for the limits and never opens Codex's saved login. To sign in, click **Sign in** in the status bar, or run `codex login`. All windows share one reading, taken every two minutes while the numbers move and every ten when they do not. See [tools/codex-usage/README.md](tools/codex-usage/README.md) for the settings.
 
 ### Agent Watch Extension
 

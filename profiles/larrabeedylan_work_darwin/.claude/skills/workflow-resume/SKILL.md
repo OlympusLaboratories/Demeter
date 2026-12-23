@@ -18,9 +18,23 @@ The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md` an
 | Argument | Effect |
 |---|---|
 | *(none)* | Use the most recent resumable run. If several are plausible, list them and ask which. |
-| A run id (`wf_6d84b309-15d`) | Act on that run. |
+| A run id (`wf_6d84b309-15d`) | Act on that run. A `wf_codex-…` id is a Codex review: go to *A review on Codex* below. |
 | `--harvest` | Skip the resume decision: take the finished results and complete the job without a new fleet. |
 | `--all` | Include healthy completed runs when listing, for harvesting something that already finished. |
+
+## A review on Codex
+
+Its run id starts with `wf_codex-`, and its run directory is `~/.claude/review-runs/<run id>`. With no argument, look there too, and take the newer run. The journal keeps the same kind of record, so the rules above hold: do not pay twice, and never present a part as the whole. Three commands replace Steps 1 to 4.
+
+1. **See how far it got.** `wfwatch <run id> --once` says how many reviewers finished. A last line of `ended` means that the run is over. Without that line it is still running, or it was killed: stop it with `TaskStop` when this session has its task. When `result.json` in the run directory has `shortVotes` above 0, do not resume it: Step 2 says why.
+2. **When a usage limit ended it, check that the limit has reset** with `~/.claude/scripts/quota.py read codex --new`. On `pause`, say when it resets and stop here.
+3. **Continue it** as a background command, then yield:
+
+   ```bash
+   ~/.claude/skills/review-code/run-codex.js resume '<run dir>'
+   ```
+
+It reads the change again. When neither the code nor its base moved, it keeps every finished reviewer and runs the rest. Otherwise it runs all of them. Its finish line says how many ran and how many were kept: report those two numbers, then finish the job as Step 5 says.
 
 ## Step 1: Find the Run
 
@@ -63,6 +77,8 @@ Two things make this decision concrete rather than a feel:
 - **A swarm's later phases usually depend on its earlier ones.** In an adversarial skill the judges or skeptics read the drafters' output, so a run that died before the judging phase cannot be harvested into a finished verdict — the phase that gives the output its value never ran. Resume that one. A run that died *during* the final phase can often be harvested.
 
 When neither is clearly right, say what each would cost and ask.
+
+**A `review-code` result with `shortVotes` above 0 cannot be resumed into a complete one**, on either provider. A finished reviewer left out a claim, and the cache keeps that answer. Say so, and run `review-code` again in full at the same scale, base and provider.
 
 **If `journalExists` is false, or `dead` accounts for everything launched, there is nothing to recover.** Say so plainly and ask whether to run the original skill fresh. Do not quietly start a new swarm.
 

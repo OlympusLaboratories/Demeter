@@ -544,7 +544,7 @@ wfwatch() {
   local rid="$1" mode="$2"
   if [ -z "$rid" ]; then echo "usage: wfwatch <run_id> [--once]"; return 2; fi
   local j
-  j=$(ls -t ~/.claude/projects/*/*/subagents/workflows/"$rid"/journal.jsonl 2>/dev/null | head -1)
+  j=$(ls -t ~/.claude/projects/*/*/subagents/workflows/"$rid"/journal.jsonl ~/.claude/review-runs/"$rid"/journal.jsonl 2>/dev/null | head -1)
   if [ -z "$j" ]; then echo "wfwatch: no journal found for run id '$rid'"; return 1; fi
   local started done_
   started=$(grep -c '"type":"started"' "$j")

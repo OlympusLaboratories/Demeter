@@ -1,12 +1,9 @@
+import { UsageSnapshot } from './cache';
 import { Meter, MeterGroup, formatMoney, orderMeters, toSeverity } from './format';
 
 export const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 export const OAUTH_BETA = 'oauth-2025-04-20';
-
-export interface UsageSnapshot {
-  meters: Meter[];
-  fetchedAt: number;
-}
+export const USAGE_TIMEOUT_MS = 20_000;
 
 export type UsageFailureKind = 'unauthorized' | 'rateLimited' | 'server' | 'network' | 'malformed';
 
@@ -184,7 +181,10 @@ function retryAfterMs(header: string | null): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
-export async function fetchUsage(accessToken: string, signal?: AbortSignal): Promise<UsageResult> {
+export async function fetchUsage(
+  accessToken: string,
+  signal: AbortSignal = AbortSignal.timeout(USAGE_TIMEOUT_MS),
+): Promise<UsageResult> {
   let response: Response;
   try {
     response = await fetch(USAGE_URL, {
