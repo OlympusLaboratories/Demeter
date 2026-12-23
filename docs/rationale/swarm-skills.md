@@ -435,6 +435,38 @@ A `Workflow`-based skill — `review-code`, `changes-description`, `review-kludg
 5. **Check `repoRoot` before resuming.** A run from another repository reviews the wrong diff and will look entirely plausible doing it.
 6. **Yield after launching.** It is a background workflow like any other.
 
+## A review runs on the provider asked for, or it fails loudly
+
+**Why another provider.** Claude Code writes the change, so a swarm of Claude models reviews its own family's work. The user asked for reviews by a different model provider, with Codex as the default in every profile, and confirmed that work code may go to OpenAI. The Pi keeps Claude, because its services do not have mise's tools on their `PATH`. It gets that from `skill-env.sh`, keyed on `/etc/rpi-issue`, because the installer never overwrites an `environment.json` that exists.
+
+**One pipeline, two ways to spawn an agent.** `run-codex.js` loads `workflow.js` and runs it with its own `agent()`, which calls `codex exec`. The lenses, the collapse, the panels and the counts are therefore the same code for both providers. A second copy of the pipeline would drift.
+
+**A Claude agent that relays to Codex was rejected.** Each Workflow agent writes about 61K tokens of context before it reads a line (measured below), so a relay pays the full price of a Claude review and adds Codex on top. It would also retype the diff and the findings, and it could answer in place of a Codex call that failed. With no Claude agent in the path, it cannot. `codex exec review` was rejected too: it takes no `--output-schema`, and it would drop the lenses and the skeptics.
+
+**A dead swarm used to read as a clean review.** With every agent failing, `workflow.js` returned `0 confirmed`, the answer a clean diff gets. A second provider makes that likely, because a login or a usage limit fails every agent at once. The script now throws when every lens died and names each dead lens in `failedLenses` otherwise. That covers Claude runs as well.
+
+**What was measured on Codex CLI 0.180.0.**
+
+- `codex login status` exits 1 when only `CODEX_API_KEY` is set, so it proves a saved login and nothing about a key. A wrong key shows only at the first real call, as a `401`.
+- A `workspace-write` sandbox on macOS read the repository, was refused a write to it, wrote its own directory and had no network. It can also write `/tmp` and `$TMPDIR`, which the prompts' `mktemp -d` rule needs. The Linux sandbox was not tested. `codex sandbox -- true` is the check that catches one that cannot start.
+- Codex sends the output schema as strict, and OpenAI's strict format requires every property in `required`. `FINDINGS_SCHEMA` left out `category`, so it now lists it.
+- mise's `codex` short name installed a bare binary one version older. The npm package carries its own `bwrap` and `rg` on Linux, so `mise/global.toml` names `npm:@openai/codex`.
+
+**The saved login wins over the key.** The key bills per token even where the user's plan covers the use, so `run-codex.js` removes `CODEX_API_KEY` from the child when a login exists. It reads the key through `forge-token.py`, because only interactive shells source `~/.secrets`.
+
+**`workflow.js` sets the tier, and `run-codex.js` only translates it.** The first version pinned no model, so the user's interactive Codex settings decided, and on the user's Mac, with nothing set, `codex exec` picked `gpt-6-luna` with effort `none`. Every call now carries `-m` and `--effort`. (`-c model_reasoning_effort` does the same and is deprecated in 0.180.0.) The mapping, checked on 2026-12-22:
+
+| Tier | Codex | Why |
+|---|---|---|
+| `opus` | `gpt-6.2-sol`, `high` | OpenAI's [subagent guide](https://learn.chatgpt.com/docs/agent-configuration/subagents) names Sol for agents that "plan, use tools, and check their work", and `high` for "reviewer or security-focused agents". Astra is stronger and costs four times as much. |
+| `sonnet` | `gpt-6-luna`, `high` | The same guide names Luna for "fast, narrowly scoped agents" and says to start it at `high`. It costs a twentieth of Sol. Terra sits between them, and its description is about visual work and computer use. |
+
+The [pricing page](https://learn.chatgpt.com/docs/pricing) lists both for ChatGPT Plus and higher and for an API key. Free and Go list only Luna, and there the `opus` tier has no model.
+
+**Model names churn, so they are settings, and a dead name stops the review.** The defaults live in `skill-env.sh`. `environment.json.example` leaves them out, because the installer never overwrites a seeded file and a copied name would outlive the model. `run-codex.js` reads the login's own list with `codex debug models` before any agent starts. It exits 3 when a tier's model is missing, naming the setting. With a fake API key that command printed the list bundled in the CLI, so a key without access can get past it. The first agent then fails with `The '…' model is not supported` or OpenAI's own wording, and the runner stops every agent and exits 3 with the same message. A list it cannot read is not a failure, because the second check still stands. The list is not proof either way: one login was offered only Luna, and eleven minutes later, after its saved login was refreshed, Sol as well. So a refusal right after a plan change can be out of date.
+
+**What a Codex run gives up.** It has no journal, so a stopped run starts again in full.
+
 ## Agent count is the swarm's cost, and a fix list is re-checked
 
 **What a workflow agent costs before it reads a line.** Measured from the transcripts of past runs: every `review-code` agent's first request read about 12.7K tokens from cache and wrote about 61K, and three skeptics with byte-identical prompts each paid the full write. Workflow siblings share only the tools-and-system-prompt prefix (<https://code.claude.com/docs/en/workflows>), so the injected context is paid again by each agent. A run in a repository with a 12KB `CLAUDE.md` wrote about 24K per agent, which puts most of the gap on this repository's own `CLAUDE.md`. The diff was the small part. So the lever is the agent count, not the size of each prompt.

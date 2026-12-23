@@ -19,6 +19,10 @@
   "_merge_claim_label": "Git ref namespace a run queues in while it merges, so parallel runs in one repository land one at a time. merge-claim.sh owns the mechanism: an entry per ready run carries the order, and one holder ref is the mutex, created with an empty --force-with-lease so the server answers it atomically. This was a forge label until two runs held it at once — the filtered issue index it was read through lagged a write by seconds in both directions. Switching it off is NOT done here: the loader discards an empty string and falls back to the compiled default, so the absent case is carried by each profile's own skill-env.sh — which is why the work profiles differ from this one.",
   "merge_claim_label": "merging",
 
+  "_review_provider": "Who runs a review-code swarm that names no --provider: codex, claude or codex,claude. codex needs a login; see \"Codex for review swarms\" in the Demeter README.",
+  "review_provider": "codex",
+  "_review_codex": "review_codex_opus and review_codex_sonnet pick the Codex model and effort for each tier, as \"<model> <effort>\". They are left out here so that skill-env.sh's own defaults keep applying when model names change. Set one only to override it.",
+
   "_artifact_store": "auto | mnemosyne | claude | local. auto probes mnemosyne, then the Claude Artifact tool, then writes the file locally.",
   "artifact_store": "auto",
   "require_human_approval": false,

@@ -108,6 +108,8 @@ What this skill is responsible for handing it:
 - **Both ids, kept separate**: the original run id, which is what `show`, `args` and `harvest` can resolve, and the merged id, which is what `resumeFromRunId` takes. A merged id has no manifest, so the cheap harvest path disappears if the original is lost.
 - **Whether HEAD moved**, from Step 5.
 
+**A Codex review is not one of these swarms, and `workflow-resume` cannot see it.** Where its `<run dir>/result.json` exists and HEAD did not move, the review finished: read that file. Otherwise run `review-code --provider codex` again in full, at the recorded scale.
+
 ### HEAD unchanged — the ordinary case
 
 Nothing happened while you were paused, so the diff is byte-identical and the cache is fully valid. Every finished agent replays for free and only the agents that never ran are launched. This is the common case and it is cheap.

@@ -4,11 +4,11 @@ Run a thorough, multi-agent **adversarial review** of the changes currently bein
 
 The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md`; read it before changing a rule here.
 
-**Parameter:** `$ARGUMENTS` — optional. Either a **base** to diff your own work against (`main`, `origin/main`, `HEAD~3`) or an **incoming branch** written by somebody else that you have been asked to review (`dylan/ENG-441`, `origin/feature-x`). Step 0 decides which, and `--base <ref>` / `--branch <ref>` force the choice. With no argument, the skill reviews everything that differs from the repository's default branch, including uncommitted work.
+**Parameter:** `$ARGUMENTS` — optional. Either a **base** to diff your own work against (`main`, `origin/main`, `HEAD~3`) or an **incoming branch** written by somebody else that you have been asked to review (`dylan/ENG-441`, `origin/feature-x`). Step 0 decides which, and `--base <ref>` / `--branch <ref>` force the choice. `--provider <codex|claude|codex,claude>` picks who reviews. With no argument, the skill reviews everything that differs from the repository's default branch, including uncommitted work.
 
 In **Incoming mode** the skill fetches the branch, checks it out into its own worktree, runs the same adversarial review, and then produces a second deliverable: a pack of ready-to-paste MR comments with verified line anchors, so the review can be left on the author's MR without rewriting it by hand.
 
-This skill uses the **Workflow** tool to orchestrate the swarm. Invoking it is an explicit opt-in to multi-agent orchestration — proceed without asking for further permission, but do respect the scaling rules below so the run stays proportional to the diff.
+One script, `workflow.js`, holds the whole swarm. Codex runs it through `run-codex.js`, and Claude runs it through the **Workflow** tool. Codex is the usual default, so the model that wrote the code is not the one that reviews it. Invoking this skill is an explicit opt-in to multi-agent orchestration — proceed without asking for further permission, but do respect the scaling rules below so the run stays proportional to the diff.
 
 ## Step 0: Resolve What You Are Reviewing
 
@@ -24,6 +24,23 @@ Flags override the heuristic and are the escape hatch when it guesses wrong:
 - `--base <ref>` — force Local mode against `<ref>`.
 - `--branch <ref>` — force Incoming mode on `<ref>`.
 - `--scale <1|2|3>` — force Step 2's scale. Strip it, with its value, before resolving the mode.
+- `--provider <codex|claude|codex,claude>` — who reviews. Brackets and spaces are optional: `[codex]` is `codex`, and `[codex, claude]` is `codex,claude`. Strip it, with its whole value, before resolving the mode.
+
+Without `--provider`, this machine's setting decides:
+
+```bash
+~/.claude/scripts/skill-env.sh get review_provider
+```
+
+An empty answer, or a name other than `codex` and `claude`, stops this skill: say which names are valid.
+
+When the provider includes `codex`, check Codex now, before gathering anything:
+
+```bash
+~/.claude/skills/review-code/run-codex.js check
+```
+
+It prints `codex is ready`, with the two models it will use, and exits 0. On any other exit, give the user its message and stop. **Never run Claude in its place**, and never drop Codex from a pair: the user would read a review by one model as a review by the other.
 
 Resolve the default branch first, one command per call, and **write the answer down**: every
 later command takes it as a literal in place of `<DEFAULT_BRANCH>`.
@@ -74,7 +91,7 @@ A local branch of the same name does **not** make it Local mode. You may already
 
 If the argument resolves to nothing even after the fetch, stop and ask which branch was meant. Do not fall back to reviewing local work — that produces a confident, clean-looking review of entirely the wrong change.
 
-**State the resolution in one line before continuing**, e.g. `Incoming review of dylan/ENG-441 (17 commits, 9 files) against its merge-base with main.` A wrong guess costs one sentence to correct now and a whole swarm to correct later.
+**State the resolution in one line before continuing**, e.g. `Incoming review of dylan/ENG-441 (17 commits, 9 files) against its merge-base with main, by codex.` A wrong guess costs one sentence to correct now and a whole swarm to correct later.
 
 ## Step 1: Gather the Proposed Changes
 
@@ -208,6 +225,25 @@ Pass `changeLabel` to the workflow as `incoming changes on branch <NAME>` so the
 
 **Never let domain context name symbols that exist in the cwd but not in the diff.** When you write the orientation blurb for the reviewers (what the service does, what the change is for), keep it in the diff's own vocabulary. Borrowing identifiers from a sibling branch or a design doc — a Go type, a function name, a field like `Dataset.access[]` — hands every agent a search term that resolves somewhere other than the code under review, and that is exactly how the drift above happens.
 
+### Step 1c: Write the payload to disk — Codex only
+
+`run-codex.js` reads its payload from a run directory. Create a new directory for each review, **outside the repository**: in the session scratchpad, or with `mktemp -d` where there is none. Write its absolute path down as `<run dir>`, and put two files in it:
+
+- **`diff.txt` is exactly the payload the Workflow gets as `diff`, never the raw `git diff` where a case above changed it.** Repeated profile copies are collapsed to one, with the `[TRUNCATED: …]` note, and a huge diff is trimmed. Every reviewer and every skeptic reads this file.
+- **`files.txt` is the whole `--name-status` list**, never collapsed.
+
+Where a case changed the payload, write the changed text to `diff.txt`, and redirect only `files.txt`. Where no case applied, redirect each command into its file. A redirect's operand has to be a literal path:
+
+```bash
+git --no-pager diff <merge base> -- . > <run dir>/diff.txt
+```
+
+```bash
+git --no-pager diff --name-status <merge base> -- . > <run dir>/files.txt
+```
+
+In Incoming mode, redirect the two Step 1b `git -C <REVIEW_WT>` commands instead.
+
 ## Step 2: Choose the Scale
 
 Size the swarm to the change so a one-line fix doesn't summon a fleet:
@@ -230,7 +266,11 @@ per variant over one diff. Decline the variants, size one swarm here, and run it
 skill. The user-level `CLAUDE.md` carries the mechanism and `autopilot` Rule 18 carries the
 budget; neither makes the variants a scale decision.
 
+**Two providers are one review.** `codex,claude` gives both the same scale, and the pair is one invocation of this skill. Each half spends its own provider's quota.
+
 ## Step 3: Run the Review Swarm
+
+For `claude`, launch the Workflow as this step says. For `codex`, launch the command in Step 3a instead. For `codex,claude`, launch both in this turn.
 
 Call the **Workflow** tool with `scriptPath` set to this skill's `workflow.js`. The tool does not expand `~`, so resolve the absolute path first:
 
@@ -274,6 +314,27 @@ The script lives in [`workflow.js`](workflow.js) beside this file and encodes th
 
 **Never point `scriptPath` at a Workflow snapshot (`…/<session>/workflows/scripts/review-code-wf_<id>.js`), and never pass `resumeFromRunId` yourself.** A snapshot is frozen when it is taken, so replaying it discards every fix made since. The live `workflow.js` is re-read on every invocation and has no stale copy to replay. The diff still goes inline in `args` on every launch, because the resume cache is content-addressed over each agent's whole prompt: that is what voids the cache when a paused branch moves. `/workflow-resume` is the one route back into a dead run. It pairs `resumeFromRunId` with this live `workflow.js` and recovers the original `args` with `workflow-runs.py args <run_id>`.
 
+## Step 3a: Run the Swarm on Codex
+
+Run this as a background Bash command (`run_in_background: true`), with every value written in as a literal in single quotes, because a branch name can hold a `$(…)` that double quotes would run:
+
+```bash
+~/.claude/skills/review-code/run-codex.js '<run dir>' --repo-root '<REPO_ROOT>' --default-branch '<DEFAULT_BRANCH>' --scale <1|2|3>
+```
+
+In Incoming mode, add `--label 'incoming changes on branch <NAME>'`.
+
+It runs the same `workflow.js`, so the lenses, the collapse and the skeptic panels are the ones Claude gets. Each agent is one `codex exec` call, on the model and effort its tier maps to: `review_codex_opus` for an agent `workflow.js` puts on `opus`, and `review_codex_sonnet` for one it puts on `sonnet`. `skill-env.sh` holds both. It can read the repository, write only in its own scratch folder and the system's temporary directories, and reach no network from its commands.
+
+| Exit | Meaning |
+|---|---|
+| `0` | `<run dir>/result.json` holds the result. |
+| `1` | Nothing was reviewed: every lens failed, or the run was stopped. |
+| `2` | A wrong argument. Nothing started. |
+| `3` | Codex is missing or logged out, cannot start its sandbox, or does not offer a model to this login. There is no result. |
+
+A Codex run has no resume cache, so `/workflow-resume` cannot bring one back. Run it again in full.
+
 ## Step 3b: Surface the Run ID for `wfwatch`
 
 In the turn that launches the workflow, print the real `runId` from the tool result, verbatim, with the command that watches it:
@@ -284,9 +345,24 @@ In the turn that launches the workflow, print the real `runId` from the tool res
    One-shot snapshot instead:          wfwatch wf_ab12cd34 --once
 ```
 
+`wfwatch` cannot see a Codex run. Print its run directory and its log instead:
+
+```
+🛰  review-code swarm launched on codex — run dir: <run dir>
+   Watch it live in another terminal:  tail -F <run dir>/progress.log
+```
+
 Then end your turn. Do not wait, poll, sleep, `Monitor`, `TaskOutput` or `ScheduleWakeup`; answer other prompts normally. The completion notification is the only thing that resumes this skill, at Step 4.
 
 ## Step 4: Present the Report
+
+**Collect every review you launched before reporting.** A Codex review's result is `<run dir>/result.json`: the same object the Workflow returns, plus `provider`. With two providers, the first to finish earns one line naming the one still running, then the turn ends again. One report covers both.
+
+**A provider that failed did not review.** Say so in the report's first line, with its error message, and never let the other provider's findings stand for it. Where it was the only provider, there is no report: say that the review did not happen.
+
+**Report `failedLenses` before any finding.** Each lens it names died, so nothing was checked from that angle. For a Codex review, give the reason from its `FAILED` line in `<run dir>/progress.log`.
+
+**From two results, make one list.** Include every confirmed finding from each. Show a defect both raised once, naming both providers. Do not discount a finding only one raised: it survived its own skeptic panel. Name the provider beside each finding here, and never in a comment on the merge request.
 
 When the workflow returns, read `journal.jsonl` semantics from the returned object — do **not** invent findings. Present the confirmed findings to the user, ranked most-severe first. For each:
 
@@ -373,7 +449,7 @@ Rules for the comment text itself — it will be read by somebody who did not as
 2. **Lead with the mechanism, not the verdict.** "A zero `cfg.Timeout` makes `deadline` fire on the first pass, so the loop exits before any retry" beats "this retry logic is broken".
 3. **Ask where you are inferring intent.** If the code could be deliberate, a question gets a better answer than an assertion — "was zero meant to mean 'no timeout' here?". Never ask a question you already know the answer to; that reads as passive aggression rather than curiosity.
 4. **No praise sandwich, no preamble, no sign-off.** Not "nice work overall, one small thing". The author is here for the finding.
-5. **Never mention the swarm, the verification vote, the severity label, or this tool.** The comment is the user's own. Provenance in a review thread starts an argument about process instead of code.
+5. **Never mention the swarm, the provider, the verification vote, the severity label, or this tool.** The comment is the user's own. Provenance in a review thread starts an argument about process instead of code.
 6. **Offer a fix only when writing it is shorter than describing it** — then use a GitLab suggestion block so the author can apply it in one click. Anything larger is their call to make, not yours to design in a thread.
 7. **Plain language, no shared-context assumptions.** The author may not know the subsystem the reviewer went and read.
 8. **One finding per comment.** Two defects on adjacent lines are two threads, because they will get two different replies.
@@ -402,4 +478,4 @@ After the report, offer (as plain text, not `AskUserQuestion`):
 6. **Check `reviewedFiles` against the diff's own file list before reporting anything** — the count, not just the paths. A file missing from it was excluded from the scope filter: name it and read it yourself. **Also check that every finding names a file from the diff.** If the paths in `confirmed` do not match `reviewedFiles`, the run is void regardless of how good the findings look, and `discarded: 0` proves nothing on its own.
 7. **Incoming branches are read-only.** Never commit, amend, push, rebase, or force anything on somebody else's branch, and never check it out over the user's working tree — it gets a detached worktree or it does not get reviewed.
 8. **Never remove the review worktree unless asked.** Offer it in Step 6 and leave it alone otherwise — a re-review after the author pushes wants that worktree still there.
-9. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. A review of the wrong branch reads exactly like a review of the right one.
+9. **Say which mode ran.** Every report and every pack opens by naming the branch and base it reviewed. The report names the provider beside them. A review of the wrong branch reads exactly like a review of the right one.

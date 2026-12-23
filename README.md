@@ -98,7 +98,7 @@ The script will:
 - Symlink `vscode/settings.json` over VS Code's user settings (see [Editor Settings](#editor-settings))
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
-- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code (prompts first). To track another CLI, add one line under `[tools]`. An `npm:` CLI also needs `node` declared in the same file, because mise uses it to install and to run the CLI
+- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code and Codex (prompts first). To track another CLI, add one line under `[tools]`. An `npm:` CLI also needs `node` declared in the same file, because mise uses it to install and to run the CLI
 - Remove other installs of those CLIs once the mise copy runs, with no prompt: an npm global, a Homebrew cask or formula, Claude's own installers, a pipx, uv or cargo tool, or a loose file in a user bin directory, which is moved to `<path>.stale`. All removals share a 3-minute limit. A copy it cannot remove, such as an apt package or a copy of unknown owner, is a failed step that names the fix. Old mise versions are pruned after a prompt. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
@@ -278,6 +278,88 @@ merged over the same names in your hand-written `~/.secrets`. Nothing writes tha
 today, and adding a condition to a step whose whole job is to overwrite is how the rotation
 path gets broken by a later reader. If an nvim plugin ever does claim that
 filename, move the staged slot rather than gating the merge.
+
+### Codex for review swarms
+
+`/review-code` runs on OpenAI Codex unless you name another provider. The diff, and any file a
+reviewer opens, goes to OpenAI. Each machine where you review needs a Codex login. Without one,
+the review stops and prints the login command. It never switches to Claude on its own.
+
+The Pi needs nothing here. Its default is `claude`, because its services cannot see the tools
+that mise installs.
+
+**1. Choose a login.**
+
+| Login | What it spends | Best for |
+|---|---|---|
+| ChatGPT account, Plus or higher | The usage in your plan ([pricing](https://learn.chatgpt.com/docs/pricing)). A Free or Go account does not offer one of the two models reviews use. | A machine you keep, such as a Mac |
+| OpenAI API key | Money per token, separate from any ChatGPT plan. | A machine that gets replaced, such as rdev |
+
+On a machine with both, reviews use the ChatGPT login.
+
+**2. Install Codex.** Run the installer and accept the mise prompt:
+
+```bash
+./install.sh <profile>
+```
+
+**3. On a Mac, log in with your ChatGPT account.** This opens your browser:
+
+```bash
+codex login
+```
+
+Codex saves the login under `~/.codex`. Do not commit that directory, and do not copy it to
+another machine: OpenAI's docs say
+[not to share one saved login](https://learn.chatgpt.com/docs/auth/ci-cd-auth) between machines.
+
+**4. On rdev, use an API key.** Create one on the
+[API keys page](https://platform.openai.com/account/api-keys). Then add this line to the staged
+secrets file, the same way you staged the forge tokens (see *Forge tokens on rdev* above):
+
+```bash
+export CODEX_API_KEY="<key>"
+```
+
+The installer merges it into `~/.secrets`, and `run-codex.js` reads it from there. Never put
+the key in this repository.
+
+To spend your ChatGPT plan on rdev instead, first turn on device code login in your ChatGPT
+security settings. Then run this on every new instance, because a saved login is lost with the
+old one:
+
+```bash
+codex login --device-auth
+```
+
+**5. Check the machine.**
+
+```bash
+~/.claude/skills/review-code/run-codex.js check
+```
+
+It prints `codex is ready` and the two models it will use, or it names what is missing. It cannot tell whether an API key is
+valid. A wrong key fails the first review with a `401`.
+
+**To change who reviews**, pass `--provider claude` or `--provider codex,claude` to
+`/review-code`, or `--review claude` or `--review [codex, claude]` to a fix command. To change
+the default on one machine, set the key in `~/.claude/environment.json`. A `by_host` block can
+set it for one forge only:
+
+```json
+"review_provider": "claude"
+```
+
+**To change the models**, override a tier in the same file. A review uses the stronger model for
+the harder checks and the cheaper one for the rest, as it does on Claude:
+
+| Setting | Default | Used for |
+|---|---|---|
+| `review_codex_opus` | `gpt-6.2-sol high` | Correctness, security, concurrency and regressions, and checking serious findings |
+| `review_codex_sonnet` | `gpt-6-luna high` | Edge cases and tests, and checking minor findings |
+
+Each value is a model name and a reasoning effort. When OpenAI retires a model, the review stops
+and names the setting to change. The model and effort in your own Codex settings do not apply to reviews.
 
 ### Fable usage consent
 
@@ -652,7 +734,7 @@ So they are configuration. `~/.claude/scripts/skill-env.sh` holds the per-profil
 ~/.claude/scripts/skill-env.sh get forge    # one value
 ```
 
-The installer seeds `environment.json` from the profile's committed `environment.json.example` and never overwrites it. The keys cover the forge and its API helper, what to call a change (`MR` vs `PR`), the AI reviewer usernames and the CI job that re-runs them, the operational bots whose comments are plumbing rather than review, the infrastructure bot and the markers of a finished apply, where diagrams get published, whether a human approval is required to merge, and the `fix_*` defaults below.
+The installer seeds `environment.json` from the profile's committed `environment.json.example` and never overwrites it. The keys cover the forge and its API helper, what to call a change (`MR` vs `PR`), the AI reviewer usernames and the CI job that re-runs them, which model provider runs a review swarm (`review_provider`), the operational bots whose comments are plumbing rather than review, the infrastructure bot and the markers of a finished apply, where diagrams get published, whether a human approval is required to merge, and the `fix_*` defaults below.
 
 **One machine can work two forges.** A `by_host` object in `environment.json` maps a remote host to a block of the same keys. A repository whose default remote points at that host reads the block over everything else, empty values included. A `fix_*` key in a block is ignored, because skill defaults belong to the profile and never vary by forge. The work profiles' example carries a `github.com` block, so a GitHub clone on a work machine opens pull requests through `github-api.sh` and stops at a ready pull request. Every GitLab repository reads exactly what it read before. `check` prints a `host:` line when a block applied, and `tests/check-forge-by-host.py` pins both halves. A machine whose `environment.json` predates the block gains nothing until the block is copied in, since the installer never overwrites that file.
 
@@ -669,11 +751,14 @@ The installer seeds `environment.json` from the profile's committed `environment
 | `fix_quick_description` | `--quick-description` | `false` — full panel | `true` — written inline |
 | `fix_diagram` | `--diagram` | `false` | `false` |
 | `fix_review` | `--review` | `true` | `false` |
+| `review_provider` | `--review codex`, `claude` or `[codex, claude]` | `codex` | `codex` (`claude` on the Pi) |
 | `fix_merge` | `--merge` | `false` — stop at ready | `true` — merge it |
 | `fix_max_rounds` | `--max-rounds` | `3` | `3` |
 | `fix_ping` | `--ping` | `warn` | `warn` |
 
 The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel and the review swarm both exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no swarm — and the run merges itself, because there is nobody to wait for. By default no machine draws a diagram: pass `--diagram` to get one.
+
+`review_provider` decides who reviews, never whether a review runs. Naming a provider in `--review` does both: it turns the review on and picks the reviewer.
 
 Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/scripts/skill-env.sh check` prints what an unflagged run will actually do on the machine you are sitting at.
 
@@ -694,6 +779,8 @@ The published page embeds the diff of every changed function, so anyone it is sh
 ### Review swarms in the fix flow
 
 `/review-code` runs an adversarial review swarm over a diff — a fleet of reviewers working from independent angles, then a panel of skeptics attacking every candidate finding, so only what survives refutation is reported. It catches things a single-shot reviewer misses, which is the reason it is wired into the fix flow rather than left to be remembered by hand.
+
+The reviewers run on OpenAI Codex by default, so the model that wrote the change is not the one that reviews it. `--provider claude` uses Claude, and `--provider [codex, claude]` runs one full review on each and reports both as one list. See *Codex for review swarms* above for the login. When Codex cannot run, the review stops with the reason, and the report names any single reviewer that failed. A Codex review prints a log to follow in place of a `wfwatch` id, and one that was stopped starts again from the beginning.
 
 `--review` comes from `fix_review` — on at work, off at home unless the ticket turns it on — and **where** the swarm runs depends on whether the run has a change request to post findings to:
 

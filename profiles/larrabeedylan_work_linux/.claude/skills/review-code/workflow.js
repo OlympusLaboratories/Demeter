@@ -59,7 +59,7 @@ const FINDINGS_SCHEMA = {
           summary: { type: 'string' },
           failure_scenario: { type: 'string' },
         },
-        required: ['file', 'line', 'severity', 'summary', 'failure_scenario'],
+        required: ['file', 'line', 'severity', 'category', 'summary', 'failure_scenario'],
         additionalProperties: false,
       },
     },
@@ -146,6 +146,14 @@ const reviews = await parallel(DIMENSIONS.map((d) => () => agent(
   `You are one reviewer in an adversarial code-review swarm. Review the ${changeLabel} through the "${d.key}" lens ONLY.\n\nFocus: ${d.prompt}\n\nRules:\n- Report ONLY defects introduced or newly exposed by THIS diff — not pre-existing issues elsewhere.\n- Before asserting anything, use Read/Grep/Glob to inspect the surrounding code and confirm the code path really behaves as you claim.\n- Each finding needs: file, line (best estimate in the new file), severity, a one-sentence summary, and a concrete failure_scenario (specific inputs/state -> wrong output or crash).\n- Prefer a few high-confidence findings over many speculative ones. If you find nothing real, return an empty list.\n- Every finding must name a file that appears in the changed-files list below. Findings about any other file are discarded unread — returning none is a fine outcome, returning the wrong file's is not.\n${mutationRule}\n\n${context}`,
   { label: `review:${d.key}`, phase: 'Review', schema: FINDINGS_SCHEMA, model: d.model }
 )))
+
+const failedLenses = DIMENSIONS.filter((_d, i) => !reviews[i]).map((d) => d.key)
+if (failedLenses.length === DIMENSIONS.length) {
+  throw new Error('review-code: every lens failed, so nothing was reviewed')
+}
+if (failedLenses.length) {
+  log(`review-code: ${failedLenses.length} lens(es) FAILED and reviewed nothing: ${failedLenses.join(', ')}`)
+}
 
 // Out-of-scope findings are dropped BEFORE verification: a stray finding
 // would otherwise burn VOTES skeptics apiece confirming a defect in a file
@@ -268,4 +276,4 @@ const raw = candidates.length + strays.length
 const collapsed = candidates.length - clusters.length
 log(`review-code: ${dimsRun.length} lenses, ${raw} candidate findings, ${strays.length} out-of-scope, ${collapsed} collapsed into a location another lens already raised, ${clusters.length} locations verified by ${panels.length} panel(s), ${confirmed.length} confirmed after ${VOTES}-vote adversarial verification`)
 
-return { confirmed, dimensions: dimsRun, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
+return { confirmed, dimensions: dimsRun, failedLenses, candidates: raw, clusters: clusters.length, collapsed, panels: panels.length, votes: VOTES, unverified, discarded: strays.length, discardedFiles: [...new Set(strays)], reviewedFiles: [...changedFiles] }
