@@ -503,7 +503,7 @@ Still readable: secrets inside the repository or its `.git`, files outside the h
 
 - The record is not written into Claude Code's own session folder. That folder's format belongs to Claude Code, which also deletes it on its own schedule, and `workflow-resume` would offer a run there that it cannot resume.
 - With `--json`, Codex prints its events on stdout, and its stderr no longer says why it failed. The reason is in the `turn.failed` event, so the runner takes it from there, and falls back to the last line of stderr. A `401` repeats the refused key in that event, so the key is replaced in every line before it is saved.
-- An event that cannot be saved does not stop the review.
+- An event that cannot be saved does not stop the review. When the reviewer ends, `progress.log` says once that some of its events are missing, and why.
 - A run started from a shell with no `CLAUDE_CODE_SESSION_ID` has no session to appear under. It runs as before, and Agent Watch leaves it out.
 - `run.json` says `failed` for a run that was stopped, refused or incomplete. `result.json` stays the only answer to whether the review counts.
 

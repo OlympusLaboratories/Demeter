@@ -94,10 +94,39 @@ describe('codexLines', () => {
   });
 
   it('leaves a command that has not ended open, dated by the last write', () => {
-    const waiting = waitingOn(buildEvents(codexLines(COMMANDS, RUNTIME, WRITTEN_MS)));
+    const waiting = waitingOn(buildEvents(codexLines(COMMANDS, RUNTIME, { writtenMs: WRITTEN_MS })));
 
     expect(waiting?.name).toBe('shell');
     expect(waiting?.timestamp).toBe('2026-01-02T03:04:05.000Z');
+  });
+
+  it('closes a command that has not ended once the reviewer has', () => {
+    const events = buildEvents(codexLines(COMMANDS, RUNTIME, { writtenMs: WRITTEN_MS, settled: true }));
+
+    expect(waitingOn(events)).toBeUndefined();
+    expect(events.slice(-2).map(({ result, isError }) => [result, isError])).toEqual([
+      ['hello\n', false],
+      ['No result: the reviewer ended before this did.', true],
+    ]);
+  });
+
+  it('marks a command that Codex refused to run as an error', () => {
+    const refused = { id: 'item_1', type: 'command_execution', command: 'rm a.py', aggregated_output: '', status: 'declined' };
+
+    expect(buildEvents(codexLines([...STARTED, { type: 'item.completed', item: refused }], RUNTIME))[1]).toMatchObject({
+      name: 'shell',
+      summary: 'rm a.py',
+      isError: true,
+    });
+  });
+
+  it('hides only the wrapper around commands, not another tool call', () => {
+    const calls = ['exec', 'view_image'].map((tool, index) => ({
+      type: 'item.completed',
+      item: { id: `item_${index}`, type: 'tool_call', tool },
+    }));
+
+    expect(buildEvents(codexLines(calls, RUNTIME)).map((event) => event.name)).toEqual(['view_image']);
   });
 
   it('carries the model and effort the reviewer was started on', () => {

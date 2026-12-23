@@ -182,8 +182,15 @@ workflow. The rules it follows:
 - **`sessionId` decides the parent.** It is `CLAUDE_CODE_SESSION_ID` from the runner's
   environment, which names the session's transcript. A run without one is left out.
 - **A `running` run whose `pid` is gone is `failed`.** A `SIGKILL` or a restart gives the
-  runner no chance to say so. If another process has the number by then, the run reads as
-  running until that one ends.
+  runner no chance to say so. So is one whose `run.json` was last written before the machine
+  started, because another process can have the number after a restart. A number used again
+  without a restart still reads as running until that process ends. A time limit would close
+  that gap and open a worse one: a laptop that slept through it would show a live run as failed.
+- **A reviewer that has ended waits for nothing.** Its open command gets the result
+  `No result: the reviewer ended before this did.`
+- **A review counts as activity of its session**, so the chip of a repo you are not looking at
+  lights up. The time is the newest of `run.json` and the event files of the reviewers still
+  running. The runs are read once per refresh, for the chips and the graph together.
 - **The rows name the agents, never the folder listing.** A review started again in the same
   folder leaves the old reviewers' folders beside the new ones.
 - **The model comes from the row.** Codex prints no model of its own, except when it changes

@@ -17,7 +17,10 @@ export interface ProjectDir {
   sessions: SessionFile[];
 }
 
-export async function scanProjects(projectsDir: string): Promise<ProjectDir[]> {
+export async function scanProjects(
+  projectsDir: string,
+  reviewActivity: ReadonlyMap<string, number> = new Map(),
+): Promise<ProjectDir[]> {
   let entries: Dirent[];
   try {
     entries = await fs.readdir(projectsDir, { withFileTypes: true });
@@ -32,6 +35,9 @@ export async function scanProjects(projectsDir: string): Promise<ProjectDir[]> {
     const sessions = await scanSessions(dir);
     if (sessions.length === 0) continue;
     await addAgentActivity(dir, sessions.slice(0, ACTIVITY_SAMPLE));
+    for (const session of sessions) {
+      session.activityMs = Math.max(session.activityMs, reviewActivity.get(session.sessionId) ?? 0);
+    }
     const newestMtimeMs = sessions.reduce((newest, session) => Math.max(newest, session.activityMs), 0);
     projects.push({ slug: entry.name, dir, newestMtimeMs, sessions });
   }

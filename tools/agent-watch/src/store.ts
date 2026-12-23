@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { findCodexRuns } from './codex';
+import { type CodexRun, activityBySession, findCodexRuns } from './codex';
 import type { AgentNode } from './model';
 import { type ProjectDir, scanProjects, withinDays } from './discovery';
 import { type LoadedSession, loadSession, peekProjectPath } from './loader';
@@ -41,6 +41,7 @@ interface RepoEntry {
 
 export class Store {
   private repos: RepoEntry[] = [];
+  private codexRuns: CodexRun[] = [];
   private groups: WorktreeGroup[] = [];
   private nodesById: Map<string, AgentNode> = new Map();
   private selectedRepo?: string;
@@ -69,8 +70,12 @@ export class Store {
   }
 
   async discover(preferredPath?: string): Promise<void> {
-    const projects = await scanProjects(this.settings.projectsDir);
     const nowMs = Date.now();
+    this.codexRuns = await findCodexRuns(
+      path.join(path.dirname(this.settings.projectsDir), 'review-runs'),
+      nowMs - this.settings.recentDays * 86_400_000,
+    );
+    const projects = await scanProjects(this.settings.projectsDir, activityBySession(this.codexRuns));
     const recent = projects.filter((project) =>
       withinDays(project.newestMtimeMs, this.settings.recentDays, nowMs),
     );
@@ -128,10 +133,6 @@ export class Store {
     const candidates = repo.project.sessions
       .filter((session) => withinDays(session.mtimeMs, this.settings.recentDays, nowMs))
       .slice(0, this.settings.maxSessionsPerRepo);
-    const codexRuns = await findCodexRuns(
-      path.join(path.dirname(this.settings.projectsDir), 'review-runs'),
-      nowMs - this.settings.recentDays * 86_400_000,
-    );
 
     for (const session of candidates) {
       sessions.push(
@@ -139,7 +140,7 @@ export class Store {
           liveWindowSeconds: this.settings.liveWindowSeconds,
           nowMs,
           cache: this.cache,
-          codexRuns,
+          codexRuns: this.codexRuns,
         }),
       );
     }

@@ -147,10 +147,14 @@ no real provider is ever called. it asserts:
   events.jsonl of each reviewer holds its prompt and then every event Codex
   printed. a finished review ends `completed`, and one that was stopped, refused
   or left incomplete ends `failed`. a run.json from an older run is removed, and
-  a shell with no session id still gets its review
+  a shell with no session id still gets its review. run.json is there while the
+  reviewers still run, which is when it is worth reading. an event that arrives in
+  two pieces is saved as one line. an events.jsonl that cannot be written stops
+  nothing, and progress.log says so once for that reviewer
 
   a reviewer that fails says so in `turn.failed` on stdout, and the last line of
-  its stderr is about something else. the reason comes from the first of the two
+  its stderr is about something else. the reason comes from the first of the two.
+  a failure that only stderr names is read from there, a refused model included
 
   the stub `claude` is never called: Claude cannot stand in for Codex
 
@@ -218,8 +222,14 @@ STUB_CODEX = r"""#!/usr/bin/env python3
 import json, os, re, signal, subprocess, sys, time
 args = sys.argv[1:]
 def say(**event):
-    print(json.dumps(event), flush=True)
+    line = json.dumps(event) + '\n'
+    middle = len(line) // 2 if os.environ.get('STUB_SPLIT') else 0
+    print(line[:middle], end='', flush=True)
+    time.sleep(0.05 if middle else 0)
+    print(line[middle:], end='', flush=True)
 def fail(message):
+    if os.environ.get('STUB_STDERR'):
+        sys.exit('planted: an earlier line\n' + message)
     say(type='error', message=message)
     say(type='turn.failed', error={'message': message})
     sys.exit('planted: a last line about something else')
@@ -269,6 +279,10 @@ say(type='item.started', item={**command, 'aggregated_output': '', 'exit_code': 
 say(type='item.completed', item={**command, 'aggregated_output': 'key %s' % call['key'], 'exit_code': 0, 'status': 'completed'})
 if os.environ.get('STUB_LINK') and lens and lens.group(1) == 'security':
     os.symlink(os.environ['STUB_LINK'], os.path.join(os.path.dirname(args[args.index('-o') + 1]), '..', 'result.json'))
+if os.environ.get('STUB_UNWRITABLE') and lens and lens.group(1) == 'security':
+    events = os.path.join(os.path.dirname(args[args.index('-o') + 1]), 'events.jsonl')
+    os.unlink(events)
+    os.mkdir(events)
 if call['model'] == os.environ.get('STUB_REFUSED'):
     fail("The '%s' model is not supported when using Codex with a ChatGPT account." % call['model'])
 dead = os.environ.get('STUB_DEAD')
@@ -358,6 +372,20 @@ def read(path):
 def read_bytes(path):
     with open(path, 'rb') as handle:
         return handle.read()
+
+
+def record_in(run_dir):
+    path = os.path.join(run_dir, 'run.json')
+    return json.loads(read(path)) if os.path.exists(path) else None
+
+
+def events_in(path):
+    def event(line):
+        try:
+            return json.loads(line)
+        except ValueError:
+            return {'type': f'unreadable: {line[:40]}'}
+    return [event(line) for line in read(path).splitlines()] if os.path.isfile(path) else []
 
 
 def snapshot(top):
@@ -536,15 +564,15 @@ class Run:
         self.result = json.loads(read(result)) if os.path.exists(result) else None
         progress = os.path.join(self.dir, 'progress.log')
         self.progress = read(progress) if os.path.exists(progress) else ''
-        record = os.path.join(self.dir, 'run.json')
-        self.record = json.loads(read(record)) if os.path.exists(record) else None
-        self.events = {name[len('agent-'):]: [json.loads(line) for line in read(os.path.join(self.dir, name, 'events.jsonl')).splitlines()]
+        self.record = record_in(self.dir)
+        self.events = {name[len('agent-'):]: events_in(os.path.join(self.dir, name, 'events.jsonl'))
                        for name in os.listdir(self.dir) if name.startswith('agent-')}
 
     def stop_when_started(self, started, stop_at):
         deadline = time.time() + 30
         while len([name for name in os.listdir(self.log) if name.startswith('pid-')]) < stop_at and time.time() < deadline:
             time.sleep(0.1)
+        self.record_before_stop = record_in(self.dir)
         started.send_signal(signal.SIGTERM)
 
 
@@ -659,8 +687,8 @@ def check_calls(run, say):
     check_probe(run, say)
 
 
-def check_record(run, say, status, states=('done',)):
-    record = run.record or {}
+def check_record(run, say, status, states=('done',), record=None):
+    record = record or run.record or {}
     header = [record.get(name) for name in ('status', 'sessionId', 'pid', 'workflowName')]
     if header != [status, run.session, run.pid, 'review-code \u00b7 codex']:
         say(f'run.json does not hold the {status} run of session {run.session}: {header}')
@@ -968,9 +996,33 @@ def drive(problems, profile, node, runner):
     if not re.search(r'^FAILED \S*security\S*: codex ended with 1: planted failure', run.progress, re.M):
         say(f'progress.log does not give the reason in turn.failed: {run.progress[:600]}')
 
+    run, say = case('one reviewer dies, and only stderr says why', STUB_LOGIN='1', STUB_DEAD='security', STUB_STDERR='1')
+    expect_status(run, say, 4)
+    if not re.search(r'^FAILED \S*security\S*: codex ended with 1: planted failure', run.progress, re.M):
+        say(f'progress.log does not give the last line of stderr: {run.progress[:600]}')
+
+    run, say = case('model refused mid-run, and only stderr says so', settings=OVERRIDES, STUB_LOGIN='1', STUB_REFUSED='planted-strong', STUB_STDERR='1')
+    expect_status(run, say, 3)
+    if 'review_codex_opus' not in run.output:
+        say(f'the message does not name the setting: {run.output.strip()[:300]}')
+
+    run, say = case('every event arrives in two pieces', STUB_LOGIN='1', STUB_SPLIT='1')
+    expect_status(run, say, 0)
+    check_record(run, say, 'completed')
+
+    run, say = case('events.jsonl of one reviewer cannot be written', STUB_LOGIN='1', STUB_UNWRITABLE='1')
+    expect_status(run, say, 0)
+    unsaved = re.findall(r'^(.*)some events of this reviewer were not saved', run.progress, re.M)
+    if unsaved != ['review:security: '] or (run.result or {}).get('complete') is not True:
+        say(f'the loss stopped the review, or is not reported once for its reviewer: {unsaved}: {run.progress[:600]}')
+
     run, say = case('stopped', stop_at=12, STUB_LOGIN='1', STUB_HANG='1')
     expect_status(run, say, 1)
     check_record(run, say, 'failed', ('progress',))
+    if not run.record_before_stop:
+        say('there is no run.json while the reviewers run')
+    else:
+        check_record(run, say, 'running', ('progress',), run.record_before_stop)
     check_survivors(run, say, 12)
 
     run, say = case('timed out', limits={'AGENT_TIMEOUT_MS': 2000}, STUB_LOGIN='1', STUB_HANG='1')

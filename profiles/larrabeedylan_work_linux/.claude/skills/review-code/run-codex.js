@@ -312,15 +312,23 @@ function failureIn(line) {
   }
 }
 
-async function runCodex(dir, visible, env, tier, prompt, schema) {
+async function runCodex(dir, visible, env, tier, prompt, schema, log) {
   const work = fs.mkdtempSync(path.join(SCRATCH, 'work-'))
   const schemaFile = path.join(dir, 'schema.json')
   const answerFile = path.join(dir, 'answer.json')
   const eventsFile = path.join(dir, 'events.jsonl')
   const withoutKey = (text) => text.replaceAll(env[KEY] || KEY, KEY)
   let reason = ''
+  let unsaved = ''
+  const saveEvent = (event) => {
+    try {
+      fs.appendFileSync(eventsFile, `${event}\n`)
+    } catch (error) {
+      unsaved ||= error.message
+    }
+  }
   fs.writeFileSync(schemaFile, JSON.stringify(schema))
-  fs.writeFileSync(eventsFile, `${withoutKey(JSON.stringify({ type: 'prompt', text: prompt }))}\n`)
+  saveEvent(withoutKey(JSON.stringify({ type: 'prompt', text: prompt })))
   const { code, signal, stderr } = await codex([
     'exec', '-', '--json', '--ephemeral', '--skip-git-repo-check', '--color', 'never',
     '-m', tier.model, '--effort', tier.effort, ...isolation(work, visible),
@@ -328,10 +336,9 @@ async function runCodex(dir, visible, env, tier, prompt, schema) {
   ], env, AGENT_TIMEOUT_MS, prompt, (line) => {
     const event = withoutKey(line)
     reason = failureIn(event) || reason
-    try {
-      fs.appendFileSync(eventsFile, `${event}\n`)
-    } catch {}
+    saveEvent(event)
   })
+  if (unsaved) log(`some events of this reviewer were not saved, so Agent Watch does not show them: ${unsaved}`)
   const errors = withoutKey(stderr)
   fs.writeFileSync(path.join(dir, 'stderr.log'), errors)
   if (code === 0) return JSON.parse(fs.readFileSync(answerFile, 'utf8'))
@@ -374,7 +381,7 @@ async function review(runDir, values, change, visible, env) {
     }
     mark('progress', `started ${label} on ${tier.model} (${tier.effort})`)
     try {
-      const answer = await runCodex(dir, visible, env, tier, prompt, schema)
+      const answer = await runCodex(dir, visible, env, tier, prompt, schema, (line) => log(`${label}: ${line}`))
       mark('done', `done ${label}`)
       return answer
     } catch (error) {
