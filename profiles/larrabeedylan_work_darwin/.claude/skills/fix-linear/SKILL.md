@@ -158,13 +158,13 @@ The identifier must survive into the branch name literally. It is one of the two
 
 A completed or canceled ticket is not a change to implement, and nothing later in this skill acts on the state. Settle it here, before Step 2 spends a branch and a worktree.
 
-Load `mcp__claude_ai_Linear__get_issue` via `ToolSearch` (query: `select:mcp__claude_ai_Linear__get_issue`) and call it with `id: TICKET_ID` and a narrow selection:
+Load `mcp__claude_ai_Linear__get_issue` via `ToolSearch` (query: `select:mcp__claude_ai_Linear__get_issue`) and call it with `id: TICKET_ID`, `includeRelations: true` and a narrow selection:
 
 ```
-fields: ["id", "title", "description", "status", "statusType", "completedAt", "canceledAt", "url", "attachments"]
+fields: ["id", "title", "description", "status", "statusType", "completedAt", "canceledAt", "url", "attachments", "relations"]
 ```
 
-Read the ticket's relations and its subtasks here too. **When `ToolSearch` finds nothing for a Linear tool name in this file, the connector has renamed it.** Search by keyword, such as `+Linear issue`, and follow the schema of the tool whose description matches the job.
+Then list its subtasks with `mcp__claude_ai_Linear__list_issues` and `parentId: TICKET_ID`. **When `ToolSearch` finds nothing for a Linear tool name in this file, the connector has renamed it.** Search by keyword, such as `+Linear issue`, and follow the schema of the tool whose description matches the job.
 
 Step 3a makes the full call later. **Read `statusType`, never `status`**: `status` is the team's own display name for the column, while `statusType` is a fixed enum (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `triage`). **`attachments` is where the closing merge request lives**, as a `title` and a `url`.
 
@@ -193,7 +193,7 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and 
 
 **An open ticket that blocks this one decides where the work starts.** Its own `Repo:` line says which repository it is in, and no line means this one.
 
-- **In this repository, with a branch on `origin`:** that branch is the base for Step 2e. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`.
+- **In this repository, with a branch on `origin`:** that branch is `BASE_BRANCH` in Step 2. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`.
 - **Anything else:** name the blocking ticket and its repository, and ask with `AskUserQuestion` — options `Stop` and `Start anyway`. Skip the question when this ticket says `Safe to start now: yes`.
 
 For both questions, anything short of a clear go-ahead is a stop.
@@ -204,7 +204,7 @@ For both questions, anything short of a clear go-ahead is a stop.
 
 `--branch` decides where the work lands, and it has exactly two values.
 
-- **`new`** — cut `BRANCH_NAME` off the up-to-date default branch and work in its own **git worktree**: a separate working directory on its own branch sharing the repo's `.git`, so several fixes can run in parallel (one session per worktree) without branch checkouts colliding. Continue at **2d**.
+- **`new`** — cut `BRANCH_NAME` off the up-to-date `BASE_BRANCH` (2a) and work in its own **git worktree**: a separate working directory on its own branch sharing the repo's `.git`, so several fixes can run in parallel (one session per worktree) without branch checkouts colliding. Continue at **2d**.
 - **`default`** — commit straight onto the repository's default branch. No feature branch, no worktree, and no merge request, so an autopilot run pushes the default branch and ends there. Continue at **2c**.
 
 **Nothing here runs until Step 1d has found the ticket open.** If a `completed` or `canceled` ticket surfaces after a worktree exists, stop as 1d directs and **name the worktree path in the stop so the user can remove it**. Never remove it yourself.
@@ -223,11 +223,11 @@ If that fails, fall back:
 git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@'
 ```
 
-Store the result as `DEFAULT_BRANCH`.
+Store the result as `DEFAULT_BRANCH`. **`BASE_BRANCH`, where the work starts, is that same branch**, unless Step 1d or the note in 2e names the branch of a predecessor that has not landed.
 
 ### 2b. Run the escalation checks — all three, before the first edit
 
-A ticket does not exempt a change from these. Run all three even when the user passed `--branch default` explicitly. When one fires, switch to `--branch new` and **announce it in one line naming the reason** — "Escalating to a feature branch: the change touches `*.tf`" — then continue at 2d.
+A ticket does not exempt a change from these. Run all three even when the user passed `--branch default` explicitly. When one fires, switch to `--branch new` and **announce it in one line naming the reason** — "Escalating to a feature branch: the change touches `*.tf`" — then continue at 2d. **Escalate too when `BASE_BRANCH` is not `DEFAULT_BRANCH`**: a commit on the default branch cannot build on work that has not landed there.
 
 **1. The change touches Terraform. This is a safety rule, not a preference.**
 
@@ -306,11 +306,11 @@ Then go to Step 3. Everything after this runs in the current working tree, and a
 git rev-parse --abbrev-ref HEAD
 ```
 
-If the current branch already matches `BRANCH_NAME` (case-insensitive), you're already in the right worktree/branch. Fetch and merge the latest default branch, then skip to Step 3:
+If the current branch already matches `BRANCH_NAME` (case-insensitive), you're already in the right worktree/branch. Fetch and merge the latest base branch, then skip to Step 3:
 
 ```bash
-git fetch origin <DEFAULT_BRANCH> --quiet
-git merge origin/<DEFAULT_BRANCH> --no-edit
+git fetch origin <BASE_BRANCH> --quiet
+git merge origin/<BASE_BRANCH> --no-edit
 ```
 
 If the merge has conflicts, stop and tell the user so they can resolve them before continuing.
@@ -321,15 +321,15 @@ If the merge has conflicts, stop and tell the user so they can resolve them befo
 
 Set `WORKTREE_PATH` to `.claude/worktrees/<BRANCH_NAME>` (relative to the repo root). Run these commands from the **main repo root**.
 
-1. Fetch the latest default branch:
+1. Fetch the latest base branch:
    ```bash
-   git fetch origin <DEFAULT_BRANCH> --quiet
+   git fetch origin <BASE_BRANCH> --quiet
    ```
 2. Check whether a worktree for this branch already exists:
    ```bash
    git worktree list --porcelain
    ```
-   If `BRANCH_NAME` (or `WORKTREE_PATH`) is already listed, **enter it** with the `EnterWorktree` tool (`path:` = that worktree's path), merge `origin/<DEFAULT_BRANCH>` (`--no-edit`), then skip to Step 3 — its dependencies are already installed, so skip Step 2f too.
+   If `BRANCH_NAME` (or `WORKTREE_PATH`) is already listed, **enter it** with the `EnterWorktree` tool (`path:` = that worktree's path), merge `origin/<BASE_BRANCH>` (`--no-edit`), then skip to Step 3 — its dependencies are already installed, so skip Step 2f too.
 3. Check whether the branch already exists locally or on the remote:
    ```bash
    git branch --list <BRANCH_NAME>
@@ -339,16 +339,18 @@ Set `WORKTREE_PATH` to `.claude/worktrees/<BRANCH_NAME>` (relative to the repo r
    ```bash
    git worktree add <WORKTREE_PATH> <BRANCH_NAME>
    ```
-   Then call the `EnterWorktree` tool with `path: <WORKTREE_PATH>` to move this session into it, and merge in the latest default branch:
+   Then call the `EnterWorktree` tool with `path: <WORKTREE_PATH>` to move this session into it, and merge in the latest base branch:
    ```bash
-   git merge origin/<DEFAULT_BRANCH> --no-edit
+   git merge origin/<BASE_BRANCH> --no-edit
    ```
    If the merge conflicts, stop and tell the user.
-5. **If the branch does not exist**, create it in a fresh worktree off the up-to-date default branch:
+5. **If the branch does not exist**, create it in a fresh worktree off the up-to-date base branch:
    ```bash
-   git worktree add -b <BRANCH_NAME> <WORKTREE_PATH> origin/<DEFAULT_BRANCH>
+   git worktree add --no-track -b <BRANCH_NAME> <WORKTREE_PATH> origin/<BASE_BRANCH>
    ```
    Then call the `EnterWorktree` tool with `path: <WORKTREE_PATH>` to move this session into it.
+
+**When `BASE_BRANCH` is a predecessor's branch, this change is its successor in a stack**, as `autopilot` Steps 9a and 10 describe. Open the change request against `BASE_BRANCH`, and merge it only after the predecessor's. Keep `--no-track`: a branch that tracks the predecessor's reads as finished once that one is deleted, and `wtclean` then deletes it.
 
 After entering, confirm to the user which worktree and branch they are now in. Every later step (implementation, `commit-msg`, `changes-description`, `review-code`, `fix-feedback`) runs inside this worktree.
 

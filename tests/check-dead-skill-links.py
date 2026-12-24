@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+import contextlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -29,15 +31,21 @@ from a planted checkout and a planted HOME:
   kept      a live skill, a link to a file, a real directory with no SKILL.md,
             a dead link into the checkout but outside profiles/, and a dead
             link to anywhere else
+  kept      a link to a skill whose directory cannot be read, and the dead
+            links beside it still go
   kept      everything, on any event but SessionStart
   kept      everything, when the hook is a copy rather than a link into a
             checkout, since it then cannot tell which links are its own
 
-Every run exits 0.
+Every run exits 0. A ~/.claude/skills that cannot be listed never stops the
+same run from linking a worktree's transcripts to its main checkout. The two
+unreadable cases are reported as skipped when run as root, which ignores modes.
 """
 
 DEAD = ('gone', 'leftover')
 KEPT = ('live', 'AGENTS.md', 'own', 'vendor', 'elsewhere')
+UNREADABLE = ('kept: a skill whose directory cannot be read',
+              'linked: a worktree, with a skills directory that cannot be listed')
 
 
 class Planted:
@@ -66,16 +74,41 @@ class Planted:
         self.installed = os.path.join(self.home, '.claude', 'hooks', HOOK)
         os.makedirs(os.path.dirname(self.installed))
 
-    def run(self, event):
-        payload = json.dumps({'hook_event_name': event, 'cwd': self.home})
+    def run(self, event, cwd=None):
+        payload = json.dumps({'hook_event_name': event, 'cwd': cwd or self.home})
         return subprocess.run([sys.executable, self.installed], input=payload, text=True,
                               capture_output=True, env=dict(os.environ, HOME=self.home))
+
+    def git(self, *args):
+        subprocess.run(('git', '-c', 'user.name=p', '-c', 'user.email=p') + args, check=True,
+                       capture_output=True, env=dict(os.environ, HOME=self.home))
+
+    def worktree(self):
+        main, linked = (os.path.join(self.home, name) for name in ('main', 'linked'))
+        self.git('init', '-q', main)
+        self.git('-C', main, 'commit', '--allow-empty', '-qm', 'first')
+        self.git('-C', main, 'worktree', 'add', '-q', '--detach', linked)
+        return linked
+
+    def linked_projects(self):
+        projects = os.path.join(self.home, '.claude', 'projects')
+        return [entry for entry in os.scandir(projects) if entry.is_symlink()] if os.path.isdir(projects) else []
 
     def present(self):
         return sorted(os.listdir(self.skills))
 
     def close(self):
         shutil.rmtree(self.scratch)
+
+
+@contextlib.contextmanager
+def unreadable(path):
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    os.chmod(path, 0)
+    try:
+        yield
+    finally:
+        os.chmod(path, mode)
 
 
 def cases(hook):
@@ -99,6 +132,26 @@ def cases(hook):
     yield 'a copied hook removes nothing', done.returncode == 0 and copied.present() == everything
     copied.close()
 
+    if os.geteuid() == 0:
+        for label in UNREADABLE:
+            yield label, None
+        return
+
+    locked = Planted(hook)
+    os.symlink(locked.hook, locked.installed)
+    with unreadable(os.path.join(os.path.dirname(os.path.dirname(locked.hook)), 'skills', 'live')):
+        done = locked.run('SessionStart')
+    yield UNREADABLE[0], done.returncode == 0 and locked.present() == sorted(KEPT)
+    locked.close()
+
+    unlisted = Planted(hook)
+    os.symlink(unlisted.hook, unlisted.installed)
+    linked = unlisted.worktree()
+    with unreadable(unlisted.skills):
+        done = unlisted.run('SessionStart', linked)
+    yield UNREADABLE[1], done.returncode == 0 and len(unlisted.linked_projects()) == 1
+    unlisted.close()
+
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
@@ -112,11 +165,15 @@ def main():
 
     print('a session start removes dead links to skills this repo no longer ships')
     print()
-    passed = failed = 0
+    passed = failed = skipped = 0
     for profile in found:
         hook = os.path.join(REPO, 'profiles', profile, '.claude', 'hooks', HOOK)
         results = cases(hook) if os.path.isfile(hook) else [('ships %s' % HOOK, False)]
         for label, held in results:
+            if held is None:
+                print('  skip  %s: %s (root ignores file modes)' % (profile, label))
+                skipped += 1
+                continue
             print('  %-5s %s: %s' % ('ok' if held else 'FAIL', profile, label))
             passed += held
             failed += not held
@@ -125,7 +182,8 @@ def main():
     if failed:
         print('failed (%d of %d)' % (failed, passed + failed))
         return 1
-    print('passed (%d checks across %d discovered profile(s): %s)' % (passed, len(found), ', '.join(found)))
+    print('passed (%d checks, %d skipped, across %d discovered profile(s): %s)'
+          % (passed, skipped, len(found), ', '.join(found)))
     return 0
 
 

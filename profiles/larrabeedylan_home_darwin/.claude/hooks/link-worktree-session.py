@@ -363,9 +363,11 @@ def is_dead_skill_link(path):
     target = os.path.realpath(path)
     if not os.path.islink(path) or not target.startswith(PROFILES + os.sep):
         return False
-    if os.path.isdir(target):
-        return not os.path.isfile(os.path.join(target, "SKILL.md"))
-    return not os.path.exists(target)
+    try:
+        os.stat(os.path.join(target, "SKILL.md") if os.path.isdir(target) else target)
+    except FileNotFoundError:
+        return True
+    return False
 
 
 def drop_dead_skill_links():
@@ -373,8 +375,8 @@ def drop_dead_skill_links():
         return
     for name in os.listdir(SKILL_LINKS):
         link = os.path.join(SKILL_LINKS, name)
-        if is_dead_skill_link(link):
-            with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError):
+            if is_dead_skill_link(link):
                 os.unlink(link)
 
 
@@ -385,7 +387,8 @@ def main():
     payload = json.load(sys.stdin)
     cwd = payload.get("cwd") or os.getcwd()
     if payload.get("hook_event_name") == "SessionStart":
-        drop_dead_skill_links()
+        with contextlib.suppress(Exception):
+            drop_dead_skill_links()
     if payload.get("hook_event_name") == "PreToolUse":
         pair = enter_target(payload.get("tool_input") or {}, cwd)
     else:

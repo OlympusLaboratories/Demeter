@@ -94,7 +94,9 @@ A rerun must not create duplicates. Search every ticket, closed and archived one
 1. Filter all tickets on a description that contains the trailing ID of the spec's URL.
 2. List the tickets of each project in scope, and compare their titles and their attached links on your side, because attached links cannot be filtered.
 
-A task that already has a ticket keeps it, closed or not. Show those tickets in the plan and create only the tasks that have none. When a ticket no longer matches the spec, say so and leave it alone. When every task has a ticket, say so and stop.
+A task that already has a ticket keeps it, closed or not. Show those tickets in the plan and create only the tasks that have none. When a ticket no longer matches the spec, say so and leave it alone.
+
+**An interrupted run can leave blocking relations unwritten.** Compare the `Blocked by:` line of every ticket you found with its relations. When every task has a ticket, say so: with a relation missing, go to Step 7 with those relations as the whole plan, and with none missing, stop.
 
 ### 2f. Read the labels
 
@@ -121,12 +123,12 @@ A folder is the right one when `git -C <folder> remote get-url origin` names the
 ```bash
 git -C <path> ls-remote --symref origin HEAD
 git -C <path> fetch origin --quiet
-git -C <path> rev-list --count HEAD..origin/<default>
+git -C <path> rev-list --count HEAD...origin/<default>
 ```
 
 `<default>` is the remote's default branch, which the first command prints after `refs/heads/`. When it exits 0 and prints nothing, the repository is empty: skip the count, and treat every path in it as new.
 
-Anything but `0`, or a checkout on another branch, means its files are not what a new branch starts from. Read through the remote branch then, with `git -C <path> show origin/<default>:<file>` and `git -C <path> grep <pattern> origin/<default>`. Never pull, switch or change a checkout. When the first command or the fetch fails, say so in the plan.
+Anything but `0`, whether the checkout is behind or ahead, or a checkout on another branch, means its files are not what a new branch starts from. Read through the remote branch then, with `git -C <path> show origin/<default>:<file>` and `git -C <path> grep <pattern> origin/<default>`. Never pull, switch or change a checkout. When the first command or the fetch fails, say so in the plan.
 
 ### 3c. Probe
 
@@ -323,7 +325,7 @@ A verb phrase under ~70 characters — e.g. `Add namespace grant expiry to the r
 
 Present, in this order:
 
-1. **The scope line** — the initiative or project, the assignee, and everything Step 8 will change besides tickets: a project to reopen, create or link, and a label to create.
+1. **The scope line** — the initiative or project, the assignee, and everything Step 8 will change besides tickets: a project to reopen, create or link, a label to create, and a blocking relation to add to a ticket that already exists.
 2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
 3. **The merge order** in one line: `Add expiry column (org/api) → Show expiry (org/web)`.
 4. **The hardest description in full**, and one parent's if there is a parent. Not all of them; a wall of N descriptions is unreviewable, and the user is approving the *cut*, plus a sample of the writing quality.
@@ -342,7 +344,7 @@ Only after explicit approval, and only what the plan showed. In this order:
 
 1. **Projects.** Reopen, create or link the ones the user agreed to. To reopen, pick the project status whose type is `started`, never by its name.
 2. **The initiative label**, when it is missing. Create it for the whole workspace, not for one team, because the tickets can belong to several.
-3. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project too. Set the blocked-by relations at creation where the tool allows it, else in a second pass. In each description, put the ID in place of the title of every ticket that already exists.
+3. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project too. Set the blocked-by relations at creation where the tool allows it, else in a second pass, which also adds the relations missing from tickets that already existed. In each description, put the ID in place of the title of every ticket that already exists.
 
 **Read the first ticket back before you create the second, and the first subtask before its sibling.** Compare the **Spec** line, the attached link, the project, the labels and the parent with the plan. When Linear changed or dropped one, stop, report it, and ask how to go on.
 
@@ -358,7 +360,7 @@ Tool notes that will otherwise cost a retry:
 
 ## Step 9: Verify and Report
 
-Fetch every created ticket again. Confirm, before reporting success:
+Fetch every ticket this run created or changed again. Confirm, before reporting success:
 
 - each one exists in the project of its own repository,
 - each subtask has the right parent, and no other ticket has one,
