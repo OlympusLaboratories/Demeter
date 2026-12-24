@@ -46,7 +46,7 @@ Faithful, short, comprehensible and human-written trade against each other, and 
 
 ### 1a. Fetch the source
 
-Load tools via `ToolSearch` as needed — the resolution ladder is the same one `plan-subtasks` uses:
+Load tools via `ToolSearch` as needed — the resolution ladder is the same one `plan-tasks` uses:
 
 1. **Notion URL** → `select:mcp__claude_ai_Notion__notion-fetch`, passing the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. Also fetch comments with `notion-get-comments` — late corrections live in comments and contradict the body more often than not, and a comment that contradicts the body is a **conflict for the ledger**, never something to silently resolve.
 2. **Linear issue key** → `select:mcp__claude_ai_Linear__get_issue` with `includeRelations: true`, plus `list_comments`. With `--children`, `list_issues` with `parentId` set to the parent.

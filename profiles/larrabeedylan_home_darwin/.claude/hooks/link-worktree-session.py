@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import contextlib
 import ctypes
 import fcntl
 import json
@@ -16,6 +17,8 @@ STUB_BACKUPS = os.path.join(HOME, ".claude", "backups", "session-stubs")
 CONTENT_TYPES = {"user", "assistant", "attachment", "system", "progress"}
 SAMPLE_BYTES = 65536
 WORKTREE_MARKER = os.sep + ".claude" + os.sep + "worktrees" + os.sep
+SKILL_LINKS = os.path.join(HOME, ".claude", "skills")
+PROFILES = os.path.abspath(os.path.join(os.path.realpath(__file__), *[os.pardir] * 4))
 
 
 def project_dir(path):
@@ -356,12 +359,33 @@ def backfill():
         counts["unified"], counts["already"], counts["conflict"], pruned))
 
 
+def is_dead_skill_link(path):
+    target = os.path.realpath(path)
+    if not os.path.islink(path) or not target.startswith(PROFILES + os.sep):
+        return False
+    if os.path.isdir(target):
+        return not os.path.isfile(os.path.join(target, "SKILL.md"))
+    return not os.path.exists(target)
+
+
+def drop_dead_skill_links():
+    if os.path.basename(PROFILES) != "profiles" or not os.path.isdir(SKILL_LINKS):
+        return
+    for name in os.listdir(SKILL_LINKS):
+        link = os.path.join(SKILL_LINKS, name)
+        if is_dead_skill_link(link):
+            with contextlib.suppress(OSError):
+                os.unlink(link)
+
+
 def main():
     if "--backfill" in sys.argv:
         backfill()
         return
     payload = json.load(sys.stdin)
     cwd = payload.get("cwd") or os.getcwd()
+    if payload.get("hook_event_name") == "SessionStart":
+        drop_dead_skill_links()
     if payload.get("hook_event_name") == "PreToolUse":
         pair = enter_target(payload.get("tool_input") or {}, cwd)
     else:

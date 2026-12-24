@@ -1,0 +1,386 @@
+# Plan Tasks — Turn One Spec into Linear Tickets, One per Task
+
+Read one spec, cut its work outline into tasks, and create **one Linear ticket per task**, each in the project of the one repository it changes.
+
+**There is no ticket above the tasks.** The initiative has that role, or the project when the scope is smaller. Only a task too big for one pull request gets a parent ticket, with small subtasks under it.
+
+Somebody must be able to pick up each ticket cold: implementable **to spec by a coding agent**, and **understandable by a human** who has not read the spec.
+
+This skill writes to Linear only once, at the end, after you show the full plan and the user approves it.
+
+**Parameters:** `$ARGUMENTS`
+
+```
+/plan-tasks <spec>
+/plan-tasks <spec> --assignee me --label platform --shallow
+/plan-tasks <spec> --team PLAT --project "K8s Self-Service"
+/plan-tasks <spec> --dry-run
+```
+
+| Part | Meaning |
+|---|---|
+| `<spec>` | The one document that holds the design and the work outline. A Linear document, a Notion URL, a local file path, or any URL. `/spec` writes one. |
+| `--team <key or name>` | Linear team for the tickets, where it is one of the project's teams. |
+| `--project "<name>"` | Linear project, only for a spec that is attached to no Linear project or initiative (Step 2a). |
+| `--assignee <name\|me\|none>` | Default `me` — every ticket starts assigned to the user running the skill. |
+| `--label <name>` | One more label for every ticket, repeatable. |
+| `--shallow` | Skip the codebase probe (Step 3c). Cut from the spec alone — faster, and much likelier to produce tickets that don't match the repo. |
+| `--no-fanout` | Do the codebase probe inline instead of dispatching subagents. Use for small specs (≤ 4 expected tickets). |
+| `--dry-run` | Ask the same questions and show the same plan, then stop after Step 7. Write nothing to Linear. |
+
+If no spec is given, ask for it and stop.
+
+---
+
+## Step 1: Load the Spec
+
+Load `ToolSearch` tools as needed: `select:mcp__claude_ai_Notion__notion-fetch`, `select:WebFetch`, and the Linear ones by keyword.
+
+**Find every Linear tool by keyword**, because the connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project`, `+Linear initiative`, `+Linear issue`, `+Linear label`, `+Linear team` or `+Linear user`, and use the tool whose description matches the job. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
+
+1. **Notion URLs** (`notion.so/…`, `notion.com/…`, `*.notion.site/…`) → `mcp__claude_ai_Notion__notion-fetch` with the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. If the Notion MCP server is unauthorized, say so plainly and stop — this skill has nothing to plan from without the spec.
+2. **Local paths** → `Read`. **Linear documents** → the Linear tool that retrieves a document, with its text and its parent. **Anything else** → `WebFetch`.
+3. **Follow one level of sub-pages and links.** Specs routinely push detail into child pages ("Phase 2 detail", "API shapes", "Migration plan"). Fetch those that are clearly part of this spec. Do not crawl the workspace.
+4. **Read the comments** on the spec if the tool exposes them. Late decisions live in comments and contradict the body more often than not.
+
+Then state a **checkpoint** to the user before continuing:
+
+> Loaded **Spec:** _<title>_ (<url>) — <one line on what it decides>
+> Attached to: <initiative or project, or nothing>
+> Repositories it changes: <owner/name>, …
+> Tickets I expect: ~N
+
+**Keep the spec's canonical URL verbatim.** Every ticket carries it.
+
+---
+
+## Step 2: Set the Scope
+
+Nothing is created in this step. Put the questions it raises to the user with `AskUserQuestion`, together where you can.
+
+### 2a. The scope comes from the spec's parent
+
+| The spec is attached to | Scope |
+|---|---|
+| An initiative | A multi-project run over every project linked to that initiative. |
+| A project | A single-project run in that project. |
+| Another document | That document's own parent decides. |
+| Nothing, or it is not a Linear document | `--project`, else ask which project or initiative it belongs to. |
+
+### 2b. Map every repository to its project
+
+List the repositories that the spec's work changes. Each task changes exactly one of them, and its ticket goes into that repository's project. A repository the spec names only as a reference or a pattern to copy gets no project, no ticket and no question about linking. You may still read it.
+
+- **Single-project run, one repository:** it goes into that project, whatever its name.
+- **Multi-project run:** match the repository's name to a linked project's name, ignoring case and punctuation.
+- **No matching project:** ask. Offer the closest existing project, a new project named after the repository, and stopping.
+- **A matching project that is not linked to the initiative:** ask whether to link it.
+- **A second repository in a single-project run:** ask whether its tasks go into the project of its own name, stay out of this run, or stop the run.
+
+The map is part of the plan in Step 7, and the user confirms it there once. Never ask again for each ticket.
+
+### 2c. Team and assignee
+
+Use `--team` where it is one of the project's teams. Otherwise use the project's only team, or its lead team when it has several. Look up the user's own ID for the default assignee.
+
+### 2d. A finished project is a question
+
+Read each project's status type. For every project whose type is `completed` or `canceled`, tell the user and ask once: **reopen it** as in progress, **add the tickets and leave its status**, or **stop**.
+
+### 2e. Find the tickets of an earlier run
+
+A rerun must not create duplicates. Search every ticket, closed and archived ones included:
+
+1. Filter all tickets on a description that contains the trailing ID of the spec's URL.
+2. List the tickets of each project in scope, and compare their titles and their attached links on your side, because attached links cannot be filtered.
+
+A task that already has a ticket keeps it, closed or not. Show those tickets in the plan and create only the tasks that have none. When a ticket no longer matches the spec, say so and leave it alone. When every task has a ticket, say so and stop.
+
+### 2f. Read the labels
+
+List the labels of each team, with groups and descriptions. Step 4 chooses from them.
+
+---
+
+## Step 3: Probe Every Repository
+
+The spec describes intent. The repository decides what a single PR can actually contain.
+
+### 3a. Find each checkout
+
+Take the current repository first, then the folders beside its main checkout. The main checkout is the parent folder of what this prints:
+
+```bash
+git rev-parse --path-format=absolute --git-common-dir
+```
+
+A folder is the right one when `git -C <folder> remote get-url origin` names the repository. **Take each repository's name from the path of that URL, without `.git`** — `org/api` from `git@host:org/api.git` — because `/fix-linear` compares the ticket's **Repo** line with the same path. **Ask the user for the path of a repository you cannot find.** Never read a different repository in its place.
+
+### 3b. Check that each checkout is current
+
+```bash
+git -C <path> ls-remote --symref origin HEAD
+git -C <path> fetch origin --quiet
+git -C <path> rev-list --count HEAD..origin/<default>
+```
+
+`<default>` is the remote's default branch, which the first command prints after `refs/heads/`. When it exits 0 and prints nothing, the repository is empty: skip the count, and treat every path in it as new.
+
+Anything but `0`, or a checkout on another branch, means its files are not what a new branch starts from. Read through the remote branch then, with `git -C <path> show origin/<default>:<file>` and `git -C <path> grep <pattern> origin/<default>`. Never pull, switch or change a checkout. When the first command or the fetch fails, say so in the plan.
+
+### 3c. Probe
+
+Skip only under `--shallow`, and when you skip, say in the final output that the cut comes from the spec alone and is unverified.
+
+**Fan out.** Dispatch `Explore` subagents in parallel — one per major area the work outline names, and never one for two repositories. Pass `model: "sonnet"` on each, and send the `Agent` calls in a single message so they run concurrently. Under `--no-fanout`, do this inline.
+
+Brief each subagent:
+
+> Read this excerpt of a spec: `<area section>`. Look only in `<absolute path>`, and read files there the way this says: `<working tree, or origin/<default> through git show and git grep>`. Skip any `.claude/worktrees/` folder inside it, which holds other copies of the same files. Do not write anything. Find:
+> - `entry_points`: the files, modules, and functions this work must modify, most-central first, with real paths, and `new` beside a path that does not exist yet
+> - `patterns`: how this codebase already does this kind of thing (the file to copy from), with a path and a one-line description
+> - `contracts`: schemas, interfaces, API types, or generated code this work must fit or regenerate
+> - `tests`: where tests for this area live and how they are run
+> - `size_signal`: rough scale of the change — files touched and whether it drags a migration, a codegen step, or a config rollout with it
+> - `landmines`: anything that will surprise the implementer (generated files, a lockstep deploy, a shared fixture, a flag system)
+
+Collect the results into one table keyed by repository and area. Where the spec names a file or symbol as existing and it does not, **say so explicitly in the plan** — a stale reference copied into a ticket sends the implementer hunting for something that was renamed six months ago.
+
+---
+
+## Step 4: Cut the Work into Tasks
+
+This is the judgement the skill exists for. **One task is one part of the work outline in one repository, and one ticket.** A pull request never spans two repositories. Work that touches two becomes one task in each, and one blocks the other.
+
+### What "one reviewable PR" means
+
+A ticket fits one PR when **all** of these hold:
+
+1. **One concern.** It can be described in a single sentence with no "and".
+2. **Reviewable in one sitting** — as a rule of thumb under ~400 lines of hand-written diff, excluding generated files, fixtures, and lockfiles, and counting identical or mirrored copies of a file once. A change that is mostly codegen can be much larger; say so in the ticket.
+3. **Independently mergeable.** It can land on the default branch on its own without breaking it — behind a feature flag, additive-only, or genuinely inert until a later ticket wires it up.
+4. **Independently verifiable.** It carries its own tests, or a stated manual verification, that pass at the moment it merges.
+5. **At most one schema migration**, and a migration is additive-only and separate from the read/write switch that uses it.
+6. **No half-done renames or partial refactors** left behind for a later ticket to finish.
+
+### Simple or complex
+
+- **A simple task passes all six.** It is one ticket and one PR.
+- **A complex task has one outcome but fails one of them.** It becomes a parent ticket with two or more subtasks. Each subtask passes all six and is one PR.
+- Subtasks stay in the parent's repository and project, one level deep. **A parent with one subtask is a simple task.**
+- **The parent is never worked itself.** It has no PR. It holds the goal and what "done" means.
+
+### How to cut
+
+- Start from the work outline, then **re-cut it** where the repository disagrees. Specs habitually write "Phase 2: build the controller" where the repo says that's four PRs.
+- Prefer **vertical cuts that ship something observable** over horizontal layers ("all the types", then "all the handlers"), unless the layers genuinely land independently.
+- **Split** anything that: touches more than one deployable in a way requiring lockstep, mixes a migration with logic that reads it, mixes a refactor with a behavior change, or has more than one acceptance criterion pointing at unrelated behavior.
+- **Merge** anything that: cannot be tested without its neighbor, is a two-line change plus its caller, or would leave the tree in a state nobody could review in isolation.
+- Put **scaffolding first** (flags, config schema, interfaces) and **cleanup last** (flag removal, dead-code deletion, doc updates). Both are real tickets; do not smuggle them into the last feature ticket.
+- **More than ~15 tickets with a PR** (parents do not count) means you are ticketing individual commits — check with the user before going that fine.
+
+### Order
+
+For each ticket record `blocked_by`: the tickets whose merge it truly needs, in any repository. An output another repository must ship first counts. Distinguish a **hard** dependency (won't compile, test or run without it) from a **soft** one (same files, merge conflict). Only hard dependencies become blocking relations in Linear, which work across projects. Soft ones become a "Notes" line in the description.
+
+**A blocking relation joins two tickets that each have a PR, never a parent.** Nothing merges for a parent, so it would block for longer than the work it stands for. When a task needs a complex task, it is blocked by the subtask that delivers what it needs.
+
+### Labels and priority
+
+The labels and the priority say how much review a change needs, so every ticket gets one label of each pair and a priority. A label's own description in Linear wins over this table.
+
+| Group | Label | Choose it when |
+|---|---|---|
+| Complexity | `complex` | The ticket bundles several changes, touches three or more files, or adds new control flow. |
+| Complexity | `simple` | Anything else: one concern, mechanical, reviewable in one sitting. |
+| Risk | `high risk` | It changes behavior somebody can observe, an approval or lock path, or what a model is told to do. |
+| Risk | `low risk` | Behavior stays the same or only tests change, and tests pin it. |
+
+- **Judge from the Step 3 file list**, without generated files. Between two labels, take the heavier one and say why in the plan.
+- **The `complex` label and a complex task are two different tests.** A ticket that fits one PR can still carry `complex`. A parent carries `complex` and the heaviest risk label among its subtasks.
+- A ticket that fixes wrong behavior also gets the team's `Bug` label.
+- **On an initiative run every ticket, parents included, also gets one label for the initiative**, so that its tickets can be filtered out of a project that serves several. Use the existing label whose name matches the initiative's, ignoring case and punctuation. With none, plan a new one with the initiative's exact name, and create it in Step 8.
+- **Use the team's names exactly, and never invent a complexity or risk label.** Where the team has none, say so in the plan and leave it out.
+- **Choose a priority for each ticket.** Start from the one the spec states, else the initiative's, else the project's. With none of those, ask once for the whole run which one to start from. Raise it for a ticket that holds up several others, fixes something broken now, or would be costly to get wrong. Lower it for work that can wait. Where a ticket departs from the starting priority, give the reason in the plan in a few words. A parent takes the highest priority among its subtasks.
+- **Work out whether `/fix-linear` will review each ticket.** Read the section **Decide `--review` from the ticket** in `~/.claude/skills/fix-linear/SKILL.md` and apply only its numbered rules, and its test for an unclassified ticket, to the labels and priority you chose. Do nothing else that section says. Read it on every run and never work from memory, because the rule lives there. The plan shows `yes` or `no`, `undecided` for a ticket the section calls unclassified, and `—` for a parent, which is never worked. When there is no such section, or `~/.claude/scripts/skill-env.sh get fix_review` prints `true`, the ticket does not decide the review: say so in one line and leave the column out.
+
+---
+
+## Step 5: Write the Descriptions
+
+Every description serves two readers at once: a coding agent that must implement to spec without asking questions, and a human who must be able to read the ticket in two minutes and know what to build. Optimize for both — the failure modes are a vague ticket the agent guesses its way through, and an exhaustive one no human will read.
+
+### Template
+
+`/fix-linear` reads the **Repo**, **Spec** and **Safe to start now** lines, so keep their form.
+
+```markdown
+**Repo:** <owner/name>
+**Spec:** <spec url>
+**Initiative:** <initiative name> — <initiative url>
+**Part of:** <PARENT-ID>
+
+## What and why
+
+Two to four sentences of plain language. What changes, and why anyone wants it.
+No jargon that isn't defined in this ticket or obvious from the repo.
+
+## Scope
+
+**In:** the concrete things this PR does.
+**Out:** the neighbouring things it deliberately does not do, each with the title or
+ID of the ticket that covers it.
+
+## Where the code goes
+
+| Path | Change |
+|---|---|
+| `services/foo/handler.go` | new endpoint `POST /namespaces/:id/grants` |
+| `db/migrations/` | additive column `grants.expires_at` |
+
+## How to build it
+
+1. Numbered, imperative steps in the order to do them.
+2. Real names: files, functions, flags, env vars, table and column names.
+3. Point at the existing pattern to follow: "mirror `services/bar/handler.go`".
+4. Enough that an implementer never has to invent an interface, unless this ticket is
+   told to define it — but no code dumps unless an exact shape is already settled.
+
+## Contracts
+
+Any interface, schema, payload, or flag name that another ticket depends on, given
+exactly as the spec or the code defines it. Where neither does: "Not defined yet. This
+ticket defines it." in the first ticket of the blocking order, and that ticket's title
+or ID in the others. Omit this section when nothing crosses a ticket boundary.
+
+## Testing
+
+What proves it works: the test files to add, the cases that matter, how to run them,
+and any manual verification the automated tests can't cover.
+
+## Acceptance criteria
+
+- [ ] Each item independently checkable by someone reading the PR.
+- [ ] Behavioral, not procedural — "grant expires after TTL", not "wrote a test".
+- [ ] The flag/rollout state at merge time is one of these items.
+
+## Dependencies
+
+Blocked by: `PLAT-1599` in `<owner/name>` — needs the `Grant` type.
+Safe to start now: no
+
+## Notes
+
+Gotchas from the codebase probe: generated files to regenerate, shared fixtures,
+deploy ordering, anything the spec got wrong. Any step only a person can do, such as
+accepting terms or creating a key.
+```
+
+- **Initiative** appears only on an initiative run, and **Part of** only on a subtask.
+- **Safe to start now** is `yes` or `no`. After a `yes` on a blocked ticket, say what to stub.
+
+### Voice rules
+
+- **Address the implementer directly**, imperative mood. "Add", not "we should add".
+- **Every term a newcomer wouldn't know gets defined once, in-line**, in six words or fewer.
+- **Name real paths and symbols** from the Step 3 probe, and mark a path that does not exist yet as new. A ticket that says "the relevant service" has failed.
+- **Do not restate the spec.** Summarize its decision in a sentence. The link is in the header for exactly this reason.
+- **Target 250–600 words per ticket.** Past ~900 words, either the ticket is too big or the description is doing the spec's job.
+- **Do not invent specifics the spec doesn't contain.** Where it is silent on something the implementer needs, write it as an open question in `## Notes` and raise it with the user in Step 7. This includes a format that crosses tickets or repositories: never settle an undefined one yourself. A plausible invention presented as spec is the worst thing this skill can produce.
+- Omit any section that would be empty. An empty heading is noise.
+
+### The parent of a complex task
+
+```markdown
+**Repo:** <owner/name>
+**Spec:** <spec url>
+**Initiative:** <initiative name> — <initiative url>
+
+Work the subtasks, not this ticket.
+
+## Goal
+Two to four sentences: the one outcome its subtasks add up to.
+
+## Done when
+What is true once the last subtask has merged — not the union of the subtasks' criteria.
+```
+
+Linear lists the subtasks itself, so the description does not.
+
+---
+
+## Step 6: Titles
+
+A verb phrase under ~70 characters — e.g. `Add namespace grant expiry to the reconciler`. Specific enough to be unambiguous in a project list. A parent's title names the outcome.
+
+**No sequence number in a title.** The blocking relations carry the order, and a number would be wrong as soon as a task is added.
+
+---
+
+## Step 7: Show the Plan and Get Approval
+
+**Nothing has been written to Linear yet, and nothing is written until the user says yes.**
+
+Present, in this order:
+
+1. **The scope line** — the initiative or project, the assignee, and everything Step 8 will change besides tickets: a project to reopen, create or link, and a label to create.
+2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
+3. **The merge order** in one line: `Add expiry column (org/api) → Show expiry (org/web)`.
+4. **The hardest description in full**, and one parent's if there is a parent. Not all of them; a wall of N descriptions is unreviewable, and the user is approving the *cut*, plus a sample of the writing quality.
+5. **Open questions** — every gap you found in the spec, and how you plan to word the ticket around it.
+6. **Anything the spec claims that the code contradicts.**
+
+Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the priorities and the reviews. A review follows from the labels and the priority, so when the user corrects one, change the label or the priority behind it. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
+
+Take revisions and re-present the table (not the whole plan) until the user approves.
+
+---
+
+## Step 8: Create the Tickets
+
+Only after explicit approval, and only what the plan showed. In this order:
+
+1. **Projects.** Reopen, create or link the ones the user agreed to. To reopen, pick the project status whose type is `started`, never by its name.
+2. **The initiative label**, when it is missing. Create it for the whole workspace, not for one team, because the tickets can belong to several.
+3. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project too. Set the blocked-by relations at creation where the tool allows it, else in a second pass. In each description, put the ID in place of the title of every ticket that already exists.
+
+**Read the first ticket back before you create the second, and the first subtask before its sibling.** Compare the **Spec** line, the attached link, the project, the labels and the parent with the plan. When Linear changed or dropped one, stop, report it, and ask how to go on.
+
+Tool notes that will otherwise cost a retry:
+
+- **Pass labels by ID.** A grouped label can come back as `Risk › high risk`, and a name alone can be ambiguous.
+- **A label field replaces the entire label set** when you update a ticket. Pass the full intended list every time.
+- **Descriptions take literal newlines**, not `\n` escape sequences.
+
+**If a create fails partway through,** stop and report exactly which tickets exist and which don't. Do not retry the whole batch blindly — that is how duplicates appear. A create that timed out may still have landed, so look for it first.
+
+---
+
+## Step 9: Verify and Report
+
+Fetch every created ticket again. Confirm, before reporting success:
+
+- each one exists in the project of its own repository,
+- each subtask has the right parent, and no other ticket has one,
+- assignee, priority and labels are the ones in the approved table,
+- the **Repo** and **Spec** lines are in every description, and the spec link is attached,
+- the blocking relations match the approved table.
+
+Then print a final table in merge order: identifier · title · repository · URL · blocked-by. Follow it with:
+
+> Next: `/fix-linear <ID>`, started in `<owner/name>`.
+
+Name the first ticket that nothing blocks, and never a parent. Where the plan has a parent, add that it needs closing by hand after its last subtask merges, unless the team closes parents automatically.
+
+---
+
+## Important Rules
+
+1. **One write phase, gated.** Steps 1–7 touch nothing. If the user never approves, nothing exists in Linear.
+2. **The user confirms the repository map once per run**, as part of the plan. Wrong-project tickets are invisible to the people tracking the work.
+3. **One repository and one PR per ticket, no exceptions.** Only a parent has no PR.
+4. **Never invent spec.** Silence becomes an open question in the ticket and a question to the user — never a confident-sounding fabrication.
+5. **The spec link on every ticket**, in the description header *and* as an attached link. A ticket read in isolation must be able to reach its context, and a rerun finds it by that link.
+6. **Ground every ticket in real paths** unless `--shallow`, and say when you didn't.
+7. **This skill writes no code and creates no branches.** It produces tickets. Implementation is `/fix-linear`'s job.
+8. **If a ticket description would tell the implementer to write a comment in the code, delete that instruction.** Explanation belongs in the PR description, and the repo-wide rule forbids agent-written code comments.
