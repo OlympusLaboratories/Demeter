@@ -57,6 +57,7 @@ Demeter/
     check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
     check-installer-mise.sh # the mise step under `set -e` must not abort the installer, and every `npm:` tool in mise/global.toml has `node` declared, and no tool may prompt under `-y`; `rules` prints it
     check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; the failure push and record; `rules` prints it
+    check-dead-skill-links.py # a session start removes dead skill links into this repo, and nothing else; `rules` prints it
     check-stale-installs.sh # lib/stale.sh and the stale-install step against planted fake installs; `rules` prints it
     check-rdev-bootstrap-size.sh # the rdev bootstrap under a scratch HOME: under 4 CPUs or 4 GiB it clones only Demeter and writes no done marker; `rules` prints it
     check-rdev-refresh.sh   # the rdev refresh against planted repos: once per start, local edits carried over or parked under refs/rdev-refresh/, never the shared stash; `rules` prints it

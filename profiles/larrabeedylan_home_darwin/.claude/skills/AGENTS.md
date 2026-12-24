@@ -28,10 +28,7 @@ PR-related skills (`changes-explain`, `fix-feedback`) name `~/.claude/scripts/gi
 
 ## User Data
 
-Some skills accumulate context data that is NOT tracked in git:
-- `plan-initiative/team.md` — team roster (seniority, specialties, ramp areas, capacity); `team.example.md` is the tracked template
-
-This file is gitignored, and the path above is the one the root `.gitignore` actually names — an entry here that does not appear there is tracking a file somebody will commit by accident. It is created on first use. The root `.gitignore` also names `reflect-week/slack-context.md`, `reflect-self/context/`, `reflect-peer/context/` and the two `reflect-*/prompts.md` files, but those are work-only paths: this profile ships no `reflect-*` skill, so nothing here creates or reads them. They stay in `.gitignore` because its entries are globbed `profiles/*/` and the work profiles still need them.
+No skill in this profile keeps user data in the repository. The root `.gitignore` names `reflect-week/slack-context.md`, `reflect-self/context/`, `reflect-peer/context/` and the two `reflect-*/prompts.md` files, but those are work-only paths: this profile ships no `reflect-*` skill, so nothing here creates or reads them. They stay in `.gitignore` because its entries are globbed `profiles/*/` and the work profiles still need them.
 
 ## Skill Environment
 
@@ -195,6 +192,7 @@ The reasoning and the incidents behind the rules here are in [agents-skills-1.md
 - **`/autopilot <flags>` mid-run is an amendment**: before changing how `/autopilot` handles an amendment, read [`/autopilot <flags>` mid-run is an amendment, and the rule that matters is what it does *not* touch](../../../../docs/rationale/agents-skills-2.md#autopilot-flags-mid-run-is-an-amendment-and-the-rule-that-matters-is-what-it-does-not-touch).
 - **One flag surface across both fix skills**: before changing a fix-skill flag or its `skill-env.sh` default, read [One flag surface across both fix skills, differing by machine and not by skill](../../../../docs/rationale/agents-skills-2.md#one-flag-surface-across-both-fix-skills-differing-by-machine-and-not-by-skill).
 - **The question round is written once, and the requirements leave with the description**: before changing `spec/questions.md`, the fix skills' `--spec` flag, `/spec` or `render-plan.py --requirements`, read [The question round is written once, and the requirements leave with the description](../../../../docs/rationale/agents-skills-2.md#the-question-round-is-written-once-and-the-requirements-leave-with-the-description).
+- **The ticket above a task is its project or initiative, never another ticket**: before changing `plan-tasks`, its labels, or how `fix-linear` reads a ticket's repository, subtasks and blockers, read [The ticket above a task is its project or initiative, never another ticket](../../../../docs/rationale/agents-skills-2.md#the-ticket-above-a-task-is-its-project-or-initiative-never-another-ticket).
 - **A plan approved in advance is still a plan**: before changing the fix skills' `--approve-plan` flag, its approval command or its `autopilot` checkpoint row, read [A plan approved in advance is still a plan, and never a waiver](../../../../docs/rationale/agents-skills-2.md#a-plan-approved-in-advance-is-still-a-plan-and-never-a-waiver).
 - **`--quick-description` is about latency, not agent count**: before changing `--quick-description`, read [`--quick-description` is about latency, not about agent count](../../../../docs/rationale/agents-skills-2.md#--quick-description-is-about-latency-not-about-agent-count).
 - **A resolved flag is a promise with no assertion behind it**: before changing `autopilot` Step 4's flag checkpoint, read [A resolved flag is a promise, and nothing between Step 0 and the push was checking it](../../../../docs/rationale/agents-skills-2.md#a-resolved-flag-is-a-promise-and-nothing-between-step-0-and-the-push-was-checking-it).

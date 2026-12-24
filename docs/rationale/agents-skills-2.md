@@ -34,7 +34,21 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **The design document's parent is a project or an initiative.** The user confirmed that place on 2026-12-22. The create tool also accepts the workspace, personal documents, a team, an issue, a cycle and a release, so the skill rules those out by name and compares the parent when it reads the document back.
 
-**`/spec` finds its Linear tools by keyword.** On 2026-12-22 a `select:` for `get_document`, `save_issue`, `get_issue`, `list_projects` and `save_document` matched nothing, and the connector offered `CreateDocument` and `RetrieveEntities` instead. `plan-subtasks` carries a fallback for the same reason. `fix-linear`, `plan-initiative`, `docs-humanize` and the `settings.json` permission lists still name the old tools. It is not confirmed that Claude Code has no built-in called `/spec`; a built-in with that name would win silently, as `/resume` does.
+**`/spec` finds its Linear tools by keyword.** On 2026-12-22 a `select:` for `get_document`, `save_issue`, `get_issue`, `list_projects` and `save_document` matched nothing, and the connector offered `CreateDocument` and `RetrieveEntities` instead. `plan-tasks` does the same. `fix-linear` still names the old tools and carries a keyword fallback at Step 1d. `docs-humanize` and the `settings.json` permission lists name only the old ones. It is not confirmed that Claude Code has no built-in called `/spec`; a built-in with that name would win silently, as `/resume` does.
+
+### The ticket above a task is its project or initiative, never another ticket
+
+`plan-tasks` takes one spec and files one ticket per task, each in the project of the one repository it changes. Its predecessor put one parent ticket above all the work. The user rejected that on 2026-12-24: the initiative, or the project, already is that parent, and a second copy of the relationship at ticket level only confuses. A parent ticket now means one thing, a task too big for one change request, and its subtasks stay in one repository and one project.
+
+**Linear has no initiative field on a ticket.** Read on 2026-12-24: the issue type has a `project` and a derived `projectInitiatives`, and the create and update tools take no initiative. A ticket belongs to an initiative through its project, together with every other ticket there. So each ticket carries an `Initiative:` line, and a label named after the initiative to filter by.
+
+**Blocking relations carry the order, and titles carry no number.** A relation works across projects. A number would have to be changed in several projects as soon as one task is added. A relation never points at a parent, because nothing merges for a parent, so it would stay open for longer than the work.
+
+**The labels are the ones `fix-linear` reads at home.** The workspace has a `Complexity` group (`simple`, `complex`) and a `Risk` group (`low risk`, `high risk`), and each label's description holds its own rule. The home `fix-linear` weighs `high risk` only together with a priority, so a ticket filed without one goes back to being unclassified. That is why `plan-tasks` chooses a priority for each ticket too. It reads the review rule out of the home `fix-linear` on every run instead of repeating it, so the two cannot drift, and shows the outcome in the plan. The connector returns a grouped label as `Risk › high risk`, so the home copy drops the prefix before it compares. The work copies of `fix-linear` read no labels.
+
+**`fix-linear` stops before the worktree, not after.** A session can only enter a worktree of the repository it started in, and a review swarm works in the session's directory, so a ticket for another repository would be built and reviewed in the wrong one. A ticket with subtasks and a ticket with an open blocker elsewhere are questions, because the user can have a reason to go on.
+
+**The root `.gitignore` still names one file of a deleted skill**, a team roster that was never tracked. Where the file exists, dropping the line would show it to `git status`, and the Pi's sync updates a checkout only when that output is empty.
 
 ### A plan approved in advance is still a plan, and never a waiver
 

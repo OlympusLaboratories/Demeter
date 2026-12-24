@@ -3,7 +3,8 @@
 Three hooks live here and all are registered in every profile's `settings.json` by a
 `$HOME/.claude/hooks/<name>` path, so they resolve on any machine.
 `link-worktree-session.py` files a worktree's transcripts under the main checkout's
-project slug. `notify.py` is the notification channel: it pushes to the user's phone on
+project slug, and at `SessionStart` removes links in `~/.claude/skills/` to skills this
+repo no longer ships. `notify.py` is the notification channel: it pushes to the user's phone on
 `Stop`, `StopFailure`, `Notification`, and `PreToolUse` for `AskUserQuestion` and
 `ExitPlanMode`. `advisor-restate.py` reminds an agent to restate encrypted advisor
 advice. It is registered on `PostToolUse`, and `notify.py` runs its judgement at `Stop`.
