@@ -158,13 +158,17 @@ The identifier must survive into the branch name literally. It is one of the two
 
 A completed or canceled ticket is not a change to implement, and nothing later in this skill acts on the state. Settle it here, before Step 2 spends a branch and a worktree.
 
-Load `mcp__claude_ai_Linear__get_issue` via `ToolSearch` (query: `select:mcp__claude_ai_Linear__get_issue`) and call it with `id: TICKET_ID` and a narrow selection:
+Load `mcp__claude_ai_Linear__get_issue` via `ToolSearch` (query: `select:mcp__claude_ai_Linear__get_issue`) and call it with `id: TICKET_ID`, `includeRelations: true` and a narrow selection:
 
 ```
-fields: ["id", "title", "status", "statusType", "completedAt", "canceledAt", "url", "attachments"]
+fields: ["id", "title", "description", "status", "statusType", "completedAt", "canceledAt", "url", "attachments", "relations"]
 ```
+
+Then list its subtasks with `mcp__claude_ai_Linear__list_issues` and `parentId: TICKET_ID`. **When `ToolSearch` finds nothing for a Linear tool name in this file, the connector has renamed it.** Search by keyword, such as `+Linear issue`, and follow the schema of the tool whose description matches the job.
 
 Step 3a makes the full call later. **Read `statusType`, never `status`**: `status` is the team's own display name for the column, while `statusType` is a fixed enum (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `triage`). **`attachments` is where the closing merge request lives**, as a `title` and a `url`.
+
+**A `Repo:` line in the description that names another repository — stop here.** Compare it with the path of `git remote get-url origin`, which is `org/api` for `git@host:org/api.git`, ignoring case. On a mismatch, create nothing. Name the ticket's repository and its checkout, which is usually a folder beside this repository's main checkout, and print `/fix-linear <TICKET_ID>` to run in a session started there. Do not carry on in that folder yourself: a session can only enter a worktree of the repository it started in. A ticket with no such line belongs here.
 
 **`statusType` of `completed` or `canceled` — do not proceed to Step 2.**
 
@@ -185,13 +189,22 @@ Compute `DEFAULT_BRANCH` as in Step 2a first. Then report, in one short block:
 
 Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and treat anything short of a clear "work it anyway" as a stop. A follow-up, a revert, or a deliberately unmet criterion are legitimate reasons to work a closed ticket. **A completed ticket whose implementation deviated from its acceptance criteria reads, to a fresh run, exactly like an unfinished ticket**, so the state field is the only signal, and a run that re-implements merged work would "fix" the deviation back.
 
+**An open ticket that has subtasks is not worked itself.** List the subtasks with their state, name the first open one that nothing blocks, and ask with `AskUserQuestion` — options `Stop` and `Work it anyway`. When every subtask is closed, say that only closing this ticket is left.
+
+**An open ticket that blocks this one decides where the work starts.** Its own `Repo:` line says which repository it is in, and no line means this one.
+
+- **In this repository, with a branch on `origin`:** that branch is `BASE_BRANCH` in Step 2. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`.
+- **Anything else:** name the blocking ticket and its repository, and ask with `AskUserQuestion` — options `Stop` and `Start anyway`. Skip the question when this ticket says `Safe to start now: yes`.
+
+For both questions, anything short of a clear go-ahead is a stop.
+
 **Any other `statusType` — say so in one line and continue to Step 2.** Name the status, because that line is the record that the state was checked rather than skipped.
 
 ## Step 2: Choose the Branch Mode
 
 `--branch` decides where the work lands, and it has exactly two values.
 
-- **`new`** — cut `BRANCH_NAME` off the up-to-date default branch and work in its own **git worktree**: a separate working directory on its own branch sharing the repo's `.git`, so several fixes can run in parallel (one session per worktree) without branch checkouts colliding. Continue at **2d**.
+- **`new`** — cut `BRANCH_NAME` off the up-to-date `BASE_BRANCH` (2a) and work in its own **git worktree**: a separate working directory on its own branch sharing the repo's `.git`, so several fixes can run in parallel (one session per worktree) without branch checkouts colliding. Continue at **2d**.
 - **`default`** — commit straight onto the repository's default branch. No feature branch, no worktree, and no merge request, so an autopilot run pushes the default branch and ends there. Continue at **2c**.
 
 **Nothing here runs until Step 1d has found the ticket open.** If a `completed` or `canceled` ticket surfaces after a worktree exists, stop as 1d directs and **name the worktree path in the stop so the user can remove it**. Never remove it yourself.
@@ -210,11 +223,11 @@ If that fails, fall back:
 git branch -r | grep -E 'origin/(main|master)$' | head -1 | sed 's@.*origin/@@'
 ```
 
-Store the result as `DEFAULT_BRANCH`.
+Store the result as `DEFAULT_BRANCH`. **`BASE_BRANCH`, where the work starts, is that same branch**, unless Step 1d or the note in 2e names the branch of a predecessor that has not landed.
 
 ### 2b. Run the escalation checks — all three, before the first edit
 
-A ticket does not exempt a change from these. Run all three even when the user passed `--branch default` explicitly. When one fires, switch to `--branch new` and **announce it in one line naming the reason** — "Escalating to a feature branch: the change touches `*.tf`" — then continue at 2d.
+A ticket does not exempt a change from these. Run all three even when the user passed `--branch default` explicitly. When one fires, switch to `--branch new` and **announce it in one line naming the reason** — "Escalating to a feature branch: the change touches `*.tf`" — then continue at 2d. **Escalate too when `BASE_BRANCH` is not `DEFAULT_BRANCH`**: a commit on the default branch cannot build on work that has not landed there.
 
 **1. The change touches Terraform. This is a safety rule, not a preference.**
 
@@ -293,30 +306,30 @@ Then go to Step 3. Everything after this runs in the current working tree, and a
 git rev-parse --abbrev-ref HEAD
 ```
 
-If the current branch already matches `BRANCH_NAME` (case-insensitive), you're already in the right worktree/branch. Fetch and merge the latest default branch, then skip to Step 3:
+If the current branch already matches `BRANCH_NAME` (case-insensitive), you're already in the right worktree/branch. Fetch and merge the latest base branch, then skip to Step 3:
 
 ```bash
-git fetch origin <DEFAULT_BRANCH> --quiet
-git merge origin/<DEFAULT_BRANCH> --no-edit
+git fetch origin <BASE_BRANCH> --quiet
+git merge origin/<BASE_BRANCH> --no-edit
 ```
 
 If the merge has conflicts, stop and tell the user so they can resolve them before continuing.
 
 ### 2e. Create and enter the worktree
 
-> **The base branch is not always the default branch, and only the ticket knows.** This step runs before Step 3 reads the ticket, so a ticket saying "branches off MR2" or "stacked on PLAT-1234" would get a worktree cut from the wrong base. When the ticket ID looks like part of a stack — a title carrying the `MR<n>` prefix, a parent initiative that sequences MRs — **fetch the ticket (Step 3a) and its siblings (Step 3f) first**, then come back here knowing the base. Before assuming a named predecessor is unmerged, check whether it already landed: a squash-merge leaves `git merge-base --is-ancestor <branch> origin/<default>` false while the *commit subject* is present in `git log origin/<default>`, so grep the log for the ticket ID rather than trusting the ancestry test. If it landed, the default branch **is** the right base and no stacking is needed.
+> **The base branch is not always the default branch, and only the ticket knows.** This step runs before Step 3 reads the ticket, so a ticket saying "branches off MR2" or "stacked on PLAT-1234" would get a worktree cut from the wrong base. When the ticket looks like part of a stack — an open blocking ticket in this repository from Step 1d, a title carrying the `MR<n>` prefix, a parent that sequences MRs — **fetch the ticket (Step 3a) and its siblings (Step 3f) first**, then come back here knowing the base. Before assuming a named predecessor is unmerged, check whether it already landed: a squash-merge leaves `git merge-base --is-ancestor <branch> origin/<default>` false while the *commit subject* is present in `git log origin/<default>`, so grep the log for the ticket ID rather than trusting the ancestry test. If it landed, the default branch **is** the right base and no stacking is needed. **A predecessor in another repository is never the base**, and this log cannot show it: its ticket's state says whether it landed.
 
 Set `WORKTREE_PATH` to `.claude/worktrees/<BRANCH_NAME>` (relative to the repo root). Run these commands from the **main repo root**.
 
-1. Fetch the latest default branch:
+1. Fetch the latest base branch:
    ```bash
-   git fetch origin <DEFAULT_BRANCH> --quiet
+   git fetch origin <BASE_BRANCH> --quiet
    ```
 2. Check whether a worktree for this branch already exists:
    ```bash
    git worktree list --porcelain
    ```
-   If `BRANCH_NAME` (or `WORKTREE_PATH`) is already listed, **enter it** with the `EnterWorktree` tool (`path:` = that worktree's path), merge `origin/<DEFAULT_BRANCH>` (`--no-edit`), then skip to Step 3 — its dependencies are already installed, so skip Step 2f too.
+   If `BRANCH_NAME` (or `WORKTREE_PATH`) is already listed, **enter it** with the `EnterWorktree` tool (`path:` = that worktree's path), merge `origin/<BASE_BRANCH>` (`--no-edit`), then skip to Step 3 — its dependencies are already installed, so skip Step 2f too.
 3. Check whether the branch already exists locally or on the remote:
    ```bash
    git branch --list <BRANCH_NAME>
@@ -326,16 +339,18 @@ Set `WORKTREE_PATH` to `.claude/worktrees/<BRANCH_NAME>` (relative to the repo r
    ```bash
    git worktree add <WORKTREE_PATH> <BRANCH_NAME>
    ```
-   Then call the `EnterWorktree` tool with `path: <WORKTREE_PATH>` to move this session into it, and merge in the latest default branch:
+   Then call the `EnterWorktree` tool with `path: <WORKTREE_PATH>` to move this session into it, and merge in the latest base branch:
    ```bash
-   git merge origin/<DEFAULT_BRANCH> --no-edit
+   git merge origin/<BASE_BRANCH> --no-edit
    ```
    If the merge conflicts, stop and tell the user.
-5. **If the branch does not exist**, create it in a fresh worktree off the up-to-date default branch:
+5. **If the branch does not exist**, create it in a fresh worktree off the up-to-date base branch:
    ```bash
-   git worktree add -b <BRANCH_NAME> <WORKTREE_PATH> origin/<DEFAULT_BRANCH>
+   git worktree add --no-track -b <BRANCH_NAME> <WORKTREE_PATH> origin/<BASE_BRANCH>
    ```
    Then call the `EnterWorktree` tool with `path: <WORKTREE_PATH>` to move this session into it.
+
+**When `BASE_BRANCH` is a predecessor's branch, this change is its successor in a stack**, as `autopilot` Steps 9a and 10 describe. Open the change request against `BASE_BRANCH`, and merge it only after the predecessor's. Keep `--no-track`: a branch that tracks the predecessor's reads as finished once that one is deleted, and `wtclean` then deletes it.
 
 After entering, confirm to the user which worktree and branch they are now in. Every later step (implementation, `commit-msg`, `changes-description`, `review-code`, `fix-feedback`) runs inside this worktree.
 
@@ -400,7 +415,7 @@ Use `mcp__claude_ai_Linear__get_issue` with `id: TICKET_ID` and `includeRelation
 
 **`get_issue`'s default response omits `parentId` entirely**, even with `includeRelations: true`, so an absent field does not mean no parent. Make a second call passing `fields: ["id", "title", "parentId", "projectId"]` before concluding a ticket is parentless. A project-level MR stack (siblings sharing the `MR<n>` title prefix with no shared parent) needs `list_issues` with `project:` rather than `parentId:`.
 
-**Record the `parent` field now.** Explicitly note whether the issue has a parent and, if so, capture the parent's identifier. This determines whether Step 3f applies, and Step 3f is mandatory whenever a parent exists — do not lose this information between steps.
+**Record the `parent` field now.** Explicitly note whether the issue has a parent and, if so, capture the parent's identifier. This determines which branch of Step 3f applies, and Step 3f is mandatory in both — do not lose this information between steps.
 
 ### 3b. If not found
 
@@ -455,7 +470,7 @@ If the ticket does NOT match this pattern, continue to Step 4 as normal.
 
 **This step is not optional and must not be skipped.** A subtask implemented without its parent and sibling context is a failure of this skill even when the code itself is correct — the implementation will not fit the larger design. Use the `parent` field you recorded in Step 3a to decide which branch applies.
 
-**If the issue has NO parent:** state explicitly to the user — "This ticket has no parent; no initiative context to load" — and continue to Step 4. Do not silently skip; say it.
+**If the issue has NO parent:** its context is its spec and the tickets around it. Load every ticket it is blocked by or blocks, from the Step 3a relations, and read their titles and descriptions. Then state explicitly to the user — "This ticket has no parent; its context comes from its spec and N related tickets" — and continue to Step 3g, which loads the spec. Do not silently skip; say it.
 
 **If the issue HAS a parent, you MUST load all of the following before planning:**
 
@@ -470,11 +485,13 @@ Do not treat a failed or empty tool call as "no context." If a call errors, retr
 - how many siblings exist and what each covers,
 - any related/blocking tickets that affect the approach.
 
-Read this material the way you read the ticket itself: it defines the initiative this ticket belongs to, and the implementation should fit that larger design rather than solving the subtask in isolation.
+Read this material the way you read the ticket itself: it defines the task this ticket is part of, and the implementation should fit that larger design rather than solving the subtask in isolation.
 
 ## Step 3g: Load Linked Notion Pages (MANDATORY when present)
 
 Linear tickets frequently link to a Notion doc (design spec, RFC, requirements) that holds the real detail behind a terse ticket. **This step is not optional when such a link exists** — implementing without reading the linked spec is a failure of this skill even if the code is correct.
+
+**The document on the ticket's `Spec:` line is just as mandatory, whatever service holds it.** Load it before the Notion scan below, with the tool for that service; for a Linear document, search `ToolSearch` for `+Linear document`. State its title and what it contributes in the checkpoint. When it cannot be loaded, say so there.
 
 1. **Scan for Notion links.** Search the ticket **title, description, comments** (from Step 3c), and the ticket's **attachments/links/relations** (from the `includeRelations: true` result in Step 3a) for any Notion URL — patterns like `notion.so/...`, `www.notion.so/...`, or a workspace subdomain such as `<workspace>.notion.site/...`. Collect every distinct URL/page you find.
 
@@ -494,7 +511,7 @@ Treat the Notion content as first-class context alongside the ticket description
 
 ## Step 4: Plan the Implementation
 
-**Gate: do not start planning until the Step 1d, Step 3f and Step 3g checkpoints are satisfied** — the ticket is open or the user has confirmed working a closed one, you have stated the parent/sibling/related context (or confirmed no parent), *and* you have loaded any linked Notion pages (or confirmed none are linked / could not be fetched). If you cannot yet do any of them, return to the relevant step before continuing.
+**Gate: do not start planning until the Step 1d, Step 3f and Step 3g checkpoints are satisfied** — the ticket is open or the user has confirmed working a closed one, you have stated the parent/sibling/related context (or, with no parent, the tickets that block it or that it blocks), *and* you have loaded the spec and any linked Notion pages (or confirmed none are linked / could not be fetched). If you cannot yet do any of them, return to the relevant step before continuing.
 
 **The gate is not waivable, and the size of the change is not a reason.** A one-line edit gets the same approval as a thousand-line rewrite, because whether an approach needs the user's eyes is their judgement, not yours. There is no "it is a one-line change", no "the fix is obvious", no "the plan would be shorter than this sentence". Only the **user** opens it without an answer, in one of two ways. `--approve-plan true` approves the finished plan in advance, and that plan is still written, published and linked. A waiver means no plan: tick `plan=skipped:<reason>` so it lands on the page they refresh, and clearing a skip needs their word, never yours. **Never turn `--approve-plan` on yourself**, however simple or well specified the change looks. `run-checklist.py tick` refuses to put `implement`, `commit`, `describe` or `open` in flight or done while `plan` is still `pending`.
 

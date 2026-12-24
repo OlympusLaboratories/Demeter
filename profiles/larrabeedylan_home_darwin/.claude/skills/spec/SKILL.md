@@ -65,7 +65,7 @@ What it is, what it gives, what it costs.
 The option chosen, why it won, what is given up, and what would reopen the question.
 
 ## Work outline
-1. **<a part that can ship on its own>** — the area of the code, what changes there, and what it waits for.
+1. **<a part that can ship on its own>** — the repository, the area of the code, what changes there, and what it waits for.
 
 ## Open questions
 - <what is still unsettled, and the answer assumed until it is>
@@ -75,7 +75,7 @@ The option chosen, why it won, what is given up, and what would reopen the quest
 - **Requirements follow section 5 of the question rules.**
 - **Every fact comes from the code, a named source or an answer.** A cost or a number that is not known is written "not known".
 - **Keep the user's decisions apart from yours.** What rests on a recommended answer goes under **Open questions**, never under **Decision** as settled.
-- **The work outline is what `/plan-subtasks` cuts tickets from**, so give every part, in order, with what it depends on. Leave out estimates nobody made.
+- **The work outline is what `/plan-tasks` cuts tickets from**, so give every part, in order, with its repository and what it depends on. Leave out estimates nobody made.
 - **Leave out an empty Open questions section**, and any note on how the document was produced.
 
 Show the whole draft in your reply. Then settle the destination. With no target, look up the matching projects and initiatives and ask with `AskUserQuestion` which one gets the document, offering the closest matches of both kinds. Where Step 1 found a Linear document on this decision, updating it is one of the options. Resolve the name or the URL to one project or initiative and its UUID before the approval, and ask when a name matches several.
@@ -98,8 +98,8 @@ Then ask for the approval in a question of its own that names the document title
 
 ## Step 5: Hand Over
 
-Give the user the document's link and what is still open. Then the next step, with the link filled in twice, because the one document holds both the design and the work outline:
+Give the user the document's link and what is still open. Then the next step, with the link filled in:
 
 ```
-/plan-subtasks --design <document url> --impl <document url>
+/plan-tasks <document url>
 ```

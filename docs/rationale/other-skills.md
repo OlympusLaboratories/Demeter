@@ -1,6 +1,6 @@
 # Other skills: history and measurements
 
-Moved verbatim out of `profiles/<profile>/.claude/skills/{fix-feedback,pause,unpause,workflow-resume,reflect-week,plan-initiative,changes-branch,commit-msg}/SKILL.md`. Each section names the skill and the heading whose rule it explains, and holds the paragraphs as they read in the work profile before they were cut or tightened. Where the home copy of `fix-feedback` said something different, its paragraphs follow under `fix-feedback (home copy)`; every other home copy said the same in forge vocabulary. Where a paragraph here disagrees with the skill, the skill is right: some were cut because they were wrong. Read the section before you change that rule.
+Moved verbatim out of `profiles/<profile>/.claude/skills/{fix-feedback,pause,unpause,workflow-resume,reflect-week,changes-branch,commit-msg}/SKILL.md`. Each section names the skill and the heading whose rule it explains, and holds the paragraphs as they read in the work profile before they were cut or tightened. Where the home copy of `fix-feedback` said something different, its paragraphs follow under `fix-feedback (home copy)`; every other home copy said the same in forge vocabulary. Where a paragraph here disagrees with the skill, the skill is right: some were cut because they were wrong. Read the section before you change that rule.
 
 ## fix-feedback: Feedback — Review Feedback Handler
 
@@ -225,22 +225,6 @@ anything before the start date, exactly as you already do for `merged_at` on MRs
 8. **Output as markdown in chat only.** Do NOT write an HTML file. Print the snippet directly in chat using markdown formatting — bold for headers, italics for domain groups, bullet points for items, and markdown links for MR/ticket references. The user copies directly from chat into Slack.
 9. **NEVER use API tokens directly.** If using Bash fallback, always use `~/.claude/scripts/gitlab-api.sh` which reads tokens securely from config.
 10. **Always persist the detailed report.** The performance-context report (Step 4) must be written before the snippet is displayed. If writing the file fails, warn the user but still produce the snippet.
-
-## plan-initiative: Step 9: Offer to Write Back to Linear
-
-1. Assign each subtask to its planned owner (`save_issue` with `assigneeId`).
-2. Post the sequencing plan (verdict + chart + sync points) as a comment on the parent (`save_comment`).
-3. Add the derived `blocks` / `blocked by` relations that Linear is missing, and flag the stale ones for removal — but never delete a relation without the user naming it.
-
-## plan-initiative: Important Rules
-
-1. **Read-only by default.** No Linear writes, no branches, no code changes, until Step 9 and only with explicit approval.
-2. **Never fake parallelism.** If the work is serial, say it's serial. The user asked precisely so they wouldn't schedule a meeting around a fantasy.
-3. **Every dependency needs evidence.** A hard edge cites the code or the spec line that makes it hard. "Seems related" is a soft edge at best.
-4. **Ramp cost is real work.** Count it in the duration of every assignment, never as free.
-5. **The chart must match the table.** If the two disagree, the chart is wrong — fix it before showing it.
-6. **Name people, not roles.** The output is a distribution plan for three specific humans; write it that way.
-7. **State assumptions inline.** Where Linear has no estimate and you sized it yourself, say so at the point of use, not in a footnote.
 
 ## changes-branch: Step 1: Identify Branches
 
