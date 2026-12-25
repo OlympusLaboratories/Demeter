@@ -84,12 +84,12 @@ function readSettings(): Settings {
   };
 }
 
-function severityColor(severity: Severity): vscode.ThemeColor | undefined {
+function severityBackground(severity: Severity): vscode.ThemeColor | undefined {
   if (severity === 'critical') {
-    return new vscode.ThemeColor('charts.red');
+    return new vscode.ThemeColor('statusBarItem.errorBackground');
   }
   if (severity === 'warning') {
-    return new vscode.ThemeColor('charts.yellow');
+    return new vscode.ThemeColor('statusBarItem.warningBackground');
   }
   return undefined;
 }
@@ -336,7 +336,7 @@ export class UsageController {
         this.items.set(meter.id, item);
       }
       item.text = meterText(named(meter), this.renderOptions(), now);
-      item.color = severityColor(meterSeverity(meter, this.renderOptions()));
+      item.backgroundColor = severityBackground(meterSeverity(meter, this.renderOptions()));
       item.tooltip = this.tooltip(now);
       item.show();
     });
@@ -357,7 +357,7 @@ export class UsageController {
     });
     if (chip && (meters.length > 0 || this.reading.snapshot !== undefined)) {
       this.freshnessItem.text = chip.text;
-      this.freshnessItem.color = severityColor(chip.severity);
+      this.freshnessItem.backgroundColor = severityBackground(chip.severity);
       this.freshnessItem.tooltip = this.tooltip(now);
       this.freshnessItem.show();
     } else {

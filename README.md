@@ -591,6 +591,20 @@ With the keys gone the user-level pins apply and every hue lands between 8:1 and
 18:1. Repos colored from here on never grow them, because the exclusions are in
 place before Peacock writes.
 
+#### Warnings in the status bar
+
+Peacock repaints the status bar but not the theme's warning colors, so a warning
+could land on a bar of nearly its own color. Four `statusBarItem.*` keys in
+`workbench.colorCustomizations` put warnings and errors on a dark box instead:
+black at 80%, with yellow text for a warning and red text for an error.
+
+The least readable case is a white bar, where the text measures 8.8:1 and 5.0:1.
+Every other bar makes the box darker, so a new Peacock color needs no check.
+
+The keys apply to every extension that marks a status bar item as a warning or an
+error, not only to Claude Usage and Codex Usage. Peacock never writes them, so
+they need no entry in `peacock.excludedSettings`.
+
 #### Favorite colors
 
 `peacock.favoriteColors` carries 24 colors — twelve hues at 30° apart (red,

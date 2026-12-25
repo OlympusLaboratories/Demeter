@@ -158,7 +158,7 @@ describe('activate', () => {
 
     const chip = chipItem()!;
     expect(chip.text).toBe('$(history) now');
-    expect(chip.color).toBeUndefined();
+    expect(chip.backgroundColor).toBeUndefined();
     expect(chip.priority).toBeLessThan(meterItems()[0]!.priority);
   });
 
@@ -181,7 +181,7 @@ describe('activate', () => {
     await stub.state.commands.get('claudeUsage.refresh')!();
     const chip = chipItem()!;
     expect(chip.text).toMatch(/^\$\(warning\) now · retry [12]m$/);
-    expect((chip.color as stub.ThemeColor).id).toBe('charts.yellow');
+    expect((chip.backgroundColor as stub.ThemeColor).id).toBe('statusBarItem.warningBackground');
     expect(meterItems()).toHaveLength(2);
   });
 
@@ -238,7 +238,7 @@ describe('activate', () => {
     await settle();
 
     const item = meterItems()[0]!;
-    expect((item.color as stub.ThemeColor).id).toBe('charts.red');
+    expect((item.backgroundColor as stub.ThemeColor).id).toBe('statusBarItem.errorBackground');
   });
 
   it('shows a sign-in affordance instead of meters when no token resolves', async () => {
