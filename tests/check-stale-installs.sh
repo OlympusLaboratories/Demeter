@@ -42,7 +42,8 @@ npm, brew, pipx, uv, cargo, dpkg-query and sudo, and asserts:
      declined prompt still detects stale copies
  13. the check skips node, which the npm: tools need, so a Homebrew node is
      never reported; every other tool is still checked, and a config whose
-     last tool is node does not abort the step under `set -e`
+     last tool is node does not abort the step under `set -e`; the tools of a
+     profile's own file are checked with the shared ones
  14. a scan that stops (an unset variable in the classifier, an exit 0
      after the first bin name, or a row with no known owner) is one failed
      step for that tool, nothing is removed, the next tool is still checked
@@ -450,10 +451,11 @@ check "a remover that hangs is killed when the removal budget runs out (${took}s
 install_fn="$(sed -n '/^install_mise_tools() {$/,/^}$/p' "$REPO_DIR/install.sh")"
 main_fn="$(sed -n '/^main() {$/,/^}$/p' "$REPO_DIR/install.sh")"
 after_prompt="$(sed -n '/Skipped. Run later with: mise upgrade/,$p' <<<"$main_fn")"
-[[ "$install_fn" != *check_stale_installs* && "$after_prompt" == *'check_stale_installs "$mise_src" "$machine"'* ]] && v=ok || v=bad
+[[ "$install_fn" != *check_stale_installs* && "$after_prompt" == *'check_stale_installs "$machine" "$stale_retry" "${mise_srcs[@]}"'* ]] && v=ok || v=bad
 check "install.sh checks for stale copies after the mise prompt, whatever the answer" "$v"
 
 printf '[tools]\nclaude-code = "latest"\n"npm:x" = "latest"\nnode = "22"\n' >"$scratch/skip.toml"
+printf 'min_version = "2026.1.1"\n[tools]\njq = "latest"\n' >"$scratch/extra.toml"
 {
   cat <<'STUBS'
 set -euo pipefail
@@ -471,12 +473,15 @@ STUBS
     sed -n "/^$fn() {\$/,/^}\$/p" "$REPO_DIR/install.sh"
   done
   cat <<'DRIVE'
-check_stale_installs "$1" mac retry-here
+check_stale_installs mac retry-here "$@"
 echo reached
 DRIVE
 } >"$scratch/skip.sh"
 out="$("$BASH" "$scratch/skip.sh" "$scratch/skip.toml")" || true
 [[ "$out" == $'checked:claude-code\nchecked:npm:x\nreached' ]] && v=ok || v=bad
 check "the stale check skips node, checks every other tool, and survives node as the last tool" "$v"
+out="$("$BASH" "$scratch/skip.sh" "$scratch/skip.toml" "$scratch/extra.toml")" || true
+[[ "$out" == $'checked:claude-code\nchecked:npm:x\nchecked:jq\nreached' ]] && v=ok || v=bad
+check "the stale check covers the profile's own tools too, and reads no key above [tools] as a tool" "$v"
 
 exit "$FAIL"
