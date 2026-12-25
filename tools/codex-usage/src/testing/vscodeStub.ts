@@ -52,7 +52,7 @@ export interface StubStatusBarItem {
   priority: number;
   text: string;
   tooltip: unknown;
-  color: unknown;
+  backgroundColor: unknown;
   command: unknown;
   visible: boolean;
   disposed: boolean;
@@ -88,7 +88,7 @@ export const window = {
       priority,
       text: '',
       tooltip: undefined,
-      color: undefined,
+      backgroundColor: undefined,
       command: undefined,
       visible: false,
       disposed: false,

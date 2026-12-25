@@ -80,6 +80,20 @@ describe('the status bar', () => {
     expect(stub.visibleItems()).toHaveLength(3);
   });
 
+  it('marks a limit that is close, and clears the mark when it is not', async () => {
+    const marks = () =>
+      stub
+        .visibleItems()
+        .sort((left, right) => right.priority - left.priority)
+        .map((item) => (item.backgroundColor as stub.ThemeColor | undefined)?.id);
+    codexAnswers({ result: rateLimits(96, 80) });
+    await start();
+    expect(marks()).toEqual(['statusBarItem.errorBackground', 'statusBarItem.warningBackground', undefined]);
+    codexAnswers({ result: rateLimits(5, 5) });
+    await run('refresh');
+    expect(marks()).toEqual([undefined, undefined, undefined]);
+  });
+
   it('shares one reading between windows', async () => {
     codexAnswers({ result: rateLimits() });
     await start();

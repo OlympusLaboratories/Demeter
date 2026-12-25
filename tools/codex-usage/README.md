@@ -21,8 +21,8 @@ Three more meters show themselves when they matter, without being added to
   bar.
 - **A spending cap** appears at the same time, as a bar of the amount used.
 
-The chip on the end is the age of the reading. It turns yellow when a reading is overdue,
-and shows the time of the next try after an error.
+The chip on the end is the age of the reading. It turns yellow on a dark box when a
+reading is overdue, and shows the time of the next try after an error.
 
 ## Signing in
 
@@ -82,8 +82,8 @@ ends the wait at once.
 | `codexUsage.barWidth` | `6` | Cells per bar; `0` drops the bar and keeps the percentage. |
 | `codexUsage.barStyle` | `dots` | `dots`, `squares`, `bars`, `blocks`, `shaded`, `line` or `ascii`. |
 | `codexUsage.showReset` | `true` | Append the time until the window resets. |
-| `codexUsage.warnAtPercent` | `75` | Turn the meter yellow at or above this. |
-| `codexUsage.criticalAtPercent` | `90` | Turn it red at or above this. |
+| `codexUsage.warnAtPercent` | `75` | Turn the meter yellow on a dark box at or above this. |
+| `codexUsage.criticalAtPercent` | `90` | Turn it red on a dark box at or above this. |
 | `codexUsage.alignment` | `right` | Which side of the status bar. |
 | `codexUsage.priority` | `40` | Higher sits further left. 40 is to the right of the Claude meters. |
 

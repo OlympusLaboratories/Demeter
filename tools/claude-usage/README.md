@@ -65,11 +65,11 @@ Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h 
 Claude 5h ●●○○○○ 33% 1h20m   Claude 7d ●●●○○○ 53% 5d20h   ⚠ 4m · retry 2m
 ```
 
-A reading more than 2.5 poll intervals old goes yellow, so a percentage that has
-quietly stopped moving is obvious rather than silently wrong. While a rate-limit
-backoff is in effect the chip shows how long until the next attempt. Set
-`claudeUsage.age` to `whenStale` to hide it while everything is healthy, or
-`never` to drop it (the tooltip still carries the same information).
+A reading more than 2.5 poll intervals old turns yellow on a dark box, so a
+percentage that has quietly stopped moving is obvious rather than silently wrong.
+While a rate-limit backoff is in effect the chip shows how long until the next
+attempt. Set `claudeUsage.age` to `whenStale` to hide it while everything is
+healthy, or `never` to drop it (the tooltip still carries the same information).
 
 Staleness is deliberately kept off the meters themselves: their colour is
 reserved for how much quota you have used, and the reset countdowns stay correct
@@ -267,8 +267,8 @@ Signing in or out ends a backoff at once, also while another reading is on its w
 | `claudeUsage.barWidth` | `6` | Cells per bar; `0` drops the bar and keeps the percentage. |
 | `claudeUsage.barStyle` | `dots` | `dots` `●●○○`, `squares` `■■□□`, `bars` `▮▮▯▯`, `blocks` `██░░`, `shaded` `▰▰▱▱`, `line` `━━──`, `ascii` `##--`. |
 | `claudeUsage.showReset` | `true` | Append the time until the window resets. |
-| `claudeUsage.warnAtPercent` | `75` | Turn the meter yellow at or above this. |
-| `claudeUsage.criticalAtPercent` | `90` | Turn it red at or above this. |
+| `claudeUsage.warnAtPercent` | `75` | Turn the meter yellow on a dark box at or above this. |
+| `claudeUsage.criticalAtPercent` | `90` | Turn it red on a dark box at or above this. |
 | `claudeUsage.alignment` | `right` | Which side of the status bar. |
 | `claudeUsage.priority` | `100` | Higher sits further left within that side. |
 

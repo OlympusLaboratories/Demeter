@@ -17,6 +17,11 @@
         "commandCenter.activeBorder": "#FFFFFF66",
         "commandCenter.inactiveBorder": "#FFFFFF26",
 
+        "statusBarItem.warningBackground": "#000000CC",
+        "statusBarItem.warningForeground": "#FFD33D",
+        "statusBarItem.errorBackground": "#000000CC",
+        "statusBarItem.errorForeground": "#FF7B72",
+
         "[Dark Modern]": {
             "list.activeSelectionBackground": "#04395E",
             "list.activeSelectionForeground": "#FFFFFF",
