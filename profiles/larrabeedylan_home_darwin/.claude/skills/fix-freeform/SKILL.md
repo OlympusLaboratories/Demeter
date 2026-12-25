@@ -394,6 +394,10 @@ So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and p
 - It reports a credential failure, or a step that must leave the worktree such as the scratch-`HOME` installer run, with the exact command and output. It never works around either. `mise trust` is neither: when a command fails with `Config files in <path> are not trusted` and `<path>` is inside the worktree, it runs `mise trust <path>` without asking and reruns the command.
 - After any advisor call it writes a text message that begins exactly with `Advisor said:` and restates the advice in 2-4 lines. Only the agent that calls the advisor can read its reply, so that line is all the user ever sees of it. Its report to this session carries each such line verbatim.
 
+<!-- profile-only: home -->
+**Note a problem this change does not fix as soon as you see it**, by `~/.claude/skills/autopilot/filing.md`. Tell `implementer` to end its report with each one it saw: the file, the line and what shows it.
+
+<!-- end profile-only -->
 This session keeps the checklist, the plan publish, the gate question, the task list, the re-auth gate, and every git, forge and CI step. Load `SendMessage` with `ToolSearch` (`select:SendMessage`), and send every revision, the approval, and each resume to `implementer`, so its context carries over. If no `implementer` answers, for example after a resume in a new process, spawn a fresh one with the same prompt plus the run checklist's `plan_page` URL and the current diff, then carry on. Never implement inline on that account. When it reports the work done, read `git diff` yourself before the summary. When its report carries an `Advisor said:` line, repeat it as a text message of your own that begins with `Implementer's advisor said:`, so the user can read it here and a session advisor call of your own is never credited with it. **Exception:** when this skill already runs inside a subagent, or the `Agent` tool is unavailable, do Steps 3 and 4 inline and say so in one line.
 
 **Nothing is created or modified before the plan is approved.** Read, Glob, Grep, read-only shell and the read-only implementer are the whole toolkit of this step: no Edit, no Write, no `git` command that changes state, no install, no network write.
@@ -715,35 +719,9 @@ Run this step once the run is over, whether `--merge` is true or false: after `a
 Close out this run.
 
 <!-- profile-only: home -->
-DEFAULT TO FILING NOTHING. Most runs should end with no new ticket. File only if you
-can state a concrete recurring cost in numbers — tokens, minutes, or dollars — or a
-specific way work ships wrong with nobody noticing, or a path by which a credential
-or data could leak. If you cannot quantify it, it does not qualify.
-
-NEVER file these, however real they are:
-- imprecise, stale, or overstated prose in a skill, doc, comment, or ticket title
-- a stale measurement, or a measurement that needs re-taking
-- a refactor: duplicated helpers, something that "should be shared", a hand-maintained
-  list that could be derived
-- a follow-up to a ticket that already shipped
-- anything whose worst outcome is that a future run hedges a sentence or re-measures
-
-SEARCH BEFORE YOU FILE, for the same root cause rather than the same words. If an
-existing ticket shares the root, add a comment there with what this run measured and
-file nothing. If two or more existing tickets share one root, say so and recommend
-consolidating them into one decision — do not add another to the pile. Mark an exact
-duplicate as a duplicate; leave bigger consolidations for me to approve.
-
-HARD CAP: ONE TICKET. If two things qualify, file the more expensive one and name what
-you left out in one line.
-
-Never reopen a closed ticket. If shipped work needs more, that is a new ticket linked
-to the old one, with the remaining work as its description.
-
-When you do file: correct project, High or Urgent only, labels matching that project's
-conventions, the measured cost in the description, and links to related tickets.
-
-Findings that fail the bar get one line each in your report. Do not file them.
+**File what this run found and did not fix**, by `~/.claude/skills/autopilot/filing.md`.
+Under autopilot, its Step 11 already did, so file here only what you noted after it. On
+`--autopilot false`, file now.
 
 Then report in this order: what you filed or why you filed nothing, what you changed,
 and anything I need to do. No options and no questions — use your judgement, I am done
