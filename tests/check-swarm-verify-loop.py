@@ -141,7 +141,11 @@ what it checks, and what each one is written against:
   user's word, removes `needs human` after the last one, and writes nothing on
   --autopilot false. autopilot reads the tickets again at each landing: the
   direct push, the apply and the merge. the order on the run checklist is not
-  enough, because it never held the apply and a re-seed drops it. NOT caught:
+  enough, because it never held the apply and a re-seed drops it. it never arms
+  auto-merge for a ticket with the section, moves held commits off the local
+  default branch, and holds nothing on a --merge false change request. a
+  confirmation command that could leak or change something is not run. the home
+  copy's `pull request` is read as `merge request` before matching. NOT caught:
   an agent that does not obey the text
 
   `fix_approve_plan` is OFF UNLESS THE USER TURNS IT ON. every skill-env.sh is
@@ -376,6 +380,7 @@ PROSE = {
                             'with the `ping` skill at level `blocked`, naming the ticket and the step',
                             '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
                             '**When every box on a ticket is ticked, remove its `needs human` label**',
+                            'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
                             '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**') + HUMAN_STEPS + SPEC_RUN + APPROVE_RUN,
     'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
     'autopilot/SKILL.md': ('### A step only the user can take holds the landing',
@@ -387,6 +392,9 @@ PROSE = {
                            '**Read the human steps now, and again in the last call before the one that merges.**',
                            '**Read its `## Human steps` section in the same call, and list every open step in the report**',
                            '**It names every open human step**',
+                           '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**',
+                           '**move the commits off the local default branch**',
+                           'On a merge request, `--merge false` lands nothing, so there is nothing to hold and nothing to ask.',
                            '| `--spec true` |', '`fix_spec`',
                            "**The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block",
                            'When the description lacks a block it owes, put it straight after the description text, unchanged, from',
@@ -602,7 +610,7 @@ def check_prose(problems, profile):
         if not os.path.isfile(path):
             problems.append(f'{profile}: no {name} at {path}')
             continue
-        text = open(path, encoding='utf-8').read()
+        text = open(path, encoding='utf-8').read().replace('pull request', 'merge request')
         for needle in needles:
             if needle not in text:
                 problems.append(f'{profile}: {name} no longer carries {needle!r}')

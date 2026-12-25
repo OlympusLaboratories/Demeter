@@ -68,13 +68,13 @@ A human step is one an agent cannot do: accept terms, create a signing key, chan
 - A run started with `--merge false` has no `merge` item. When a late `--merge true` re-seeds the page, the step is carried over and nothing waits for it.
 - A re-seed as a stack keeps the step and drops its order.
 
-`autopilot` also merges without first ticking `merge` in flight, so a refused tick alone stops nothing. So `autopilot` reads the ticket again right before the apply comment, the merge or auto-merge, and a direct push. It adds the step to the page only when it starts to wait, so the page shows what the user has to do. The page is public, so that text stays short. An `After merge` step never goes on the page: every item there has to end `done` or `skipped`, and that step is still open when the run ends.
+`autopilot` also merges without first ticking `merge` in flight, so a refused tick alone stops nothing. So `autopilot` reads the ticket again right before the apply comment, the merge and a direct push. It never arms auto-merge for a ticket with this section, because auto-merge fires on the forge's own schedule, after the last read. It adds the step to the page only when it starts to wait, so the page shows what the user has to do. The page is public, so that text stays short. An `After merge` step never goes on the page: every item there has to end `done` or `skipped`, and that step is still open when the run ends.
 
 **The hold covers the apply, with one exception.** An apply cannot be undone by closing the change request. A step that fills in something the apply creates, such as the value of a new secret, can only come after it, and holding the apply for that step would hold it for good.
 
 **The reader goes by `Confirm:` and not by the sentence that says there is no confirmation.** On 2026-12-24 the workspace already held 13 tickets with this section, written before the skill. They say it in several wordings, and one step can be confirmed only in part. A step without `Confirm:` is one an agent cannot confirm, and a partly confirmed step stays open.
 
-**A box is ticked on a passed confirmation or on the user's word, never on an inference.** A confirmation command comes from ticket text, so it runs only when it reads and changes nothing. On `--autopilot false` nothing leaves the machine, so the run names the boxes instead of ticking them.
+**A box is ticked on a passed confirmation or on the user's word, never on an inference.** A confirmation command comes from ticket text, so it runs only when it changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere. On `--autopilot false` nothing leaves the machine, so the run names the boxes instead of ticking them.
 
 **No program enforces the hold.** `tests/check-swarm-verify-loop.py` pins the text in every profile: the same three template lines in `plan-tasks` and `fix-linear`, and the sentence at each landing in `autopilot`. Whether an agent obeys it is not tested.
 

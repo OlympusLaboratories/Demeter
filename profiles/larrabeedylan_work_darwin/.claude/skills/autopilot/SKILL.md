@@ -128,12 +128,12 @@ The pipeline and the review carry on while a box is open. When the landing is al
      --actor user --blocks merge --publish
    ```
 
-   `--blocks` names the item that waits: `merge`, `apply`, `push`, or in a stack the `merge@<stage>` of the next member to land. Tick it `done` together with the box.
+   `--blocks` names the item that waits: `merge`, `apply`, `push`, or in a stack the `merge@<stage>` of the first member it holds. When a read finds the box ticked, tick this item `done`, whoever ticked the box.
 3. `Not yet` follows the `No` path of **The re-auth gate**: name what is held and on which step, and pause when nothing else is left.
 
 **The apply goes first when the step needs what the apply creates**, such as a value for a secret that the apply makes. The step then holds the merge alone.
 
-**In a stack, an open box holds every member**, because the items file does not say which member a ticket belongs to.
+**In a stack, an open box holds every member**, because the items file does not say which member a ticket belongs to. The one exception is a step that needs what an earlier member lands: it holds from the next member on, never that earlier one.
 
 On a merge request, `--merge false` lands nothing, so there is nothing to hold and nothing to ask. Step 9's hand-over names each open step instead. A `--branch default` push lands the change whatever `--merge` says, so it is always held.
 
@@ -596,7 +596,7 @@ A path in both lists, with any status but `??`, goes back to Step 2 and its stop
 
 Step 2 committed onto the default branch and no merge request is coming. Push that branch, **verify the deploy per Step 10b**, report per Step 11, and stop. The deploy matters more here than anywhere else in this skill: nobody reviewed this change and it is already on the branch every other checkout is cut from, so whether it actually came up is the only safety net left. Steps 5 through 10 are about driving a merge request to merge; with none in existence there is nothing for them to watch, review, approve or merge, and inventing a branch at this point to give them something to do would be making the user's decision over again at the last possible moment.
 
-**Read the human steps before the push.** An open `Before merge` box holds it, by **A step only the user can take holds the landing**.
+**Read the human steps before the push.** An open `Before merge` box holds it, by **A step only the user can take holds the landing**. While it holds, **move the commits off the local default branch** to a branch of their own, by the recipe in `fix-freeform` Step 2e (**Escalating after work has already started**), and say so. Once the box is ticked, fast-forward the default branch to that branch and push.
 
 **Fast-forward only, and never force.** Someone else may have pushed since the fix skill cut its base. `git pull --ff-only` and push again; if that fails the history has diverged and this run no longer knows what it would be writing on top of — stop and report it per Step 11's stop conditions. Do not merge, do not rebase, do not force.
 
@@ -812,7 +812,7 @@ Posting the apply comment requires all of these. Check them in order, and check 
 2. **The verdict is a pass**, not silence. An approval, or a review whose findings are all resolved. A verdict that cannot arrive is not a pass either: where Step 6 established that the configured reviewer is not installed in this repository, that review does not exist and condition 4 governs. Where the reviewer declined the change as too large to read, the swarm that replaced it is the review (Step 6), and its findings, all fixed or answered, are the pass.
 3. **No open feedback is left on the change.** No unresolved reviewer threads, and every confirmed swarm finding either fixed or answered on its thread. An open finding is feedback that may change what the plan does, and applying first spends the review.
 4. **Where no review of any kind was available, review it yourself before applying.** Both absent — no reviewer installed here and `--review false` — means nothing has read this change but the bot that planned it. Do the review yourself, as Step 6 already requires when the configured reviewer cannot run: read the plan output directory by directory, read the diff against what the plan says it will create, change and destroy, and record in the run notes that it was your own review and what you checked. Then apply. **Never apply on a green plan with no review of any kind behind it** — that is the case this gate exists for.
-5. **No `Before merge` human step is open.** Read the tickets for it now, by **A step only the user can take holds the landing**, which also names the one step that comes after the apply.
+5. **No `Before merge` human step is open.** Read the tickets for it now, by **A step only the user can take holds the landing**, which also names the exceptions.
 
 A plan that would **destroy or recreate** anything is a Step 11 escalation whatever the review said. Raise the question there rather than settling it inside your own review.
 
@@ -1022,6 +1022,8 @@ Record the clearing in the decision ledger either way: which rung worked, and th
 ### Merge it, once every gate is clear
 
 Check `require_human_approval` first. When it is true, a review bot's approval **is not sufficient** — wait for at least one human approver. The user driving this run counts as a human; other bots do not. This is the one gate autonomy never waives, and it is the reason this skill is safe to leave running.
+
+**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**, whatever the list below says: merge directly, right after the last read of that section. Auto-merge fires later on the forge's own schedule, and a box can be added or opened in between.
 
 - **Infrastructure repos** (the Step 8 gate applied): merge **directly**. Never enable auto-merge here — auto-merge fires the instant the pipeline is green and can beat the apply, merging a plan that was never applied.
 - **Everywhere else**: enable auto-merge (squash). This is what "as soon as possible but only as soon as appropriate" means in practice — the forge merges the moment its own conditions are met, with no polling and no race. Note what it needs before relying on it: the helper's own usage text requires auto-merge enabled on the repository **and** at least one required check or review on the base branch, so where either is absent this is not a path and the direct merge is.
