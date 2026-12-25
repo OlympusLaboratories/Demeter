@@ -118,7 +118,8 @@ what it checks, and what each one is written against:
   late --spec value. every place that names the saved file says that `/` in the
   branch is written as `-`. /spec points at the same file and
   writes nothing to Linear before the approval, and then only onto a project or
-  an initiative. questions.md is adapted from
+  an initiative. an initiative also gets a description, whose existing text is
+  never replaced unasked, and a project does not. questions.md is adapted from
   Spec Kit, so it keeps that project's copyright and permission notice
 
   --approve-plan APPROVES A FINISHED PLAN IN ADVANCE and never waives one. both
@@ -423,7 +424,9 @@ PROSE = {
     'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
-                      '**The parent is a project or an initiative by default.**'),
+                      '**The parent is a project or an initiative by default.**',
+                      '**Never replace existing text unasked.**', 'A project gets no description change.',
+                      '**Never use a tool for an "initiative update"**'),
     'spec/questions.md': ('Copyright GitHub, Inc.', 'Permission is hereby granted, free of charge',
                           'The above copyright notice and this permission notice shall be included in all'),
 }
