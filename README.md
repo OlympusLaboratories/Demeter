@@ -41,6 +41,7 @@ Demeter/
         ├── .zshrc
         ├── .zshrc.local  # rdev: sourced by rdev's managed ~/.zshrc
         ├── .mise-tools.toml  # optional: mise tools only this profile installs
+        ├── .github-org   # optional: GitHub organization whose repos the installer clones
         └── .claude/
             ├── CLAUDE.md   # global instructions, synced to ~/.claude/CLAUDE.md
             ├── settings.json  # permissions + hook registrations
@@ -86,10 +87,11 @@ waiting.
 
 Everything it says yes to is in the bullet list below. Three of them are slow
 rather than dangerous (building the shared tools, installing missing
-extensions, installing terminal tools), and one writes outside the repo: the
-Peacock sweep strips keys from `.vscode/settings.json` files under `$HOME` (see
-[Editor Settings](#editor-settings)). `vscode/strip-stale-peacock-keys.sh`
-takes the same `--yes` when run on its own.
+extensions, installing terminal tools), and two change other repos. The Peacock
+sweep strips keys from `.vscode/settings.json` files under `$HOME` (see
+[Editor Settings](#editor-settings)); `vscode/strip-stale-peacock-keys.sh`
+takes the same `--yes` when run on its own. On a home profile, the organization
+step clones and fast-forwards your project repos.
 
 The script will:
 - Install the profile you selected (by argument, auto-detected, or chosen from the menu)
@@ -108,6 +110,7 @@ The script will:
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
 - Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code and Codex (prompts first). To track another CLI on every machine, add one line under `[tools]` there. To track it for one profile only, add the line under `[tools]` in `profiles/<profile>/.mise-tools.toml` instead, creating the file if needed; the installer links it beside the shared file and removes the link when you switch to a profile without one. Never declare a tool in both files. To use a different version on one machine, move the tool out of the shared file and into the file of every profile that needs it. An `npm:` CLI also needs `node` declared in one of the two files, because mise uses it to install and to run the CLI
 - Remove other installs of those CLIs once the mise copy runs, with no prompt: an npm global, a Homebrew cask or formula, Claude's own installers, a pipx, uv or cargo tool, or a loose file in a user bin directory, which is moved to `<path>.stale`. All removals share a 3-minute limit. A copy it cannot remove, such as an apt package or a copy of unknown owner, is a failed step that names the fix. Old mise versions are pruned after a prompt. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
+- On a home profile, clone every unarchived repo of the GitHub organization named in `profiles/<profile>/.github-org` that you do not have, beside this checkout, and update the others (prompts first). It needs `gh auth login` once, and an SSH key for GitHub. An update fetches, then fast-forwards the checked-out branch. A clone with uncommitted changes, commits of its own or no upstream branch is fetched, left where it is and named in a warning. This checkout itself is never moved. A repo that cannot be cloned or fetched is a failed step. On the Pi the step runs Gaia's `repos-sync`, and a failure there is only a warning
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
 - Repeat every failed step in red at the end, with how to retry it, and exit 1. A failed step never stops the steps after it, and a crash in the check for other installs is one failed step

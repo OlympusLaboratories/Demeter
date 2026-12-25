@@ -60,6 +60,29 @@ To give one profile another version, move the tool out of `mise/global.toml` and
 file of every profile that needs it. `tests/check-installer-mise.sh` fails on a tool in both
 files, and on an `npm:` tool with `node` in neither.
 
+## The GitHub organization a profile clones
+
+A profile that ships `.github-org`, one line that names a GitHub organization, gets the
+installer's organization step. The step clones every unarchived repo the machine lacks and
+fast-forwards the clean clones. The file is the only gate, because `SKIP_LIST` is keyed by
+machine and cannot tell a home Mac from a work Mac. A profile without it prints nothing. Both
+home profiles ship it, and the Pi's is a link to the home Mac's.
+
+- **Clones land beside the main Demeter checkout**, found through `--git-common-dir`, so a run
+  from a worktree never clones into it. A checkout outside `$HOME` skips the step: a
+  scratch-`HOME` run would otherwise move the real clones.
+- **Your own work is a warning, and GitHub is a failure.** A clone that is dirty, diverged,
+  without an upstream branch or of another repo is named and left where it is. Only a listing,
+  a clone or a fetch that fails is a failed step.
+- **The checkout the installer runs from never moves**, or an old installer would finish on new
+  files.
+- **ssh may not ask.** `prevent_tool_prompts` does not reach ssh, which reads the terminal
+  itself, so the step sets `BatchMode=yes`.
+- **The Pi runs Gaia's `repos-sync` instead.** See
+  [its `AGENTS.md`](larrabeedylan_home_pi/AGENTS.md).
+
+`tests/check-org-repos.sh` drives all of it against planted repos.
+
 ## Two things the transform never touches
 
 - **URLs.** Never add a URL-rewriting rule. An allowlisted file is hand-maintained per forge, so a literal example URL in it is correct where it sits.
