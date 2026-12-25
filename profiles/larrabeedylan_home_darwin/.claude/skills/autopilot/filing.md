@@ -65,7 +65,7 @@ Set each of these when you create it:
 | Medium | Wrong behaviour with a workaround, a cost that recurs, or risky code with no test. |
 | Low | Everything else that qualifies. |
 
-- **Labels, by ID:** `found in passing`, one Complexity and one Risk label chosen by their descriptions in Linear, and `Bug` for wrong behaviour. When the workspace has no `found in passing`, create it for the whole workspace, in no group, with the description `A problem noticed during other work. Filed to Triage.`
+- **Labels, by ID:** `found in passing`, one Complexity and one Risk label chosen by their descriptions in Linear, and `Bug` for wrong behaviour. Get each ID by listing the workspace's issue labels (search `+Linear list issue labels`), and for a label you create, use the ID the creation returns. When the workspace has no `found in passing`, create it for the whole workspace, in no group, with the description `A problem noticed during other work. Filed to Triage.`
 - **Relation:** related to the ticket this run works, if there is one. Set no parent, no blocking relation, no assignee and no `Initiative` label. A parent would stay open for it, and `/fix-linear` stops to ask about a blocker.
 
 Somebody who never saw this run must be able to start from the description alone:
