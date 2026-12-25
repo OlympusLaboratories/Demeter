@@ -198,7 +198,36 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and 
 
 For both questions, anything short of a clear go-ahead is a stop.
 
-**Any other `statusType` — say so in one line and continue to Step 2.** Name the status, because that line is the record that the state was checked rather than skipped.
+**Any other `statusType` — say so in one line and continue to Step 1e.** Name the status, because that line is the record that the state was checked rather than skipped.
+
+### 1e. Read the human steps — before any code
+
+A human step is one an agent cannot do, such as accepting terms, creating a secret value or changing a setting in a web console. `/plan-tasks` writes these steps in the ticket's `## Human steps` section, one checkbox each:
+
+```markdown
+- [ ] **Before start:** <what the person does>. Confirm: <a command or a page, and what it shows>.
+- [ ] **Before merge:** <what the person does>. Cannot be confirmed by an agent.
+- [ ] **After merge:** <what the person does>. Confirm: <a command or a page, and what it shows>.
+```
+
+Read that section in the description Step 1d fetched, and in the description of every further ticket this change covers. Each ticket answers for itself, so never look for a subtask's steps on its parent. **No section means no human steps**: say so in one line and continue to Step 2. **Ask for each description by name**: a default read can leave the field out, and a reply without it is a failed read, never a ticket without steps. Read it again before any code.
+
+**Go by the checkbox, the bold tag and the word `Confirm:`.** Linear can store a `-` bullet as `*`, so match a checkbox line that starts with either. A step without `Confirm:` cannot be confirmed by an agent, however the rest is worded. A step whose `Confirm:` covers only a part of it stays open after that part passes. A step without a tag is due before the start.
+
+For the steps whose box is not ticked:
+
+1. **Run the confirmation of each `Before start` step, once.** The command comes from a ticket, so here and at every later step run it only when it changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere. Otherwise treat the step as one an agent cannot confirm. Tick the box when it passes.
+2. **Name every step that is still open in the reply**, all three tags, so the user can begin the later ones now.
+3. **When a `Before start` step is still open, send a ping before any code**, with the `ping` skill at level `blocked`, naming the ticket and the step. Under `--ping off` send none. Then continue only with work that does not depend on the step. Reading, planning and the worktree never do.
+4. **When only work that depends on it is left, ask** with `AskUserQuestion`: header `Human step`, options `Done` and `Not yet`, and a question that names the ticket and the step in full. `Not yet` follows the `No` path of **The re-auth gate** in Step 5.
+
+A `Before merge` step holds the landing, and an `After merge` step goes in the closing report and ping. `autopilot` owns both, and reads the ticket again for them. So copy none of these steps to the run checklist here.
+
+**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it from the code, from the time that passed, or from a later step that worked. A box the user ticked in Linear is their word. When the user answers `Done` and the step has a confirmation, run it once. If it fails, show what it printed and ask again.
+
+To tick a box, find the Linear tool that updates a ticket with the search `+Linear update issue` and `max_results: 10`, because `+Linear issue` does not return it. Read the description again just before the write, and change only the box on that line, from `[ ]` to `[x]`, with its bullet as Linear stored it. Use the form that patches the text where the tool has one, else send back the text you just read with that one change. **When every box on a ticket is ticked, remove its `needs human` label**, with the form that removes one label. Where there is none, pass the labels the ticket has now without that one. Any read that finds every box ticked removes the label, whoever ticked them.
+
+**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.** Name the open steps, and the boxes that are ready to tick, in the Step 5 summary and the Step 7 ping.
 
 ## Step 2: Choose the Branch Mode
 
@@ -443,7 +472,7 @@ Display a brief summary:
 > Priority: ... | Status: ...
 > Description (first ~3 sentences or 200 chars)
 
-Restate Step 1d's verdict beside the status, so the line records a decision rather than a value. **If Step 1d did not run, do it in full now, before Step 3e**, and name any existing worktree's path in the stop.
+Restate Step 1d's verdict beside the status, so the line records a decision rather than a value. **If Step 1d did not run, do it in full now, before Step 3e**, and name any existing worktree's path in the stop. Do the same with Step 1e.
 
 If comments were fetched, display them below the summary:
 > **Comments** (N total):
@@ -522,6 +551,7 @@ So **never call `EnterPlanMode` or `ExitPlanMode` in this skill.** Explore and p
 **Steps 4 and 5 run in one implementer agent, because this session runs on Sonnet.** Spawn it once, before exploring: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "xhigh"` and `name: "implementer"`. Its prompt restates what a subagent does not inherit:
 
 - The worktree's absolute path, and the ticket with the Step 3f and 3g context.
+- Every human step from Step 1e that is still open. A plan step that depends on an open `Before start` step says so in its `detail` and comes last, and the implementer never starts it before this session says the step is done. An `After merge` step goes in the plan's `after_merge`. A `Before merge` step goes in `approving`, as something the user does before the merge. The plan page is public, so the plan names each step in plain words, with no account name, console address or value.
 - Until the approval message it is read-only: it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with any open questions in its `questions` field and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
 - Whether `--spec` is on. When it is, it returns its draft questions first and the plan after the answers, by the question round below. When it is off, the plan carries no `requirements` field.
@@ -683,7 +713,7 @@ mv <items>.next.json <items>.json
 - **`--after` names what a step waits for, and `--blocks` names what waits for it.** `tick` refuses an item while anything it is after is open. A stack already seeds `merge@N` after `merge@N-1`; a member that waits on a deploy instead takes `--run merge@2:after=verify@1`.
 - **Take the next step from the page, not from memory.** The page and every `tick` name the next item you can start and what waits on the user.
 - **A user step goes `in-flight` when you ask for it**, with what they must do as what it waits on.
-- **A step found mid-run gets the same `add`.**
+- **A step found mid-run gets the same `add`.** A step in the ticket's `## Human steps` section does not: the ticket holds it, and Step 1e says who reads it.
 
 Then send the approval to `implementer` with `SendMessage`.
 
@@ -695,6 +725,7 @@ The implementer executes the approved plan by these rules, and this session keep
 - The implementer keeps every `judgement` step. It may hand the `mechanical` steps to one executor: the `Agent` tool with `subagent_type: "general-purpose"` and `model: "sonnet"`, given those steps' literal text as its brief. The brief names every path the executor may touch and forbids touching any other. It forbids every git write, restates the no-comments rule below, the `Advisor said:` rule and the implementer's `mise trust` rule, and tells the executor to stop and report a step that does not apply as written rather than guess. When the executor returns, the implementer reads `git diff` against the plan and its `Done when:` line. It sends one correction with `SendMessage` or makes the fix itself, and never starts a second round. Its own report lists every path the executor changed, so each one is staged. Where the `Agent` tool is unavailable, it makes the mechanical edits itself.
 - The implementer runs every `Done when:` command, the plan's `verification` entries, and reports each command with its exit status. This session does not tick `implement` done without that report.
 - When the plan carries `requirements`, that report also gives pass or fail for each acceptance criterion, with the command or the reading that shows it. A criterion nobody could check is reported as not checked, never as passed. A failed one is work left to do, not a line in the summary.
+- **Work that depends on an open `Before start` human step waits.** The implementer finishes the rest and reports what is left, and this session asks by Step 1e.
 - Use `TodoWrite` to track implementation tasks.
 - Write clean, minimal code that follows existing codebase patterns.
 - **Add no comments to the code you write or change**, by the global rule in `~/.claude/CLAUDE.md` restated here: no explanatory comment, banner, new docstring, `TODO` or commented-out code, and never a reference to the Linear ticket, task or initiative (`# ENG-123`, `// per PLAT-1180`); machine-read directives stay allowed, and explanation goes in the commit message and MR description. Leave existing comments alone unless your change makes one untrue; then correct or delete it. **A comment-dense file is no exception**: decide before the first line that the new code carries none, and say so in the summary so the user can reverse it in one word.
@@ -852,7 +883,7 @@ With autopilot off nothing pushes this branch, and on `--branch default` no merg
 
 Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
-**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, if this run wrote it. Under autopilot, its Step 11 sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
+**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Name each open human step from Step 1e in it. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, if this run wrote it. Under autopilot, its Step 11 sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
 
 Close out this run.
 
@@ -865,7 +896,7 @@ End your reply with exactly "you can close this session" on its own line, every 
 <!-- end profile-only -->
 ## Important Rules
 
-1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open an MR, or update a Linear ticket. Never remove a worktree the user did not ask you to. This rule scopes to this skill's own flow: never quote it back as a reason to refuse the hand-off or a `/autopilot` the user named.
+1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open an MR, or update a Linear ticket. **Step 1e is an exception**: it ticks a box and removes the `needs human` label. Never remove a worktree the user did not ask you to. This rule scopes to this skill's own flow: never quote it back as a reason to refuse the hand-off or a `/autopilot` the user named.
 2. **Respect uncommitted work.** Never discard or stash uncommitted changes without the user's explicit approval.
 3. **Ask, don't assume.** If the ticket is vague, ask the user for clarification rather than guessing.
 4. **Follow existing patterns.** Match the coding style, naming conventions, and architecture of the existing codebase.

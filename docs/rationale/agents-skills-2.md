@@ -60,6 +60,26 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **The root `.gitignore` still names one file of a deleted skill**, a team roster that was never tracked. Where the file exists, dropping the line would show it to `git status`, and the Pi's sync updates a checkout only when that output is empty.
 
+### A human step lives on the ticket, and the landing reads it there
+
+A human step is one an agent cannot do: accept terms, create a signing key, change a setting in a web console. The ticket template used to put these steps in the Notes as free text, so a run found one after it had started, or never. The user asked on 2026-12-24 for a form an agent can read. `plan-tasks` writes a `## Human steps` section and the label `needs human`, `fix-linear` Step 1e reads it before any code, and `autopilot` holds the landing on it.
+
+**The ticket is the only record.** The run checklist looked like the natural place, because `tick` already refuses an item while a user step before it is open. A test on 2026-12-24 with planted items files found three cases where that order does not hold:
+
+- A step added with `--blocks merge` does not hold `apply`, and the apply is the landing of an infrastructure change.
+- A run started with `--merge false` has no `merge` item. When a late `--merge true` re-seeds the page, the step is carried over and nothing waits for it.
+- A re-seed as a stack keeps the step and drops its order.
+
+`autopilot` also merges without first ticking `merge` in flight, so a refused tick alone stops nothing. So `autopilot` reads the ticket again right before the apply comment, the merge and a direct push. It never arms auto-merge for a ticket with this section, because auto-merge fires on the forge's own schedule, after the last read. It adds the step to the page only when it starts to wait, so the page shows what the user has to do. The page is public, so that text stays short. An `After merge` step never goes on the page: every item there has to end `done` or `skipped`, and that step is still open when the run ends.
+
+**The hold covers the apply, with one exception.** An apply cannot be undone by closing the change request. A step that fills in something the apply creates, such as the value of a new secret, can only come after it, and holding the apply for that step would hold it for good.
+
+**The reader goes by `Confirm:` and not by the sentence that says there is no confirmation.** On 2026-12-24 the workspace already held 13 tickets with this section, written before the skill. They say it in several wordings, and one step can be confirmed only in part. A step without `Confirm:` is one an agent cannot confirm, and a partly confirmed step stays open.
+
+**A box is ticked on a passed confirmation or on the user's word, never on an inference.** A confirmation command comes from ticket text, so it runs only when it changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere. On `--autopilot false` nothing leaves the machine, so the run names the boxes instead of ticking them.
+
+**No program enforces the hold.** `tests/check-swarm-verify-loop.py` pins the text in every profile: the same three template lines in `plan-tasks` and `fix-linear`, and the sentence at each landing in `autopilot`. Whether an agent obeys it is not tested.
+
 ### A plan approved in advance is still a plan, and never a waiver
 
 `--approve-plan` exists because some changes are so simple, or so well specified, that the approval question only delays them. The user asked for that question to go and for the plan page to stay. A waiver, `plan=skipped:<reason>`, already removed the question, but it means that no plan was written, so the page and its links would go with it.
