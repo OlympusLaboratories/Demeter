@@ -34,6 +34,8 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **The design document's parent is a project or an initiative.** The user confirmed that place on 2026-12-22. The create tool also accepts the workspace, personal documents, a team, an issue, a cycle and a release, so the skill rules those out by name and compares the parent when it reads the document back.
 
+**An initiative's description is written from the document, and three things in Linear can spoil it.** All three were read on 2026-12-24. A default `RetrieveEntities` read returns no `content` field, so an initiative with text looks empty and the question before replacing it would never be asked. The search `+Linear initiative` returned five tools, none of which edits an initiative, and `+Linear update initiative` lists the status-post tools first, where `CreateInitiativeUpdate` publishes to the workspace at once. Linear stores `-` bullets as `*` and wraps a link's address in `<` and `>`, so a byte comparison would report a difference on every run.
+
 **`/spec` finds its Linear tools by keyword.** On 2026-12-22 a `select:` for `get_document`, `save_issue`, `get_issue`, `list_projects` and `save_document` matched nothing, and the connector offered `CreateDocument` and `RetrieveEntities` instead. `plan-tasks` does the same. `fix-linear` still names the old tools and carries a keyword fallback at Step 1d. `docs-humanize` and the `settings.json` permission lists name only the old ones. It is not confirmed that Claude Code has no built-in called `/spec`; a built-in with that name would win silently, as `/resume` does.
 
 ### The ticket above a task is its project or initiative, never another ticket

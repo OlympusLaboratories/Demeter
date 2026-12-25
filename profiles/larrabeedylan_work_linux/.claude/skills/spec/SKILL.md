@@ -5,7 +5,7 @@ description: Work out a larger design decision before anybody builds it — inve
 
 # Spec — Question a Design, Then Record the Decision in Linear
 
-For a decision that is bigger than one change and belongs to no fix run. The deliverable is **one Linear document, attached as a resource of a project or an initiative**: the context, requirements with acceptance criteria, the options, the decision and why, and an outline of the work.
+For a decision that is bigger than one change and belongs to no fix run. The deliverable is **one Linear document, attached as a resource of a project or an initiative**: the context, requirements with acceptance criteria, the options, the decision and why, and an outline of the work. When the parent is an initiative, the skill also writes that initiative's description, a short summary of the document.
 
 This skill writes no code, no file in any repository, no ticket and no git state. **It writes nothing to Linear before the user approves the draft.**
 
@@ -15,7 +15,7 @@ This skill writes no code, no file in any repository, no ticket and no git state
 |---|---|
 | *(everything left after the target)* | The topic. Required: if nothing is left over, ask what needs deciding and stop. |
 | `--project "<name or URL>"` | The Linear project that gets the document. |
-| `--initiative "<name or URL>"` | The Linear initiative that gets the document. |
+| `--initiative "<name or URL>"` | The Linear initiative that gets the document, and a description written from it. |
 | A Linear project or initiative URL on its own | The same target without the flag. `/project/` or `/initiative/` in its path says which kind it is. Take it out of the topic. |
 
 With no target, Step 3 asks. With two, ask which one.
@@ -78,19 +78,53 @@ The option chosen, why it won, what is given up, and what would reopen the quest
 - **The work outline is what `/plan-tasks` cuts tickets from**, so give every part, in order, with its repository and what it depends on. Leave out estimates nobody made.
 - **Leave out an empty Open questions section**, and any note on how the document was produced.
 
-Show the whole draft in your reply. Then settle the destination. With no target, look up the matching projects and initiatives and ask with `AskUserQuestion` which one gets the document, offering the closest matches of both kinds. Where Step 1 found a Linear document on this decision, updating it is one of the options. Resolve the name or the URL to one project or initiative and its UUID before the approval, and ask when a name matches several.
+**Settle the destination first.** With no target, look up the matching projects and initiatives and ask with `AskUserQuestion` which one gets the document, offering the closest matches of both kinds. Where Step 1 found a Linear document on this decision, updating it is one of the options. Resolve the name or the URL to one project or initiative and its UUID before the approval, and ask when a name matches several.
 
-Then ask for the approval in a question of its own that names the document title and the destination, with the options `Approve` and `Change something`. Anything but a clear approval is a revision: send it to `designer`, show the new draft, and ask again.
+Then show the whole draft in your reply. When the document's parent is an initiative, show the initiative's description below it, by the rules that follow. A project gets no description change.
+
+Then ask for the approval in a question of its own that names the document title, the destination and, where there is one, the initiative's description. Its options are `Approve` and `Change something`, and the one answer covers both texts. Anything but a clear approval is a revision: send a change to the document to `designer`, make a change to the initiative's description yourself, show the new draft, and ask again. Whenever the document changed, write the description again.
+
+### The Initiative's Description
+
+Write it yourself once the document's text is final, **from that text alone, and invent nothing**:
+
+```markdown
+## Why
+<the problem, in one or two sentences>
+
+## Done when
+- <an outcome somebody can observe>
+
+## Shape
+- **<repository>** <what it owns>
+
+## Out of scope
+<one line>
+
+[Spec](<document url>)
+```
+
+- **About 100 words, so that it fits on one screen.** Two to four bullets under **Done when**, two or three under **Shape**, and fewer where the document supports fewer.
+- **Include only what stays true until the initiative ends.** No status, ticket list, timing, library or other implementation choice.
+- **Leave out the Out of scope section** when the document excludes nothing.
+- **Leave `<document url>` as it is** for a new document, and say that the link is filled in after the approval.
+- **The initiative also has a short description field**, separate from the content field that holds the text above. Write one sentence of at most 255 characters for it, and count them with a command. Keep an existing one that is still accurate.
+
+**Read both fields before you show anything, and ask for them by name**, with the tools **Step 4** describes. A default read leaves the content out, and a field that is missing from the reply is not an empty one.
+
+**Never replace existing text unasked.** Where a field already holds text that you would replace, show the old and the new text, and ask in a question of its own before the approval, with the options `Replace it` and `Keep the current text`. Text the user keeps is not written, and the document still is.
 
 ## Step 4: Write It to Linear
 
 **Only after `Approve`.**
 
-**Find the tools by keyword, never by a remembered name**, because the Linear connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project` and `+Linear initiative`, pick the tool whose description matches the job, and follow its schema.
+**Find the tools by keyword, never by a remembered name**, because the Linear connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project` and `+Linear initiative`, pick the tool whose description matches the job, and follow its schema. The tool that edits an initiative is not among the first five results: search `+Linear update initiative` with `max_results: 10`. **Never use a tool for an "initiative update"**, which posts a status report to the whole workspace.
 
 1. Create one document with the approved title and text, and set its parent to the target. The tool was `CreateDocument` when this was written, with `parent: {type: "Project", id: <uuid>}` or `parent: {type: "Initiative", id: <uuid>}`. An approved update replaces the text of the existing document instead, and leaves its parent alone.
 2. **Read it back** and compare: the title, the parent's type and ID against the target, and every section, with no text cut off. Correct a difference once with the update tool, and report one that remains.
 3. **A create that fails or times out may still have landed.** Look for the document before trying again, so that no second copy appears.
+4. **Then write the initiative's description**, when the user approved one. Read both fields again first: when one no longer holds what the user saw, show it and ask again. Put the document's link in place of `<document url>`. Send only the fields that change: the content, the short description or both, and never one the user kept or one that is still accurate. The tool was `UpdateInitiative` when this was written, with `content` as a list that holds one `replace` operation, and `description` as plain text.
+5. **Read the initiative back** and compare the headings, the text, the link's target and the short description. Linear stores `-` bullets as `*` and puts `<` and `>` around a link's address, and neither is a difference. Correct a real one once, and report one that remains. A description that cannot be written does not undo the document: say so, and leave the text in the reply.
 
 **The parent is a project or an initiative by default.** Never create the document at the top level of the workspace, in the user's personal documents, or on a team, an issue, a cycle or a release, unless the user asks for that place. A target that cannot be resolved is a question to the user, never a reason to pick one of those.
 
@@ -98,7 +132,7 @@ Then ask for the approval in a question of its own that names the document title
 
 ## Step 5: Hand Over
 
-Give the user the document's link and what is still open. Then the next step, with the link filled in:
+Give the user the document's link, what is still open and, for an initiative, whether its description was written or kept. Then the next step, with the link filled in:
 
 ```
 /plan-tasks <document url>
