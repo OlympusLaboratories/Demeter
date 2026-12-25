@@ -106,6 +106,8 @@ List the labels of each team and of the workspace, with groups and descriptions.
 
 **Ask as well** when `Initiative` exists but is a plain label, a group that allows several labels on one ticket, or one team's own, and when the matching label is one team's own.
 
+**On every run, find the workspace label `needs human` too**, ignoring case. Step 4 gives it to each ticket with a human step. When a ticket needs it and it is missing, plan to create it for the whole workspace, in no group, with the description `The ticket has a step only a person can do. See its Human steps section.` Ask when the only label of that name is one team's own.
+
 ### 2f. Find the initiative's view
 
 On an initiative run, one shared view shows the initiative's tickets from every project, and the initiative links to it. Reuse a view that exists. Look in this order:
@@ -225,6 +227,20 @@ For each ticket record `blocked_by`: the tickets whose merge it truly needs, in 
 
 **A blocking relation joins two tickets that each have a PR, never a parent.** Nothing merges for a parent, so it would block for longer than the work it stands for. When a task needs a complex task, it is blocked by the subtask that delivers what it needs.
 
+### Human steps
+
+**A human step is one an agent cannot do**: accept terms, create a cloud project or a billing link, create a signing key or a secret value, log in to an account, change a setting in a web console, or check something on a physical device. A step the agent has the access and the authority to do is not one.
+
+List the human steps of every ticket that has a PR, from the spec and from Step 3. Write each one down with three things:
+
+1. **When it is due.** **Before start** when the work cannot be written or tested without it. **Before merge** when the change must not land without it. **After merge** when it is only possible once the change has landed.
+2. **Exactly what the person does**: the console, the setting, the name to use. Never write a secret value.
+3. **How an agent can confirm it**: a command or a page that only reads, and what it then shows. Where there is none, write that an agent cannot confirm it.
+
+**Split a step that an agent can confirm only in part**, so that each checkbox has one answer.
+
+**Every ticket with a human step gets the label `needs human`**, beside the labels below. A parent gets neither the section nor the label, because nobody works it. Its subtasks carry their own.
+
 ### Labels and priority
 
 The labels and the priority say how much review a change needs, so every ticket gets one label of each pair and a priority. A label's own description in Linear wins over this table.
@@ -252,7 +268,7 @@ Every description serves two readers at once: a coding agent that must implement
 
 ### Template
 
-`/fix-linear` reads the **Repo**, **Spec** and **Safe to start now** lines, so keep their form.
+`/fix-linear` reads the **Repo**, **Spec** and **Safe to start now** lines and the **Human steps** section, so keep their form.
 
 ```markdown
 **Repo:** <owner/name>
@@ -304,6 +320,12 @@ and any manual verification the automated tests can't cover.
 - [ ] Behavioral, not procedural — "grant expires after TTL", not "wrote a test".
 - [ ] The flag/rollout state at merge time is one of these items.
 
+## Human steps
+
+- [ ] **Before start:** <what the person does>. Confirm: <a command or a page, and what it shows>.
+- [ ] **Before merge:** <what the person does>. Cannot be confirmed by an agent.
+- [ ] **After merge:** <what the person does>. Confirm: <a command or a page, and what it shows>.
+
 ## Dependencies
 
 Blocked by: `PLAT-1599` in `<owner/name>` — needs the `Grant` type.
@@ -312,12 +334,12 @@ Safe to start now: no
 ## Notes
 
 Gotchas from the codebase probe: generated files to regenerate, shared fixtures,
-deploy ordering, anything the spec got wrong. Any step only a person can do, such as
-accepting terms or creating a key.
+deploy ordering, anything the spec got wrong.
 ```
 
 - **Initiative** appears only on an initiative run, and **Part of** only on a subtask.
 - **Safe to start now** is `yes` or `no`. After a `yes` on a blocked ticket, say what to stub.
+- **Human steps** holds each step from Step 4 once, one checkbox on one line, with its tag in bold. **Never repeat a step in Notes or How to build it.** Write `Confirm:` only where an agent can confirm the whole step.
 
 ### Voice rules
 
@@ -365,18 +387,19 @@ Present, in this order:
 
 1. **The scope line** — the initiative or project, the assignee, and everything Step 8 will change besides new tickets, each on a line of its own:
    - a project to reopen or create,
-   - a label group or a label to create or move, with where it is now,
+   - a label group or a label to create or move, with where it is now, `needs human` included,
    - the view to create, or the one this run reuses, and the link to add to the initiative,
    - a blocking relation or the initiative's label to add to a ticket that already exists.
 2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Write out every label on every row, a subtask's too: on an initiative run each row shows `Initiative › <name>`. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
 3. **The merge order** in one line: `Add expiry column (org/api) → Show expiry (org/web)`.
-4. **The hardest description in full**, and one parent's if there is a parent. Not all of them; a wall of N descriptions is unreviewable, and the user is approving the *cut*, plus a sample of the writing quality.
-5. **Open questions** — every gap you found in the spec, and how you plan to word the ticket around it.
-6. **Anything the spec claims that the code contradicts.**
+4. **Every human step in full**, under the title of its ticket: when it is due, what the person does, and how an agent can confirm it. With none in the whole plan, say so in one line.
+5. **The hardest description in full**, and one parent's if there is a parent. Not all of them; a wall of N descriptions is unreviewable, and the user is approving the *cut*, plus a sample of the writing quality.
+6. **Open questions** — every gap you found in the spec, and how you plan to word the ticket around it.
+7. **Anything the spec claims that the code contradicts.**
 
-Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the view, the priorities and the reviews. A review follows from the labels and the priority, so when the user corrects one, change the label or the priority behind it. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
+Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the human steps, the view, the priorities and the reviews. A review follows from the labels and the priority, so when the user corrects one, change the label or the priority behind it. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
 
-Take revisions and re-present the table (not the whole plan) until the user approves.
+Take revisions and re-present the table and any human step that changed (not the whole plan) until the user approves.
 
 ---
 
@@ -386,8 +409,9 @@ Only after explicit approval, and only what the plan showed. In this order:
 
 1. **Projects.** Reopen or create the ones the user agreed to, and set no initiative on a new one. To reopen, pick the project status whose type is `started`, never by its name.
 2. **The initiative's label**, where the plan creates or moves something. Create a missing `Initiative` group first, for the whole workspace and not for one team, with one label allowed on a ticket. Then create the label in that group, or move the existing label by making the group its parent. A move keeps the label on the tickets that carry it, so never merge or delete a label instead. Read the label back, and go on only when it shows `Initiative › <name>`.
-3. **The initiative's view**, once its label exists, with the values from Step 2f. Then add the view's URL to the initiative's links, and leave its other links as they are. Do only the part the plan showed as missing.
-4. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project and its full list of labels too, because it takes no label from its parent. Set the blocked-by relations at creation where the tool allows it, else in a second pass, which also adds the relations missing from tickets that already existed. Add the initiative's label to each existing ticket the plan named. In each description, put the ID in place of the title of every ticket that already exists.
+3. **The `needs human` label**, where the plan creates it: for the whole workspace, in no group, with the description from Step 2e.
+4. **The initiative's view**, once its label exists, with the values from Step 2f. Then add the view's URL to the initiative's links, and leave its other links as they are. Do only the part the plan showed as missing.
+5. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project and its full list of labels too, because it takes no label from its parent. Set the blocked-by relations at creation where the tool allows it, else in a second pass, which also adds the relations missing from tickets that already existed. Add the initiative's label to each existing ticket the plan named. In each description, put the ID in place of the title of every ticket that already exists.
 
 **Read the first ticket back before you create the second, and the first subtask before its sibling.** Compare the **Spec** line, the attached link, the project, the labels and the parent with the plan. When Linear changed or dropped one, stop, report it, and ask how to go on.
 
@@ -410,6 +434,7 @@ Fetch every ticket this run created or changed again, and on an initiative run e
 - assignee, priority and labels are the ones in the approved table,
 - the **Repo** and **Spec** lines are in every description, and the spec link is attached,
 - the blocking relations match the approved table,
+- each ticket the plan gave human steps has them in its `## Human steps` section and shows `needs human`, and no other ticket this run created shows it,
 - on an initiative run, every ticket in the table shows `Initiative › <name>`, each subtask included, except a ticket the user chose to leave as it is,
 - on an initiative run, the view lists every ticket that shows that label and is not canceled, and the initiative links to the view exactly once.
 

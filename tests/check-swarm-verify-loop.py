@@ -136,6 +136,20 @@ what it checks, and what each one is written against:
   its irreversible steps first, and a late false assumes no plan link. pause
   and unpause carry the value over.
 
+  a HUMAN STEP is read before any code and holds the landing. plan-tasks and
+  fix-linear carry the same three template lines, so neither can change the
+  form alone. fix-linear ticks a box only on a passed confirmation or the
+  user's word, removes `needs human` after the last one, and writes nothing on
+  --autopilot false. autopilot reads the tickets again at each landing: the
+  direct push, the apply and the merge. the order on the run checklist is not
+  enough, because it never held the apply and a re-seed drops it. it never arms
+  auto-merge for a ticket with the section, moves held commits off the local
+  default branch, and holds nothing on a --merge false change request. a
+  confirmation command that could leak or change something is not run. a reply
+  with no description field is a failed read, never a ticket with no steps. the home
+  copy's `pull request` is read as `merge request` before matching. NOT caught:
+  an agent that does not obey the text
+
   `fix_approve_plan` is OFF UNLESS THE USER TURNS IT ON. every skill-env.sh is
   run under an empty HOME and must print false, and every profile's
   environment.json.example, the ones with no skills of their own included, must
@@ -345,7 +359,17 @@ APPROVE_RUN = (
     GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL,
 )
 
+HUMAN_STEPS = (
+    '`## Human steps` section', '`needs human`',
+    '\n- [ ] **Before start:** <what the person does>. Confirm: <a command or a page, and what it shows>.\n',
+    '\n- [ ] **Before merge:** <what the person does>. Cannot be confirmed by an agent.\n',
+    '\n- [ ] **After merge:** <what the person does>. Confirm: <a command or a page, and what it shows>.\n',
+)
+
 PROSE = {
+    'plan-tasks/SKILL.md': HUMAN_STEPS + (
+        '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
+        '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**'),
     'fix-freeform/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                               '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
                               'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN + APPROVE_RUN,
@@ -353,9 +377,29 @@ PROSE = {
                             '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
                             'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
                             'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
-                            'Under `--approve-plan true`, say the same: there is no plan to approve.') + SPEC_RUN + APPROVE_RUN,
+                            'Under `--approve-plan true`, say the same: there is no plan to approve.',
+                            '### 1e. Read the human steps — before any code', '**No section means no human steps**',
+                            'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
+                            'with the `ping` skill at level `blocked`, naming the ticket and the step',
+                            '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
+                            '**When every box on a ticket is ticked, remove its `needs human` label**',
+                            'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
+                            '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**') + HUMAN_STEPS + SPEC_RUN + APPROVE_RUN,
     'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
-    'autopilot/SKILL.md': ('| `--spec true` |', '`fix_spec`',
+    'autopilot/SKILL.md': ('### A step only the user can take holds the landing',
+                           '**Read the section again right before each of those four actions**',
+                           '**A read that failed is not an empty section**',
+                           'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
+                           '**Read the human steps before the push.**',
+                           '5. **No `Before merge` human step is open.**',
+                           '**Name each open `Before start` or `Before merge` human step in that line too**',
+                           '**Read the human steps now, and again in the last call before the one that merges.**',
+                           '**Read its `## Human steps` section in the same call, and list every open step in the report**',
+                           '**It names every open human step**',
+                           '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**',
+                           '**move the commits off the local default branch**',
+                           'On a merge request, `--merge false` lands nothing, so there is nothing to hold and nothing to ask.',
+                           '| `--spec true` |', '`fix_spec`',
                            "**The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block",
                            'When the description lacks a block it owes, put it straight after the description text, unchanged, from',
                            '**The requirements block goes too**: put it back straight after the new text',
@@ -572,7 +616,7 @@ def check_prose(problems, profile):
         if not os.path.isfile(path):
             problems.append(f'{profile}: no {name} at {path}')
             continue
-        text = open(path, encoding='utf-8').read()
+        text = open(path, encoding='utf-8').read().replace('pull request', 'merge request')
         for needle in needles:
             if needle not in text:
                 problems.append(f'{profile}: {name} no longer carries {needle!r}')
