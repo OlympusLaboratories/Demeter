@@ -116,7 +116,7 @@ A ticket's `## Human steps` section lists what an agent cannot do, one checkbox 
 
 **While a `Before merge` box is open, the change is not ready to land**: no apply comment, no auto-merge, no merge, and no push to the default branch. An open `Before start` box holds it as well.
 
-**Read the section again right before each of those four actions**, in the description of every ticket in the items file's `ticket` field. The ticket outlives a pause, a compaction and a re-seeded page, and the user may have ticked a box since the last read. A run with no ticket, or a ticket with no such section, holds nothing here. **A read that failed is not an empty section**: hold until it works.
+**Read the section again right before each of those four actions**, in the description of every ticket in the items file's `ticket` field. The ticket outlives a pause, a compaction and a re-seeded page, and the user may have ticked a box since the last read. A run with no ticket, or a ticket with no such section, holds nothing here. **Ask for each description by name, here and at every later read**: a default read can leave the field out, and a reply without it is a failed read, never a ticket with no such section. **A read that failed is not an empty section**: hold until it works.
 
 The pipeline and the review carry on while a box is open. When the landing is all that is left:
 

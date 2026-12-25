@@ -145,7 +145,8 @@ what it checks, and what each one is written against:
   enough, because it never held the apply and a re-seed drops it. it never arms
   auto-merge for a ticket with the section, moves held commits off the local
   default branch, and holds nothing on a --merge false change request. a
-  confirmation command that could leak or change something is not run. the home
+  confirmation command that could leak or change something is not run. a reply
+  with no description field is a failed read, never a ticket with no steps. the home
   copy's `pull request` is read as `merge request` before matching. NOT caught:
   an agent that does not obey the text
 
@@ -378,6 +379,7 @@ PROSE = {
                             'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
                             'Under `--approve-plan true`, say the same: there is no plan to approve.',
                             '### 1e. Read the human steps — before any code', '**No section means no human steps**',
+                            'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
                             'with the `ping` skill at level `blocked`, naming the ticket and the step',
                             '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
                             '**When every box on a ticket is ticked, remove its `needs human` label**',
@@ -387,6 +389,7 @@ PROSE = {
     'autopilot/SKILL.md': ('### A step only the user can take holds the landing',
                            '**Read the section again right before each of those four actions**',
                            '**A read that failed is not an empty section**',
+                           'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
                            '**Read the human steps before the push.**',
                            '5. **No `Before merge` human step is open.**',
                            '**Name each open `Before start` or `Before merge` human step in that line too**',
