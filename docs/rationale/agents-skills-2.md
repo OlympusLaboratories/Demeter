@@ -84,6 +84,22 @@ A human step is one an agent cannot do: accept terms, create a signing key, chan
 
 **No program enforces the hold.** `tests/check-swarm-verify-loop.py` pins the text in every profile: the same three template lines in `plan-tasks` and `fix-linear`, and the sentence at each landing in `autopilot`. Whether an agent obeys it is not tested.
 
+### A problem a run finds and does not fix goes to Triage
+
+Home profiles only. Until 2026-12-25 the close-out step of both fix skills told a run to file nothing by default, one ticket at most, High or Urgent only, and never a refactor, a stale document or a follow-up. The user asked for the reverse: file the problems a run finds, in Linear's Triage state, so that a nightly job can fix the most important ones without filling the backlog.
+
+**The rules are one file, `autopilot/filing.md`.** Both fix skills carried their own copy, and `autopilot` Step 11 had a third rule that filed left-out work with no search, no cap and no state. Step 11 now files on every autopilot route, a resumed run and a late `/autopilot` included, where the fix skill's text can be missing from the conversation. The close-out files only on `--autopilot false`, or what came up after Step 11.
+
+**The notes file is per repository, not per branch.** A line the cap left out, a run that died and a Linear outage all leave their lines for the next run there. A branch name would also have to follow an escalation to a new branch, as the `.spec.md` file does.
+
+**The state is set by hand on every ticket.** Linear puts a ticket in Triage by default only when an integration or somebody outside the team creates it, or when it is created in the Triage view.
+
+**A canceled match files nothing, because declining a ticket in Triage cancels it.** Of the 19 newest tickets created on 2026-11-29, 8 were later canceled and 3 were marked duplicates.
+
+**The cap drops to one on a ticket that came from here.** The nightly job runs the same skills, so a job that files as much as it fixes never ends. The label `found in passing` marks those tickets, also after somebody moves one out of Triage.
+
+**The findings `review-code` discards are not captured.** `workflow.js` returns only their count and their files, and no skeptic checked them.
+
 ### A plan approved in advance is still a plan, and never a waiver
 
 `--approve-plan` exists because some changes are so simple, or so well specified, that the approval question only delays them. The user asked for that question to go and for the plan page to stay. A waiver, `plan=skipped:<reason>`, already removed the question, but it means that no plan was written, so the page and its links would go with it.

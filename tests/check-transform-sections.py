@@ -59,6 +59,9 @@ the real repository, read-only:
                                      every profile that ships its own skills
   their ticket-filing paragraphs     sit inside a home-only section in a home copy,
                                      and appear in no other copy
+  autopilot/filing.md                ships in a home copy only, states each filing rule,
+                                     and is named by both fix skills and autopilot, only
+                                     inside home-only sections
   their work report paragraph        appears in every work copy and in no home copy
 """
 
@@ -251,18 +254,42 @@ def end_to_end(suite, root):
     suite.ok("and says what it discarded", "discarding 1 home-only section" in out, out)
 
 
-FILING = ("DEFAULT TO FILING NOTHING", "NEVER file these", "SEARCH BEFORE YOU FILE",
-          "HARD CAP: ONE TICKET", "Never reopen a closed ticket", "When you do file",
-          "Findings that fail the bar", "You may change other projects")
+FILING = ("**File what this run found and did not fix**", "You may change other projects")
+FILING_FILE = "filing.md"
+FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret value",
+                "Search for the same root cause", "It was declined. File nothing",
+                "Never reopen it", "at most five tickets in one run",
+                "carries `found in passing`. File at most one", "state type `triage`",
+                "**Repo:** <owner/name>", "`needs human`", "leave every line where it is")
 CLOSING = 'End your reply with exactly "you can close this session"'
 REPORT = "Report in this order: what you changed, and anything I need to do."
 
 
 def in_home_section(text, tag, needle):
-    line = text[:text.index(needle)].count("\n")
     sections, _errors = MODULE.parse_sections(text, tag)
-    return any(start < line < end and not profiles & MODULE.SECTION_TAGS["work"]
-               for start, end, profiles in sections)
+    return all(any(start < line < end and not profiles & MODULE.SECTION_TAGS["work"]
+                   for start, end, profiles in sections)
+               for line, content in enumerate(text.split("\n")) if needle in content)
+
+
+def filing_file(suite, profile, tag):
+    skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
+    home = tag in MODULE.SECTION_TAGS["home"]
+    rules = read(os.path.join(skills, "autopilot", FILING_FILE))
+    suite.ok("%s %s autopilot/%s" % (profile, "ships" if home else "ships no", FILING_FILE),
+             (rules is not None) == home, skills)
+    for needle in FILING_RULES if home else ():
+        suite.ok("%s %s carries %r" % (profile, FILING_FILE, needle),
+                 needle in (rules or ""), skills)
+    want = 2 if home else 0
+    for skill in ("fix-linear", "fix-freeform", "autopilot"):
+        path = os.path.join(skills, skill, "SKILL.md")
+        text = read(path) or ""
+        suite.ok("%s %s names %s %d time(s)" % (profile, skill, FILING_FILE, want),
+                 text.count(FILING_FILE) == want, path)
+        if home:
+            suite.ok("%s %s names it only in home-only sections" % (profile, skill),
+                     in_home_section(text, tag, FILING_FILE), path)
 
 
 def real_repo(suite):
@@ -290,6 +317,7 @@ def real_repo(suite):
                              needle in text and in_home_section(text, tag, needle), path)
                 else:
                     suite.ok("%s carries no %r" % (label, needle), needle not in text, path)
+        filing_file(suite, profile, tag)
 
 
 def main():

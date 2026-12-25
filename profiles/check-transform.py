@@ -67,6 +67,8 @@ PRESENCE_EXEMPT = {
         'the GitLab adapter; github-api.sh is a separate implementation, not its transform',
     'skills/fix-feedback/github.md':
         'a link to the home copy, which the work copy hands over to in a GitHub repository',
+    'skills/autopilot/filing.md':
+        'files tickets in the Linear workspace only the home machines use; home-only by design',
     'skills/reflect-week/SKILL.md':
         'reads Slack; work-only by design',
     'skills/reflect-peer/SKILL.md':

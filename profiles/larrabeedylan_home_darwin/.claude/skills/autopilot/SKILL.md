@@ -214,6 +214,10 @@ An unattended run makes calls a reviewer never got to weigh in on, and those cal
 
 **Capture as you go, locally.** The instant you make a call nobody reviewed, append one line to a ledger in the session scratchpad — not to the forge. Writing it at the moment is not a style preference: a ledger reconstructed at the end of a two-hour run is reconstructed from memory, and the entries it invents are indistinguishable from the ones it remembers. Nothing about this is visible to anybody yet.
 
+<!-- profile-only: home -->
+**A problem this change does not fix is not a ledger entry.** Note it by `filing.md` beside this file, in the review and pipeline rounds too, and Step 11 files it.
+
+<!-- end profile-only -->
 **Publish into the description as soon as there is anything to publish, and keep it current.** The fold lives at the **end of the change request description**, inside a collapsed `<details>`. It goes in the moment **both** of its preconditions hold — the change request exists and the ledger has its first entry — and it is rewritten at the step boundary after the ledger has **grown** since the last write. That is one question asked at a point the run already stops at: *has the ledger grown since the fold was last written?* No means nothing happens; yes means one edit.
 
 **Step 4b is the earliest and the only free one.** The description exists from Step 3 and reaches the forge at Step 4b, so entries already in the ledger go in the **same edit** as the `**Plan:**` and `**Run checklist:**` lines, at no extra round trip. **Step 11.3 is the last refresh, not the publication** — it catches the decisions made in Steps 9 and 10, and on a run whose first decision came after the last boundary it is also the first publish.
@@ -1282,6 +1286,10 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
 
 1. **Record it where the work lives — on every ticket the change covers, not just the one in the title.** Comment the PR URL and what shipped — **not the decision ledger**, which belongs in the description fold and must not be duplicated as a wall of text on the ticket as well. Anything noteworthy beyond those two is a line, not a section. A `--branch default` run has no PR, so record the pushed commit SHA and its forge URL instead. Work you deliberately did not do becomes its own ticket, linked back — never a buried bullet in a closing comment.
 
+   <!-- profile-only: home -->
+   **On this machine that ticket goes to Triage, with every other problem the run noted.** File them now, by `filing.md` beside this file, on a run that stopped or failed too. The fix skill's close-out then reports them.
+
+   <!-- end profile-only -->
    **The covered list comes from the items file's `ticket` field**, which Step 4b wrote with every identifier in it. Read it from there rather than from this context, which may have been compacted since. One identifier is the ordinary case and this step then reads exactly as it always did.
 
    **For each covered ticket, read its state and its attachments, and check whether the integration got there first.** That integration is asynchronous, so a ticket unlinked on the first read may link a moment later — read it again before concluding it was missed. Where the pull request's URL is absent, attach it by hand and move that ticket's state yourself.
