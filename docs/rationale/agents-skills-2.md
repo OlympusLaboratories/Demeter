@@ -58,6 +58,10 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **`fix-linear` stops before the worktree, not after.** A session can only enter a worktree of the repository it started in, and a review swarm works in the session's directory, so a ticket for another repository would be built and reviewed in the wrong one. A ticket with subtasks and a ticket with an open blocker elsewhere are questions, because the user can have a reason to go on.
 
+**The run that closes a parent's last subtask closes the parent, and it does so in `autopilot` Step 11.** The user asked for this on 2026-12-24 as a change to `fix-linear`. That skill closes no ticket: the forge integration does it on the merge. The six completed tickets read that day each reached Done within a second of the last update of their merged change request. Step 11 is the first step that reads that state back, and it runs before the closing ping, so the rule sits there. The close-out step of `fix-linear` runs after both. The change request cannot name the parent instead: two subtasks can be in review at once, and neither is the last one when its change request opens.
+
+**Linear can close a parent by itself, and the rule does not depend on it.** The team setting "Auto-close parent issues" completes the parent when its last open sub-issue closes. No field the connector returns shows whether it is on, and no subtask had completed in this workspace by that day, so its state here is not known. The step reads the parent first and leaves a closed one alone. A second setting completes every subtask left under a parent that is marked done. Linear returns the list of subtasks in pages, so a first page read as the whole list could close unfinished work. That is why a partial read closes nothing.
+
 **The root `.gitignore` still names one file of a deleted skill**, a team roster that was never tracked. Where the file exists, dropping the line would show it to `git status`, and the Pi's sync updates a checkout only when that output is empty.
 
 ### A human step lives on the ticket, and the landing reads it there
