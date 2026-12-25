@@ -135,6 +135,15 @@ what it checks, and what each one is written against:
   its irreversible steps first, and a late false assumes no plan link. pause
   and unpause carry the value over.
 
+  a HUMAN STEP is read before any code and holds the landing. plan-tasks and
+  fix-linear carry the same three template lines, so neither can change the
+  form alone. fix-linear ticks a box only on a passed confirmation or the
+  user's word, removes `needs human` after the last one, and writes nothing on
+  --autopilot false. autopilot reads the tickets again at each landing: the
+  direct push, the apply and the merge. the order on the run checklist is not
+  enough, because it never held the apply and a re-seed drops it. NOT caught:
+  an agent that does not obey the text
+
   `fix_approve_plan` is OFF UNLESS THE USER TURNS IT ON. every skill-env.sh is
   run under an empty HOME and must print false, and every profile's
   environment.json.example, the ones with no skills of their own included, must
@@ -344,7 +353,17 @@ APPROVE_RUN = (
     GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL,
 )
 
+HUMAN_STEPS = (
+    '`## Human steps` section', '`needs human`',
+    '\n- [ ] **Before start:** <what the person does>. Confirm: <a command or a page, and what it shows>.\n',
+    '\n- [ ] **Before merge:** <what the person does>. Cannot be confirmed by an agent.\n',
+    '\n- [ ] **After merge:** <what the person does>. Confirm: <a command or a page, and what it shows>.\n',
+)
+
 PROSE = {
+    'plan-tasks/SKILL.md': HUMAN_STEPS + (
+        '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
+        '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**'),
     'fix-freeform/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                               '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
                               'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN + APPROVE_RUN,
@@ -352,9 +371,23 @@ PROSE = {
                             '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
                             'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
                             'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
-                            'Under `--approve-plan true`, say the same: there is no plan to approve.') + SPEC_RUN + APPROVE_RUN,
+                            'Under `--approve-plan true`, say the same: there is no plan to approve.',
+                            '### 1e. Read the human steps — before any code', '**No section means no human steps**',
+                            'with the `ping` skill at level `blocked`, naming the ticket and the step',
+                            '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
+                            '**When every box on a ticket is ticked, remove its `needs human` label**',
+                            '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**') + HUMAN_STEPS + SPEC_RUN + APPROVE_RUN,
     'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
-    'autopilot/SKILL.md': ('| `--spec true` |', '`fix_spec`',
+    'autopilot/SKILL.md': ('### A step only the user can take holds the landing',
+                           '**Read the section again right before each of those four actions**',
+                           '**A read that failed is not an empty section**',
+                           '**Read the human steps before the push.**',
+                           '5. **No `Before merge` human step is open.**',
+                           '**Name each open `Before start` or `Before merge` human step in that line too**',
+                           '**Read the human steps now, and again in the last call before the one that merges.**',
+                           '**Read its `## Human steps` section in the same call, and list every open step in the report**',
+                           '**It names every open human step**',
+                           '| `--spec true` |', '`fix_spec`',
                            "**The `--spec` row follows the approved plan, not the flag's value now.** A plan approved with `requirements` owes the block",
                            'When the description lacks a block it owes, put it straight after the description text, unchanged, from',
                            '**The requirements block goes too**: put it back straight after the new text',
