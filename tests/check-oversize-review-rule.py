@@ -23,6 +23,8 @@ STEP_1 = re.compile(r'^## Step 1:')
 REPLACED = re.compile(r'^\*\*A reviewer that could not see the change is replaced, never re-run\.\*\*')
 LEDGER_LINE = re.compile(r'^Record the skip, the swarm that replaced it')
 THIRD_CASE = re.compile(r'^- \*\*The review makes no claim about the code\*\*')
+GREEN_JOB = re.compile(r'^- \*\*A review job going green is not an approval\.\*\*')
+WHICH_COMMIT = re.compile(r"^\*\*What does answer \*on which commit\* is the review job's own conclusion")
 REPLIES_ALONE = re.compile(r'^- \*\*Replies alone do not trigger a fresh review\.\*\*')
 VERDICT_IS_PASS = re.compile(r'^2\. \*\*The verdict is a pass\*\*')
 SCALE_FLAG = re.compile(r"^- `--scale <1\|2\|3>` — force Step 2's scale")
@@ -40,6 +42,7 @@ PARAGRAPH_OWES = (
      re.compile(r'Launch nothing when `--review false` came from the invocation or an amendment')),
     ('Rule 18', re.compile(r'Rule 18')),
     ('the failed review job as no CI failure', re.compile(r'not a CI failure')),
+    ('a passed review job as no review', re.compile(r'a pass there is not a review')),
     ('`require_human_approval` unchanged', re.compile(r'`require_human_approval` is unchanged')),
     ('the checklist review item', re.compile(r'run-checklist\.py add <items>\.json review ')),
 )
@@ -54,12 +57,13 @@ discovered profile.
 what it is written against
 
   the forge's reviewer reads a change under a diff budget. past it, the
-  reviewer reports that it did not assess the change and fails its job. Step
-  9's third case used to send the run up the whole ladder anyway, and every
-  rung bought the same skip again: 9 of 28 skip reviews on this repository
-  were repeats on a commit already skipped. the user asked for one medium
-  swarm in its place, no further runs, and a merge that does not wait on the
-  reviewer.
+  reviewer reports that it did not assess the change. its job used to fail
+  there, and Hephaestus now passes it with a label, so a green job is no proof
+  of a review. Step 9's third case used to send the run up the whole ladder
+  anyway, and every rung bought the same skip again: 9 of 28 skip reviews on
+  this repository were repeats on a commit already skipped. the user asked for
+  one medium swarm in its place, no further runs, and a merge that does not
+  wait on the reviewer.
 
 what each autopilot copy owes
 
@@ -69,9 +73,9 @@ what each autopilot copy owes
   rerun-workflow, request-review and a review_job re-run as forbidden; one
   review-code swarm at --scale 2, once per change request; a Step 5b swarm as
   the replacement, so a run never gets two; an explicit --review false as a
-  decline; Rule 18; the failed job as no CI failure; require_human_approval
-  unchanged; and the run-checklist add line for the review item. it carries
-  no offer before the launch.
+  decline; Rule 18; the failed job as no CI failure; a passed job as no
+  review; require_human_approval unchanged; and the run-checklist add line for
+  the review item. it carries no offer before the launch.
 
   Step 5b says a size skip adds no second swarm.
 
@@ -84,6 +88,9 @@ what each autopilot copy owes
 
   Step 9's third case skips rungs 1 to 3 for a change too large to read and
   points at the Step 6 paragraph.
+
+  Step 9's "going green" bullet and its "on which commit" paragraph both say
+  the job can go green on a size skip.
 
 what each review-code copy owes
 
@@ -183,6 +190,18 @@ def check_autopilot(problems, label, lines):
                         'Step 8 condition 2 line(s)')
     need(problems, label, 'Step 8 condition 2', condition, 'the replacing swarm as the review',
          re.compile(r'the swarm that replaced it is the review'))
+
+    _, green = span(problems, label, lines, mask, GREEN_JOB, BLANK,
+                    'Step 9 "going green" bullet(s)')
+    need(problems, label, 'the Step 9 "going green" bullet', green,
+         'a declined change as a second reason for a green job',
+         re.compile(r'or that it declined a change too large to read'))
+
+    _, commit = span(problems, label, lines, mask, WHICH_COMMIT, BLANK,
+                     'Step 9 "on which commit" paragraph(s)')
+    need(problems, label, 'the Step 9 "on which commit" paragraph', commit,
+         'the size skip as the exception to a green job',
+         re.compile(r'A size skip is the exception'))
 
     _, third = span(problems, label, lines, mask, THIRD_CASE, BLANK,
                     'Step 9 third-case bullet(s)')
