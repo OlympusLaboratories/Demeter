@@ -46,6 +46,20 @@ the copies that do not. Put the blank line that separates a section from the nex
 **inside** the section. A blank line outside it is left behind in the stripped copy and
 reads as drift.
 
+## Mise tools for one profile
+
+`mise/global.toml` lists the tools every profile installs. A profile that needs more ships
+`.mise-tools.toml` in its own directory, with a `[tools]` table. The installer links it to
+`~/.config/mise/conf.d/demeter-profile.toml`, never into `~`, and removes that link when the
+selected profile has no such file. The file sits outside `.claude/`, so the transform check
+does not compare it between profiles.
+
+**Never declare one tool in both files.** mise 2026.4.28 lets the alphabetically first
+`conf.d` file win and 2026.12.18 the last, so an override would depend on the mise release.
+To give one profile another version, move the tool out of `mise/global.toml` and into the
+file of every profile that needs it. `tests/check-installer-mise.sh` fails on a tool in both
+files, and on an `npm:` tool with `node` in neither.
+
 ## Two things the transform never touches
 
 - **URLs.** Never add a URL-rewriting rule. An allowlisted file is hand-maintained per forge, so a literal example URL in it is correct where it sits.

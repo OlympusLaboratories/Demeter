@@ -12,10 +12,13 @@ stubbed mise, and asserts:
   1. the step succeeds when claude-code is not the last tool in the config, so
      the installer goes on to its later steps
   2. every tool in the config is installed and upgraded
-  3. every npm: tool in mise/global.toml has node declared in the same file,
-     because mise needs npm to install the tool and node to run it, and a
-     machine whose own mise config or Homebrew supplies node hides the gap;
-     a file that parses to no tools fails rather than passing vacuously
+  3. every npm: tool in mise/global.toml or a profile's .mise-tools.toml has
+     node declared in one of the two, because mise needs npm to install the
+     tool and node to run it, and a machine whose own mise config or Homebrew
+     supplies node hides the gap; no tool is in both files, because mise
+     2026.4.28 and 2026.12.18 disagree on which of two conf.d files wins; a
+     file that parses to no tools fails rather than passing vacuously, and
+     each of the three refusals is driven on a planted file
   4. with and without --yes, mise trusts this checkout by its physical path and
      looks for no config above it, and git never asks for a login; MISE_YES is
      never set, because it trusts whatever mise reads and records that for good
@@ -33,6 +36,10 @@ stubbed mise, and asserts:
   9. a relative path override still means the caller's folder after that move
   10. install-tools.sh gives sudo -A and DEBIAN_FRONTEND only under --yes; an
      inherited SUDO_ASKPASS alone leaves the command a plain sudo apt-get
+  11. the mise step of main links a profile's .mise-tools.toml beside the shared
+     file, installs, upgrades and checks the tools of both, links nothing new
+     on a second run, and removes the link when the next profile ships no such
+     file; the dotfile loop never links that file into the home folder
 RULES
 }
 
@@ -83,17 +90,6 @@ done
 mise_config_tools "$1"
 PARSE
 } >"$scratch/parse.sh"
-real="$(bash "$scratch/parse.sh" "$REPO_DIR/mise/global.toml")"
-
-if [[ -z "$real" ]]; then
-  echo "  FAIL — no tools parsed from mise/global.toml"
-  FAIL=1
-elif grep -q '^npm:' <<<"$real" && ! grep -qx node <<<"$real"; then
-  echo "  FAIL — mise/global.toml declares $(grep '^npm:' <<<"$real" | paste -sd ' ' -) without node"
-  FAIL=1
-else
-  echo "  ok   — every npm: tool in mise/global.toml has node beside it"
-fi
 
 report() {
   if [[ "$2" == "$3" ]]; then
@@ -103,6 +99,92 @@ report() {
     FAIL=1
   fi
 }
+
+tools_problem() {
+  local file all="" one
+  for file in "$@"; do
+    one="$(bash "$scratch/parse.sh" "$file")"
+    [[ -n "$one" ]] || { echo "no tools parsed"; return 0; }
+    all+="$one"$'\n'
+  done
+  if [[ -n "$(sort <<<"${all%$'\n'}" | uniq -d)" ]]; then
+    echo "declared twice: $(sort <<<"${all%$'\n'}" | uniq -d | paste -sd ' ' -)"
+  elif grep -q '^npm:' <<<"$all" && ! grep -qx node <<<"$all"; then
+    echo "npm: without node"
+  fi
+}
+
+shared="$REPO_DIR/mise/global.toml"
+report "mise/global.toml has node beside its npm: tools and no tool twice" "" "$(tools_problem "$shared")"
+names="$(cd "$REPO_DIR/tests" && python3 -c 'import profile_discovery; print("\n".join(profile_discovery.names()))')"
+report "the profiles whose own mise tools are checked were found" yes "${names:+yes}"
+while IFS= read -r profile; do
+  extra="$REPO_DIR/profiles/$profile/.mise-tools.toml"
+  [[ -f "$extra" ]] || continue
+  report "the mise tools of $profile fit beside mise/global.toml" "" "$(tools_problem "$shared" "$extra")"
+done <<<"$names"
+
+printf '[tools]\n"npm:planted" = "latest"\n' >"$scratch/npm.toml"
+printf '[tools]\nnode = "20"\n' >"$scratch/node.toml"
+printf '[tool]\njq = "latest"\n' >"$scratch/typo.toml"
+report "an npm: tool with node in the other file is accepted" "" "$(tools_problem "$scratch/node.toml" "$scratch/npm.toml")"
+report "an npm: tool with node in neither file is refused" "npm: without node" "$(tools_problem "$scratch/config.toml" "$scratch/npm.toml")"
+report "a tool in both files is refused" "declared twice: node" "$(tools_problem "$shared" "$scratch/node.toml")"
+report "a file with no tools is refused" "no tools parsed" "$(tools_problem "$shared" "$scratch/typo.toml")"
+
+planted="$scratch/planted"
+mkdir -p "$planted/mise" "$planted/profiles/own" "$planted/profiles/plain" "$planted/home"
+cp "$scratch/node.toml" "$planted/mise/global.toml"
+cp "$scratch/npm.toml" "$planted/profiles/own/.mise-tools.toml"
+touch "$planted/profiles/own/.rc" "$planted/profiles/plain/.rc"
+{
+  cat <<'STUBS'
+set -euo pipefail
+REPO_DIR="$1" user_dir="$1/profiles/$2" profile="$2" home="$1/home" machine=mac
+info() { :; }
+bold() { :; }
+warn() { echo "warn:$*"; }
+success() { echo "${*//$REPO_DIR\//}"; }
+ask() { return 0; }
+should_skip() { return 1; }
+is_rdev_managed() { return 1; }
+fail_step() { echo "failed:$*"; }
+mise() { [[ "$1" == ls ]] || echo "mise:$*"; }
+run_contained() { shift 2; "$@"; }
+check_stale_installs() { shift 2; echo "checked:$(mise_config_tools "$@" | paste -sd ' ' -)"; }
+STUBS
+  for fn in shell_command link_file mise_config_tools install_mise_tools; do
+    sed -n "/^$fn() {\$/,/^}\$/p" "$REPO_DIR/install.sh"
+  done
+  echo 'steps() {'
+  sed -n '/^  for src in "\$user_dir"\/\.\*; do$/,/^  done$/p' "$REPO_DIR/install.sh"
+  sed -n '/^  local mise_srcs=/,/^  fi$/p' "$REPO_DIR/install.sh"
+  printf '}\nsteps\n'
+} >"$scratch/drive-profile.sh"
+
+both="mise:install node npm:planted
+mise:upgrade node npm:planted
+checked:node npm:planted"
+report "a profile's own mise tools are linked, installed and checked with the shared ones" \
+  "Linked: home/.rc -> profiles/own/.rc
+Linked: home/.config/mise/conf.d/demeter.toml -> mise/global.toml
+Linked: home/.config/mise/conf.d/demeter-profile.toml -> profiles/own/.mise-tools.toml
+$both" "$(bash "$scratch/drive-profile.sh" "$planted" own 2>&1)"
+report "a second run links nothing new" \
+  "Already linked: home/.rc
+Already linked: home/.config/mise/conf.d/demeter.toml
+Already linked: home/.config/mise/conf.d/demeter-profile.toml
+$both" "$(bash "$scratch/drive-profile.sh" "$planted" own 2>&1)"
+rm "$planted/home/.rc"
+report "a profile with no mise tools of its own drops the last profile's link" \
+  "Linked: home/.rc -> profiles/plain/.rc
+Already linked: home/.config/mise/conf.d/demeter.toml
+Removed the mise tool link of another profile: home/.config/mise/conf.d/demeter-profile.toml
+mise:install node
+mise:upgrade node
+checked:node" "$(bash "$scratch/drive-profile.sh" "$planted" plain 2>&1)"
+report "only the shared link is left, and the profile file never reached the home folder" \
+  "./.config/mise/conf.d/demeter.toml ./.rc" "$(cd "$planted/home" && find . -type l | sort | paste -sd ' ' -)"
 
 mkdir -p "$scratch/bin" "$scratch/caller" "$scratch/outer/repo/tool"
 ln -s "$scratch/outer" "$scratch/link"
