@@ -36,7 +36,7 @@ If no spec is given, ask for it and stop.
 
 Load `ToolSearch` tools as needed: `select:mcp__claude_ai_Notion__notion-fetch`, `select:WebFetch`, and the Linear ones by keyword.
 
-**Find every Linear tool by keyword**, because the connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project`, `+Linear initiative`, `+Linear issue`, `+Linear label`, `+Linear team` or `+Linear user`, and use the tool whose description matches the job. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
+**Find every Linear tool by keyword**, because the connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project`, `+Linear initiative`, `+Linear issue`, `+Linear label`, `+Linear view`, `+Linear team` or `+Linear user`, and use the tool whose description matches the job. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
 
 1. **Notion URLs** (`notion.so/…`, `notion.com/…`, `*.notion.site/…`) → `mcp__claude_ai_Notion__notion-fetch` with the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. If the Notion MCP server is unauthorized, say so plainly and stop — this skill has nothing to plan from without the spec.
 2. **Local paths** → `Read`. **Linear documents** → the Linear tool that retrieves a document, with its text and its parent. **Anything else** → `WebFetch`.
@@ -62,20 +62,21 @@ Nothing is created in this step. Put the questions it raises to the user with `A
 
 | The spec is attached to | Scope |
 |---|---|
-| An initiative | A multi-project run over every project linked to that initiative. |
+| An initiative | A multi-project run over the projects of the repositories that the spec changes (Step 2b). |
 | A project | A single-project run in that project. |
 | Another document | That document's own parent decides. |
 | Nothing, or it is not a Linear document | `--project`, else ask which project or initiative it belongs to. |
 
 ### 2b. Map every repository to its project
 
-List the repositories that the spec's work changes. Each task changes exactly one of them, and its ticket goes into that repository's project. A repository the spec names only as a reference or a pattern to copy gets no project, no ticket and no question about linking. You may still read it.
+List the repositories that the spec's work changes. Each task changes exactly one of them, and its ticket goes into that repository's project. A repository the spec names only as a reference or a pattern to copy gets no project and no ticket. You may still read it.
 
 - **Single-project run, one repository:** it goes into that project, whatever its name.
-- **Multi-project run:** match the repository's name to a linked project's name, ignoring case and punctuation.
-- **No matching project:** ask. Offer the closest existing project, a new project named after the repository, and stopping.
-- **A matching project that is not linked to the initiative:** ask whether to link it.
+- **Multi-project run:** match the repository's name to the name of any project in the workspace, ignoring case and punctuation. The project needs no link to the initiative.
+- **No matching project, or more than one:** ask. Offer the closest existing projects, a new project named after the repository, and stopping.
 - **A second repository in a single-project run:** ask whether its tasks go into the project of its own name, stay out of this run, or stop the run.
+
+**Never link a project to the initiative, and never remove a link that exists.** The initiative's label is what joins a ticket to it (Step 2e).
 
 The map is part of the plan in Step 7, and the user confirms it there once. Never ask again for each ticket.
 
@@ -87,20 +88,57 @@ Use `--team` where it is one of the project's teams. Otherwise use the project's
 
 Read each project's status type. For every project whose type is `completed` or `canceled`, tell the user and ask once: **reopen it** as in progress, **add the tickets and leave its status**, or **stop**.
 
-### 2e. Find the tickets of an earlier run
+### 2e. Read the labels
+
+List the labels of each team and of the workspace, with groups and descriptions. Ask for the groups themselves, because the list can leave them out, and read every page. Step 4 chooses from this list.
+
+**On an initiative run, settle the initiative's label here.** Every ticket shows it as `Initiative › <initiative name>`, the way it shows `Risk › high risk`. It is an issue label. Linear also has labels for initiatives themselves, and those cannot go on a ticket. A single-project run has neither this label nor the view of Step 2f.
+
+1. **Find the group named `Initiative` first.** It belongs to the whole workspace, and a ticket can carry only one label from it. When it is missing, plan to create it.
+2. **Then find the label by the initiative's name**, without its group prefix, ignoring case and punctuation. The first row that fits wins:
+
+| Where the label is | What to do |
+|---|---|
+| In the `Initiative` group | Use it. |
+| Outside any group | Plan to move it into the group, after the check in Step 2g for tickets with another label of the group. Never create a duplicate. |
+| In a different group | Ask before you move it: move it, or stop. |
+| Nowhere | Plan to create it in the group, with the initiative's exact name. |
+
+**Ask as well** when `Initiative` exists but is a plain label, a group that allows several labels on one ticket, or one team's own, and when the matching label is one team's own.
+
+### 2f. Find the initiative's view
+
+On an initiative run, one shared view shows the initiative's tickets from every project, and the initiative links to it. Reuse a view that exists. Look in this order:
+
+1. The views among the initiative's own links. Take the one that filters on the initiative's label.
+2. The shared issue views of the workspace. Ask for each view's filter, read every page, and take the one that filters on that label. A matching name alone is not enough.
+
+**Change nothing in a view you reuse.** Plan only its link when the initiative has none, and say in the plan when the view hides sub-issues. With no view to reuse, plan one:
+
+| Part | Value |
+|---|---|
+| Place | The whole workspace, shared |
+| Name | The initiative's name |
+| Description | `Every ticket in the <initiative name> initiative, across projects. Canceled tickets are hidden.` |
+| Filter | The initiative's label, and a status type that is not canceled |
+| Display | A list grouped by project and ordered by priority, with all completed tickets and with sub-issues |
+| Link on the initiative | The view's URL, titled `All <initiative name> tickets` |
+
+### 2g. Find the tickets of an earlier run
 
 A rerun must not create duplicates. Search every ticket, closed and archived ones included:
 
 1. Filter all tickets on a description that contains the trailing ID of the spec's URL.
 2. List the tickets of each project in scope, and compare their titles and their attached links on your side, because attached links cannot be filtered.
+3. On an initiative run, list the tickets in every project that carry the initiative's label, and compare them in the same way.
 
 A task that already has a ticket keeps it, closed or not. Show those tickets in the plan and create only the tasks that have none. When a ticket no longer matches the spec, say so and leave it alone.
 
-**An interrupted run can leave blocking relations unwritten.** Compare the `Blocked by:` line of every ticket you found with its relations. When every task has a ticket, say so: with a relation missing, go to Step 7 with those relations as the whole plan, and with none missing, stop.
+**An interrupted run can leave parts unwritten.** Compare the `Blocked by:` line of every ticket you found with its relations. On an initiative run, also note each of those tickets, closed ones and subtasks included, that lacks the initiative's label. The plan adds the label and changes nothing else on that ticket.
 
-### 2f. Read the labels
+**A ticket that carries a different label of the `Initiative` group is a question, never an overwrite**, because it can hold only one. Ask whether to replace that label or to leave the ticket as it is. When Step 2e plans to move a label into the group, ask the same about every ticket that carries both that label and another label of the group.
 
-List the labels of each team, with groups and descriptions. Step 4 chooses from them.
+When every task has a ticket, say so, and go to Step 7 with only what is missing as the plan: a blocking relation, the initiative's label on a ticket, a label to move, the view or its link. With nothing missing, stop.
 
 ---
 
@@ -201,7 +239,7 @@ The labels and the priority say how much review a change needs, so every ticket 
 - **Judge from the Step 3 file list**, without generated files. Between two labels, take the heavier one and say why in the plan.
 - **The `complex` label and a complex task are two different tests.** A ticket that fits one MR can still carry `complex`. A parent carries `complex` and the heaviest risk label among its subtasks.
 - A ticket that fixes wrong behavior also gets the team's `Bug` label.
-- **On an initiative run every ticket, parents included, also gets one label for the initiative**, so that its tickets can be filtered out of a project that serves several. Use the existing label whose name matches the initiative's, ignoring case and punctuation. With none, plan a new one with the initiative's exact name, and create it in Step 8.
+- **On an initiative run every ticket also gets the initiative's label from Step 2e: every simple task, every parent and every subtask.** A filter on the label then finds all the work. Linear does not copy a parent's labels to its subtasks, so choose it for each one.
 - **Use the team's names exactly, and never invent a complexity or risk label.** Where the team has none, say so in the plan and leave it out.
 - **Choose a priority for each ticket.** Start from the one the spec states, else the initiative's, else the project's. With none of those, ask once for the whole run which one to start from. Raise it for a ticket that holds up several others, fixes something broken now, or would be costly to get wrong. Lower it for work that can wait. Where a ticket departs from the starting priority, give the reason in the plan in a few words. A parent takes the highest priority among its subtasks.
 - **Work out whether `/fix-linear` will review each ticket.** Read the section **Decide `--review` from the ticket** in `~/.claude/skills/fix-linear/SKILL.md` and apply only its numbered rules, and its test for an unclassified ticket, to the labels and priority you chose. Do nothing else that section says. Read it on every run and never work from memory, because the rule lives there. The plan shows `yes` or `no`, `undecided` for a ticket the section calls unclassified, and `—` for a parent, which is never worked. When there is no such section, or `~/.claude/scripts/skill-env.sh get fix_review` prints `true`, the ticket does not decide the review: say so in one line and leave the column out.
@@ -325,14 +363,18 @@ A verb phrase under ~70 characters — e.g. `Add namespace grant expiry to the r
 
 Present, in this order:
 
-1. **The scope line** — the initiative or project, the assignee, and everything Step 8 will change besides tickets: a project to reopen, create or link, a label to create, and a blocking relation to add to a ticket that already exists.
-2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
+1. **The scope line** — the initiative or project, the assignee, and everything Step 8 will change besides new tickets, each on a line of its own:
+   - a project to reopen or create,
+   - a label group or a label to create or move, with where it is now,
+   - the view to create, or the one this run reuses, and the link to add to the initiative,
+   - a blocking relation or the initiative's label to add to a ticket that already exists.
+2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Write out every label on every row, a subtask's too: on an initiative run each row shows `Initiative › <name>`. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
 3. **The merge order** in one line: `Add expiry column (org/api) → Show expiry (org/web)`.
 4. **The hardest description in full**, and one parent's if there is a parent. Not all of them; a wall of N descriptions is unreviewable, and the user is approving the *cut*, plus a sample of the writing quality.
 5. **Open questions** — every gap you found in the spec, and how you plan to word the ticket around it.
 6. **Anything the spec claims that the code contradicts.**
 
-Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the priorities and the reviews. A review follows from the labels and the priority, so when the user corrects one, change the label or the priority behind it. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
+Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the view, the priorities and the reviews. A review follows from the labels and the priority, so when the user corrects one, change the label or the priority behind it. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
 
 Take revisions and re-present the table (not the whole plan) until the user approves.
 
@@ -342,16 +384,17 @@ Take revisions and re-present the table (not the whole plan) until the user appr
 
 Only after explicit approval, and only what the plan showed. In this order:
 
-1. **Projects.** Reopen, create or link the ones the user agreed to. To reopen, pick the project status whose type is `started`, never by its name.
-2. **The initiative label**, when it is missing. Create it for the whole workspace, not for one team, because the tickets can belong to several.
-3. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project too. Set the blocked-by relations at creation where the tool allows it, else in a second pass, which also adds the relations missing from tickets that already existed. In each description, put the ID in place of the title of every ticket that already exists.
+1. **Projects.** Reopen or create the ones the user agreed to, and set no initiative on a new one. To reopen, pick the project status whose type is `started`, never by its name.
+2. **The initiative's label**, where the plan creates or moves something. Create a missing `Initiative` group first, for the whole workspace and not for one team, with one label allowed on a ticket. Then create the label in that group, or move the existing label by making the group its parent. A move keeps the label on the tickets that carry it, so never merge or delete a label instead. Read the label back, and go on only when it shows `Initiative › <name>`.
+3. **The initiative's view**, once its label exists, with the values from Step 2f. Then add the view's URL to the initiative's links, and leave its other links as they are. Do only the part the plan showed as missing.
+4. **The tickets**, blockers before what they block, and a parent before its subtasks. Set team, project, title, description, assignee, labels and priority on each, and attach the spec's URL as a link titled "Spec". Set the parent on a subtask, and set its project and its full list of labels too, because it takes no label from its parent. Set the blocked-by relations at creation where the tool allows it, else in a second pass, which also adds the relations missing from tickets that already existed. Add the initiative's label to each existing ticket the plan named. In each description, put the ID in place of the title of every ticket that already exists.
 
 **Read the first ticket back before you create the second, and the first subtask before its sibling.** Compare the **Spec** line, the attached link, the project, the labels and the parent with the plan. When Linear changed or dropped one, stop, report it, and ask how to go on.
 
 Tool notes that will otherwise cost a retry:
 
 - **Pass labels by ID.** A grouped label can come back as `Risk › high risk`, and a name alone can be ambiguous.
-- **A label field replaces the entire label set** when you update a ticket. Pass the full intended list every time.
+- **A label field can replace the entire label set** when you update a ticket, or only add to it. Read the tool's schema and use the form that adds. Where there is none, pass the full intended list, with the labels the ticket already has.
 - **Descriptions take literal newlines**, not `\n` escape sequences.
 
 **If a create fails partway through,** stop and report exactly which tickets exist and which don't. Do not retry the whole batch blindly — that is how duplicates appear. A create that timed out may still have landed, so look for it first.
@@ -360,15 +403,19 @@ Tool notes that will otherwise cost a retry:
 
 ## Step 9: Verify and Report
 
-Fetch every ticket this run created or changed again. Confirm, before reporting success:
+Fetch every ticket this run created or changed again, and on an initiative run every other ticket in the table too. Confirm, before reporting success:
 
 - each one exists in the project of its own repository,
 - each subtask has the right parent, and no other ticket has one,
 - assignee, priority and labels are the ones in the approved table,
 - the **Repo** and **Spec** lines are in every description, and the spec link is attached,
-- the blocking relations match the approved table.
+- the blocking relations match the approved table,
+- on an initiative run, every ticket in the table shows `Initiative › <name>`, each subtask included, except a ticket the user chose to leave as it is,
+- on an initiative run, the view lists every ticket that shows that label and is not canceled, and the initiative links to the view exactly once.
 
-Then print a final table in merge order: identifier · title · repository · URL · blocked-by. Follow it with:
+**Repair a missing initiative label:** add it, and read that ticket again. **A ticket that shows a different label of the `Initiative` group is a question, never an overwrite.** Ask as Step 2g does.
+
+Then print a final table in merge order: identifier · title · repository · URL · blocked-by. On an initiative run, print the view's URL below it. Follow it with:
 
 > Next: `/fix-linear <ID>`, started in `<owner/name>`.
 
