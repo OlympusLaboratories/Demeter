@@ -212,7 +212,7 @@ git worktree add --detach '<REVIEW_WT>' 'origin/<NAME>'
 Then check that nothing in the worktree differs from what the author pushed, because reviewers open its files:
 
 ```bash
-git -C '<REVIEW_WT>' status --porcelain --untracked-files=all --ignore-submodules=untracked
+git -C '<REVIEW_WT>' -c status.showUntrackedFiles=all status --porcelain --untracked-files=all --ignore-submodules=none
 ```
 
 If it prints anything, stop and name those files. They can be the user's notes, so never delete or move them without asking.
@@ -430,7 +430,7 @@ Do not fix anything in this step — this skill reviews, it does not edit.
 
 Findings carry `line` as the reviewer's **best estimate** in the new file. That is good enough for a report the user reads with the code open, and not good enough for a review comment, where a wrong anchor sends the author to an unrelated line and spends your credibility on the way. Pin every finding you intend to hand over.
 
-For each file that has findings, print the changed ranges in new-file coordinates. `<REVIEW_WT>` and `<base sha>` are the two literals Step 1b wrote down — this step runs in the same session and the same mode, so it inherits that step's rule rather than restating it: the path goes in as a literal because shell state does not survive between calls, and it is reached with `git -C` rather than a `cd` because a `cd` into the review worktree is undone the moment the call returns.
+For each file that has findings, print the changed ranges in new-file coordinates. `<REVIEW_WT>` and `<base sha>` are the two literals Step 1b wrote down — this step runs in the same session and the same mode, so it inherits that step's rule rather than restating it: the path goes in as a literal because shell state does not survive between calls, and it is reached with `git -C` rather than a `cd` because a `cd` into the review worktree is undone the moment the call returns. **When Codex reviewed, `<base sha>` here is the `mergeBase` in `<run dir>/result.json`.** The runner finds its own merge base, and a fetch after Step 1b can move it.
 
 ```bash
 git -C '<REVIEW_WT>' --no-pager diff --unified=0 --no-color --no-ext-diff --no-textconv --no-relative --ignore-submodules=untracked --src-prefix=a/ --dst-prefix=b/ --submodule=short <base sha> HEAD -- '<file>' | grep '^@@'

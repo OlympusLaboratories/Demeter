@@ -72,7 +72,7 @@ function writeNew(file, text) {
 const utf8 = (text) => Buffer.from(text, 'latin1').toString()
 
 function git(repoRoot, args, env = process.env, input = '') {
-  const settings = ['core.quotePath=false', 'core.splitIndex=false', 'core.fsmonitor=false'].flatMap((setting) => ['-c', setting])
+  const settings = ['core.quotePath=false', 'core.splitIndex=false', 'core.fsmonitor=false', 'status.showUntrackedFiles=all'].flatMap((setting) => ['-c', setting])
   const done = spawnSync('git', ['--no-optional-locks', '-C', repoRoot, ...settings, ...args], { env, input: Buffer.from(input, 'latin1'), encoding: 'latin1', maxBuffer: Infinity })
   if (done.status !== 0) stop(USAGE, `git ${args[0]} failed in ${repoRoot}: ${(done.stderr || String(done.error)).trim()}`)
   return done.stdout
@@ -82,10 +82,10 @@ function gitPath(repoRoot, ...args) {
   return path.resolve(repoRoot, utf8(git(repoRoot, ['rev-parse', ...args])).replace(/\n$/, ''))
 }
 
-function standing(repoRoot) {
+function standing(repoRoot, pushedOnly) {
   return {
     head: git(repoRoot, ['rev-parse', 'HEAD']).trim(),
-    dirty: git(repoRoot, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=untracked']).trim(),
+    dirty: git(repoRoot, ['status', '--porcelain', '--untracked-files=all', `--ignore-submodules=${pushedOnly ? 'none' : 'untracked'}`]).trim(),
   }
 }
 
@@ -121,7 +121,7 @@ function readChange(runDir, repoRoot, requestedBase, pushedOnly) {
   if (fs.realpathSync(gitPath(repoRoot, '--show-toplevel')) !== fs.realpathSync(repoRoot)) {
     stop(USAGE, `--repo-root must be the top of the checkout, not a directory inside it: ${repoRoot}`)
   }
-  const before = standing(repoRoot)
+  const before = standing(repoRoot, pushedOnly)
   const { head, dirty } = before
   if (pushedOnly && dirty) {
     stop(USAGE, `the review worktree is not clean, and reviewers would read these files as the author's work: ${repoRoot}\n${utf8(dirty)}\n` +
@@ -157,7 +157,7 @@ function readChange(runDir, repoRoot, requestedBase, pushedOnly) {
   if (!files.trim()) stop(USAGE, `nothing to review: no change since ${mergeBase}`)
   const whole = read('--unified=3')
   const { diff, copies } = collapse(whole)
-  const unchanged = read('--unified=3') === whole && read('--name-status') === files && isDeepStrictEqual(standing(repoRoot), before)
+  const unchanged = read('--unified=3') === whole && read('--name-status') === files && isDeepStrictEqual(standing(repoRoot, pushedOnly), before)
   if (!unchanged) stop(USAGE, 'the repository changed while its diff was read. Run the review again')
   const change = { diff: utf8(diff), files: utf8(files) }
   writeNew(path.join(runDir, 'diff.txt'), change.diff)
