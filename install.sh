@@ -455,6 +455,7 @@ update_kept_extensions() {
 
 mise_config_tools() {
   awk '
+    FNR == 1 { in_tools = 0 }
     /^[[:space:]]*#/ { next }
     /^[[:space:]]*\[/ { in_tools = ($0 ~ /^[[:space:]]*\[tools\][[:space:]]*$/); next }
     in_tools && /=/ {
@@ -464,7 +465,7 @@ mise_config_tools() {
       gsub(/^["\047]|["\047]$/, "", key)
       if (key != "") print key
     }
-  ' "$1"
+  ' "$@"
 }
 
 mise_copy_runs() {
@@ -570,9 +571,10 @@ remove_stale_copies() {
 }
 
 check_stale_installs() {
-  local config="$1" machine="$2" retry="$3" tool dir listing
+  local machine="$1" retry="$2" tool dir listing
   local tools=() dirs=()
-  listing="$(stale_capture mise_config_tools "$config")" || return 1
+  shift 2
+  listing="$(stale_capture mise_config_tools "$@")" || return 1
   while IFS= read -r tool; do
     [[ -n "$tool" ]] && tools+=("$tool")
   done <<<"$listing"
@@ -626,11 +628,11 @@ record_run_result() {
 }
 
 install_mise_tools() {
-  local config="$1" tool
+  local tool
   local tools=()
   while IFS= read -r tool; do
     [[ -n "$tool" ]] && tools+=("$tool")
-  done < <(mise_config_tools "$config")
+  done < <(mise_config_tools "$@")
   [[ "${#tools[@]}" -gt 0 ]] || return 0
 
   info "Tools: ${tools[*]}"
@@ -716,8 +718,8 @@ main() {
     # skip meta entries
     [[ "$name" == "." || "$name" == ".." || "$name" == ".git" ]] && continue
 
-    # .claude gets special treatment below
-    [[ "$name" == ".claude" ]] && continue
+    # .claude and .mise-tools.toml get special treatment below
+    [[ "$name" == ".claude" || "$name" == ".mise-tools.toml" ]] && continue
 
     should_skip "$name" "$machine" && { warn "Skipping $name (machine=$machine)"; continue; }
     is_rdev_managed "$name" && { warn "Skipping $name (managed by rdev, rewritten on image updates)"; continue; }
@@ -769,17 +771,24 @@ main() {
 
   echo ""
 
-  local mise_src="$REPO_DIR/mise/global.toml"
-  if [[ -f "$mise_src" ]] && ! should_skip "mise" "$machine"; then
+  local mise_srcs=("$REPO_DIR/mise/global.toml")
+  if [[ -f "${mise_srcs[0]}" ]] && ! should_skip "mise" "$machine"; then
     bold "Linking mise tool config ..."
-    link_file "$mise_src" "$home/.config/mise/conf.d/demeter.toml"
+    link_file "${mise_srcs[0]}" "$home/.config/mise/conf.d/demeter.toml"
+    if [[ -f "$user_dir/.mise-tools.toml" ]]; then
+      link_file "$user_dir/.mise-tools.toml" "$home/.config/mise/conf.d/demeter-profile.toml"
+      mise_srcs+=("$user_dir/.mise-tools.toml")
+    elif [[ -L "$home/.config/mise/conf.d/demeter-profile.toml" ]]; then
+      rm -f "$home/.config/mise/conf.d/demeter-profile.toml"
+      success "Removed the mise tool link of another profile: $home/.config/mise/conf.d/demeter-profile.toml"
+    fi
     if ! command -v mise >/dev/null 2>&1; then
-      warn "mise is not installed, so the tools in mise/global.toml are not installed."
+      warn "mise is not installed, so the mise tools of this profile are not installed."
       info "  Install it with: curl https://mise.run | sh"
       info "  Then re-run this installer."
       STALE_LEFT+=("mise is not installed, so other installs of the mise tools were not checked")
-    elif ask "Install and upgrade the mise tools in mise/global.toml?"; then
-      install_mise_tools "$mise_src"
+    elif ask "Install and upgrade the mise tools of this profile?"; then
+      install_mise_tools "${mise_srcs[@]}"
     else
       info "Skipped. Run later with: mise upgrade"
     fi
@@ -787,7 +796,7 @@ main() {
       bold "Checking for other installs of the mise tools ..."
       local stale_retry
       stale_retry="$(shell_command "$REPO_DIR/install.sh" "$profile")"
-      run_contained "other installs of the mise tools" "$stale_retry" check_stale_installs "$mise_src" "$machine" "$stale_retry"
+      run_contained "other installs of the mise tools" "$stale_retry" check_stale_installs "$machine" "$stale_retry" "${mise_srcs[@]}"
     fi
     echo ""
   fi

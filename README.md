@@ -28,7 +28,7 @@ Demeter/
 │   ├── tmux.conf       # symlinked to ~/.tmux.conf (~/.tmux.conf.local on rdev)
 │   └── install-tools.sh  # installs starship, fzf, fd, bat + the zsh plugins
 ├── mise/               # system CLIs managed by mise, shared by every profile
-│   └── global.toml     # linked to ~/.config/mise/conf.d/demeter.toml
+│   └── global.toml     # linked to ~/.config/mise/conf.d/demeter.toml; a profile adds its own in .mise-tools.toml
 ├── vscode/             # editor settings, shared by every profile
 │   ├── lib.sh          # editor CLI + path resolution, shared with install.sh
 │   ├── settings.json   # symlinked over VS Code's user settings.json
@@ -40,6 +40,7 @@ Demeter/
         ├── .bash_profile
         ├── .zshrc
         ├── .zshrc.local  # rdev: sourced by rdev's managed ~/.zshrc
+        ├── .mise-tools.toml  # optional: mise tools only this profile installs
         └── .claude/
             ├── CLAUDE.md   # global instructions, synced to ~/.claude/CLAUDE.md
             ├── settings.json  # permissions + hook registrations
@@ -105,7 +106,7 @@ The script will:
 - Symlink `vscode/settings.json` over VS Code's user settings (see [Editor Settings](#editor-settings))
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
-- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code and Codex (prompts first). To track another CLI, add one line under `[tools]`. An `npm:` CLI also needs `node` declared in the same file, because mise uses it to install and to run the CLI
+- Link `mise/global.toml` into `~/.config/mise/conf.d/` and install and upgrade the CLIs it names, such as Claude Code and Codex (prompts first). To track another CLI on every machine, add one line under `[tools]` there. To track it for one profile only, add the line under `[tools]` in `profiles/<profile>/.mise-tools.toml` instead, creating the file if needed; the installer links it beside the shared file and removes the link when you switch to a profile without one. Never declare a tool in both files. To use a different version on one machine, move the tool out of the shared file and into the file of every profile that needs it. An `npm:` CLI also needs `node` declared in one of the two files, because mise uses it to install and to run the CLI
 - Remove other installs of those CLIs once the mise copy runs, with no prompt: an npm global, a Homebrew cask or formula, Claude's own installers, a pipx, uv or cargo tool, or a loose file in a user bin directory, which is moved to `<path>.stale`. All removals share a 3-minute limit. A copy it cannot remove, such as an apt package or a copy of unknown owner, is a failed step that names the fix. Old mise versions are pruned after a prompt. `node` is not checked, so a Homebrew node stays unreported. Report-only on the Pi
 - Clean stale skill symlinks (e.g. after a skill is renamed or removed from the repo)
 - Create data directories for skills that accumulate context, only for the skills the selected profile actually ships
