@@ -750,6 +750,8 @@ Any directory under `.claude/skills/` is linked individually into `~/.claude/ski
 
 `/spec <topic>` is for a decision that is bigger than one change. It investigates, asks you up to 10 questions one at a time, and shows you a draft. After you approve it, it saves the draft as a Linear document attached to the project or initiative you name, by name or by URL: the context, requirements with acceptance criteria, the options, the decision and why, and a work outline. `/plan-tasks <url>` turns it into tickets: one per task, in the project of the repository it changes, with a complexity and a risk label. Only a task too big for one pull request gets a parent ticket with subtasks. The question rules are adapted from GitHub's [Spec Kit](https://github.com/github/spec-kit) under its MIT license, and Spec Kit itself is not installed.
 
+When the document goes on an initiative, `/spec` also writes that initiative's description: about 100 words on why, when it is done, which repository owns what and what is out of scope, with a link to the document. You see it under the draft, one approval covers both, and it asks you before it replaces any text the initiative already has.
+
 Some skills accumulate user data (weekly reports, Slack context) that is gitignored and lives in the repo directory but is not tracked. The install script creates the necessary data directories automatically, and creates one only when the profile links the skill that reads it — the `reflect-*` skills are work-only, so a home machine gets no `reflect-*/context` directory.
 
 ### Per-machine skill environment
