@@ -60,7 +60,9 @@ no real provider is ever called. it asserts:
   --branch reviews only what the author pushed, against `--base` when it is
   given, and the prompt names the branch, a quote and a $(...) in it included. a
   local edit or an untracked file in the review worktree exits 2 and is named:
-  it stayed out of the diff, but reviewers opened it as the work of the author
+  it stayed out of the diff, but reviewers opened it as the work of the author.
+  an untracked file in a submodule exits 2 too, and names the submodule, although
+  the planted git config hides untracked files. a review of local work ignores it
 
   a submodule's new commit is in the payload, although the planted git config
   prints it as a log and ignores submodules
@@ -79,6 +81,7 @@ no real provider is ever called. it asserts:
   puts it, and the main checkout of a reviewed worktree. it leaves readable the
   repository, its shared .git and the installed tools, and no older sandbox
   setting is passed, because Codex then ignores the profile. on macOS it also
+  reads `:minimal`, without which every command aborts, and
   closes a home-folder entry that does not exist yet. on any other system the
   profile lists the entries it denies, so a later one stays open, and this check
   does not cover it. the stub has no sandbox, so this proves the arguments and
@@ -201,6 +204,7 @@ every git command that review-code's Steps 0, 1, 1b and 4b print is taken from
 the text, and runs in a planted repository under a clean git config and under a
 hostile one. both must print the same thing, so no setting of the user reaches
 the list or the diff that workflow.js validates. Step 4b's prints no context.
+Step 1b's `git status` names a submodule that holds an untracked file.
 
 autopilot gives one label for a review by one provider and one for a pair, and
 run-checklist.py and notify.py must read every run id in both.
@@ -258,7 +262,7 @@ LATE_FILE = "echo later > '{repo}/late.txt'"
 LATE_EDIT = "echo later >> '{repo}/b.py'"
 LATE_CHANGE = "echo later >> '{repo}/a.py'"
 HOSTILE_BRANCH = "review/it's-$(id)"
-OLD_COMMIT, NEW_COMMIT = '1' * 40, '2' * 40
+OLD_COMMIT = '1' * 40
 OTHER_LIMITS = ('Your workspace is out of credits.', 'You have reached your spend cap.', 'Quota exceeded. Check your plan and billing details.')
 
 STUB_CODEX = r"""#!/usr/bin/env python3
@@ -472,7 +476,8 @@ def plant_repo(path, origin, uncommitted, same_second, nested, linked, submodule
     write_all(path, BEFORE)
     git('add', *BEFORE)
     if submodule:
-        os.mkdir(os.path.join(path, 'lib'))
+        git('init', '-q', 'lib')
+        git('-C', 'lib', 'commit', '-q', '--allow-empty', '-m', 'lib')
         git('update-index', '--add', '--cacheinfo', f'160000,{OLD_COMMIT},lib')
     git('commit', '-qm', 'base')
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
@@ -481,7 +486,7 @@ def plant_repo(path, origin, uncommitted, same_second, nested, linked, submodule
     write_all(path, COMMITTED)
     git('add', *COMMITTED)
     if submodule:
-        git('update-index', '--cacheinfo', f'160000,{NEW_COMMIT},lib')
+        git('add', 'lib')
     git('commit', '-qm', 'change')
     git('branch', 'feature')
     git('branch', 'unrelated', git('commit-tree', '-m', 'no parent', f'{base}^{{tree}}'))
@@ -742,6 +747,8 @@ def check_reads(run, say):
         for place in [run.repo, run.git_dir, call['work'], '/usr'] + [os.path.join(run.home, name) for name in TOOL_PLACES]:
             if hidden_from(rules, place):
                 say(f'a reviewer cannot read {place}, which it needs')
+        if sys.platform == 'darwin' and rules.get(':minimal') != 'read':
+            say('the profile does not read :minimal, and every command of a reviewer then aborts')
         for used in OLDER_SANDBOX:
             if any(value == used or value.startswith(used + '=') for value in call['args']):
                 say(f'{used} is set, and Codex then ignores the profile')
@@ -1014,13 +1021,16 @@ def drive(problems, profile, node, runner):
         if run.calls or 'changed while its diff was read' not in run.output:
             say(f'the review ran on a diff that is not of the recorded state: {run.output.strip()[:300]}')
 
-    for name, leftovers in (('an edit', {'b.py': 'left over\n'}), ('an untracked file', {'not added.txt': 'left over\n'})):
-        run, say = case(f'an incoming branch, in a worktree with {name} left over', branch='theirs', uncommitted=leftovers, STUB_LOGIN='1')
+    for name, leftover, named in (('an edit', 'b.py', 'b.py'), ('an untracked file', 'not added.txt', 'not added.txt'),
+                                  ('an untracked file in a submodule', 'lib/not added.txt', 'lib')):
+        run, say = case(f'an incoming branch, in a worktree with {name} left over', branch='theirs',
+                        uncommitted={leftover: 'left over\n'}, submodule=True, STUB_LOGIN='1')
         expect_status(run, say, 2)
-        if run.calls or not set(leftovers) <= set(re.findall(r'(?:M|\?\?) "?([^"\n]+)', run.output)):
+        if run.calls or named not in re.findall(r'(?:M|\?\?) "?([^"\n]+)', run.output):
             say(f'reviewers can open a file that the author never pushed, or it is not named: {run.output.strip()[:300]}')
 
-    run, say = case('an incoming branch, against a named base', branch=HOSTILE_BRANCH, base_ref='unrelated', uncommitted={}, STUB_LOGIN='1')
+    run, say = case('an incoming branch, against a named base', branch=HOSTILE_BRANCH, base_ref='unrelated', uncommitted={},
+                    submodule=True, STUB_LOGIN='1')
     expect_status(run, say, 0)
     if (run.result or {}).get('base') != 'unrelated':
         say(f'the base asked for is dropped: {run.output.strip()[:300]}')
@@ -1038,10 +1048,13 @@ def drive(problems, profile, node, runner):
     expect_status(run, say, 0)
     check_calls(run, say)
 
-    run, say = case('a submodule moves', submodule=True, STUB_LOGIN='1')
+    run, say = case('a submodule moves', submodule=True, uncommitted={'lib/not added.txt': 'left over\n'}, STUB_LOGIN='1')
     expect_status(run, say, 0)
-    if not run.calls or any(f'-Subproject commit {OLD_COMMIT}\n+Subproject commit {NEW_COMMIT}\n' not in call['prompt'] for call in run.calls):
+    moved = re.compile(rf'-Subproject commit {OLD_COMMIT}\n\+Subproject commit [0-9a-f]{{40}}\n')
+    if not run.calls or not all(moved.search(call['prompt']) for call in run.calls):
         say('the settings of the user hid the new commit of a submodule')
+    if (run.result or {}).get('clean') is not True:
+        say('an untracked file in a submodule counts as a change of a local review')
 
     run, say = case('a run directory outside the home folder', run_dir='run', STUB_LOGIN='1')
     expect_status(run, say, 2)
@@ -1335,11 +1348,11 @@ def check_commands(problems, profile, skill):
         write_all(clean, {'.gitconfig': '[user]\n\tname = p\n\temail = p@p\n'})
         planted = plant_repo(repo, 'https://elsewhere.planted/a/b.git', {'b.py': UNCOMMITTED['b.py']}, False, False, None, True)
         print_under('git commit -qam later', repo, clean)
-        write_all(repo, {'copy-1.txt': 'edited\n', 'not added.txt': UNCOMMITTED['not added.txt']})
+        write_all(repo, {'copy-1.txt': 'edited\n', 'not added.txt': UNCOMMITTED['not added.txt'], 'lib/not added.txt': 'left over\n'})
         values = {'<merge base>': planted['mergeBase'], '<base sha>': planted['mergeBase'], '<base>': 'main', '<DEFAULT_BRANCH>': 'main',
                   '<NAME>': 'main', '<REVIEW_WT>': repo, '<file>': 'b.py', '<path>': 'not added.txt'}
         for written in commands:
-            words = re.sub(r"^git (-C '<REVIEW_WT>' )?(--no-pager )?", '', written).split()
+            words = re.sub(r"^git (-C '<REVIEW_WT>' )?(-c \S+ )?(--no-pager )?", '', written).split()
             if words[0] in ('fetch', 'checkout') or words[:2] == ['worktree', 'add']:
                 continue
             command = re.sub(r'<[^<>]+>', lambda found: values.get(found.group(), found.group()), written)
@@ -1350,6 +1363,8 @@ def check_commands(problems, profile, skill):
                 problems.append(f'{profile}: a git setting changes what this prints: {written}: {(got.stdout or got.stderr)[:200]!r}')
             if "'^@@'" in written and wanted.stdout != '@@ -2 +2 @@ top\n':
                 problems.append(f'{profile}: the changed lines come with context: {written}: {wanted.stdout!r}')
+            if words[0] == 'status' and ' M lib\n' not in wanted.stdout:
+                problems.append(f'{profile}: an untracked file in a submodule passes the clean check: {written}: {wanted.stdout!r}')
             ran.add(' '.join(word for word in words[:2] if not word.startswith("'")) if words[0] == 'diff' else words[0])
     owed = {'diff --stat', 'diff --name-status', 'diff --unified=3', 'diff --unified=0', 'diff --no-index', 'ls-files', 'status', 'log', 'for-each-ref'}
     if owed - ran:
