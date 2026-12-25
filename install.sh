@@ -406,6 +406,8 @@ run_tool_install() {
 
 EXTENSION_INSTALL_TIMEOUT="${EXTENSION_INSTALL_TIMEOUT:-180}"
 STALE_STEP_BUDGET="${STALE_STEP_BUDGET:-180}"
+ORG_REPO_TIMEOUT="${ORG_REPO_TIMEOUT:-120}"
+PI_REPOS_TIMEOUT="${PI_REPOS_TIMEOUT:-600}"
 
 run_with_timeout() {
   local seconds="$1"
@@ -641,6 +643,75 @@ install_mise_tools() {
   mise ls --current "${tools[@]}" 2>/dev/null | sed 's/^/  /' || true
 }
 
+sync_org_repo() {
+  local slug="$1" dir="$2" out before after
+  local url="git@github.com:$slug.git"
+  if [[ ! -e "$dir" ]]; then
+    if out="$(run_with_timeout "$ORG_REPO_TIMEOUT" git clone --quiet "$url" "$dir" 2>&1 </dev/null)"; then
+      success "Cloned $dir"
+    else
+      out="${out%%$'\n'*}"
+      fail_step "$dir was not cloned (${out:-no answer in ${ORG_REPO_TIMEOUT}s}). Retry with: $(shell_command git clone "$url" "$dir")"
+    fi
+    return 0
+  fi
+  if [[ ! "$(git -C "$dir" remote get-url origin 2>/dev/null)" =~ [:/]"$slug"(\.git)?$ ]]; then
+    warn "Left $dir alone: it is not a clone of $slug."
+    return 0
+  fi
+  if ! out="$(run_with_timeout "$ORG_REPO_TIMEOUT" git -C "$dir" fetch --quiet origin 2>&1 </dev/null)"; then
+    out="${out%%$'\n'*}"
+    fail_step "$dir was not updated (${out:-no answer in ${ORG_REPO_TIMEOUT}s}). Retry with: $(shell_command git -C "$dir" fetch origin)"
+    return 0
+  fi
+  if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
+    warn "Fetched $dir but did not move it: it has uncommitted changes."
+    return 0
+  fi
+  before="$(git -C "$dir" rev-parse --short HEAD 2>/dev/null)" || before="-"
+  if ! out="$(git -C "$dir" merge --ff-only --quiet '@{u}' 2>&1)"; then
+    warn "Fetched $dir but did not move it: ${out##*$'\n'}"
+    return 0
+  fi
+  after="$(git -C "$dir" rev-parse --short HEAD)"
+  if [[ "$before" == "$after" ]]; then
+    success "Current: $dir on $(git -C "$dir" branch --show-current)"
+  else
+    success "Updated: $dir $before → $after"
+  fi
+}
+
+sync_org_repos() {
+  local org="$1" home="$2" machine="$3" checkout names name
+  export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10"
+  if [[ "$machine" == "pi" ]]; then
+    ask "Clone and update the $org repositories with repos-sync?" || { info "Skipped."; return 0; }
+    REPOS_ORG="$org" run_with_timeout "$PI_REPOS_TIMEOUT" repos-sync </dev/null ||
+      warn "repos-sync exited $?, so some $org clones may be out of date."
+    return 0
+  fi
+
+  checkout="$(git -C "$REPO_DIR" rev-parse --path-format=absolute --git-common-dir)"
+  checkout="${checkout%/.git}"
+  if [[ "$checkout" != "$home/"* ]]; then
+    warn "Not cloning or updating the $org repositories: $checkout is not under $home."
+    return 0
+  fi
+  ask "Clone the missing $org repositories into ${checkout%/*} and update the others?" || { info "Skipped."; return 0; }
+  if ! names="$(run_with_timeout "$ORG_REPO_TIMEOUT" gh repo list "$org" --no-archived --limit 1000 --json name --jq '.[].name' </dev/null)" ||
+    [[ -z "$names" ]]; then
+    fail_step "The $org repositories could not be listed, so none was cloned or updated. Check the login with: gh auth status"
+    return 0
+  fi
+  while IFS= read -r name <&3; do
+    if [[ "${checkout%/*}/$name" == "$checkout" ]]; then
+      info "Not updating $checkout: this installer runs from it."
+    else
+      sync_org_repo "$org/$name" "${checkout%/*}/$name"
+    fi
+  done 3<<<"$names"
+}
+
 # ── main ──────────────────────────────────────────────────────────────────────
 
 main() {
@@ -718,8 +789,8 @@ main() {
     # skip meta entries
     [[ "$name" == "." || "$name" == ".." || "$name" == ".git" ]] && continue
 
-    # .claude and .mise-tools.toml get special treatment below
-    [[ "$name" == ".claude" || "$name" == ".mise-tools.toml" ]] && continue
+    # .claude, .mise-tools.toml and .github-org get special treatment below
+    [[ "$name" == ".claude" || "$name" == ".mise-tools.toml" || "$name" == ".github-org" ]] && continue
 
     should_skip "$name" "$machine" && { warn "Skipping $name (machine=$machine)"; continue; }
     is_rdev_managed "$name" && { warn "Skipping $name (managed by rdev, rewritten on image updates)"; continue; }
@@ -1282,6 +1353,14 @@ main() {
       success "Created data directory: $data_dir"
     fi
   done
+
+  local org_file="$user_dir/.github-org"
+  if [[ -f "$org_file" ]]; then
+    echo ""
+    bold "Cloning and updating the organization's repositories ..."
+    run_contained "the organization's repositories" "$(shell_command "$REPO_DIR/install.sh" "$profile")" \
+      sync_org_repos "$(<"$org_file")" "$home" "$machine"
+  fi
 
   local transform_check="$REPO_DIR/profiles/check-transform.py"
   if [[ -f "$transform_check" ]] && command -v python3 >/dev/null 2>&1; then

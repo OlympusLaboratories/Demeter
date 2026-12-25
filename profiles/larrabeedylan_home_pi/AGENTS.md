@@ -85,6 +85,7 @@ reason, along with the terminal-tool prompts it would raise.
 | `notify.json` | seeded from this profile's example, mode 600, and **live immediately** — it references credentials this box already has |
 | `git/ignore` | linked, as on every machine |
 | `mise/global.toml` | linked into `~/.config/mise/conf.d/`, and its tools installed and upgraded when mise is present. `jarvis` has no interactive shell to run `mise activate`, so the Claude Code services keep the binary Gaia gives them until Gaia puts mise on their `PATH`. The installer only reports other installs of these tools here and never removes or prunes them. `notify.py` runs the mise shim first when it exists, so notification summaries and titles use the mise copy. Codex is one of these tools and the services cannot see it either, so `skill-env.sh` answers `claude` for `review_provider` wherever `/etc/rpi-issue` exists, whatever the other machines default to |
+| Project clones | `.github-org`, a link to the home Mac's, makes every run call Gaia's `repos-sync`, which clones and fast-forwards the organization's repos in `~/remote-root/repos` |
 
 A user-level skills directory is the **only** route in. `claude remote-control` is
 one server for one directory, and flags passed to it do not reach the sessions it
@@ -186,6 +187,13 @@ has to have been told.
   red: the installer exits 1, and Gaia's sync script logs `finished with errors`
   and exits 1 after it still merges the hook registrations. Only record a failure
   the Pi can fix by running again or by a change in either repository.
+- **The organization step calls Gaia's `repos-sync` and only ever warns.** `repos-sync` owns
+  the clones here, and it refuses `Growth` by name because of the health data in it, which
+  the Mac's own path does not. So a missing `repos-sync` must never fall through to that
+  path. A failed step would skip the `claude-remote` restart over one lost connection, so a
+  failure, a hang past `PI_REPOS_TIMEOUT` or a missing command is one line in
+  `~/demeter/run.log` and no alert. `repos-sync` cannot leave a repo out, so it covers this
+  Demeter clone as well. A skill that arrives that way is linked on the next run.
 - The Pi side of this — the systemd timer that pulls Demeter and re-runs the
   installer, and the hook-registration merge — lives in Gaia under
   `bare-metal/piserver/bootstrap/demeter/`. Changing what this profile installs may
