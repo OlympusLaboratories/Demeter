@@ -56,7 +56,7 @@ git symbolic-ref --short refs/remotes/origin/HEAD
 git merge-base <default branch> HEAD
 ```
 
-The second command prints the default branch as `origin/<name>`. If it fails, use `origin/main` or `origin/master`, whichever exists.
+The second command prints the default branch as `origin/<name>`. If it fails, use `origin/main`, or `origin/master` when there is no `origin/main`.
 
 When the merge base is `HEAD` and the tree is clean, the branch holds no change. Read the commits this conversation made with `git show`. With none, ask for an MR URL and stop.
 
