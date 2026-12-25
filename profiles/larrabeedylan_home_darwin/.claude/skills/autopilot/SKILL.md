@@ -1289,6 +1289,18 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
    **Then name in the report which tickets the integration linked and which this run linked by hand.** That claim comes from what this run did, never from reading the ticket back: **an attachment carries no provenance** — measured here, where one ticket's integration-made attachment and another's hand-made one were identical in every field the API returns, same title and same url, with nothing marking which was which. So the only question a ticket can answer is *is this URL present*, and the only thing that knows *who put it there* is the run.
 
    **Read its `## Human steps` section in the same call, and list every open step in the report**, the `After merge` ones in full, as the user's to do. Confirm and tick by `fix-linear` Step 1e. The `needs human` label stays while a box is open.
+
+   **Then close a parent ticket that has no open subtask left.** Do this once the change has landed, Step 10b did not report the deploy as failed, and every covered ticket is settled. Find the Linear tools by keyword, as `fix-linear` Steps 1d and 1e do. For each covered ticket whose `statusType` reads `completed`, whoever moved it:
+
+   - **Ask for its parent by name.** A default read can leave the field out, and a reply without it is a failed read, never a ticket with no parent. With no parent there is nothing to close.
+   - **Read the parent's `statusType` and that of every subtask, to the last page of the list.** `completed`, `canceled` and `duplicate` all count as closed.
+   - **When every subtask is closed and the parent is open, move the parent to its own team's completed state**, by state type where the tool takes one, and read it back. A parent that is already closed gets no write: Linear closes it by itself where the team has that setting on.
+   - **One open subtask closes nothing, and neither does a read that failed or stopped part way.** Linear can be set to complete every subtask left under a parent that is marked done, so a parent closed too early closes unfinished work.
+   - **Then ask the same of the parent you closed**, until a ticket has no parent or its parent still has an open subtask.
+
+   Name in the report each parent you closed, and each parent that a failed deploy, read or write left open, with the reason.
+
+   **A change that has not landed closes no parent.** When its tickets are the only open subtasks of a parent, as they can be on a `--merge false` run, name that parent in the report as the user's to close after the merge, unless Linear closes it by itself.
 2. **Attach the diagram only if Step 8b did not.** Normally it did, and this is one line saying where the link already is. The attach moved to **Step 8b**, before the merge, because `changes-diagram` derives its base from a branch and a working tree that Steps 9a and 10d both destroy. Two cases arrive here instead:
 
    - **A `--diagram true` amendment landed after Step 8b had passed.** The amendment table commits to honouring it even on a merged request, so honour it.

@@ -516,6 +516,8 @@ Do not treat a failed or empty tool call as "no context." If a call errors, retr
 
 Read this material the way you read the ticket itself: it defines the task this ticket is part of, and the implementation should fit that larger design rather than solving the subtask in isolation.
 
+**This skill never closes the parent.** `autopilot` Step 11 does, once the change has landed and no subtask of that parent is open.
+
 ## Step 3g: Load Linked Notion Pages (MANDATORY when present)
 
 Linear tickets frequently link to a Notion doc (design spec, RFC, requirements) that holds the real detail behind a terse ticket. **This step is not optional when such a link exists** — implementing without reading the linked spec is a failure of this skill even if the code is correct.

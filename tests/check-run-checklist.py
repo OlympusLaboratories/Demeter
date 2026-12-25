@@ -313,8 +313,12 @@ The multi-ticket linking rule, over the same profiles:
                                               file, reads each ticket's state and
                                               attachments, re-reads before concluding a
                                               link was missed, attaches by hand, names
-                                              which the run linked itself, and records
-                                              that an attachment carries no provenance
+                                              which the run linked itself, records that
+                                              an attachment carries no provenance, and
+                                              closes a parent with no open subtask left,
+                                              only after the change has landed, never on
+                                              a partial read, with canceled and duplicate
+                                              subtasks counted as closed
   fix-linear Step 1c                          says the branch cannot carry a second
                                               identifier, refuses to widen it, and hands
                                               the rest to Step 4b and Step 11
@@ -2052,6 +2056,20 @@ STEP_11_CLAIMS = (
      "which this run linked by hand"),
     ("an attachment carries no provenance",
      "an attachment carries no provenance"),
+    ("a parent with no open subtask left is closed",
+     "**Then close a parent ticket that has no open subtask left.**"),
+    ("the close waits for the landing and a deploy that did not fail",
+     "once the change has landed, Step 10b did not report the deploy as failed"),
+    ("the parent is asked for by name",
+     "**Ask for its parent by name.**"),
+    ("every page of the subtask list is read",
+     "that of every subtask, to the last page of the list"),
+    ("a canceled or duplicate subtask counts as closed",
+     "`completed`, `canceled` and `duplicate` all count as closed"),
+    ("a partial read closes nothing",
+     "neither does a read that failed or stopped part way"),
+    ("a change that has not landed closes no parent",
+     "**A change that has not landed closes no parent.**"),
 )
 
 STEP_1C_CLAIMS = (

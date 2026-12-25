@@ -444,7 +444,7 @@ Then print a final table in merge order: identifier · title · repository · UR
 
 > Next: `/fix-linear <ID>`, started in `<owner/name>`.
 
-Name the first ticket that nothing blocks, and never a parent. Where the plan has a parent, add that it needs closing by hand after its last subtask merges, unless the team closes parents automatically.
+Name the first ticket that nothing blocks, and never a parent. Where the plan has a parent, add that the `/fix-linear` run that merges its last subtask closes it. After a last subtask merged by hand, the user closes it, unless the team closes parents automatically.
 
 ---
 
