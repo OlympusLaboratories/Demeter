@@ -80,11 +80,13 @@ The forge's reviewer reads a change under a diff budget. When a change passes it
 
 **What the skill did with it.** Step 9's third case told the run to work the ladder anyway: re-run the check, re-run the workflow, re-request the review, then dismiss. Every rung bought the same skip again. Across ten pull requests on this repository there were 28 skip reviews: 10 first runs, 9 after a push, and 9 repeats on a commit the reviewer had already skipped. The ladder caused those 9 repeats. Pull requests 143, 145, 146 and 151 each collected four or five.
 
-**What the reviewer does, read from its own source.** It sets the `ai-review: skipped` label and fails the `ai-review` check (FAILURE on every head of pull requests 146 and 151). It also posts a blocking review and then dismisses that review itself. The note may only blame a cause the driver reports, so all 28 skip reviews name the files it could not see, and all 28 cite a budget, a size or a change too large. The marker key it writes differs on almost every skip, which is why detection reads the body and never one string.
+**What the reviewer did, read from its own source at the time.** It set the `ai-review: skipped` label and failed the `ai-review` check (FAILURE on every head of pull requests 146 and 151). It also posted a blocking review and then dismissed that review itself. The note may only blame a cause the driver reports, so all 28 skip reviews name the files it could not see, and all 28 cite a budget, a size or a change too large. The marker key it writes differs on almost every skip, which is why detection reads the body and never one string.
+
+**What Hephaestus does now.** It reads a large diff in up to six loads of 150,000 characters, so most of the changes above get a real review. Past six loads, or when the forge sends no diff for a changed source file, it never calls the model. It withdraws its own earlier approval, posts one review that says it did not assess the change, sets the `ai-review: needs-other-review` label and passes the check. A later push that is still too large gets the label again and no second note. So a green review job is not proof that anybody read the change. The skill names both results, because a skip the model declares itself still fails the job.
 
 **Why the push runs are not suppressed here.** The reviewer offers no opt-out:
 
-- Its trigger table reviews a non-draft change request labelled `skipped` on every event.
+- Its trigger table reviews a non-draft change request labelled `skipped` on every event. One labelled `needs-other-review` is measured again on every event, and a diff still over the limit costs no model call.
 - An `in-progress` label is a lock that the next run takes over.
 - Removing a status label forces a review.
 
@@ -92,7 +94,7 @@ Converting to draft does stop the job. The workflow's `if:` and the driver both 
 
 **Why the replacement is one swarm and not two.** The user asked for a medium review swarm in place of the skipped review. A run whose Step 5b swarm already read the diff has that review, so it launches nothing. `--scale 2` is the medium row of `review-code`'s table. In `workflow.js` it runs the same six lenses and three votes as scale 1. It used to hold an oversize diff below scale 3. `workflow.js` now works the scale out from the change and a passed scale only raises it, so a change over 1000 lines or 40 files runs at 3 here too (see [A review is whole, or it does not count](swarm-skills.md#a-review-is-whole-or-it-does-not-count)). An explicit `--review false` still declines the swarm, per Rule 7.
 
-**What stays.** `require_human_approval` is not waived (Rule 3). The run checklist still counts the failed review job, so `pipeline` reads one failed check until the merge settles it.
+**What stays.** `require_human_approval` is not waived (Rule 3). The run checklist still counts a failed review job, so `pipeline` reads one failed check until the merge settles it. When the job passes on a size skip, the checklist waits on a review verdict that never comes, and the merge settles that too.
 
 ## Step 8: the reversal on --merge false
 
