@@ -1,6 +1,6 @@
 ## Step 4: Plan the Implementation
 
-**Start only when the checkpoints of Steps 1d, 3f and 3g are satisfied**: the ticket is open or the user confirmed working a closed one, and you have stated what the related tickets, the spec and any Notion pages contribute, or what could not be loaded.
+**Start only when the checkpoints of Steps 1d, 3f, 3g and 3h are satisfied**: the ticket is open or the user confirmed working a closed one, and you have stated what the related tickets, the spec, any Notion pages and the initiative contribute, or what could not be loaded.
 
 **The plan gate is not waivable, and the size of the change is not a reason.** Whether an approach needs the user's eyes is their judgement. Only the **user** opens it without an answer: `--approve-plan true` approves the finished plan in advance, and a waiver, which means no plan, is ticked `plan=skipped:<reason>`, on their word, never yours. **Never turn `--approve-plan` on yourself**, however simple the change looks. `run-checklist.py tick` refuses the later items while `plan` is `pending`.
 
@@ -8,7 +8,7 @@
 
 **Steps 4 and 5 run in one implementer agent, because this session runs on Sonnet.** Spawn it once, before exploring: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "xhigh"` and `name: "implementer"`. Its prompt restates what a subagent does not inherit:
 
-- The worktree's absolute path, and the ticket with the Step 3f and 3g context.
+- The worktree's absolute path, and the ticket with the Step 3f, 3g and 3h context.
 - Every human step from Step 1e that is still open. A plan step that depends on an open `Before start` step says so in its `detail` and comes last, and the implementer never starts it before this session says the step is done. An `After merge` step goes in `after_merge`, and a `Before merge` step in `approving`. The plan page is public, so name each step in plain words, with no account name, console address or value.
 - Until the approval message it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with open questions in `questions` and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.

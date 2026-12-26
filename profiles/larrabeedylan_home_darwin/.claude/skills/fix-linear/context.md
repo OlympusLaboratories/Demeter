@@ -100,7 +100,7 @@ Do not treat a failed or empty tool call as "no context." Retry it or try the al
 
 1. **Scan for Notion links.** Search the ticket **title, description, comments**, and its **attachments/links/relations** for any Notion URL: `notion.so/...`, `www.notion.so/...`, or a workspace subdomain such as `<workspace>.notion.site/...`. Collect every distinct page.
 
-2. **If NO Notion link is found:** state explicitly to the user — "No Notion pages linked in this ticket" — and continue to Step 4.
+2. **If NO Notion link is found:** state explicitly to the user — "No Notion pages linked in this ticket" — and continue to Step 3h.
 
 3. **If one or more Notion links are found**, load the Notion fetch tool via `ToolSearch` (query: `select:mcp__claude_ai_Notion__notion-fetch`; if that returns nothing, try `+Notion fetch`). If no Notion tool is available at all, tell the user that the linked spec could not be loaded, and continue without it.
 
@@ -113,6 +113,32 @@ Do not treat a failed or empty tool call as "no context." Retry it or try the al
 Where the ticket and the spec conflict, surface the discrepancy to the user rather than silently picking one.
 
 > **Other doc links:** If the ticket links a non-Notion doc (Google Docs/Drive, Confluence, etc.), try to load it via `ToolSearch` the same way. If you cannot, tell the user which doc couldn't be loaded and continue.
+
+## Step 3h: Load the Initiative and Its Specs (MANDATORY when the ticket has one)
+
+An initiative holds the larger goal, and often specs that the ticket does not link. **This step only reads from Linear.**
+
+1. **Find the initiative.** Read the ticket's description, labels and `projectInitiatives`, and look in this order:
+   - the `Initiative:` line in the description, which carries the initiative's URL,
+   - the label `Initiative › <name>`,
+   - `projectInitiatives`, only when the ticket has neither of the first two.
+
+   **An empty `projectInitiatives` does not mean that there is no initiative**, because a project is often linked to none. When the ticket has none of the three, look for the same three on its parent. When the line and the label name different initiatives, or the project has several, say so and read each one.
+
+2. **Ask for every field by name.** A default read leaves out `description` and `projectInitiatives` on a ticket, `url`, `content`, `documents` and `links` on an initiative, and `body` on a document. A field that is missing from the reply is a failed read, never an empty one. Load the tools with the `ToolSearch` query `+Linear retrieve entities`, because `+Linear initiative` finds none that reads one. They were `RetrieveEntities`, which accepts a URL as the ID, and `SearchEntities` when this was written.
+
+   A label gives only a name. Search the initiatives for it, and take the one whose whole name matches, ignoring case and punctuation. The search also returns near matches, and a near match is not the initiative. It leaves out archived initiatives unless asked, so ask for them before you give up. **A named initiative that you cannot find is reported as not found, never as no initiative.**
+
+3. **Read the initiative's `content`, and the title, `headings` and `trashed` of each of its documents.** Then read in full:
+   - the overview of the whole initiative, where there is one,
+   - each document whose title or headings cover this ticket's part of the work, such as its phase, component or repository. Requirements and Decision headings mark a spec,
+   - each spec that `content` or `links` points to in another service, loaded as in Step 3g.
+
+   Skip a document that is `trashed`, that Step 3g loaded, or that covers another part of the initiative.
+
+4. **If there is NO initiative:** state explicitly to the user — "This ticket belongs to no initiative" — and continue to Step 4. Never pick one because its topic is similar. A failed read is not "no initiative": retry it once, then say what could not be read.
+
+5. **Checkpoint — before planning, state to the user:** the initiative's name, URL and status, what named it, which documents you read and what each contributes, which you skipped, and what could not be read. Step 3g's rule on a conflict between the ticket and the spec holds for these documents too.
 
 ## Next
 

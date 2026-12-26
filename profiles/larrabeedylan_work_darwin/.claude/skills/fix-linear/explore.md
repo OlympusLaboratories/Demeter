@@ -19,7 +19,7 @@ git log -1 --format='%cd' --date=short HEAD
 
 **Every additional repository gets the same three commands, fetch included, against its own default branch.**
 
-Then, from the ticket, its comments and the Step 3f context:
+Then, from the ticket, its comments and the Step 3f, 3g and 3h context:
 
 1. **Explore the codebase**: the relevant files, existing patterns and architecture. **Re-verify the ticket's own factual claims against the source, every path it names included, and do not trust its call-site count.** Where ticket and code disagree, implement what the code says and say so explicitly, but if the count above was not `0`, read the contradicting line through `origin/<DEFAULT_BRANCH>` first. Run the ticket's own "done when" greps *before* planning, not just after.
 
