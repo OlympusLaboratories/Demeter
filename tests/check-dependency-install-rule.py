@@ -14,9 +14,9 @@ PARAGRAPH_END = re.compile(r'^\s*$')
 NEXT_TOP_LEVEL = re.compile(r'^\S')
 
 SKILLS = (
-    ('fix-freeform', re.compile('^' + LEAD), True),
-    ('fix-linear', re.compile('^' + LEAD), True),
-    ('fix-feedback', re.compile(r'^6\. ' + LEAD), False),
+    ('fix-freeform', 'worktree.md', re.compile('^' + LEAD), True),
+    ('fix-linear', 'worktree.md', re.compile('^' + LEAD), True),
+    ('fix-feedback', 'SKILL.md', re.compile(r'^6\. ' + LEAD), False),
 )
 
 FENCE = re.compile(r'^\s*(?:```|~~~)')
@@ -38,9 +38,9 @@ NOT_TRUSTED = re.compile(r'are not trusted')
 PROMPT_BRIEF = re.compile(r'^- It reports a credential failure')
 EXECUTOR_BRIEF = re.compile(r'^- The implementer keeps every `judgement` step\.')
 BRIEFS = {
-    'fix-freeform': (PROMPT_BRIEF, EXECUTOR_BRIEF),
-    'fix-linear': (PROMPT_BRIEF, EXECUTOR_BRIEF),
-    'fix-feedback': (re.compile(r'^1\. Make the code changes through the implementer agent\.'),),
+    'fix-freeform': (('plan.md', PROMPT_BRIEF), ('build.md', EXECUTOR_BRIEF)),
+    'fix-linear': (('plan.md', PROMPT_BRIEF), ('build.md', EXECUTOR_BRIEF)),
+    'fix-feedback': (('SKILL.md', re.compile(r'^1\. Make the code changes through the implementer agent\.')),),
 }
 
 RULES = """check-dependency-install-rule.py -- the dependency install in a fresh
@@ -67,13 +67,15 @@ why a separate checker
 
 the slices
 
-  fix-freeform and fix-linear: from the "Install dependencies without asking."
-  paragraph to the end of the "Never judge an install by a piped command's
-  exit code." paragraph. the end anchor is content this checker requires, so
-  the bare-install rule is pinned too. a heading-to-heading slice would reach
-  "the plan approval step" later in the same section.
+  fix-freeform and fix-linear: in worktree.md, from the "Install dependencies
+  without asking." paragraph to the end of the "Never judge an install by a
+  piped command's exit code." paragraph. the end anchor is content this
+  checker requires, so the bare-install rule is pinned too. a
+  heading-to-heading slice would reach the isolation-guard entries that
+  follow it in the same section.
 
-  fix-feedback: Step 2's item 6, from its lead to the next unindented line.
+  fix-feedback: Step 2's item 6 in SKILL.md, from its lead to the next
+  unindented line.
 
   each start must match exactly once outside fences, and an unterminated slice
   is an error, never a fall back to end-of-file. the fence mask applies to
@@ -92,7 +94,7 @@ what each slice owes
   branch that installs only under `--autonomous`. matched case-insensitively
   over whitespace-normalised text.
 
-file-wide, outside fences
+in every .md file of the skill's folder, outside fences
 
   no "offer to install" anywhere in the skill, and in fix-feedback no row of
   the Autonomous Mode table names the install, because the install is no
@@ -102,10 +104,11 @@ the implementer briefs
 
   a subagent reads neither install passage, so its own brief has to carry
   the mise trust rule. fix-freeform and fix-linear: the implementer prompt's
-  "- It reports a credential failure" bullet, which also tells it to report
-  a step that leaves the worktree, and the executor brief bullet "- The
-  implementer keeps every `judgement` step.". fix-feedback: item "1. Make
-  the code changes through the implementer agent." with its sub-bullets.
+  "- It reports a credential failure" bullet in plan.md, which also tells it
+  to report a step that leaves the worktree, and the executor brief bullet
+  "- The implementer keeps every `judgement` step." in build.md.
+  fix-feedback: item "1. Make the code changes through the implementer
+  agent." with its sub-bullets.
   each opener must match exactly once outside fences, the slice runs to the
   next unindented line, and it must name `mise trust`.
 
@@ -175,6 +178,15 @@ def install_slice(problems, label, lines, mask, start_re, prose_skill):
     return ' '.join(lines[start:stop])
 
 
+def read_lines(problems, folder, name, label):
+    path = os.path.join(folder, name)
+    if not os.path.isfile(path):
+        problems.append(f'{label}: no {name} at {path}, but it is listed')
+        return None
+    with open(path, encoding='utf-8') as handle:
+        return handle.read().split('\n')
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES, end='')
@@ -190,28 +202,29 @@ def main():
     checked = 0
     briefs = 0
     for profile in profiles:
-        for skill, start_re, prose_skill in SKILLS:
-            label = f'{profile}/{skill}'
-            path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                                skill, 'SKILL.md')
-            if not os.path.isfile(path):
-                problems.append(f'{label}: no SKILL.md at {path}, but it is listed')
-                continue
-            with open(path, encoding='utf-8') as handle:
-                lines = handle.read().split('\n')
-            mask = fenced_mask(lines)
-
-            for i, line in enumerate(lines):
-                if mask[i]:
+        for skill, install_file, start_re, prose_skill in SKILLS:
+            folder = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill)
+            for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                if not name.endswith('.md'):
                     continue
-                if OLD_OFFER.search(line):
-                    problems.append(f'{label}: line {i + 1} still offers to install')
-                if skill == 'fix-feedback' and TABLE_ROW.match(line):
-                    problems.append(f'{label}: line {i + 1} lists the install as a gate '
-                                    f'that --autonomous relaxes; it is never a question')
+                label = f'{profile}/{skill}/{name}'
+                lines = read_lines(problems, folder, name, label) or []
+                mask = fenced_mask(lines)
+                for i, line in enumerate(lines):
+                    if mask[i]:
+                        continue
+                    if OLD_OFFER.search(line):
+                        problems.append(f'{label}: line {i + 1} still offers to install')
+                    if skill == 'fix-feedback' and TABLE_ROW.match(line):
+                        problems.append(f'{label}: line {i + 1} lists the install as a gate '
+                                        f'that --autonomous relaxes; it is never a question')
 
-            for brief_re in BRIEFS[skill]:
-                brief = brief_slice(problems, label, lines, mask, brief_re)
+            for name, brief_re in BRIEFS[skill]:
+                label = f'{profile}/{skill}/{name}'
+                lines = read_lines(problems, folder, name, label)
+                if lines is None:
+                    continue
+                brief = brief_slice(problems, label, lines, fenced_mask(lines), brief_re)
                 if brief is None:
                     continue
                 briefs += 1
@@ -220,7 +233,11 @@ def main():
                                     f'does not carry the mise trust rule, so a subagent '
                                     f'stops to ask before it trusts the worktree config')
 
-            text = install_slice(problems, label, lines, mask, start_re, prose_skill)
+            label = f'{profile}/{skill}/{install_file}'
+            lines = read_lines(problems, folder, install_file, label)
+            if lines is None:
+                continue
+            text = install_slice(problems, label, lines, fenced_mask(lines), start_re, prose_skill)
             if text is None:
                 continue
             checked += 1

@@ -18,7 +18,7 @@ POSTING_PATHS = {
     ],
 }
 
-GUARD_DOC = ['fix-linear', 'fix-freeform']
+GUARD_DOC = ['fix-linear/worktree.md', 'fix-freeform/worktree.md']
 
 HELPER = re.compile(r'(?:~|\$HOME|"\$HOME")/\.claude/(?:scripts|hooks)/[A-Za-z0-9_.-]+')
 HEREDOC = re.compile(r"<<-?\s*'[A-Za-z_][A-Za-z0-9_]*'")
@@ -80,7 +80,7 @@ what it checks, and what each one is written against:
   had the correct reason bolted to the wrong half: an argument is unsafe, a
   redirect is not
 
-  every skill in GUARD_DOC documents the refusal and names the file form as the
+  every file in GUARD_DOC documents the refusal and names the file form as the
   way round it. those two carry the measurements behind this whole rule, so a
   job that read neither while claiming to cover them was worse than not
   covering them at all
@@ -126,11 +126,10 @@ def fail(problems, message):
     problems.append(message)
 
 
-def read_skill(problems, profile, skill, why):
-    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        skill, 'SKILL.md')
+def read_skill(problems, profile, file, why):
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', file)
     if not os.path.isfile(path):
-        fail(problems, f'{profile}/{skill}: no SKILL.md, but it is listed {why}')
+        fail(problems, f'{profile}/{file}: no such file, but it is listed {why}')
         return None
     with open(path, encoding='utf-8') as handle:
         return handle.read()
@@ -154,7 +153,7 @@ def main():
     for profile in profiles:
         for skill, posting_paths in POSTING_PATHS.items():
             label = f'{profile}/{skill}'
-            md = read_skill(problems, profile, skill,
+            md = read_skill(problems, profile, f'{skill}/SKILL.md',
                             'as posting a body through a helper script')
             if md is None:
                 continue
@@ -192,9 +191,9 @@ def main():
                 if phrase in md:
                     fail(problems, f'{label}: still contains {phrase!r}, which {why}')
 
-        for skill in GUARD_DOC:
-            label = f'{profile}/{skill}'
-            md = read_skill(problems, profile, skill,
+        for file in GUARD_DOC:
+            label = f'{profile}/{file}'
+            md = read_skill(problems, profile, file,
                             'as documenting the isolation guard')
             if md is None:
                 continue

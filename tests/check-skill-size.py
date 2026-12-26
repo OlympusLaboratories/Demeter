@@ -9,11 +9,9 @@ from profile_discovery import REPO, discover, vacuous
 
 BUDGET = 20_000
 BESIDE_BUDGET = 30_000
-SMALLER = {'autopilot': 14_000}
+SMALLER = {'autopilot': 14_000, 'fix-linear': 14_000, 'fix-freeform': 14_000}
 DESCRIPTION_LIMIT = 1_536
 LARGER = {
-    'fix-linear': 83_000,
-    'fix-freeform': 68_000,
     'fix-feedback': 51_500,
     'review-code': 49_500,
     'plan-tasks': 35_000,
@@ -43,13 +41,14 @@ RULES = f"""tests/check-skill-size.py
   SKILL.md, and the history into docs/rationale/. an entry whose skill fits the
   general budget, or no longer exists, fails, so the table cannot go stale.
 
-  SMALLER holds autopilot, whose SKILL.md is its rules and its step table, with
-  every step in a file beside it. a 12,500-character copy measured 4,400
-  tokens, so 14,000 is about 4,900 and the whole file survives a summary. its
-  SKILL.md has a table row for each file beside it and for no other, because
-  no run opens a step that the table leaves out, and a row with no file behind
-  it is a dead end. a name in the prose does not count. a skill in SMALLER that
-  no profile ships fails too.
+  SMALLER holds autopilot, fix-linear and fix-freeform, whose SKILL.md is the
+  rules and the step table, with the steps in files beside it. a
+  12,500-character copy of autopilot's measured 4,400 tokens, so 14,000 is
+  about 4,900 and the whole file survives a summary. each SKILL.md has a table
+  row for each file beside it and for no other, because no run opens a step
+  that the table leaves out, and a row with no file behind it is a dead end. a
+  name in the prose does not count. a skill in SMALLER that no profile ships
+  fails too.
 
   every SKILL.md also carries a frontmatter description, of at most
   {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without

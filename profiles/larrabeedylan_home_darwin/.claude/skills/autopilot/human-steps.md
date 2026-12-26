@@ -1,6 +1,6 @@
 ### A step only the user can take holds the landing
 
-A ticket's `## Human steps` section lists what an agent cannot do, one checkbox each, tagged `Before start`, `Before merge` or `After merge`. `fix-linear` Step 1e owns its form, the question to ask, and the rule for ticking a box.
+A ticket's `## Human steps` section lists what an agent cannot do, one checkbox each, tagged `Before start`, `Before merge` or `After merge`. Step 1e in `~/.claude/skills/fix-linear/human-steps.md` owns its form, the question to ask, and the rule for ticking a box.
 
 **While a `Before merge` box is open, the change is not ready to land**: no apply comment, no auto-merge, no merge, and no push to the default branch. An open `Before start` box holds it as well.
 
