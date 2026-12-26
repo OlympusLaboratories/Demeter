@@ -125,7 +125,7 @@ It ships `typescript.js` and `_tsserver.js` but no `tsc.js`, so there is no bina
 
 ## Before changing a mechanism, read its history
 
-The reasoning and the incidents behind the rules here are in [agents-tools.md](../docs/rationale/agents-tools.md), one copy for every profile. Each line names the rule as the root `CLAUDE.md` does.
+The reasoning and the incidents behind the rules here are in [agents-tools.md](../docs/rationale/agents-tools.md), one copy for every profile. Each line names the rule as [CLAUDE.md](CLAUDE.md) does.
 
 - **Shared tools**: before changing a tool's install target, read [Shared tools](../docs/rationale/agents-tools.md#shared-tools).
 - **The editor extensions share one scaffold**: before changing `tools/extension.mk` or a tool's build files, read [The three editor extensions share one scaffold, and the drift it ended had already shipped](../docs/rationale/agents-tools.md#the-three-editor-extensions-share-one-scaffold-and-the-drift-it-ended-had-already-shipped).

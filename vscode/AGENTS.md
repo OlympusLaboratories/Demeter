@@ -8,7 +8,7 @@ owns the resolvers (`editor_cli`, `vscode_user_dirs`, `editor_has_extension`,
 `uninstall.sh`; nothing here may print, because those three scripts define their own
 `info`/`warn`/`ask`.
 
-The root `CLAUDE.md` carries the invariants. This file carries why each one is the way it
+[CLAUDE.md](CLAUDE.md) carries the invariants. This file carries why each one is the way it
 is — four of the five sections below exist because a wrong value here **fails silently**:
 the scope matches nothing, the pin loses to a workspace file, or the toggle no-ops, and
 nothing reports any of it.

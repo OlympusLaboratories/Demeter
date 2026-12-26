@@ -1,3 +1,8 @@
+---
+name: review-kludge
+description: Find the refactors worth doing in code that recent features left behind — duplicated logic, dead scaffolding, leaky abstractions — with a swarm of analysts whose proposals a panel of skeptics attacks. It launches many agents, so use it only when the user asks for a kludge, slop or refactor-opportunity review, or runs /review-kludge, optionally with a git range, a commit count or paths.
+---
+
 # Ultra-Kludge — Refactor Opportunity Swarm
 
 Run a thorough, multi-agent **adversarial refactoring review** of the code that recent large features left behind. Features added incrementally — especially when vibe-coding or bolting on capability without an overarching architecture — accumulate **kludge and AI-slop**: duplicated logic, divergent implementations of the same idea, over-complex control flow, dead scaffolding, leaky abstractions. Often the *ideal* pattern only becomes clear after several features exist, and the earlier code never got refactored to match.

@@ -1,9 +1,10 @@
 # Conventions rationale
 
-The full text of each Conventions bullet in the root [CLAUDE.md](../CLAUDE.md), with the incident,
-measurement or review finding behind it, and the original annotated repo structure. The root file
-keeps only the invariants, because it is loaded on every turn and has a size budget. Read the
-matching bullet here before you change or remove a rule there.
+The full text of each Conventions bullet, with the incident, measurement or review finding behind
+it, and the original annotated repo structure. All of them were once in the root
+[CLAUDE.md](../CLAUDE.md). Its *Where the rules are* table names the file that carries each rule
+now. Those files keep only the invariants, because Claude Code loads them by itself and each has a
+size budget. Read the matching bullet here before you change or remove a rule there.
 
 ## Conventions (full text)
 

@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, vacuous
 
 SKILL = 'skills/autopilot/SKILL.md'
-ROOT_DOC = 'CLAUDE.md'
+RULES_DOC = 'profiles/.claude/rules/runs.md'
 
 FACTS_START = re.compile(r'^Two facts that look like failures and are not:')
 FACTS_END = re.compile(r'^\*\*Cap the loop at')
@@ -18,7 +18,7 @@ HEADING = re.compile(r'^#')
 FENCE = re.compile(r'^\s*```')
 
 REVOKES = re.compile(r'a push revokes approval', re.I)
-ROOT_BULLET = re.compile(r"^- \*\*A review's `commit_sha` is not the commit the verdict "
+RULES_BULLET = re.compile(r"^- \*\*A review's `commit_sha` is not the commit the verdict "
                          r"was given on\b")
 
 RULES = """
@@ -91,7 +91,7 @@ what the Step 9 verdict section owes, in every profile
   this repository's own rule, and a section that supplied an observable
   without its ceiling is how the manufactured confidence gets back in.
 
-what the root CLAUDE.md owes
+what the rules file for fix runs owes
 
   exactly one invariant bullet, naming commit_sha and pr-checks. one copy, so
   a deletion there is an ordinary single-file diff a reviewer sees - the
@@ -273,13 +273,13 @@ def check_verdict_section(problems, label, lines, start):
     return 1
 
 
-def check_root_doc(problems):
-    label = ROOT_DOC
-    lines = read_lines(problems, label, os.path.join(REPO, ROOT_DOC))
+def check_rules_doc(problems):
+    label = RULES_DOC
+    lines = read_lines(problems, label, os.path.join(REPO, RULES_DOC))
     if lines is None:
         return 0
     at = find_one(problems, label, 'commit_sha invariant bullet(s)', lines,
-                  ROOT_BULLET)
+                  RULES_BULLET)
     if at is None:
         return 0
     bullet = flat(lines[at])
@@ -303,7 +303,7 @@ def main():
         print('  ' + vacuous('skills'))
         return 1
 
-    checked = check_root_doc(problems)
+    checked = check_rules_doc(problems)
     for profile in profiles:
         label = f'{profile}/{SKILL}'
         path = os.path.join(REPO, 'profiles', profile, '.claude', SKILL)

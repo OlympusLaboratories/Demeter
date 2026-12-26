@@ -8,9 +8,21 @@ and `scripts/` into the home profile rather than being a fourth copy; see its ow
 
 The two work profiles are **byte-identical**, and the home profile is the work profile
 put through a fixed substitution list. `profiles/check-transform.py` is the authority for
-that list and for both comparisons; the root `CLAUDE.md` states the rule, and this file
+that list and for both comparisons; [skills.md](.claude/rules/skills.md) states the rule, and this file
 records why the checker exists and what its allowlist is for. Run it with
 `profiles/check-transform.py check`, and `rules` to print what it checks.
+
+## Where the rules for profile files are
+
+`profiles/.claude/rules/` holds them, one file for each area. Claude Code loads a file when
+you open a path that its `paths:` list matches. The patterns are relative to `profiles/`.
+Nothing there is installed, and `.claude` is not a profile: the installer and
+`tests/profile_discovery.py` both skip it.
+
+They are here and not in a `.claude/rules/` at the repository root, because a subagent in a
+worktree under `.claude/worktrees/` does not load that folder. They are not a `CLAUDE.md` in
+a profile's `skills/` or `hooks/`, because the installer would link it into `~/.claude/`, where
+it loads in other repositories.
 
 ## Profile-only sections: a deliberate difference without exempting the file
 
@@ -92,7 +104,7 @@ A work copy that says the neutral "change request" transforms to "change request
 
 ## Before changing a mechanism, read its history
 
-The reasoning and the incidents behind the rules here are in [agents-profiles.md](../docs/rationale/agents-profiles.md), one copy for every profile. Each line names the rule as the root `CLAUDE.md` does.
+The reasoning and the incidents behind the rules here are in [agents-profiles.md](../docs/rationale/agents-profiles.md), one copy for every profile. Each line names the rule as [skills.md](.claude/rules/skills.md) does.
 
 - **An asserted guarantee is not a guarantee**: before changing `check-transform.py check`, read [An asserted guarantee is not a guarantee, and this one had already failed on both halves before anybody looked](../docs/rationale/agents-profiles.md#an-asserted-guarantee-is-not-a-guarantee-and-this-one-had-already-failed-on-both-halves-before-anybody-looked).
 - **`derive --apply` refuses an allowlisted path**: before changing `derive --apply` or the allowlists, read [`derive --apply` destroyed the thing the allowlist protects, and `check` went green because it did](../docs/rationale/agents-profiles.md#derive---apply-destroyed-the-thing-the-allowlist-protects-and-check-went-green-because-it-did).

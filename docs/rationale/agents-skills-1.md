@@ -4,7 +4,7 @@ Moved verbatim out of `profiles/<profile>/.claude/skills/AGENTS.md`, which keeps
 
 ## Why the autonomous skills are shaped the way they are
 
-The root `CLAUDE.md` carries the invariants a session must not break. This section carries
+The files in [profiles/.claude/rules/](../../profiles/.claude/rules/) carry the invariants a session must not break. This section carries
 the reasoning: what each gate is for, which failures it was written against, and the
 orderings that look arbitrary until the invalidation direction is spelled out. Nothing
 here is optional reading before changing `autopilot`, `pause`, `unpause`, `review-code` or

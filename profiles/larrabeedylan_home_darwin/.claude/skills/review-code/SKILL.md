@@ -1,3 +1,8 @@
+---
+name: review-code
+description: Review a change with a swarm of reviewers whose findings a panel of skeptics then tries to refute, so only findings that survive are reported. Covers the current branch with its uncommitted work, or a branch somebody else wrote. It launches many agents, so use it only when the user asks for a swarm, an adversarial or an ultra review, runs /review-code, or a fix run's --review flag asks for it.
+---
+
 # Ultra-Review — Adversarial Review Swarm
 
 Run a thorough, multi-agent **adversarial review** of the changes currently being proposed locally. A fleet of reviewers examines the diff from independent angles; every candidate finding is then attacked by a panel of skeptics, and only findings that survive refutation are reported. The goal is a high-signal, low-noise review that catches real defects a single pass would miss.

@@ -1,3 +1,8 @@
+---
+name: changes-description
+description: Write the merge request description for the current branch — four reviewers with opposing goals argue over a draft, and a fact-checker confirms it against the diff. Use when the user says write the MR description, describe this branch, redo the description, or runs /changes-description. With --inline it writes the description in one pass, with no swarm.
+---
+
 # MR Description Generator — Adversarial Draft Swarm
 
 Produce a merge request description by making four reviewers with incompatible goals fight over it until they all sign off. A senior engineer argues for accuracy and completeness, an impatient reviewer argues for brevity, a novice argues for plain language, and a hawk-eyed manager hunts sentences that were generated rather than thought about. An editor referees and settles the through-line — the one sentence naming what this MR is about; a composing editor then builds the prose on that spine against a mechanically measured word budget; and a fact-checker confirms the result is true about the diff and lost nothing on the way.

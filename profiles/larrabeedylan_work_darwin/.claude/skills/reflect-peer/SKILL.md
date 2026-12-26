@@ -1,3 +1,8 @@
+---
+name: reflect-peer
+description: Draft answers to the peer prompts of a performance review from the saved profiles of one colleague. Use when the user asks for help with a peer review, or runs /reflect-peer with a name.
+---
+
 # Performance Review Peer Assessment Generator
 
 Synthesize weekly engineering reports into peer assessment responses for performance review prompts.

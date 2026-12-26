@@ -36,6 +36,7 @@ Demeter/
 │   ├── extensions-keep-updated.txt  # extensions the installer also updates to latest
 │   └── sync-extensions.sh  # refresh that list from this machine
 └── profiles/           # one directory per machine profile
+    ├── .claude/rules/  # rules Claude Code loads when it opens a profile file; never installed
     └── <profile>/      # e.g. larrabeedylan_work_linux
         ├── .bash_profile
         ├── .zshrc

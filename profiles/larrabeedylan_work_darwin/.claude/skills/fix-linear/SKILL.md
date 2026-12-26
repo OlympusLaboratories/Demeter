@@ -1,3 +1,8 @@
+---
+name: fix-linear
+description: Implement a Linear ticket — read it, plan it against the code, cut a feature branch and worktree, write the change, and, unless autopilot is switched off, push, open the merge request, work the review and merge. Use when the user names a ticket identifier such as ENG-123, says fix this ticket or pick up this issue, or runs /fix-linear; use fix-freeform instead when no ticket exists.
+---
+
 # Fix — Linear Ticket Implementation
 
 Implement the changes required by a Linear ticket, and — unless you are told otherwise — take it all the way to a change request that is ready to merge.

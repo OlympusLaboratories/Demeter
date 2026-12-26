@@ -113,7 +113,7 @@ Worth re-checking after an rdev image bump: the plugin list and paths in
 
 ## Before changing a mechanism, read its history
 
-The reasoning and the incidents behind the rules here are in [agents-shell.md](../docs/rationale/agents-shell.md), one copy for every profile. Each line names the rule as the root `CLAUDE.md` does.
+The reasoning and the incidents behind the rules here are in [agents-shell.md](../docs/rationale/agents-shell.md), one copy for every profile. Each line names the rule as [CLAUDE.md](CLAUDE.md) or, for the worktree helpers, [shell-rcs.md](../profiles/.claude/rules/shell-rcs.md) does.
 
 - **Shared terminal**: before changing `terminal.zsh`'s guards or the `source` line, read [Shared terminal](../docs/rationale/agents-shell.md#shared-terminal).
 - **rdev boxes**: before changing anything rdev regenerates, read [rdev boxes](../docs/rationale/agents-shell.md#rdev-boxes).

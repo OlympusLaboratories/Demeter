@@ -1,6 +1,6 @@
 # CLAUDE.md files: history and old wording
 
-Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUDE.md`. The root Conventions headings were incident titles; each now names its rule. The table maps each new heading to the old one, so a reader can find the bullet's full text and its incident in [conventions-rationale.md](../conventions-rationale.md), which is keyed on the old headings. Where a passage here disagrees with a `CLAUDE.md`, the `CLAUDE.md` is right. Read the section before you change that rule.
+Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUDE.md`. The root Conventions headings were incident titles; each now names its rule. The table maps each new heading to the old one, so a reader can find the bullet's full text and its incident in [conventions-rationale.md](../conventions-rationale.md), which is keyed on the old headings. Most bullets have since left the root file, with their wording unchanged; its *Where the rules are* table names the file that holds each one now. Where a passage here disagrees with a `CLAUDE.md`, the `CLAUDE.md` is right. Read the section before you change that rule.
 
 ## Root CLAUDE.md: Conventions headings
 
@@ -74,3 +74,46 @@ The reason is that the fan-out is observable here. `tools/agent-watch/` renders 
 subagent as a live node under the session that spawned it, with the path from a working
 agent back to its session drawn in amber, so a swarm is something to watch rather than
 something opaque. Exploring sequentially to avoid spawning buys nothing in exchange.
+
+## Profile CLAUDE.md: Never invoke a directory-scoped copy
+
+The section as it read before it was cut to two paragraphs. Its last reading is out of date:
+Claude Code 2.1.358 registers the scoped copies again. On 25 December 2026 a session in a
+worktree of this repository was offered 20 of them after it opened one skill file.
+
+The harness registers a directory-scoped variant for every `.claude/skills/` tree it finds
+below the project, and this repo ships one per profile — so a session here is offered names
+like `profiles/<profile>:changes-description`, with the worktree path in front of them when
+the session is inside a worktree. A reminder then arrives on every skill call: *if your
+changes span more than one variant's directory, run each matching variant.* **Decline it. The
+unscoped skill is always the one to invoke, however many variants are listed.**
+
+Three reasons, and the first is what makes a variant wrong rather than merely redundant:
+
+- **The copies are written for different forges.** `profiles/check-transform.py` exists
+  because the work and home families differ in forge vocabulary throughout, so a variant from
+  the wrong family is a skill written for a forge this repository is not hosted on — visible
+  in the very title the harness displays for it.
+- **They are the branch's copies, not the live ones.** `~/.claude/skills/<name>` points into
+  the main checkout, so a run editing a skill would be invoking the version it is in the
+  middle of changing.
+- **The cost is a few thousand tokens a run, and it is build-dependent.** On the build where
+  this was first measured, a run editing all three profiles was offered roughly seventy of
+  these and a run that had edited nothing was offered twenty-four — instructions that are all
+  wrong either way. A later session on **Claude Code 2.1.241** drove both worktree arms, in
+  the repo and outside it alike, and **registered none** of them. That retires the cost and
+  never the rule: the behaviour belongs to the harness and moved inside twelve hours, so a
+  reminder absent today is one that can return, and declining a listing that never appears
+  costs nothing.
+
+**For a skill that launches a swarm this is the sharp edge, and `autopilot` Rule 18 cannot see
+it.** Rule 18 bounds several *different* swarms running at once; obeying this reminder
+launches the *same* swarm once per variant — identical panels over one diff, tens of agents
+each. Rule 18's own first clause says it is not permission to skip a swarm, so a reader
+holding both has a reminder telling it to triple and a rule telling it not to skip. It
+resolves one way every time: **one panel, on the unscoped skill.** Declining the variants is
+never permission to skip a swarm the flags named.
+
+Say once per run that the scoped variants are declined, and do not re-argue it per call. This
+is not a judgment call to re-make whenever a reminder arrives, and that is exactly what let it
+survive: declining by judgment works until the run that does not.
