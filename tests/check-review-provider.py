@@ -393,14 +393,12 @@ PROSE = {
         '| `5` | Codex reached a usage limit, and the review stopped there.', 'Continue it with `/workflow-resume <run id>`', '**With `shortVotes` above 0, start it again in full instead**',
         'For Codex it is the name of the run directory.', 'wait for the limit to reset first',
         'Show a defect both raised once, naming both providers.', 'and never in a comment on the'),
-    'fix-freeform/SKILL.md': (
-        r'`--review [true\|false\|codex\|claude\|codex,claude]`', '`[codex]`', '`[codex, claude]`', 'run-codex.js check',
-        'Never switch the review to Claude yourself', 'add `--provider <list>` when `--review` named one',
-        'with a `wf_…` run ID for each provider', 'An incomplete review does not satisfy `--review` either: continue it'),
-    'fix-linear/SKILL.md': (
-        r'`--review [true\|false\|codex\|claude\|codex,claude]`', '`[codex]`', '`[codex, claude]`', 'run-codex.js check',
-        'Never switch the review to Claude yourself', 'with `--provider <list>` when `--review` named one',
-        'with a `wf_…` run ID for each provider', 'An incomplete review does not satisfy `--review` either: continue it'),
+    **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in {
+        'SKILL.md': (r'`--review [true\|false\|codex\|claude\|codex,claude]`', '`[codex]`', '`[codex, claude]`'),
+        'start.md': ('run-codex.js check', 'Never switch the review to Claude yourself'),
+        'deliver.md': ({'fix-freeform': 'add', 'fix-linear': 'with'}[skill] + ' `--provider <list>` when `--review` named one',
+                       'with a `wf_…` run ID for each provider', 'An incomplete review does not satisfy `--review` either: continue it'),
+    }.items()},
     'autopilot/SKILL.md': ('**Two providers in one `review-code` call count as one swarm**',),
     'autopilot/budget.md': ('exit `5` from `run-codex.js`',),
     'autopilot/watch.md': ('`review=in-flight:workflow <wf_codex id> and workflow <wf id>`',),

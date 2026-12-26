@@ -2164,9 +2164,9 @@ def check_multi_ticket(suite, profile):
                 suite.ok("%s Step 11 says %s" % (tag, label), needle in close,
                          "found no %r in the item" % needle)
 
-    fix_linear = os.path.join(skills, "fix-linear", "SKILL.md")
+    fix_linear = os.path.join(skills, "fix-linear", "ticket.md")
     if not os.path.isfile(fix_linear):
-        suite.ok("%s ships fix-linear/SKILL.md for the multi-ticket rule" % tag, False,
+        suite.ok("%s ships fix-linear/ticket.md for the multi-ticket rule" % tag, False,
                  "the profile ships .claude/skills but no %s" % fix_linear)
         return
     text = open(fix_linear, encoding="utf-8").read()

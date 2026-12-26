@@ -10,9 +10,9 @@ from profile_discovery import discover, vacuous
 
 COMMIT_SITES = (
     ('autopilot/commit.md', 'Step 2', re.compile(r'^## Step 2: Commit\s*$'), re.compile(r'^## ')),
-    ('fix-linear/SKILL.md', 'Step 6 item 1',
+    ('fix-linear/deliver.md', 'Step 6 item 1',
      re.compile(r'^1\. Invoke the `commit-msg` skill\b'), re.compile(r'^\d+\. ')),
-    ('fix-freeform/SKILL.md', '5a',
+    ('fix-freeform/deliver.md', '5a',
      re.compile(r'^### 5a\. Commit message\s*$'), re.compile(r'^### ')),
 )
 
@@ -115,9 +115,10 @@ the unit is the SLICE, bounded at BOTH ends
   assertion scoped to a slice is only as strong as the slice, and a slice that
   runs to the end of the file is a file search wearing a section's name.
 
-  autopilot keeps each step in its own file, so its commit slice is in
-  commit.md, its flag checkpoint in open.md and its base check in merge.md. the
-  forbidden spellings are refused in every other .md file of each skill's
+  each of these skills keeps its steps in their own files, so autopilot's
+  commit slice is in commit.md, its flag checkpoint in open.md and its base
+  check in merge.md, and the commit slice of each fix skill is in deliver.md.
+  the forbidden spellings are refused in every other .md file of each skill's
   folder too, or a step in a file nobody reads could bring one back.
 
   the fence mask is computed before BOTH anchor searches, not only before the

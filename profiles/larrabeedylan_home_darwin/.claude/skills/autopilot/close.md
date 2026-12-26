@@ -14,9 +14,9 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
 
    **Then name in the report which tickets the integration linked and which this run linked by hand.** That claim comes from what this run did, never from reading the ticket back: **an attachment carries no provenance** — measured here, where one ticket's integration-made attachment and another's hand-made one were identical in every field the API returns, same title and same url, with nothing marking which was which. So the only question a ticket can answer is *is this URL present*, and the only thing that knows *who put it there* is the run.
 
-   **Read its `## Human steps` section in the same call, and list every open step in the report**, the `After merge` ones in full, as the user's to do. Confirm and tick by `fix-linear` Step 1e. The `needs human` label stays while a box is open.
+   **Read its `## Human steps` section in the same call, and list every open step in the report**, the `After merge` ones in full, as the user's to do. Confirm and tick by Step 1e in `~/.claude/skills/fix-linear/human-steps.md`. The `needs human` label stays while a box is open.
 
-   **Then close a parent ticket that has no open subtask left.** Do this once the change has landed, Step 10b did not report the deploy as failed, and every covered ticket is settled. Find the Linear tools by keyword, as `fix-linear` Steps 1d and 1e do. For each covered ticket whose `statusType` reads `completed`, whoever moved it:
+   **Then close a parent ticket that has no open subtask left.** Do this once the change has landed, Step 10b did not report the deploy as failed, and every covered ticket is settled. Find the Linear tools by keyword, as `~/.claude/skills/fix-linear/ticket.md` and `~/.claude/skills/fix-linear/human-steps.md` do. For each covered ticket whose `statusType` reads `completed`, whoever moved it:
 
    - **Ask for its parent by name.** A default read can leave the field out, and a reply without it is a failed read, never a ticket with no parent. With no parent there is nothing to close.
    - **Read the parent's `statusType` and that of every subtask, to the last page of the list.** `completed`, `canceled` and `duplicate` all count as closed.
@@ -59,4 +59,4 @@ Stopping and asking are both reserved for this list. Everything else — surpris
 
 ## Next
 
-The run ends here. A `--merge true` amendment on a held run opens `~/.claude/skills/autopilot/amend.md`.
+When a fix skill handed the run over, its last step is still owed: do **Close Out the Run**, Step 7 in `~/.claude/skills/fix-linear/SKILL.md` or Step 6 in `~/.claude/skills/fix-freeform/SKILL.md`. Read that file again, because a summary can drop it. Otherwise the run ends here. A `--merge true` amendment on a held run opens `~/.claude/skills/autopilot/amend.md`.

@@ -84,7 +84,7 @@ Somebody who never saw this run must be able to start from the description alone
 - [ ] **Before start:** <what the person does or decides>. Cannot be confirmed by an agent.
 ```
 
-**Add `## Human steps` and the label `needs human` only when the fix needs a person**, a decision included, in the form `fix-linear` Step 1e reads. Leave the section out otherwise. A job skips a ticket with that label.
+**Add `## Human steps` and the label `needs human` only when the fix needs a person**, a decision included, in the form that Step 1e in `~/.claude/skills/fix-linear/human-steps.md` reads. Leave the section out otherwise. A job skips a ticket with that label.
 
 Read each ticket back, and check its state, priority, labels and project. Then delete its line from the file. A line that a comment or a declined ticket settled goes too. Another run can be writing the same file, so read it again just before you change it, and remove only the lines you settled.
 

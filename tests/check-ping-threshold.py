@@ -41,10 +41,10 @@ CLOSING = {"done": "🏁", "ready": "👀"}
 SENT_AT_WARN = dict(CLOSING, paused="⏸️")
 OFF_ROW = "| `--ping info\\|warn\\|off` | `fix_ping` |"
 CALLERS_HONOUR_OFF = (
-    ("fix-linear", "SKILL.md", "## Step 0:", "notify.py --silence"),
-    ("fix-freeform", "SKILL.md", "## Step 0:", "notify.py --silence"),
-    ("fix-linear", "SKILL.md", FIRST_PING, "Under `--ping off`, send no ping"),
-    ("fix-freeform", "SKILL.md", FIRST_PING, "Under `--ping off`, send no ping"),
+    ("fix-linear", "start.md", "## Step 0:", "notify.py --silence"),
+    ("fix-freeform", "start.md", "## Step 0:", "notify.py --silence"),
+    ("fix-linear", "start.md", FIRST_PING, "Under `--ping off`, send no ping"),
+    ("fix-freeform", "start.md", FIRST_PING, "Under `--ping off`, send no ping"),
     ("autopilot", "setup.md", "## Step 0d:", "Under `--ping off`, send nothing and arm nothing"),
     ("autopilot", "amend.md", "# autopilot: a flag arriving late", "| `--ping off` |"),
     ("ping", "SKILL.md", "## When Another Skill Calls You",
@@ -755,15 +755,14 @@ def whole_skill(profile, name):
 
 def case_both_fix_skills_pass_the_threshold_on_the_first_ping(profile, module):
     for name in FIX_SKILLS:
-        text = skill(profile, name)
-        part = section(text, FIRST_PING)
+        part = section(skill(profile, name, "start.md"), FIRST_PING)
         if part is None:
             return "%s has no single %r section" % (name, FIRST_PING)
         if PASSES_THRESHOLD not in part:
             return "%s's first ping does not pass the run's --ping value" % name
         if OLD_SKIP in part:
             return "%s still skips the first ping in an armed session" % name
-        if "`fix_ping`" not in text:
+        if "`fix_ping`" not in skill(profile, name):
             return "%s has no --ping flag row reading fix_ping" % name
     if OLD_SKIP in whole_skill(profile, "autopilot"):
         return "autopilot still skips its Step 0d ping in an armed session"

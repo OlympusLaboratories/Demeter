@@ -22,20 +22,21 @@ git show cb9486f --stat -- docs/instruction-audit
 | A `description` for every skill, and a size check for every `SKILL.md` | #191 |
 | The global section on directory-scoped skill copies, cut to two paragraphs | #191 |
 | `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,978 characters, about 4,500 tokens | #192 |
-| History and repetition cut from `fix-freeform`: 94,485 to 67,160 characters, its planning section 22,346 to 13,999. The reasons and incidents cut are in [rationale/fix-skills.md](rationale/fix-skills.md) | The pull request after #192 |
+| History and repetition cut from `fix-freeform`: 94,485 to 67,160 characters, its planning section 22,346 to 13,999. The reasons and incidents cut are in [rationale/fix-skills.md](rationale/fix-skills.md) | #193 |
+| History and repetition cut from `fix-linear`: 113,260 to 82,682 characters, its planning section 25,972 to 16,714 | #193 |
+| `fix-linear` and `fix-freeform` split into one file for each step. In the home copies the `SKILL.md` files went from 82,682 and 66,295 characters to 10,954 and 10,789, about 3,800 tokens each | #195 |
 
 ## What is open
 
 | Item | State on 25 December 2026 |
 |---|---|
-| Bring `fix-linear` under 80,000 characters, and its planning section under 14,000 | Cut from 113,260 to 82,682, and from 25,972 to 16,714. The work copies are at 79,998 and 16,193. What is left is mostly rules. To go lower, move a path few runs reach, such as the seeding of a multi-repository plan, to a file beside it |
 | `reflect-peer` has no drafting step | It ends at Step 3. It needs the owner's input |
 | Measure whether a trim changes behaviour | Never done. The counts to compare are below |
 
-[`tests/check-skill-size.py`](../tests/check-skill-size.py) holds `fix-linear` under 83,000
-characters, `fix-freeform` under 68,000 and `autopilot` under 14,000. The trim in #145 took
-`autopilot` from 226,305 to 202,119 bytes. Twenty days later it was back at 221,429, because
-nothing measured it.
+[`tests/check-skill-size.py`](../tests/check-skill-size.py) holds the `SKILL.md` of `autopilot`,
+`fix-linear` and `fix-freeform` under 14,000 characters each, and every file beside a `SKILL.md`
+under 30,000. The trim in #145 took `autopilot` from 226,305 to 202,119 bytes. Twenty days later
+it was back at 221,429, because nothing measured it.
 
 ## How to trim without losing a rule
 

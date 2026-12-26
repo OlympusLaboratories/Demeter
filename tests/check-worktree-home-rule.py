@@ -9,6 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, vacuous
 
 SKILLS = ['fix-linear', 'fix-freeform']
+CATALOGUE_FILE = 'worktree.md'
+INSTALLER_FILE = 'build.md'
 
 CATALOGUE_START = re.compile(r'isolation guard', re.I)
 INSTALLER_START = re.compile(r"^- \*\*Running the repo's own installer")
@@ -73,6 +75,10 @@ and a HOME paragraph relocated anywhere in that quarter of the file still
 passed. the catalogue now ends at the first heading after the LAST guard
 match, which is the section boundary, so relocation out of the section fails
 where plain deletion already did.
+
+each fix skill now keeps its steps in their own files. the catalogue is read
+from worktree.md and the installer bullet from build.md, so one of them can no
+longer satisfy an assertion about the other.
 
 the general lesson, since it has now cost two drafts: a section is bounded at
 BOTH ends or it is not a section. an assertion scoped to a slice is only as
@@ -271,38 +277,39 @@ the profile list is derived, not written down
 """
 
 
-def read_skill(problems, label, profile, skill):
+def read_step(problems, label, profile, skill, name):
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        skill, 'SKILL.md')
+                        skill, name)
     if not os.path.isfile(path):
-        problems.append(f'{label}: no SKILL.md at {path}')
+        problems.append(f'{label}: no {name} at {path}')
         return None
     with open(path, encoding='utf-8') as handle:
         return handle.read().split('\n')
 
 
-def split_sections(problems, label, lines):
+def catalogue_section(problems, label, lines):
+    guard = [i for i, line in enumerate(lines) if CATALOGUE_START.search(line)]
+    if not guard:
+        problems.append(f'{label}: no isolation-guard catalogue in {CATALOGUE_FILE}')
+        return None
+    stop = next((i for i in range(guard[-1] + 1, len(lines)) if HEADING.match(lines[i])), None)
+    if stop is None:
+        problems.append(f'{label}: no heading after the isolation-guard catalogue in '
+                        f'{CATALOGUE_FILE}, so its section has no far end')
+        return None
+    return '\n'.join(lines[guard[0]:stop])
+
+
+def installer_bullet(problems, label, lines):
     starts = [i for i, line in enumerate(lines) if INSTALLER_START.match(line)]
     if len(starts) != 1:
-        problems.append(f'{label}: {len(starts)} installer bullet(s); expected 1 '
+        problems.append(f'{label}: {len(starts)} installer bullet(s) in {INSTALLER_FILE}; expected 1 '
                         f'(the scratch-HOME technique must live in both skills)')
-        return None, None
-    start = starts[0]
-
-    guard = [i for i, line in enumerate(lines[:start]) if CATALOGUE_START.search(line)]
-    if not guard:
-        problems.append(f'{label}: no isolation-guard catalogue ahead of the '
-                        f'installer bullet')
-        return None, None
-    stop = next((i for i in range(guard[-1] + 1, start) if HEADING.match(lines[i])),
-                start)
-    catalogue = '\n'.join(lines[guard[0]:stop])
-
-    end = start + 1
+        return None
+    end = starts[0] + 1
     while end < len(lines) and not SIBLING_BULLET.match(lines[end]):
         end += 1
-    installer = '\n'.join(lines[start:end])
-    return catalogue, installer
+    return '\n'.join(lines[starts[0]:end])
 
 
 def subst_span(problems, label, catalogue):
@@ -372,11 +379,13 @@ def main():
     for profile in profiles:
         for skill in SKILLS:
             label = f'{profile}/{skill}'
-            lines = read_skill(problems, label, profile, skill)
-            if lines is None:
+            guard_lines = read_step(problems, label, profile, skill, CATALOGUE_FILE)
+            build_lines = read_step(problems, label, profile, skill, INSTALLER_FILE)
+            if guard_lines is None or build_lines is None:
                 continue
-            catalogue, installer = split_sections(problems, label, lines)
-            if catalogue is None:
+            catalogue = catalogue_section(problems, label, guard_lines)
+            installer = installer_bullet(problems, label, build_lines)
+            if catalogue is None or installer is None:
                 continue
             checked += 1
 
