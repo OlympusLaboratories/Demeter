@@ -21,19 +21,21 @@ git show cb9486f --stat -- docs/instruction-audit
 | Root `CLAUDE.md` split by folder, one 40,000-character budget for every rules file | #191 |
 | A `description` for every skill, and a size check for every `SKILL.md` | #191 |
 | The global section on directory-scoped skill copies, cut to two paragraphs | #191 |
-| `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,978 characters, about 4,500 tokens | The pull request after #191 |
+| `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,978 characters, about 4,500 tokens | #192 |
+| History and repetition cut from `fix-freeform`: 94,485 to 67,160 characters, its planning section 22,346 to 13,999. The reasons and incidents cut are in [rationale/fix-skills.md](rationale/fix-skills.md) | The pull request after #192 |
 
 ## What is open
 
 | Item | State on 25 December 2026 |
 |---|---|
-| Cut history and repetition from `fix-linear` and `fix-freeform` | 113,260 and 94,485 characters. Their planning sections alone are 25,972 and 22,346 |
+| Bring `fix-linear` under 80,000 characters, and its planning section under 14,000 | Cut from 113,260 to 82,682, and from 25,972 to 16,714. The work copies are at 79,998 and 16,193. What is left is mostly rules. To go lower, move a path few runs reach, such as the seeding of a multi-repository plan, to a file beside it |
 | `reflect-peer` has no drafting step | It ends at Step 3. It needs the owner's input |
 | Measure whether a trim changes behaviour | Never done. The counts to compare are below |
 
-[`tests/check-skill-size.py`](../tests/check-skill-size.py) holds both at their present size
-until then, and `autopilot` under 14,000 characters. The trim in #145 took `autopilot` from 226,305 to 202,119 bytes. Twenty days
-later it was back at 221,429, because nothing measured it.
+[`tests/check-skill-size.py`](../tests/check-skill-size.py) holds `fix-linear` under 83,000
+characters, `fix-freeform` under 68,000 and `autopilot` under 14,000. The trim in #145 took
+`autopilot` from 226,305 to 202,119 bytes. Twenty days later it was back at 221,429, because
+nothing measured it.
 
 ## How to trim without losing a rule
 

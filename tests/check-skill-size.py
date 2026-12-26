@@ -12,8 +12,8 @@ BESIDE_BUDGET = 30_000
 SMALLER = {'autopilot': 14_000}
 DESCRIPTION_LIMIT = 1_536
 LARGER = {
-    'fix-linear': 113_500,
-    'fix-freeform': 94_500,
+    'fix-linear': 83_000,
+    'fix-freeform': 68_000,
     'fix-feedback': 51_500,
     'review-code': 49_500,
     'plan-tasks': 35_000,
