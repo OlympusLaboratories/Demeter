@@ -38,7 +38,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 | `branch.md` | Steps 2 to 2c: the escalation checks, the re-seed recipe of check 1, `--branch default` | after Step 1e, and when a check fires late |
 | `worktree.md` | Steps 2d to 2f: the worktree, the install, what the isolation guard refuses | on `--branch new`, and when the guard refuses a command |
 | `fallback.md` | A feature branch without a worktree | when `git worktree list` errors |
-| `context.md` | Steps 3 to 3g: the ticket, its comments, its parent and siblings, its spec and Notion pages | after Step 2 |
+| `context.md` | Steps 3 to 3h: the ticket, its comments, its parent and siblings, its spec and Notion pages, its initiative | after Step 2 |
 | `plan.md` | Step 4: the implementer's brief, the question round, the plan gate, the approval, a sequence of several requests | after Step 3, and on every revision |
 | `explore.md` | Step 4, items 1 and 2: explore and design | the implementer reads it; you do when you plan inline |
 | `build.md` | Step 5: the implementation rules, the offline harness, the installer check | after the approval; the implementer reads it too |
