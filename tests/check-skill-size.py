@@ -9,9 +9,9 @@ from profile_discovery import REPO, discover, vacuous
 
 BUDGET = 20_000
 BESIDE_BUDGET = 30_000
+SMALLER = {'autopilot': 14_000}
 DESCRIPTION_LIMIT = 1_536
 LARGER = {
-    'autopilot': 221_000,
     'fix-linear': 113_500,
     'fix-freeform': 94_500,
     'fix-feedback': 51_500,
@@ -20,13 +20,15 @@ LARGER = {
     'changes-description': 26_000,
     'reflect-week': 24_000,
 }
+BUDGETS = {**LARGER, **SMALLER}
 FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
+STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
 
 RULES = f"""tests/check-skill-size.py
 
   every SKILL.md stays under {BUDGET:,} characters, or under its own entry in
-  LARGER, and every other .md file in a skill's folder stays under
+  LARGER or SMALLER, and every other .md file in a skill's folder stays under
   {BESIDE_BUDGET:,}.
 
   a skill is loaded whole when it is invoked, and Claude Code keeps only its
@@ -40,6 +42,14 @@ RULES = f"""tests/check-skill-size.py
   to make room: move a step that only some runs reach into a file beside
   SKILL.md, and the history into docs/rationale/. an entry whose skill fits the
   general budget, or no longer exists, fails, so the table cannot go stale.
+
+  SMALLER holds autopilot, whose SKILL.md is its rules and its step table, with
+  every step in a file beside it. a 12,500-character copy measured 4,400
+  tokens, so 14,000 is about 4,900 and the whole file survives a summary. its
+  SKILL.md has a table row for each file beside it and for no other, because
+  no run opens a step that the table leaves out, and a row with no file behind
+  it is a dead end. a name in the prose does not count. a skill in SMALLER that
+  no profile ships fails too.
 
   every SKILL.md also carries a frontmatter description, of at most
   {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without
@@ -72,13 +82,21 @@ def main(argv):
             skill, name = path.split(os.sep)[-2:]
             with open(path, encoding='utf-8') as handle:
                 text = handle.read()
-            budget = LARGER.get(skill, BUDGET) if name == 'SKILL.md' else BESIDE_BUDGET
+            budget = BUDGETS.get(skill, BUDGET) if name == 'SKILL.md' else BESIDE_BUDGET
             if len(text) > budget:
                 problems.append(f'{label}: {len(text):,} characters, over its {budget:,} budget. move a '
                                 f'step that only some runs reach into a file beside SKILL.md, and '
                                 f'history into docs/rationale/')
             if name != 'SKILL.md':
                 continue
+            if skill in SMALLER:
+                named = set(STEP_ROW.findall(text))
+                beside = glob.glob(os.path.join(os.path.dirname(path), '*.md'))
+                shipped = {os.path.basename(one) for one in beside} - {name}
+                for file in sorted(shipped - named):
+                    problems.append(f'{label}: no table row names {file}, so no run opens it')
+                for file in sorted(named - shipped):
+                    problems.append(f'{label}: a table row names {file}, which is not in its folder')
             largest[skill] = max(largest.get(skill, 0), len(text))
             head = FRONTMATTER.match(text)
             description = DESCRIPTION.search(head.group(1)) if head else None
@@ -92,8 +110,10 @@ def main(argv):
         if largest.get(skill, 0) <= BUDGET:
             problems.append(f'LARGER names {skill}, whose largest copy is {largest.get(skill, 0):,} '
                             f'characters. remove the entry')
+    for skill in sorted(SMALLER.keys() - largest.keys()):
+        problems.append(f'SMALLER names {skill}, which no profile ships. remove the entry')
     for skill, size in sorted(largest.items()):
-        print(f'ok  {skill}: {size:,} of {LARGER.get(skill, BUDGET):,}' if size <= LARGER.get(skill, BUDGET)
+        print(f'ok  {skill}: {size:,} of {BUDGETS.get(skill, BUDGET):,}' if size <= BUDGETS.get(skill, BUDGET)
               else f'over  {skill}: {size:,}')
     for problem in problems:
         print(f'FAIL  {problem}', file=sys.stderr)

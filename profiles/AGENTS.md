@@ -47,7 +47,8 @@ whole file.
 passages. `skill-env.sh`, `changes-explain`, `stage1_recon.md` and the `reflect-week`
 work pair moved from the allowlist to sections for this reason. The close-out step in
 `fix-linear` and `fix-freeform` is in every profile; its ticket-filing paragraph is a
-home section that points at `autopilot/filing.md`, which only the home profile ships, and
+home section that points at `autopilot/filing.md`, which only the home profile ships
+(`autopilot/merge-queue.md` is the second file of that kind), and
 the work copies' shorter report is a work section. Keep the allowlist for files
 that are two implementations rather than one file with a few variants: `fix-feedback`,
 `notify-send.sh`, `skills/AGENTS.md`. Keep it also for files that cannot carry a comment

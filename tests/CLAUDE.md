@@ -81,7 +81,7 @@ tests/
   check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it; `rules` prints it
   check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
   check-claude-md-size.py # every CLAUDE.md and .claude/rules/ file stays under a 40k-char budget, is linked from the root, and names paths that exist; `rules` prints it
-  check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it; `rules` prints it
+  check-skill-size.py     # every SKILL.md has a description and stays under its budget, autopilot's under a smaller one, and so does each .md file beside it, and autopilot has a table row for each of those files and for no other; `rules` prints it
   check-agents-md-size.py # every AGENTS.md under a 75k-char budget, every docs/rationale file under the Read limit; `rules` prints it
   check-commit-signing-rule.py # the commit-signing prohibition in the commit steps; `rules` prints it
   check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps, the flag checkpoint and commit-msg Step 1c, and the stray-write read; `rules` prints it

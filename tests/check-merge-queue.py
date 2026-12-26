@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import base64
+import glob
 import json
 import os
 import re
@@ -29,7 +30,7 @@ SECTION_CLOSE = re.compile(r"^\s*<!--\s*end profile-only\s*-->\s*$")
 
 HOSTILE = "fix <!--<script>alert(1)</script> parsing"
 
-PROSE = ("autopilot/SKILL.md", "pause/SKILL.md", "unpause/SKILL.md")
+PROSE = ("autopilot", "pause", "unpause")
 
 STUB_GH = '''#!/usr/bin/env python3
 import json
@@ -323,7 +324,7 @@ what it checks
     the profile whose skill-env.sh carries a non-empty merge_claim_label names
     the queue page in all three of autopilot, pause and unpause, and every
     mention sits inside a profile-only section. a profile whose label is empty
-    names it in none of them. check-serialized-merge-rule.py owns the same
+    names it in none of them. every .md file in each skill's folder is read. check-serialized-merge-rule.py owns the same
     property for the merge-claim prose as a whole; this file owns it for the
     page, because the page's clauses were added separately and would regress
     separately.
@@ -1517,35 +1518,40 @@ def check_prose(problems, profile, label):
     checked = 0
     for name in PROSE:
         where = "%s/%s" % (profile, name)
-        path = os.path.join(REPO, "profiles", profile, ".claude", "skills", name)
-        try:
-            with open(path, encoding="utf-8") as handle:
-                lines = handle.read().split("\n")
-        except OSError as error:
-            problems.append("%s: cannot read it: %s" % (where, error))
+        folder = os.path.join(REPO, "profiles", profile, ".claude", "skills", name)
+        paths = sorted(glob.glob(os.path.join(folder, "*.md")))
+        if not paths:
+            problems.append("%s: no .md file in %s" % (where, folder))
             continue
-        hits = [index for index, line in enumerate(lines) if CLAUSE.search(line)]
-        if not label:
-            if hits:
-                problems.append("%s: merge_claim_label is empty here, so this "
-                                "forge serializes merges itself, and the file "
-                                "still names the queue page on line(s) %s"
-                                % (where, ", ".join(str(h + 1) for h in hits)))
-            else:
-                checked += 1
-            continue
-        if not hits:
-            problems.append("%s: merge_claim_label is %r here and the file names "
+        named, loose = [], []
+        for path in paths:
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    lines = handle.read().split("\n")
+            except (OSError, UnicodeDecodeError) as error:
+                problems.append("%s: cannot read %s: %s" % (where, os.path.basename(path), error))
+                continue
+            spans = marked_spans(lines)
+            for index, line in enumerate(lines):
+                if CLAUSE.search(line):
+                    at = "%s:%d" % (os.path.basename(path), index + 1)
+                    named.append(at)
+                    if not inside(spans, index):
+                        loose.append(at)
+        if not label and named:
+            problems.append("%s: merge_claim_label is empty here, so this "
+                            "forge serializes merges itself, and the skill "
+                            "still names the queue page at %s"
+                            % (where, ", ".join(named)))
+        elif label and not named:
+            problems.append("%s: merge_claim_label is %r here and the skill names "
                             "the queue page nowhere, so nothing tells the run to "
                             "keep it current" % (where, label))
-            continue
-        spans = marked_spans(lines)
-        loose = [index + 1 for index in hits if not inside(spans, index)]
-        if loose:
+        elif label and loose:
             problems.append("%s: the queue page is named outside every "
-                            "profile-only section on line(s) %s, so it would "
+                            "profile-only section at %s, so it would "
                             "reach a profile whose forge serializes merges "
-                            "itself" % (where, ", ".join(str(l) for l in loose)))
+                            "itself" % (where, ", ".join(loose)))
         else:
             checked += 1
     return checked

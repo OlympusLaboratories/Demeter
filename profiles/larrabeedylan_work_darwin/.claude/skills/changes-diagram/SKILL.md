@@ -46,7 +46,7 @@ Read the repo root with `git rev-parse --show-toplevel` and write it down as `<r
 
 ### After the merge: the base is the merge commit's parent, and the working tree moves with it
 
-`autopilot` draws the diagram before the merge (its Step 8b) so that this case never arises on an ordinary run. It still arises: a `--diagram true` amendment can land after the branch is gone, and the amendment is honoured rather than refused.
+`autopilot` draws the diagram before the merge (Step 8b in `~/.claude/skills/autopilot/diagram.md`) so that this case never arises on an ordinary run. It still arises: a `--diagram true` amendment can land after the branch is gone, and the amendment is honoured rather than refused.
 
 **Choosing a base is only half of it, and this is the trap.** Every diff here is base → **the working tree on disk**, never base → some other ref. The builder reads the before-side with `git show <base>:<path>` and the after-side with a plain file read, so after a merge the after-side is whatever the default branch holds *now* — this change plus everything that landed after it.
 

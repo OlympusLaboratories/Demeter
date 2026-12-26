@@ -14,7 +14,7 @@ BLANK = re.compile(r'^\s*$')
 STEP_5B = re.compile(r'^## Step 5b\b')
 STEP_6 = re.compile(r'^## Step 6:')
 STEP_7 = re.compile(r'^## Step 7:')
-STEP_8 = re.compile(r'^## Step 8:')
+NEXT = re.compile(r'^## Next\s*$')
 STEP_2 = re.compile(r'^## Step 2:')
 STEP_3 = re.compile(r'^## Step 3:')
 STEP_0 = re.compile(r'^## Step 0:')
@@ -66,6 +66,10 @@ what it is written against
   wait on the reviewer.
 
 what each autopilot copy owes
+
+  Steps 6 and 7 are in review-loop.md, Step 5b in swarm.md, Step 8 in apply.md
+  and Step 9 in merge.md. each file closes with a "## Next" heading, which is
+  the far end of a step's slice.
 
   Step 6 carries exactly one "A reviewer that could not see the change is
   replaced, never re-run." paragraph, inside Step 6, running to its "Record
@@ -156,13 +160,13 @@ def read(path):
         return handle.read().split('\n')
 
 
-def check_autopilot(problems, label, lines):
-    mask = fenced_mask(lines)
+def check_autopilot(problems, label, loop, swarm, apply, merge):
+    mask = fenced_mask(loop)
 
-    start, paragraph = span(problems, label, lines, mask, REPLACED, LEDGER_LINE,
+    start, paragraph = span(problems, label, loop, mask, REPLACED, LEDGER_LINE,
                             'Step 6 "could not see the change" paragraph(s)', inclusive=True)
-    six = only(problems, label, lines, mask, STEP_6, '"## Step 6:" heading(s)')
-    seven = only(problems, label, lines, mask, STEP_7, '"## Step 7:" heading(s)')
+    six = only(problems, label, loop, mask, STEP_6, '"## Step 6:" heading(s)')
+    seven = only(problems, label, loop, mask, STEP_7, '"## Step 7:" heading(s)')
     if None not in (start, six, seven) and not six < start < seven:
         problems.append(f'{label}: the "could not see the change" paragraph sits outside Step 6')
     for what, pattern in PARAGRAPH_OWES:
@@ -171,39 +175,40 @@ def check_autopilot(problems, label, lines):
         if paragraph is not None and pattern.search(paragraph):
             problems.append(f'{label}: the Step 6 paragraph carries {what}')
 
-    _, step_5b = span(problems, label, lines, mask, STEP_5B, STEP_6, '"## Step 5b" heading(s)')
+    _, step_5b = span(problems, label, swarm, fenced_mask(swarm), STEP_5B, NEXT, '"## Step 5b" heading(s)')
     need(problems, label, 'Step 5b', step_5b, 'that a size skip adds no second swarm',
          re.compile(r"A size skip from the forge's reviewer adds no second swarm"))
 
-    _, replies = span(problems, label, lines, mask, REPLIES_ALONE, BLANK,
+    _, replies = span(problems, label, loop, mask, REPLIES_ALONE, BLANK,
                       '"Replies alone" bullet(s)')
     need(problems, label, 'the "Replies alone" bullet', replies,
          'the size-skip exception to the review_job re-run',
          re.compile(r'except after a size skip'))
 
-    _, step_7 = span(problems, label, lines, mask, STEP_7, STEP_8, '"## Step 7:" heading(s)')
+    _, step_7 = span(problems, label, loop, mask, STEP_7, NEXT, '"## Step 7:" heading(s)')
     need(problems, label, 'Step 7', step_7, 'the size-skip review job as outside its table',
          re.compile(r'A review job that failed on a size skip is not in this table\.\*\* '
                     r'Step 6 owns it: never retry it'))
 
-    _, condition = span(problems, label, lines, mask, VERDICT_IS_PASS, BLANK,
+    _, condition = span(problems, label, apply, fenced_mask(apply), VERDICT_IS_PASS, BLANK,
                         'Step 8 condition 2 line(s)')
     need(problems, label, 'Step 8 condition 2', condition, 'the replacing swarm as the review',
          re.compile(r'the swarm that replaced it is the review'))
 
-    _, green = span(problems, label, lines, mask, GREEN_JOB, BLANK,
+    mask = fenced_mask(merge)
+    _, green = span(problems, label, merge, mask, GREEN_JOB, BLANK,
                     'Step 9 "going green" bullet(s)')
     need(problems, label, 'the Step 9 "going green" bullet', green,
          'a declined change as a second reason for a green job',
          re.compile(r'or that it declined a change too large to read'))
 
-    _, commit = span(problems, label, lines, mask, WHICH_COMMIT, BLANK,
+    _, commit = span(problems, label, merge, mask, WHICH_COMMIT, BLANK,
                      'Step 9 "on which commit" paragraph(s)')
     need(problems, label, 'the Step 9 "on which commit" paragraph', commit,
          'the size skip as the exception to a green job',
          re.compile(r'A size skip is the exception'))
 
-    _, third = span(problems, label, lines, mask, THIRD_CASE, BLANK,
+    _, third = span(problems, label, merge, mask, THIRD_CASE, BLANK,
                     'Step 9 third-case bullet(s)')
     need(problems, label, 'the Step 9 third case', third, 'the skip of rungs 1 to 3',
          re.compile(r'One cause skips rungs 1 to 3: a change too large for the reviewer to read'))
@@ -223,6 +228,12 @@ def check_review_code(problems, label, lines):
          re.compile(r'A `--scale` from Step 0 can raise the scale and never lower it'))
 
 
+SOURCES = (
+    ('autopilot', ('review-loop.md', 'swarm.md', 'apply.md', 'merge.md'), check_autopilot),
+    ('review-code', ('SKILL.md',), check_review_code),
+)
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES, end='')
@@ -236,13 +247,14 @@ def main():
 
     problems = []
     for profile in profiles:
-        for skill, check in (('autopilot', check_autopilot), ('review-code', check_review_code)):
+        for skill, names, check in SOURCES:
             label = f'{profile}/{skill}'
-            path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill, 'SKILL.md')
-            if not os.path.isfile(path):
-                problems.append(f'{label}: no SKILL.md at {path}')
+            folder = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill)
+            absent = [name for name in names if not os.path.isfile(os.path.join(folder, name))]
+            if absent:
+                problems.append(f'{label}: no {", ".join(absent)} in {folder}')
                 continue
-            check(problems, label, read(path))
+            check(problems, label, *(read(os.path.join(folder, name)) for name in names))
 
     if problems:
         print(f'{len(problems)} problem(s):')

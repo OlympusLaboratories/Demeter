@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, vacuous
 
 STEP_5_START = re.compile(r'^## Step 5:')
-STEP_5B_START = re.compile(r'^## Step 5b\b')
+NEXT = re.compile(r'^## Next\s*$')
 FENCE = re.compile(r'^\s*```')
 
 PROHIBITION = re.compile(
@@ -124,7 +124,7 @@ how a defence ends up forbidding a correct recipe.
 
 zero discovered profiles is an error: that is the one state in which every
 assertion above would pass vacuously. a profile shipping skills but no
-autopilot/SKILL.md is reported against that profile and the loop carries on,
+autopilot/watch.md is reported against that profile and the loop carries on,
 rather than raising out of main() where every sibling reports a named
 failure.
 """
@@ -200,13 +200,13 @@ def watcher_fence(problems, label, section):
 def check_autopilot(problems, profile):
     label = f'{profile}/autopilot Step 5'
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        'autopilot', 'SKILL.md')
+                        'autopilot', 'watch.md')
     lines = read_lines(problems, label, path)
     if lines is None:
         return False
 
     section = slice_at(problems, label, '"Step 5:" heading(s)', lines,
-                       STEP_5_START, (STEP_5B_START,))
+                       STEP_5_START, (NEXT,))
     if section is None:
         return False
     prose = '\n'.join(line for line, masked

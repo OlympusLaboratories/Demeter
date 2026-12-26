@@ -1,9 +1,25 @@
 # autopilot: a flag arriving late
 
-Read from **Amending a run in flight**. The four rules there govern every row; `--merge true`, `--merge false` and `--autopilot false` stay in `SKILL.md`.
+The four rules below govern every row of the table. After the amendment, go back to the step the run is in.
+
+### Amending a run in flight
+
+`/autopilot <flags>` during a fix run is an **amendment to that run**. It is not a new run, not a restart, and not a question to put back to the user — they have told you something, and the only thing owed back is one line saying what changed and what it caused to happen now.
+
+Four rules govern every amendment:
+
+- **Only the flags they named change.** Every other flag keeps its **current run value**, not the machine default. This is the one thing an amendment gets wrong most easily: re-reading `skill-env.sh` and starting from its values would silently revert an earlier amendment, which is worse than ignoring the new one.
+- **An amendment never re-does a completed step for its own sake.** It changes what happens from here, plus the specific catch-up each flag names below.
+- **Record the new value next to the run state**, the same way Step 0 did. `--merge` in particular is read hours later, at Step 9.
+- **Send the run's first ping if no fix-skill Step 0 sent it** (Step 0d), in an armed session too. An amendment is often the first moment the run became unattended, so it is often the first moment that ping is owed.
+
+**Refuse a late `--branch default` once a feature branch exists**, in one line: escalation is one-way within a run.
 
 | Flag | Arriving late | What to do |
 |---|---|---|
+| `--merge true` | any time before the merge | The common case: the user has got their go-ahead. Re-check the Step 9 gates and merge as soon as they pass. If the run has already parked at "ready", resume it — do not wait for anything else. **On an infrastructure change, re-enter Step 8 and apply before merging**: a held run never posted the apply comment, so merging straight from here merges a plan that was never applied — the same failure Step 9 refuses to arm auto-merge for. |
+| `--merge false` | before the merge | Hold. Do not arm auto-merge, and **disarm one that is already armed** — an armed auto-merge fires on green and will beat this instruction. Where the repository cannot arm auto-merge at all there is nothing to cancel and the run was going to merge directly (Step 9), so holding is simply not making that call. **On an infrastructure change it also holds the apply** — if the apply comment is not yet posted, do not post it, and if the apply has already run, say plainly what is applied and do not try to unwind it. After the merge has landed, say plainly that it is already merged and do not revert it. |
+| `--autopilot false` | any time | Stop the automation where it stands and report. Leave the branch, the pull request and the threads exactly as they are — **never delete a pushed branch or close a pull request** to honour this. It means *stop driving*, not *undo*. |
 | `--max-rounds N` | any time | Applies to rounds from here. A run already past the new cap escalates at the next round rather than retroactively. |
 | `--diagram true` | any time | Generate and attach it now if the code has settled, otherwise at Step 8b as usual. If the pull request is already merged, publish it anyway and put the link in the ticket and the report — a diagram is still worth having after the fact, and `changes-diagram` Step 2 documents the base to use once the branch is gone. |
 | `--diagram false` | any time | Skip the Step 8b attach. Never delete one already attached. |

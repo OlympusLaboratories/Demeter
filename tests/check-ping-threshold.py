@@ -24,7 +24,7 @@ FIRST_PING = "### Arm the phone at Step 0"
 PASSES_THRESHOLD = "Pass the resolved `--ping` value to the `ping` skill as `--info` or `--warn`"
 OLD_SKIP = "Skip it when the session is already armed"
 CALLERS_PASS_THRESHOLD = (
-    ("autopilot", "SKILL.md", "## Step 0d:",
+    ("autopilot", "setup.md", "## Step 0d:",
      "Pass the run's `--ping` value as `--info` or `--warn`"),
     ("autopilot", "amend.md", "# autopilot: a flag arriving late",
      "Send one `progress` ping now with `--info` or `--warn`"),
@@ -45,7 +45,7 @@ CALLERS_HONOUR_OFF = (
     ("fix-freeform", "SKILL.md", "## Step 0:", "notify.py --silence"),
     ("fix-linear", "SKILL.md", FIRST_PING, "Under `--ping off`, send no ping"),
     ("fix-freeform", "SKILL.md", FIRST_PING, "Under `--ping off`, send no ping"),
-    ("autopilot", "SKILL.md", "## Step 0d:", "Under `--ping off`, send nothing and arm nothing"),
+    ("autopilot", "setup.md", "## Step 0d:", "Under `--ping off`, send nothing and arm nothing"),
     ("autopilot", "amend.md", "# autopilot: a flag arriving late", "| `--ping off` |"),
     ("ping", "SKILL.md", "## When Another Skill Calls You",
      "A run at `--ping off` calls this skill not at all"),
@@ -58,9 +58,9 @@ CALLERS_SEND_PAUSED = (
 )
 CLOSE_OUT = "**On `--autopilot false`, send the run's closing ping first**"
 CALLERS_SEND_CLOSING = (
-    ("autopilot", "SKILL.md", "## Step 11:",
+    ("autopilot", "close.md", "## Step 11:",
      "`ready` for a change request held unmerged under `--merge false`, otherwise `done`"),
-    ("autopilot", "SKILL.md", "## Step 11:",
+    ("autopilot", "close.md", "## Step 11:",
      "**`done` and `ready` send at either threshold**"),
     ("fix-freeform", "SKILL.md", "## Step 6: Close Out the Run", CLOSE_OUT),
     ("fix-linear", "SKILL.md", "## Step 7: Close Out the Run", CLOSE_OUT),
@@ -747,6 +747,12 @@ def skill(profile, name, filename="SKILL.md"):
         return handle.read()
 
 
+def whole_skill(profile, name):
+    folder = os.path.join(REPO, "profiles", profile, ".claude", "skills", name)
+    return "\n".join(skill(profile, name, filename) for filename in sorted(os.listdir(folder))
+                     if filename.endswith(".md"))
+
+
 def case_both_fix_skills_pass_the_threshold_on_the_first_ping(profile, module):
     for name in FIX_SKILLS:
         text = skill(profile, name)
@@ -759,7 +765,7 @@ def case_both_fix_skills_pass_the_threshold_on_the_first_ping(profile, module):
             return "%s still skips the first ping in an armed session" % name
         if "`fix_ping`" not in text:
             return "%s has no --ping flag row reading fix_ping" % name
-    if OLD_SKIP in skill(profile, "autopilot"):
+    if OLD_SKIP in whole_skill(profile, "autopilot"):
         return "autopilot still skips its Step 0d ping in an armed session"
     return None
 
@@ -782,7 +788,7 @@ def case_every_caller_sends_the_closing_ping(profile, module):
         if sentence not in part:
             return "%s/%s %r no longer says %r" % (name, filename, heading, sentence)
     for name, stale in DROPPED_CLOSING:
-        if stale in skill(profile, name):
+        if stale in whole_skill(profile, name):
             return "%s still says %r" % (name, stale)
     return None
 

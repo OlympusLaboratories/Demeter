@@ -18,21 +18,21 @@ git show cb9486f --stat -- docs/instruction-audit
 | Inline scripts of `review-kludge` and `docs-humanize` moved to `workflow.js` | #145 |
 | Rare paths moved beside their skill: `fallback.md`, `multi-ticket.md`, `amend.md` | #145 |
 | Editor sessions that skipped the root `CLAUDE.md` | Not reproduced: the 25 most recent editor sessions, from 13 December on, all loaded it. The cause was never found |
-| Root `CLAUDE.md` split by folder, one 40,000-character budget for every rules file | The change that wrote this page |
-| A `description` for every skill, and a size check for every `SKILL.md` | The change that wrote this page |
-| The global section on directory-scoped skill copies, cut to two paragraphs | The change that wrote this page |
+| Root `CLAUDE.md` split by folder, one 40,000-character budget for every rules file | #191 |
+| A `description` for every skill, and a size check for every `SKILL.md` | #191 |
+| The global section on directory-scoped skill copies, cut to two paragraphs | #191 |
+| `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,978 characters, about 4,500 tokens | The pull request after #191 |
 
 ## What is open
 
 | Item | State on 25 December 2026 |
 |---|---|
-| Split `autopilot` into one file for each step | 220,601 characters. After a summary Claude Code keeps the first 5,000 tokens of a skill, so no step survives |
-| Cut history and repetition from `fix-linear` and `fix-freeform` | 112,891 and 94,333 characters. Their planning sections alone are 25,944 and 22,318 |
+| Cut history and repetition from `fix-linear` and `fix-freeform` | 113,260 and 94,485 characters. Their planning sections alone are 25,972 and 22,346 |
 | `reflect-peer` has no drafting step | It ends at Step 3. It needs the owner's input |
 | Measure whether a trim changes behaviour | Never done. The counts to compare are below |
 
-[`tests/check-skill-size.py`](../tests/check-skill-size.py) holds every skill at its present
-size until then. The trim in #145 took `autopilot` from 226,305 to 202,119 bytes. Twenty days
+[`tests/check-skill-size.py`](../tests/check-skill-size.py) holds both at their present size
+until then, and `autopilot` under 14,000 characters. The trim in #145 took `autopilot` from 226,305 to 202,119 bytes. Twenty days
 later it was back at 221,429, because nothing measured it.
 
 ## How to trim without losing a rule
