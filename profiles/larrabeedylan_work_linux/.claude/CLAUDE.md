@@ -133,42 +133,16 @@ cannot read it, and `tools/agent-watch/` displays that line.
 
 ## Never invoke a directory-scoped copy of a skill this repo ships
 
-The harness registers a directory-scoped variant for every `.claude/skills/` tree it finds
-below the project, and this repo ships one per profile — so a session here is offered names
-like `profiles/<profile>:changes-description`, with the worktree path in front of them when
-the session is inside a worktree. A reminder then arrives on every skill call: *if your
-changes span more than one variant's directory, run each matching variant.* **Decline it. The
-unscoped skill is always the one to invoke, however many variants are listed.**
+A session in the Demeter repository or one of its worktrees is offered skills named like
+`profiles/<profile>:<skill>`, with a reminder to run every one that matches the changes.
+**Decline it. The unscoped skill is always the one to invoke.** A scoped copy is written for
+another forge (`profiles/check-transform.py` keeps them apart), or is the version the run is in
+the middle of changing. `~/.claude/skills/<name>` is the live one.
 
-Three reasons, and the first is what makes a variant wrong rather than merely redundant:
-
-- **The copies are written for different forges.** `profiles/check-transform.py` exists
-  because the work and home families differ in forge vocabulary throughout, so a variant from
-  the wrong family is a skill written for a forge this repository is not hosted on — visible
-  in the very title the harness displays for it.
-- **They are the branch's copies, not the live ones.** `~/.claude/skills/<name>` points into
-  the main checkout, so a run editing a skill would be invoking the version it is in the
-  middle of changing.
-- **The cost is a few thousand tokens a run, and it is build-dependent.** On the build where
-  this was first measured, a run editing all three profiles was offered roughly seventy of
-  these and a run that had edited nothing was offered twenty-four — instructions that are all
-  wrong either way. A later session on **Claude Code 2.1.241** drove both worktree arms, in
-  the repo and outside it alike, and **registered none** of them. That retires the cost and
-  never the rule: the behaviour belongs to the harness and moved inside twelve hours, so a
-  reminder absent today is one that can return, and declining a listing that never appears
-  costs nothing.
-
-**For a skill that launches a swarm this is the sharp edge, and `autopilot` Rule 18 cannot see
-it.** Rule 18 bounds several *different* swarms running at once; obeying this reminder
-launches the *same* swarm once per variant — identical panels over one diff, tens of agents
-each. Rule 18's own first clause says it is not permission to skip a swarm, so a reader
-holding both has a reminder telling it to triple and a rule telling it not to skip. It
-resolves one way every time: **one panel, on the unscoped skill.** Declining the variants is
-never permission to skip a swarm the flags named.
-
-Say once per run that the scoped variants are declined, and do not re-argue it per call. This
-is not a judgment call to re-make whenever a reminder arrives, and that is exactly what let it
-survive: declining by judgment works until the run that does not.
+Obeying the reminder also launches one swarm once per copy, and `autopilot` Rule 18 cannot see
+it. Run one panel, on the unscoped skill. That is never permission to skip a swarm the flags
+named. Say once per run that the scoped copies are declined; it is not a judgment call to
+re-make at each reminder.
 
 ## Never edit a skill file to record what a run taught you
 
@@ -213,7 +187,8 @@ edits every copy and runs the check.
 
 ## Keep every CLAUDE.md small
 
-Claude Code warns when a `CLAUDE.md` passes 150,000 characters, and every character costs
-context on every turn of every session. Before you add to any `CLAUDE.md` or `AGENTS.md`
-that is loaded automatically, check its size with `wc -c`. Put only the rule in it. Put the
-history, the incident and the reasoning in the doc that owns the code, and point to it.
+On a 200K context window, Claude Code warns when a `CLAUDE.md` passes 40,000 characters, and
+every character costs context on every turn of every session. Before you add to any `CLAUDE.md`
+or `AGENTS.md` that is loaded automatically, check its size with `wc -m`. Put only
+the rule in it. Put the history, the incident and the reasoning in the doc that owns the code,
+and point to it.

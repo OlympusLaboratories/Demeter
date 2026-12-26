@@ -1,3 +1,8 @@
+---
+name: reflect-week
+description: Write the weekly engineering snippet from GitLab, Linear and Slack, and save the report that reflect-self and reflect-peer read. Use when the user asks for the weekly snippet or a summary of their week, or runs /reflect-week, optionally with a start date.
+---
+
 # Weekly Engineering Snippet Generator
 
 Generate a weekly engineering snippet for Dylan Larrabee (dylan@gridmatic.com) by pulling data from GitLab, Linear, and a manually-curated context file.

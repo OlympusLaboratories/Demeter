@@ -4,6 +4,8 @@
 
 Each skill is a subdirectory containing a `SKILL.md` file that defines the skill's behavior. Skills are symlinked into `~/.claude/skills/` by `install.sh` and become available as slash commands in Claude Code.
 
+**Every `SKILL.md` starts with frontmatter that carries a `name` and a `description`.** The description says what the skill does and when to use it, and the skill list shows nothing else. `tests/check-skill-size.py` fails a skill without one, and a skill over its size budget. Put a step that only some runs reach in its own `.md` file beside `SKILL.md`, as `autopilot/amend.md` is. Name its trigger exactly.
+
 ## The `reflect-*` skills
 
 The three `reflect-*` skills ship **only in the two work profiles**, and that is deliberate rather than an oversight. `reflect-week` reads Slack and is the sole producer of the input the other two consume — `reflect-self` reads its weekly reports out of `reflect-self/context/`, and `reflect-peer` reads its per-peer collaboration profiles out of `reflect-peer/context/`. Nothing on a home machine writes either directory, so shipping the consumers there would put two skills in every session's skill index that can only ever report an empty context directory, and a user who reads the listing would reasonably assume they work. `profiles/check-transform.py` carries all three in `PRESENCE_EXEMPT` with that reason, so the absence is *reported* on every drift run rather than silently tolerated, and `install.sh` creates a `context/` directory only for a `reflect-*` skill the profile actually linked.
@@ -152,7 +154,7 @@ still never resolves a thread it disagreed with.
 ## Adding a New Skill
 
 1. Create a new directory: `<skill-name>/`
-2. Add a `SKILL.md` file defining the skill's prompt and behavior
+2. Add a `SKILL.md` file with a `name` and a `description` in its frontmatter, then the skill's prompt and behavior
 3. If the skill needs helper scripts, add them to `../scripts/`
 4. Run `./install.sh` from the repo root to symlink it
 
@@ -164,7 +166,7 @@ its subagents comment freely. Copy the wording from `fix-linear`'s Step 5.
 
 ## Before changing a mechanism, read its history
 
-The reasoning and the incidents behind the rules here are in [agents-skills-1.md](../../../../docs/rationale/agents-skills-1.md) and [agents-skills-2.md](../../../../docs/rationale/agents-skills-2.md), one copy for every profile. Each line names the rule as the root `CLAUDE.md` does.
+The reasoning and the incidents behind the rules here are in [agents-skills-1.md](../../../../docs/rationale/agents-skills-1.md) and [agents-skills-2.md](../../../../docs/rationale/agents-skills-2.md), one copy for every profile. Each line names the rule as `skills.md`, `runs.md` or `reviews.md` in [profiles/.claude/rules/](../../../.claude/rules/) does.
 
 - **A skill must never hardcode what differs between machines**: before changing a value that differs between machines in a skill, or `skill-env.sh`, read [A skill must never hardcode what differs between machines](../../../../docs/rationale/agents-skills-1.md#a-skill-must-never-hardcode-what-differs-between-machines).
 - **A forge helper's subcommand list is derived from its own source**: before changing a forge helper's `help` output or its subcommand list, read [A forge helper's own source is the only honest list of what it can do, and the usage line must be generated from it](../../../../docs/rationale/agents-skills-1.md#a-forge-helpers-own-source-is-the-only-honest-list-of-what-it-can-do-and-the-usage-line-must-be-generated-from-it).

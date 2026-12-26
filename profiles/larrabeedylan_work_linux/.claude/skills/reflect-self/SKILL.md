@@ -1,3 +1,8 @@
+---
+name: reflect-self
+description: Draft answers to the self-assessment prompts of a performance review from the saved weekly reports. Use when the user asks for help with a self-review, or runs /reflect-self.
+---
+
 # Performance Review Self-Assessment Generator
 
 Turn weekly engineering reports into draft answers for performance-review prompts.

@@ -1,3 +1,8 @@
+---
+name: plan-tasks
+description: Cut a finished spec into Linear tickets, one per task, each in the project of the one repository it changes. Shows the full plan first, and writes to Linear only after the user approves it. Use when the user says break this spec into tickets, plan the tasks, create the tickets for this design, or runs /plan-tasks.
+---
+
 # Plan Tasks — Turn One Spec into Linear Tickets, One per Task
 
 Read one spec, cut its work outline into tasks, and create **one Linear ticket per task**, each in the project of the one repository it changes.
