@@ -60,7 +60,7 @@ export type ViewMessage =
   | { type: 'selectNode'; id: string }
   | { type: 'toggleNode'; id: string }
   | { type: 'openSession'; id: string }
-  | { type: 'toggleAll' }
+  | { type: 'setAllExpanded'; value: boolean }
   | { type: 'setOnlyThisWindow'; value: boolean }
   | { type: 'setActiveOnly'; value: boolean }
   | { type: 'closeDetail' };

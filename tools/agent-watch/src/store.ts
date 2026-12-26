@@ -254,10 +254,10 @@ export class Store {
     this.activeOnly = value;
   }
 
-  toggleAll(): void {
-    const expandable = [...this.nodesById.values()].filter((node) => node.children.length > 0);
-    const allOpen = expandable.every((node) => this.renderedExpansion.get(node.id) === true);
-    for (const node of expandable) this.overrides.set(node.id, !allOpen);
+  setAllExpanded(value: boolean): void {
+    for (const node of this.nodesById.values()) {
+      if (node.children.length > 0) this.overrides.set(node.id, value);
+    }
   }
 
   toggleNode(id: string): boolean {
