@@ -6,6 +6,12 @@ Moved verbatim out of `profiles/<profile>/.claude/skills/{fix-freeform,fix-linea
 
 **The flag surface is identical to `fix-linear`'s, and so are the defaults on any given machine.** The two skills differ in where the work comes from — a ticket, or a sentence — and in nothing else. A flag that meant one thing in one and something else in the other would be a trap, because the user types them interchangeably.
 
+Parse the flags out of `$ARGUMENTS` **first**; whatever remains is the problem statement. Leaving a flag unparsed hands it to the planner as part of the request, which produces a plan to implement the words "branch new".
+
+## fix-freeform: Step 0: Resolve the Defaults
+
+Every one of those costs the user something, and a wrong default is cheapest to catch here. A key missing from `skill-env.sh` is not an error — it carries working defaults in code, so an absent or malformed `~/.claude/environment.json` degrades to them rather than breaking the run.
+
 ## fix-freeform: Publish the run checklist — before Step 1, not later
 
 Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**, which it does in the same `skill-env.sh check` output Step 0 just read. That value names a git ref namespace and means this machine serializes merges itself rather than the forge doing it, so the run has a place in the merge queue to take and owes it an item — the one item it can hold in flight while it waits its turn, which is otherwise unsayable and leaves the page alarming on a run that is behaving correctly. An empty value means the forge serializes merges itself: there is no claim, so pass nothing. `publish` prints `url=`, `hash=` and `page=`.
@@ -18,6 +24,9 @@ The plan gate, the implementation, the commit message and the description are ea
 
 **On a machine with no self-hosted store, every guarantee of the first publish was a sentence to remember, and the run forgot two.** `publish-artifact.sh` exits `3` there before `run-checklist.py publish` can record the url, open the browser or print `url=`, so the Artifact tool publishes the page, and no script can call that tool. The step then said to record the url and, in a separate sentence, to open it with `run-checklist.py open`; `CLAUDE_CODE_ARTIFACT_AUTO_OPEN=0` meant nothing else opened it, and a work run skipped the open. The same run sent the arming ping "in the same tool-call batch as the checklist publish", which on that machine is before the url exists, so the first message on the phone had no checklist link. The fix puts each duty in output the run reads rather than in prose it recalls: the exit-`3` publish prints a `next=` line naming `run-checklist.py record <items>.json <url>`, `record` writes the url and hash, marks the page for the turn-end check and opens the browser on its first call only, and both `record` and a first successful publish print a `next=` line for the arming ping with the url. The ping now goes once `url=` exists, and `notify.py --ping` appends a tracked checklist url to an unarmed session's body as the backstop. The order of `record` and the ping is still prose: a ping sent before `record` has no url for the backstop to add.
 
+This run owes a dozen things in a fixed order, across a context long enough to be compacted, and neither this file nor your notes are a record of which ones are still outstanding. The checklist is that record: **one published page, seeded from the resolved flags, re-read and updated in place as the run advances**, which the user refreshes to see where the run is. **The run checklist** in `~/.claude/skills/autopilot/checklist.md` owns the full contract, and `~/.claude/scripts/run-checklist.py rules` prints the guarantees. This step owes the first publish.
+
+**Report the link in the same line as the flag resolution**, or immediately after it. It is what the user opens to watch the run, so a link that arrives buried six steps later is worth nothing.
 
 ## fix-freeform: Autopilot is on unless it is switched off
 
@@ -43,6 +52,12 @@ Do not defer it to the `autopilot` hand-off. That is a dozen steps and often hou
 
 A `/ping` token in the invocation no longer decides *whether* to arm, since every run arms. Strip it from the problem statement and read it for what it still tells you: the user is confirming they are away, so the body is worth the extra care, and a note it carries — `/ping tell me when the plan is up` — is a body hint to pass to the `ping` skill.
 
+**Arm early because the latch is asymmetric.** Until a ping succeeds, `notify.py` drops this session's notifications as `skip: session not armed`, except a question, a permission prompt and a turn end that leaves a published plan unasked (`notify_when_blocked`). Arming early costs one notification the user can ignore; arming late loses every event before the latch, and they cannot be recovered. Do not defer it to the `autopilot` hand-off, which is hours later.
+
+**Send it in a session that is already armed too.** That session's notifications are live, but this run's checklist URL is not on the phone yet, and the run's threshold can differ from the session's. The threshold flag is what makes the ping go out there, and the session keeps the run's threshold from then on.
+
+**`--autopilot false` arms too, unless `--ping off`.** Autopilot's *never arm when `--autopilot false`* covers its own tail, which such a run never reaches; a spike still has a plan gate the user can walk away from.
+
 ## fix-freeform: 1b. Interrogate the problem statement
 
    Resolving the default branch here repeats one read-only command from Step 2a. That is deliberate — Step 2a stays where it is, and repeating a `symbolic-ref` costs nothing against reading the wrong tree.
@@ -54,6 +69,14 @@ A `/ping` token in the invocation no longer decides *whether* to arm, since ever
    - Every path, symbol, function, flag, and config key the statement names: confirm it exists and is spelled that way. Glob or `rg` for it; do not trust the name. Half the paths quoted from memory are wrong in a way that still reads plausibly (`registry.py` for `rule_registry.py`).
    - Every count ("three call sites", "only used by the CLI"): count it yourself.
    - Every behavioural claim ("it retries forever", "the default is 30s"): read the line that sets it.
+
+**Check that the tree you are about to read is current.** Everything below compares the statement against the code, and a checkout that is behind produces findings that are internally consistent, specific, and about code that no longer exists. Resolve the default branch first — the `git symbolic-ref` from Step 2a — then.
+
+**1 or more.** Test each path you are about to check a claim against, in both directions. `git log --oneline HEAD..origin/<DEFAULT_BRANCH> -- <path>` says whether upstream moved it; no output means the working tree is still authoritative for that path. Output means it did, and then `git log --oneline origin/<DEFAULT_BRANCH>..HEAD -- <path>` decides what to do about it. Silent, and the branch has not touched that path, so read it with `git show origin/<DEFAULT_BRANCH>:<path>`. **Not silent, and you never read the upstream blob** — it carries none of this branch's own work, which on a base that is itself a feature branch means the whole predecessor. Merge `origin/<DEFAULT_BRANCH>` in and read the result, or say the two have diverged on that path and treat every claim about it as unsettled.
+
+**`HEAD` more than 7 days old.** Run the per-path test over every path you touch rather than only the ones the statement names. The per-path log *does* report a rename of a path you name, for the old path and the new one alike, so what defeats it is never naming the path at all — which is exactly what happens when a symbol moved and you are still grepping where it used to live. At a week's distance, assume that has happened.
+
+**Where the statement and the code disagree, implement what the code says and say so** — quote the claim, name the file and line that contradicts it, and state what you are doing instead. Never correct it silently: that gap is often the most interesting thing in the request, and it is sometimes the actual bug. **None of that is authoritative until the tree is known current.** If item 1 reported a gap and you have not read the contradicting line through `origin/<DEFAULT_BRANCH>`, say the tree is behind and read it there before you quote the claim back. Telling the user their statement is wrong on the strength of a stale checkout is worse than never checking it, because they believe you.
 
 ## fix-freeform: Step 2: Choose the Branch Mode
 
@@ -68,6 +91,16 @@ A `/ping` token in the invocation no longer decides *whether* to arm, since ever
 **Pass `--iac` whatever `--merge` resolved to.** With `--merge` it seeds the `apply` item `autopilot` Step 8 discharges. Without it, it seeds none and instead corrects the hand-over item to say the plan is unapplied as well as unmerged, which is what a held infrastructure run really hands over. So there is no condition to read here: the flag describes the change, and `--merge` decides what the page does with it.
 
 **The two later arrival points get the same re-seed.** Where this check left the question open for the plan, it goes at Step 3 once reading the code has settled it; where the change only turns out to touch Terraform mid-implementation, it goes with the Step 2e escalation, in the batch that re-seeds the branch mode. Never pass `--iac` on a guess: an `apply` item the run never applies has to be cleared with `skipped:<reason>`, which records a waiver on the user's page for an obligation that never existed.
+
+Escalate if the planned change will touch any `*.tf` or `*.tfvars` file, or if the repo carries an `atlantis.yaml` / `atlantis.yml`. Atlantis plans and applies from a **merge request branch**: the plan output is posted on the MR, a human reads it, and the apply is gated on that read. A Terraform change committed straight onto the default branch skips the plan review entirely — nothing is posted anywhere a human looks, and infrastructure can be applied with nobody having seen what it would do. No "it's a one-line change" makes that acceptable, and the user cannot waive it with a flag. If the repo has `*.tf` files but you cannot yet tell whether this change reaches them, leave the question open and settle it in the plan (Step 3) — never by starting to edit and seeing what happens. If it only turns out to be Terraform-touching mid-implementation, stop there and escalate — Step 2e moves a commit you have already made.
+
+`help` prints every subcommand the script actually has, each with the arguments it takes. Both are generated from the script's own source, so neither can drift from what is implemented, and it needs no token — it works on a machine with nothing configured yet. If that list includes one reporting protected refs (`protected-refs`), call it with the project path URL-encoded (`group%2Fsubgroup%2Frepo`, derived from `git remote get-url origin`) and look for `DEFAULT_BRANCH` in the result. **If the script carries no such subcommand, the call fails, or no token is configured, you cannot answer the question from here — escalate rather than guess.** An unneeded feature branch costs one `git worktree remove`; a rejected push costs a commit stranded on the branch it was least welcome on, and Step 2e to unpick.
+
+If the tree is dirty with work that is not yours, escalate: committing on top of it mixes the user's in-progress work into your commit, and `git commit <paths>` only avoids that while you can prove which paths are theirs. The worktree gives you a clean tree and leaves theirs untouched. Never stash or discard it to clear this check — that is Important Rule 2, and it outranks the convenience of staying on the default branch.
+
+## fix-freeform: 2c. `--branch default` — work on the default branch
+
+**If HEAD is some other branch**, stop and ask which they meant. Working on whatever branch happens to be checked out is a different thing from what `--branch default` promises, and switching branches under the user silently is worse than either. If they answer "the branch I'm on", continue here with that branch in place of `DEFAULT_BRANCH` — the protection check in Step 2b still applies to it.
 
 ## fix-freeform: 2d. `--branch new` — branch and worktree
 
@@ -98,6 +131,19 @@ Tests and lint run correctly this way. **Type-checking does not** — the borrow
 **A redirect's path operand must be written out literally, because a variable there is refused.** The redirect just prescribed is the form that works, and the obvious way to issue six of them is to hoist the directory into a variable — which the guard refuses. Measured from inside a worktree, against the tokenless `help` subcommand this profile's forge helper carries: `S=<dir> && ~/.claude/scripts/gitlab-api.sh help < $S/f1.md` answers *names git in a form too complex to verify*, and the identical command with the path written out runs. Six batched calls were refused together and spelling the path out fixed all six. **The assignment is not the trigger and neither is the redirect** — each runs on its own, and a variable handed to the same script as a *positional* argument runs too (`S=<dir> && ~/.claude/scripts/gitlab-api.sh help $S`), so a variable is only ever refused in the redirect operand itself. What is refused is the **redirect operand being a variable** rather than a literal path, so the fix is spelling out that one operand and nothing else: a redirect is still the form to reach for, and there is no reason to retreat to the heredoc, which is refused whenever the prose names `git`. Note that no `git` appears anywhere in the refused command — `gitlab-api.sh` carries the word in its own filename, so a reader who greps their own command for it concludes the refusal is not about them. Use `help` rather than a comment-posting subcommand when reproducing this: it needs no token and takes no arguments on either forge's adapter, so the measurement does not depend on an argument shape that differs between them.
 
 **Setting `HOME` is refused in every form, so a scratch `HOME` cannot be reached from the worktree at all.** Measured from inside one: the `HOME=<scratch> <cmd>` prefix, the `env HOME=<scratch> <cmd>` prefix, and an `export HOME=<scratch>` line inside a multi-line script all answer *this command sets HOME, injecting git configuration whose effect on where git writes can't be verified* — one message for all three, the bare and the compound form alike. A wrapper script holding the assignment inside the file **is** accepted, and is still not the way to do this: it works only because the guard cannot read it, so the refusal has been hidden rather than answered. The sanctioned escape is to leave the worktree — `ExitWorktree` with `action: "keep"`, the command from the main checkout, then `EnterWorktree` with `path:` to come back — and the step that needs it carries the recipe.
+
+If `BRANCH_NAME` (or `WORKTREE_PATH`) is already listed, **enter it** with the `EnterWorktree` tool (`path:` = that worktree's path), merge `origin/<DEFAULT_BRANCH>` (`--no-edit`), then skip to Step 3 — its dependencies are already installed, so skip the install offer below too.
+**A worktree that already exists may also already have an open merge request** — a previous run can be interrupted after it pushed and opened one (an API rate limit, a killed session). Before re-planning anything, check for one: run `$(~/.claude/scripts/skill-env.sh get api_script) help` and use whichever of its subcommands lists merge requests for a branch head. If one is open, its diff, its description and its CI state are the record of what that run completed, and they are read *first* — the work already done is established by reading the merge request, not by re-deriving it from the problem statement. Do not re-implement a change the diff already contains, do not open a second merge request, and do not cut a new branch. Nothing else in 2d assumes this, which is exactly why it has to be checked here.
+
+**No single construct is the trigger: a `git` command is refused on the whole command's static complexity, and a newline, a `;`, a pipe and a lone `$(git …)` capture each decide nothing.** **Accepted** from inside a worktree: `git fetch origin main --quiet` and `git merge-base HEAD origin/main` as two lines of one call; the same two joined by `;`; `git --no-pager diff --name-status origin/main -- . | grep -c .`; a lone `DEFAULT_BRANCH=$(git symbolic-ref … | sed …)` capture, in `$()` or backtick syntax; and `A=$(git rev-parse HEAD); echo hello`. **Refused** with *names git in a form too complex to verify*: `A=$(git rev-parse HEAD); echo "$A"`, and three `;`-joined `$(git --no-pager diff …)` captures, on one line or on three. So the newline decides nothing in either direction — a plain two-line `git` body runs. **Do not read that as "the substitution is the trigger", and do not read it as a sufficient trigger either**: a long heredoc naming no `git` is refused, and so is every `zsh -ic '…'`. Use separate calls, batched into one message when they are independent.
+
+**A redirect's path operand must be written out literally.** `S=<dir> && ~/.claude/scripts/gitlab-api.sh help < $S/f1.md` is refused with *names git in a form too complex to verify*, and the same command with the path spelled out runs. No `git` appears in that command: `gitlab-api.sh` carries the word in its filename. The assignment is not the trigger and neither is the redirect, and a variable passed as a *positional* argument runs. Spell out that one operand and keep the redirect; the heredoc is refused whenever the prose names `git`.
+
+**Setting `HOME` is refused in every form, so a scratch `HOME` cannot be reached from the worktree.** The `HOME=<scratch> <cmd>` prefix, the `env HOME=<scratch> <cmd>` prefix and an `export HOME=<scratch>` line in a multi-line script all answer *this command sets HOME, injecting git configuration whose effect on where git writes can't be verified*. A wrapper script holding the assignment is accepted only because the guard cannot read it, so it is not the way. Leave the worktree instead — `ExitWorktree` with `action: "keep"`, the command from the main checkout, then `EnterWorktree` with `path:` to come back. The installer bullet in Step 4 carries the recipe.
+
+## fix-freeform: 2e. Escalating after work has already started
+
+Write each `/` in both names as `-`, and name the new path in the pause state's `next_action`. Every later step looks the file up by the branch the run is on, so a file left under the old name is a requirements block the description never gets.
 
 ## fix-freeform: Step 3: Plan the Implementation
 
@@ -135,6 +181,30 @@ The cost of ending that turn is paid entirely by the user, which is why it is so
 
 While the question is open the plan item on the run checklist is `in-flight`, waiting on the user — which is the one state that makes a stalled gate visible on the page rather than only in the transcript.
 
+**The gate is not waivable, and the size of the change is not a reason.** A one-line edit gets the same approval as a thousand-line rewrite, because whether an approach needs the user's eyes is their judgement, not yours. There is no "it is a one-line change", no "the fix is obvious", no "the plan would be shorter than this sentence". Only the **user** opens it without an answer, in one of two ways. `--approve-plan true` approves the finished plan in advance, and that plan is still written, published and linked. A waiver means no plan: tick `plan=skipped:<reason>` so it lands on the page they refresh, and clearing a skip needs their word, never yours. **Never turn `--approve-plan` on yourself**, however simple or well specified the change looks. `run-checklist.py tick` refuses to put `implement`, `commit`, `describe` or `open` in flight or done while `plan` is still `pending`.
+
+**Plan, but never in plan *mode*.** The approval is the step; plan mode is the wrong way to get it. Inside it, **`permissions.allow` cannot cover a shell construct**, so an unattended run stops on a `Yes`/`No` prompt for a command that only reads files. Leaving it with `ExitPlanMode` drops the session into `acceptEdits` wherever auto mode is unavailable, which **prompts for every `Bash` call** for the rest of the run. Widening the allowlist fixes neither.
+
+After any advisor call it writes a text message that begins exactly with `Advisor said:` and restates the advice in 2-4 lines. Only the agent that calls the advisor can read its reply, so that line is all the user ever sees of it. Its report to this session carries each such line verbatim.
+
+**Explore the codebase** — the implementer uses Glob, Grep, and Read to understand the relevant files, existing patterns, and architecture. Step 1b checked the statement's claims; this step is where you find what it never mentioned, which on a freeform request is most of it. The statement names what the user noticed; the plan has to cover what the change actually touches.
+
+**The URL reaches the checklist the moment the page exists, not at approval.** The plan item links to it and reads `in-flight` while the question is open. `plan_page` in the items file is also how the URL reaches the merge request's description at Step 4b in `~/.claude/skills/autopilot/open.md`, and it survives the hand-off, a pause and a compaction.
+
+**Exit status 3 with no `plan_page=` line means this machine has no self-hosted store.** That is the ordinary answer on most of them and not a failure — publish the same HTML with the **Artifact** tool instead, use the link it returns, and record it with the tick from the command above, run on its own. That tick exits `3` too, so republish the checklist's `page=` file at its own URL with the same tool, as the run checklist's first publish describes. Any other non-zero status with no `plan_page=` line is a real failure: say what it printed in one line, then ask the question with no link. **Never hold the gate open waiting for a link.** A plan the user can only read in the terminal still gets approved; a question that never arrives strands the run.
+
+**Send the link as a message of its own, immediately before the question.** `AskUserQuestion` renders no links, so a URL inside the question text cannot be tapped on the phone. **That message carries the URL and nothing else**: no plan, no summary, no restatement, no account of what happens next, no closing offer. A bare label in front of the URL is the most that earns its place. Write it as one line, `Plan: <url>`: the hook before `AskUserQuestion` refuses the first question when the message before it is more than the link and a short label. The plan prose goes into the reply **ahead of** the publish, as the fallback for a failed publish, so it never sits between the link and the question.
+
+**Publishing the plan and asking the question are one turn. Never end the turn between them.** A published plan is nothing except the thing a question is about; a turn that ends after the publish leaves the run waiting on an approval nobody was asked for. No tool call belongs between the publish and the `AskUserQuestion` except the tick that records an Artifact-tool link and the checklist republish that follows it. On a run where Step 0's send failed, the gate question is how the unarmed session reaches the user's phone.
+
+On the Artifact-tool path, update the artifact at `run.plan_page` with that tool's own update form, because a publish naming no existing artifact creates a new page. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, its `read` mode as `shared_live` when that is not `owner`, and its `title` as `artifact_title` when that mode is `public`. An empty `run.plan_page` means the first publish failed, so the revision runs the first command instead. Then send the link and ask again, in the same turn.
+
+**The clear comes first**, because every plan publish sets the turn-end hold again, and the tick exits `3` where there is no self-hosted store. After a failed publish, say what it printed in one line, omit `--run` and start the work. **On a run already seeded as a stack, tick `implement@1` instead of `implement`**, or the `@<stage>` that the revision changes: the re-seed renamed the item, and a tick that names `implement` exits `1` and records nothing. This is the approval tick that the paragraphs below wait for. A change the user asks for later is a revision, and it is approved the same way.
+
+The plan's JSON sits in this session's scratch directory, which a pause can lose, and 5b reads the block from this file.
+
+**When the approved plan spans several repositories, or has a step only the user can take, put the whole sequence on the run checklist in the same batch as the approval tick.** The order has to survive a compaction, a pause and a fresh session, and the page is the only thing all three read. Seed a stage per change request, record each repository on its stage, and add every step the template does not seed. A stack's items carry an `@<stage>` suffix, so the re-seed moves `implement` to `implement@1`.
+
 ## fix-freeform: Step 4: Implement the Changes
 
 **Keep a task list, whatever the size of the change.** It was skipped on the grounds that a one-line change had no tasks worth listing, which is the same judgement Step 3's gate refuses and is wrong for the same reason: the list is a record the user checks the work against, so whether a change deserves one is theirs to decide rather than yours. `TodoWrite` is how you keep it. **Where that tool is not available in the session, say so in one line and keep the list on the run checklist instead** — measured on the run that wrote this rule, where `TodoWrite` was absent. An absent capability is reported, never worked around, and never read as permission to keep no list at all.
@@ -162,9 +232,21 @@ The implementer executes the approved plan by these rules, and this session keep
 - **A change that adds a flag to anything under `tools/` cannot be exercised through `~/.claude/tools/`, because that path symlinks into the main checkout.** Measured on the run that hit it: the branch added `--repo` to `forge-watch/watch.sh`, the skill recipe was updated to pass it, and the installed copy answered with its usage text and exit `2` — it is the main checkout's copy, which does not carry the flag until the change merges. So invoke the **worktree's** copy by absolute path for the rest of the run, exactly as the installer bullet below already requires for `install.sh` and for the same reason. There is no post-merge skew to worry about: `~/.claude/skills/` and `~/.claude/tools/` point into the same checkout, so the prose and the tool move together on one pull. The skew is only ever between a worktree's text and the main checkout's tool, and it lasts exactly as long as the branch does.
 - Mark each todo as completed as you finish it.
 
+The absolute path is the load-bearing part: an installer that resolves its own root from `BASH_SOURCE` then verifies **this branch's** copy. One that trusts the working directory needs the root handed to it some other way, so read how it finds itself first. Expect `-y` to download every editor extension, clone the zsh plugins and build the shared tools, all under the scratch tree: a few minutes and a few hundred megabytes.
+
 ## fix-freeform: The re-auth gate — stop, say which credential, and wait
 
 **A fallback this file already names is not a workaround.** The borrowed `node_modules` tree in Step 2d and the offline harness above are recorded, measured techniques: use them *after* the gate has fired, and report their ceiling honestly. An invented workaround and a written-down one are not the same kind of thing, and only the first is what this gate exists against.
+
+**Record the blocker on the run checklist**, against whichever item is in flight — `implement=in-flight:waiting on gcloud ADC re-auth`. The page is the only run state that survives a compaction, and a run stopped on a login with nothing saying so reads as a run still working.
+
+## fix-freeform: Step 5: Commit Message, Description, and the Hand-off
+
+**What these are for depends on the branch mode, and the difference is worth stating plainly.** On `--branch new` — the normal path — the description fills the merge request that 5f is about to open. On `--branch default` **there is no merge request**: nothing is opened, nothing is reviewed, nothing has a description field, so the description is a change summary for the commit body, for the user's own reference, and for the one-line report an autopilot run ends with. Write it as carefully either way; a summary nobody reads on a merge request is still the only account of the change that will exist.
+
+## fix-freeform: 5a. Commit message
+
+**When this skill made the commit, then read the tree after the commit, against the paths the commit touched.** On an autopilot hand-off this skill made no commit: `HEAD` is still the upstream tip, so `git branch -r --contains HEAD` would print `origin/<default>` and send the run to a bogus follow-up commit. There Step 2 in `~/.claude/skills/autopilot/commit.md` owns the same read.
 
 ## fix-freeform: 5b. Change description
 
@@ -173,6 +255,8 @@ The implementer executes the approved plan by these rules, and this session keep
 **`--quick-description` is this skill's flag; `--inline` is what `changes-description` is handed.** The two names do not line up, so read the mapping rather than the words. `--quick-description true` → pass `--inline` and nothing else. `--quick-description false` → pass **no flag at all** and let the full four-persona panel sit. A flag named "quick" whose `false` value means "pass nothing" is worth one careful read now rather than a wrong description later.
 
 **`true` means no workflow, not a cheaper one.** What quick buys is the merge request being open sooner, not a smaller agent bill: a workflow of any size prints a run ID and ends the turn, so the description — and the push, the merge request and everything autopilot does after them — all arrive one completion notification later. `--inline` has that skill write the description in this same turn, against its template, its measured word budget and a fact-check against the diff, and this run carries straight on. Its `--one-shot` (4–6 agents) and `--quick` (15–16) are both unreachable from here on purpose, because this flag is a boolean; invoke `/changes-description --one-shot` by hand on the rare run that wants a middle setting.
+
+**The turn only yields on `--quick-description false`.** There, `changes-description` launches a background workflow, prints a run ID and hands the turn back before the description exists — that is correct, not a stall. Yield with it: blocking on it (`TaskOutput`, `Monitor`, a poll loop) only takes the user's prompt line away for the length of the run, and the description arrives when the completion notification does. On `--quick-description true` there is nothing to wait for and nothing to watch, so work through the rest of Step 5 — up to and including the hand-off in 5f — in this same turn.
 
 ## fix-freeform: 5c. Call-flow diagram — `--diagram true`, on `--autopilot false` or `--branch default`
 
@@ -186,11 +270,17 @@ The implementer executes the approved plan by these rules, and this session keep
 
 **On `--branch default` the findings land on code that is already on the default branch**, and that is the one thing worth saying out loud when you present them: there was no review gate between this change and every other checkout, so a confirmed finding is a follow-up commit rather than a comment on a merge request. That asymmetry is also the argument for passing `--review true` on anything that turned out bigger than it looked.
 
+**Run it after the description, never at the same time.** A confirmed finding usually changes the code, which makes the description stale, and two swarms in flight together are not correctly sized.
+
+**Pass the base explicitly on the `--branch default` path** — `--base <DEFAULT_BRANCH>`, the bare branch name rather than `origin/<DEFAULT_BRANCH>`, since `review-code` prepends the remote itself when it computes the merge-base. On an escalated `--branch new` run pass no base and let it infer one from the branch, which is what it does best. On either path, add `--provider <list>` when `--review` named one.
+
 ## fix-freeform: 5f. Hand the run to `autopilot`, unless `--autopilot false` was passed
 
 **The checklist crosses the hand-off as state, not as a fresh publish.** Tick the commit-message and description items, then give `autopilot` the page's url and its update hash along with the flags. It adopts that page and keeps writing to it; a second publish there would hand the user's existing link to a checklist that stops at step five. **The items file goes with it**, not just the url and the hash: `plan_page` lives in there, and Step 4b writes the change request's description from it.
 
 **The hand-off is not a question.** Autopilot is on because this machine's `fix_autopilot` says so, or because the user said so; either way the decision is already made. Say in one line that you are handing over and what the run will do when it gets there — "Handing to autopilot: push, open the MR, work the review, merge when it is green" — then hand over.
+
+**On `--branch default` the hand-off still happens, after 5c and 5e, and it is short.** There is no merge request to open, so autopilot pushes the default branch at Step 4a in `~/.claude/skills/autopilot/open.md`, records the commit, and ends with a report saying the change is live and nobody reviewed it. That is the trade `--branch default` makes; it is the user's to make, and it is the one fact they need back from a run they were not watching.
 
 ## fix-freeform: Important Rules
 
@@ -202,6 +292,10 @@ The implementer executes the approved plan by these rules, and this session keep
 6. **No comments in the code.** Do not add explanatory comments, docstrings, or references to the request in code you write or modify — the full rule is in Step 4. Explanation goes in the commit message and MR description, never the source. Machine-read directives (linter suppressions, build pragmas, a doc-comment CI requires) are program input, not commentary, and stay allowed.
 7. **Escalation is one-way within a run.** Once the Terraform or protected-branch check has fired, `--branch default` is off the table for the rest of the run even if the user restates the flag — explain why rather than complying. The dirty-tree check is the one that can clear: if the user commits or stashes their own work themselves, re-run `git status --porcelain` and the default-branch path is available again.
 8. **Never route around a credential.** A command that fails for an expired or missing login is a stop, not a puzzle. Fire **The re-auth gate** in Step 4: say which credential died and the command that renews it, record the blocker on the checklist, ping at `permission`, and ask `Have you reauthenticated?` with `Yes` and `No`. Never derive a way around it, never reach for another account or credential path, and never switch a verification off or swap it for one needing no credential and report that as the check. A fallback this file already names is allowed once the gate has fired and its ceiling is reported honestly; an invented one never is. The asymmetry is the argument: telling the user at the first failure costs one notification they can act on, and finding out half an hour later costs everything in between plus an answer worse than the one they would have given.
+
+## fix-linear: Fix — Linear Ticket Implementation
+
+Parse the flags out of `$ARGUMENTS` **first**; whatever remains is the ticket identifier. Without that, `PLAT-123 --diagram false` is taken whole as the ticket ID and fails validation in Step 1b. If nothing remains once the flags are stripped, ask the user for the ticket ID and stop.
 
 ## fix-linear: Publish the run checklist — before Step 1, not later
 
@@ -225,6 +319,12 @@ A `/ping` token in the invocation no longer decides *whether* to arm, since ever
 
 Store `$ARGUMENTS` (trimmed, uppercased) as `TICKET_ID`. It should match a pattern like `TEAM-123`. If it doesn't look like a valid identifier, warn the user and stop.
 
+## fix-linear: 1c. Compute the branch name
+
+The identifier must survive into the branch name literally. It is one of the two things the forge integration matches to link the merge request back to the ticket — the other is the identifier in the merge request title, which Step 4b in `~/.claude/skills/autopilot/open.md` sets — and a link that never forms means the ticket stays in its pre-review state after the work merges, with nothing reporting it.
+
+**The branch name carries exactly one identifier, so it links this ticket and no other.** A branch named `FIRST_NAME/TICKET_ID` structurally cannot carry a second, and widening it is not the answer — only one of the two matchers ever needs to fire, so a second identifier in the branch name buys a worse branch name for nothing the title cannot do. What that leaves is a change request deliberately covering several tickets, where this ticket is linked for free and the rest are linked by nothing. **`autopilot` Step 4b owns what those further tickets are owed, and its Step 11 owns checking they got it**, in `~/.claude/skills/autopilot/open.md` and `~/.claude/skills/autopilot/close.md` — so read the branch name here as the link for *this* ticket rather than as the whole of the linking story.
+
 ## fix-linear: 1d. Confirm the ticket is still work to do — before the worktree exists
 
 A completed or canceled ticket is not a change to implement, and nothing later in this skill will notice. Step 3d reads the ticket's status and only *prints* it; Step 3e branches on the ticket's content and never on its state. So settle the state here, where the answer is still free: Step 2 cuts a branch and a worktree, and a ticket read after that has already cost both.
@@ -234,6 +334,10 @@ The selection is deliberately narrow — no description, no relations — becaus
 Verify the claim from the repository rather than trusting the field, using the trick Step 2e already documents: a squash merge leaves `git merge-base --is-ancestor` false while the commit subject is present in the log, so grep for the identifier.
 
 Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and treat anything short of a clear "work it anyway" as a stop. **The ask is the point, not a formality.** Legitimate reasons to work a closed ticket exist: a follow-up, a revert, or a criterion the original run deliberately did not meet. That last one is the sharp edge and the reason this is a stop rather than a heuristic — **a completed ticket whose implementation deviated from its acceptance criteria reads, to a fresh run, exactly like an unfinished ticket.** Re-reading the criteria cannot tell the two apart, so the state field is the only signal there is, and a run that re-implements merged work would "fix" the deviation back.
+
+**An unconfirmed merge is not evidence of an open ticket.** The grep finds nothing when the work landed with no identifier in its subject, when it shipped from another repository, or when the ticket was canceled rather than completed. Say the repository could not confirm it and let the state field stand; never upgrade a silent grep into permission to carry on.
+
+Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and treat anything short of a clear "work it anyway" as a stop. A follow-up, a revert, or a deliberately unmet criterion are legitimate reasons to work a closed ticket. **A completed ticket whose implementation deviated from its acceptance criteria reads, to a fresh run, exactly like an unfinished ticket**, so the state field is the only signal, and a run that re-implements merged work would "fix" the deviation back.
 
 ## fix-linear: Step 2: Choose the Branch Mode
 
@@ -247,9 +351,17 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and 
 
 **Where this check left the question open for the plan**, the re-seed goes there instead — in the same batch as the plan tick at Step 4, once reading the code has settled whether the change reaches the `*.tf` files. Never pass `--iac` on a guess: an `apply` item the run never applies has to be cleared with `skipped:<reason>`, which records a waiver on the user's page for an obligation that never existed.
 
+**Escalation is one-way within a run.** Once a check has fired, `--branch default` is off the table for the rest of the run even if the user restates the flag — explain why rather than complying, because the commits now live on a branch created for exactly that reason. The dirty-tree check is the one that can clear: if the user commits or stashes their own work themselves, re-run `git status --porcelain` and `default` is available again.
+
 ## fix-linear: 2c. `--branch default` — work on the default branch
 
 No feature branch, no worktree, and **no merge request**. This is an unusual shape for a ticket — a ticket exists because somebody wrote the work down, which usually means somebody expects to review it — so say in one line that there will be nothing to review before carrying on. Then confirm you are actually on the default branch:
+
+## fix-linear: 2e. Create and enter the worktree
+
+**The base branch is not always the default branch, and only the ticket knows.** This step runs before Step 3 reads the ticket, so a ticket saying "branches off MR2" or "stacked on PLAT-1234" would get a worktree cut from the wrong base. When the ticket looks like part of a stack — an open blocking ticket in this repository from Step 1d, a title carrying the `MR<n>` prefix, a parent that sequences MRs — **fetch the ticket (Step 3a) and its siblings (Step 3f) first**, then come back here knowing the base. Before assuming a named predecessor is unmerged, check whether it already landed: a squash-merge leaves `git merge-base --is-ancestor <branch> origin/<default>` false while the *commit subject* is present in `git log origin/<default>`, so grep the log for the ticket ID rather than trusting the ancestry test. If it landed, the default branch **is** the right base and no stacking is needed. **A predecessor in another repository is never the base**, and this log cannot show it: its ticket's state says whether it landed.
+
+**When `BASE_BRANCH` is a predecessor's branch, this change is its successor in a stack**, as Step 9a in `~/.claude/skills/autopilot/merge.md` and Step 10 in `~/.claude/skills/autopilot/stack.md` describe. Open the change request against `BASE_BRANCH`, and merge it only after the predecessor's. Keep `--no-track`: a branch that tracks the predecessor's reads as finished once that one is deleted, and `wtclean` then deletes it.
 
 ## fix-linear: 2f. Install dependencies
 
@@ -284,9 +396,13 @@ No feature branch, no worktree, and **no merge request**. This is an unusual sha
 - how many siblings exist and what each covers,
 - any related/blocking tickets that affect the approach.
 
+**This step is not optional and must not be skipped.** A subtask implemented without its parent and sibling context is a failure of this skill even when the code itself is correct — the implementation will not fit the larger design. Use the `parent` field you recorded in Step 3a to decide which branch applies.
+
 ## fix-linear: Step 3g: Load Linked Notion Pages (MANDATORY when present)
 
 5. **Checkpoint — before entering plan mode, state to the user:** which Notion page(s) you loaded (title + URL) and a one-to-two-sentence summary of what each contributes to the implementation. If a link was found but could not be fetched, say so explicitly.
+
+Linear tickets frequently link to a Notion doc (design spec, RFC, requirements) that holds the real detail behind a terse ticket. **This step is not optional when such a link exists** — implementing without reading the linked spec is a failure of this skill even if the code is correct.
 
 ## fix-linear: Step 4: Plan the Implementation
 
@@ -359,6 +475,10 @@ With autopilot off nothing is going to push this branch, and on `--branch defaul
    **Invoking it here is the opt-in, not a question to put to the user.** `review-code` orchestrates a swarm through the `Workflow` tool, which is otherwise reserved for work the user asked for in so many words. They asked for it here: the flag resolving to `true` *is* the standing request. Do not stop to confirm, and do not ask whether the diff is big enough to be worth a fleet — `review-code` sizes its own swarm to the diff in its Step 2, so a one-line change already costs a one-line change's worth of agents.
 
    **Why it runs after the description rather than alongside it.** Both read the same diff, but only one of them can invalidate the other: a confirmed finding usually means a code change, and a description written against a diff that is about to move is the thing that goes stale. Running the review second makes the order of execution match the direction of invalidation. Launching both at once would also put two full swarms in flight over the same branch at the same time.
+
+**6e. Produce the call-flow diagram when `--diagram` is true.** Invoke the `changes-diagram` skill using the `Skill` tool with no arguments on a `--branch new` run — it defaults to the current branch against the default branch, which is exactly this branch. On a `--branch default` run pass the base explicitly (`origin/<DEFAULT_BRANCH>`), because `merge-base(<default>, HEAD)` is `HEAD` there and the skill would correctly report that there is nothing to draw. It publishes an HTML page and hands back a link, or returns a local file path when no artifact store is reachable; **either outcome is a success.** Print whichever you got as a single line under the commit message block, so it cannot push the two blocks the user copies apart.
+
+**It must never fail this run.** If `changes-diagram` errors, is not installed, or returns nothing usable, say so in one line and carry on. Do not retry it, do not draw the diagram yourself, and do not let it hold back items 1–3 — the commit message and the description are the deliverables here, and losing them to a missing diagram would be a bad trade.
 
 ## fix-linear: Important Rules
 
