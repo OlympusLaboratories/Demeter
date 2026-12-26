@@ -4,7 +4,7 @@ Moved verbatim out of `shell/AGENTS.md`, which keeps the rules and an index into
 
 ## The reasoning behind the fragment and the shell rcs
 
-The root `CLAUDE.md` states the invariants — fill gaps only, per-feature guards, the
+[shell/CLAUDE.md](../../shell/CLAUDE.md) states the invariants — fill gaps only, per-feature guards, the
 `source` line last. The full reasoning for each is below: the guard names that were gotten
 wrong, what rdev owns and how a profile customizes around it, and why `wtclean` sweeps
 branches rather than worktrees. The last of those lives in the rcs rather than in

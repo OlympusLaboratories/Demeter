@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+import glob
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from profile_discovery import REPO, discover, vacuous
+
+BUDGET = 20_000
+BESIDE_BUDGET = 30_000
+DESCRIPTION_LIMIT = 1_536
+LARGER = {
+    'autopilot': 221_000,
+    'fix-linear': 113_500,
+    'fix-freeform': 94_500,
+    'fix-feedback': 51_500,
+    'review-code': 49_500,
+    'plan-tasks': 35_000,
+    'changes-description': 26_000,
+    'reflect-week': 24_000,
+}
+FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
+DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
+
+RULES = f"""tests/check-skill-size.py
+
+  every SKILL.md stays under {BUDGET:,} characters, or under its own entry in
+  LARGER, and every other .md file in a skill's folder stays under
+  {BESIDE_BUDGET:,}.
+
+  a skill is loaded whole when it is invoked, and Claude Code keeps only its
+  first 5,000 tokens when a long session is summarized. so length costs twice,
+  and the end of a long skill is what a long run loses. #145 cut autopilot from
+  226,305 bytes to 202,119, and twenty days later it was back at 221,429,
+  because nothing measured it.
+
+  LARGER holds the skills that are over the general budget today, each a little
+  above its present size. lower an entry when a skill shrinks. do not raise one
+  to make room: move a step that only some runs reach into a file beside
+  SKILL.md, and the history into docs/rationale/. an entry whose skill fits the
+  general budget, or no longer exists, fails, so the table cannot go stale.
+
+  every SKILL.md also carries a frontmatter description, of at most
+  {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without
+  one the listing shows only the title, which does not say when to use the
+  skill.
+
+  the skills come from every profile discover("skills") finds, and the largest
+  copy of a skill is the one an entry is judged against. a link is skipped,
+  since the file it points at is measured in its own profile.
+"""
+
+
+def main(argv):
+    if argv[1:] == ['rules']:
+        print(RULES, end='')
+        return 0
+    if argv[1:]:
+        print('usage: tests/check-skill-size.py [rules]', file=sys.stderr)
+        return 2
+    problems = []
+    largest = {}
+    profiles = discover('skills')
+    if not profiles:
+        problems.append(vacuous('skills'))
+    for profile in profiles:
+        for path in sorted(glob.glob(os.path.join(REPO, 'profiles', profile, '.claude', 'skills', '*', '*.md'))):
+            if os.path.islink(path):
+                continue
+            label = os.path.relpath(path, REPO)
+            skill, name = path.split(os.sep)[-2:]
+            with open(path, encoding='utf-8') as handle:
+                text = handle.read()
+            budget = LARGER.get(skill, BUDGET) if name == 'SKILL.md' else BESIDE_BUDGET
+            if len(text) > budget:
+                problems.append(f'{label}: {len(text):,} characters, over its {budget:,} budget. move a '
+                                f'step that only some runs reach into a file beside SKILL.md, and '
+                                f'history into docs/rationale/')
+            if name != 'SKILL.md':
+                continue
+            largest[skill] = max(largest.get(skill, 0), len(text))
+            head = FRONTMATTER.match(text)
+            description = DESCRIPTION.search(head.group(1)) if head else None
+            if not description:
+                problems.append(f'{label}: no description in its frontmatter, so the skill list shows '
+                                f'only the title')
+            elif len(description.group(1)) > DESCRIPTION_LIMIT:
+                problems.append(f'{label}: a {len(description.group(1)):,}-character description, cut at '
+                                f'{DESCRIPTION_LIMIT:,}')
+    for skill in LARGER:
+        if largest.get(skill, 0) <= BUDGET:
+            problems.append(f'LARGER names {skill}, whose largest copy is {largest.get(skill, 0):,} '
+                            f'characters. remove the entry')
+    for skill, size in sorted(largest.items()):
+        print(f'ok  {skill}: {size:,} of {LARGER.get(skill, BUDGET):,}' if size <= LARGER.get(skill, BUDGET)
+              else f'over  {skill}: {size:,}')
+    for problem in problems:
+        print(f'FAIL  {problem}', file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

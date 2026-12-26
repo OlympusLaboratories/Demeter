@@ -1,3 +1,8 @@
+---
+name: docs-update
+description: Bring the README.md, AGENTS.md and CLAUDE.md files back in line with the code. Use when the user says update the docs, the README is stale, document this change, or runs /docs-update, optionally with a path that limits the scope.
+---
+
 # Document — Update Project Documentation
 
 Audit and update `README.md` and `AGENTS.md` files so they accurately reflect the current state of the codebase. This ensures future sessions (and other contributors) have full context about structure, conventions, and design decisions.
@@ -25,11 +30,11 @@ From `CHANGED_FILES`, collect every unique directory (and its parents up to `SCO
 For each directory in `AFFECTED_DIRS` (starting from the deepest and working up to `SCOPE_ROOT`):
 
 1. Check if a `README.md` exists in that directory.
-2. Check if an `AGENTS.md` exists in that directory.
+2. Check if an `AGENTS.md` or a `CLAUDE.md` exists in that directory.
 3. Read any that exist.
 
 Also read:
-- `CLAUDE.md` at the repo root (for repo-level conventions).
+- `CLAUDE.md` at the repo root (for repo-level conventions), and any rules file it names for `AFFECTED_DIRS`.
 - `README.md` at the repo root.
 
 Store all discovered documentation files as `DOC_FILES`.
@@ -80,7 +85,7 @@ For each approved change:
 
 1. **Edit existing files** — use surgical edits to update outdated sections. Preserve the existing structure and voice. Do not rewrite sections that are still accurate.
 2. **Create new files** — follow the conventions of neighboring documentation files for tone and format.
-3. **Update `CLAUDE.md`** — if any changes affect repo-level structure, conventions, or installer behavior, update `CLAUDE.md` at the repo root.
+3. **Update `CLAUDE.md`** — if any changes affect repo-level structure, conventions, or installer behavior, update `CLAUDE.md` at the repo root. Where a nested `CLAUDE.md` or a `.claude/rules/` file covers the changed folder, update that file instead.
 
 ### Writing guidelines
 

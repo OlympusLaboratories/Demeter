@@ -63,7 +63,7 @@ thing `--force` was added to support. The write now creates the directory.
 
 ### How the transform rule was arrived at, and its two never-transform cases
 
-The root `CLAUDE.md` carries the substitution list itself and the three traps. This is the
+[skills.md](../../profiles/.claude/rules/skills.md) carries the substitution list itself and the three traps. This is the
 reasoning behind it — the hole that was found in the list, the cost of not treating
 divergence as a transform, and the two classes of content the transform must never touch.
 

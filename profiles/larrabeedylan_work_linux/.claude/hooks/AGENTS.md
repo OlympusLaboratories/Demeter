@@ -9,7 +9,7 @@ repo no longer ships. `notify.py` is the notification channel: it pushes to the 
 `ExitPlanMode`. `advisor-restate.py` reminds an agent to restate encrypted advisor
 advice. It is registered on `PostToolUse`, and `notify.py` runs its judgement at `Stop`.
 
-Three invariants hold across everything here, and the root `CLAUDE.md` states them.
+Three invariants hold across everything here, and [hooks.md](../../../.claude/rules/hooks.md) states them.
 **Every path logs and exits 0** — a hook that fails is invisible, so a wrong gate and a
 broken token must be distinguishable in `~/.claude/notify-state/notify.log`.
 **Nothing here holds a turn open**: one HTTP POST and exit. And **the channel is one-way**
@@ -77,7 +77,7 @@ The installer seeds `~/.claude/notify.json` from the profile's `notify.json.exam
 
 ## Before changing a mechanism, read its history
 
-The reasoning and the incidents behind the rules here are in [agents-hooks.md](../../../../docs/rationale/agents-hooks.md), one copy for every profile. Each line names the rule as the root `CLAUDE.md` does.
+The reasoning and the incidents behind the rules here are in [agents-hooks.md](../../../../docs/rationale/agents-hooks.md), one copy for every profile. Each line names the rule as [hooks.md](../../../.claude/rules/hooks.md) does.
 
 - **Notifications are one-way**: before changing what `notify.py` does per event, read [Notifications are one-way, and that is a property of hooks, not a shortcut](../../../../docs/rationale/agents-hooks.md#notifications-are-one-way-and-that-is-a-property-of-hooks-not-a-shortcut).
 - **A ping cannot be answered**: before changing what a ping says about answering, read [Telling the user and letting them answer are two channels, and a skill can arm only one of them](../../../../docs/rationale/agents-hooks.md#telling-the-user-and-letting-them-answer-are-two-channels-and-a-skill-can-arm-only-one-of-them).
