@@ -22,6 +22,7 @@ BUDGETS = {**LARGER, **SMALLER}
 FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
 STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
+SKILL_PATH = re.compile(r'~/\.claude/skills/([\w-]+/[\w-]+\.md)')
 
 RULES = f"""tests/check-skill-size.py
 
@@ -47,8 +48,10 @@ RULES = f"""tests/check-skill-size.py
   about 4,900 and the whole file survives a summary. each SKILL.md has a table
   row for each file beside it and for no other, because no run opens a step
   that the table leaves out, and a row with no file behind it is a dead end. a
-  name in the prose does not count. a skill in SMALLER that no profile ships
-  fails too.
+  link whose target is gone is no file, and a name in the prose is no row. each
+  ~/.claude/skills/<skill>/<file>.md path that a file of these skills names is
+  in the same profile, because a run opens the next step by that path. a skill
+  in SMALLER that no profile ships fails too.
 
   every SKILL.md also carries a frontmatter description, of at most
   {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without
@@ -86,12 +89,16 @@ def main(argv):
                 problems.append(f'{label}: {len(text):,} characters, over its {budget:,} budget. move a '
                                 f'step that only some runs reach into a file beside SKILL.md, and '
                                 f'history into docs/rationale/')
+            if skill in SMALLER:
+                for file in sorted(set(SKILL_PATH.findall(text))):
+                    if not os.path.isfile(os.path.join(REPO, 'profiles', profile, '.claude', 'skills', file)):
+                        problems.append(f'{label}: names ~/.claude/skills/{file}, which its profile does not ship')
             if name != 'SKILL.md':
                 continue
             if skill in SMALLER:
                 named = set(STEP_ROW.findall(text))
                 beside = glob.glob(os.path.join(os.path.dirname(path), '*.md'))
-                shipped = {os.path.basename(one) for one in beside} - {name}
+                shipped = {os.path.basename(one) for one in beside if os.path.isfile(one)} - {name}
                 for file in sorted(shipped - named):
                     problems.append(f'{label}: no table row names {file}, so no run opens it')
                 for file in sorted(named - shipped):

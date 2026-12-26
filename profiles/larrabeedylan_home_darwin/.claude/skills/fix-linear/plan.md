@@ -14,7 +14,7 @@
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with open questions in `questions` and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
 - Whether `--spec` is on. When it is, it returns its draft questions first and the plan after the answers. When it is off, the plan carries no `requirements` field.
 - Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money, apart from the merge and the infrastructure apply.
-- It makes no git write: no commit, push, stage, stash or checkout.
+- It makes no git write: no commit, push, stage, stash, checkout or merge. `git fetch` is allowed.
 - It writes no code comments, by the rule in `~/.claude/skills/fix-linear/build.md`, and it invokes the `ponytail` skill.
 - It reads `~/.claude/skills/fix-linear/explore.md` before it explores, and `~/.claude/skills/fix-linear/build.md` before its first edit, and follows them. It reads each one again after its conversation is summarized. When the isolation guard refuses a command, it reads the guard entries in `~/.claude/skills/fix-linear/worktree.md`. The spawn, publish, gate and task-list instructions in that folder are this session's, never its own.
 - It reports a credential failure, or a step that must leave the worktree such as the scratch-`HOME` installer run, with the exact command and output, and never works around either. When a command fails with `Config files in <path> are not trusted` and `<path>` is inside the worktree, it runs `mise trust <path>` without asking and reruns the command.

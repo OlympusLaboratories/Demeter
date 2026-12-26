@@ -14,7 +14,7 @@ Each skill was one file until 25 December 2026: 82,682 characters for `fix-linea
 
 **A skill can also be dropped whole.** After a summary all invoked skills share 25,000 tokens, filled from the most recent one, so a fix skill invoked at the start of a run is the first to go. `autopilot/close.md` therefore ends by naming the fix skill's close-out step by path.
 
-The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
+The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. One rule changed too: the implementer makes no git write, so where the freshness test in `fix-linear/explore.md` needs a merge, it reports the path and the main session merges. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
 
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 

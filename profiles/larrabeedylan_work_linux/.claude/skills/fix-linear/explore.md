@@ -13,7 +13,7 @@ git log -1 --format='%cd' --date=short HEAD
 **Report the gap** — the commit count and the date of `HEAD` — then apply the threshold:
 
 - **0 commits behind.** Read the working tree normally.
-- **1 or more.** Test each path you check a claim against, in both directions. No output from `git log --oneline HEAD..origin/<DEFAULT_BRANCH> -- <path>` means the working tree is still authoritative for that path. Output means upstream moved it, so run `git log --oneline origin/<DEFAULT_BRANCH>..HEAD -- <path>`. When that is silent, read the path with `git show origin/<DEFAULT_BRANCH>:<path>`. **When it is not, never read the upstream blob**, which carries none of this branch's own work: merge `origin/<DEFAULT_BRANCH>` in and read the result, or treat every claim about that path as unsettled.
+- **1 or more.** Test each path you check a claim against, in both directions. No output from `git log --oneline HEAD..origin/<DEFAULT_BRANCH> -- <path>` means the working tree is still authoritative for that path. Output means upstream moved it, so run `git log --oneline origin/<DEFAULT_BRANCH>..HEAD -- <path>`. When that is silent, read the path with `git show origin/<DEFAULT_BRANCH>:<path>`. **When it is not, never read the upstream blob**, which carries none of this branch's own work: report the path to the main session, which merges `origin/<DEFAULT_BRANCH>` in, and treat every claim about that path as unsettled until then.
 - **`git show` exits `fatal: path … does not exist in origin/<DEFAULT_BRANCH>`.** That is the answer, not an error: the claim is about a file that no longer exists.
 - **`HEAD` more than 7 days old.** Run the per-path test over every path you touch, not only the ones the ticket names: a symbol that moved is never named at its new path.
 

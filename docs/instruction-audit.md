@@ -24,7 +24,7 @@ git show cb9486f --stat -- docs/instruction-audit
 | `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,978 characters, about 4,500 tokens | #192 |
 | History and repetition cut from `fix-freeform`: 94,485 to 67,160 characters, its planning section 22,346 to 13,999. The reasons and incidents cut are in [rationale/fix-skills.md](rationale/fix-skills.md) | #193 |
 | History and repetition cut from `fix-linear`: 113,260 to 82,682 characters, its planning section 25,972 to 16,714 | #193 |
-| `fix-linear` and `fix-freeform` split into one file for each step. In the home copies the `SKILL.md` files went from 82,682 and 66,295 characters to 10,862 and 10,697, about 3,800 tokens each | OLY-482 |
+| `fix-linear` and `fix-freeform` split into one file for each step. In the home copies the `SKILL.md` files went from 82,682 and 66,295 characters to 10,954 and 10,789, about 3,800 tokens each | #195 |
 
 ## What is open
 
