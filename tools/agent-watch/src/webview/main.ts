@@ -376,7 +376,11 @@ function wireViewport(): void {
 
   byId('expand-all').addEventListener('click', () => {
     pendingFocus = undefined;
-    vscode.postMessage({ type: 'toggleAll' });
+    vscode.postMessage({ type: 'setAllExpanded', value: true });
+  });
+  byId('collapse-all').addEventListener('click', () => {
+    pendingFocus = undefined;
+    vscode.postMessage({ type: 'setAllExpanded', value: false });
   });
   byId('only-window').addEventListener('click', () => {
     pendingFocus = undefined;

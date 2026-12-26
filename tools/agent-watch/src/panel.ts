@@ -198,8 +198,8 @@ export class AgentWatchPanel {
       case 'openSession':
         await this.openSession(message.id);
         return;
-      case 'toggleAll':
-        this.store.toggleAll();
+      case 'setAllExpanded':
+        this.store.setAllExpanded(message.value);
         this.postState(false);
         return;
       case 'setActiveOnly':
@@ -302,7 +302,8 @@ export class AgentWatchPanel {
     <span class="spacer"></span>
     <button class="chip" id="only-window" type="button" title="Show only sessions that ran in the repo this window has open">this repo</button>
     <button class="chip" id="active-only" type="button" title="Show only sessions and agents that are live or running — failures stay visible">active only</button>
-    <button class="chip" id="expand-all" type="button" title="Expand or collapse every branch">expand all</button>
+    <button class="chip" id="expand-all" type="button" title="Expand every branch">expand all</button>
+    <button class="chip" id="collapse-all" type="button" title="Collapse every branch, leaving one card per session">collapse all</button>
   </div>
 </header>
 <main>

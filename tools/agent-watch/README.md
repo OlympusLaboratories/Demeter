@@ -146,7 +146,7 @@ to the row's **top**, since the first child is where you start reading, while a 
 keeps the **node you clicked** centred, so collapsing one agent inside a 90-sibling row
 does not throw you to that row's start.
 
-The status row carries three toggles, and the floating toolbar carries `Fit`. **this repo** hides sessions that ran outside the
+The status row carries two filters and two buttons, and the floating toolbar carries `Fit`. **this repo** hides sessions that ran outside the
 git repo this window has open. Every worktree of that repo counts, including one that sits
 beside the open folder rather than inside it. Where git cannot answer — a deleted folder, a
 folder that is not a repo — the folder path decides instead. It is
@@ -155,8 +155,8 @@ what you came for; switch it off to see every repo. A window with no folder open
 nothing to scope to, so the filter sits inert there and the full list shows regardless.
 **active only** drops everything that is neither working nor waiting, so a repo with
 nine finished sessions in it shows you the one that is working. **expand
-all** opens every branch, and opens nothing further once everything is open, so a second
-click closes them again. **Fit** reframes the whole graph; it drops below the floor the
+all** opens every branch, and **collapse all** closes every branch down to one card per
+session, working or not. **Fit** reframes the whole graph; it drops below the floor the
 expand-framing uses, so a wide deep tree lands fully on screen instead of being clipped,
 and stops at `0.15` rather than shrinking a 96-agent run to nothing.
 

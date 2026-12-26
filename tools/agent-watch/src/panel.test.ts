@@ -109,7 +109,7 @@ describe('AgentWatchPanel', () => {
     const toolbar = /<div id="toolbar"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
 
     expect(row).toContain('id="status-text"');
-    for (const id of ['only-window', 'active-only', 'expand-all', 'pulse-text']) {
+    for (const id of ['only-window', 'active-only', 'expand-all', 'collapse-all', 'pulse-text']) {
       expect(row).toContain(`id="${id}"`);
     }
     for (const id of ['zoom-out', 'zoom-in', 'zoom-level', 'fit']) {
