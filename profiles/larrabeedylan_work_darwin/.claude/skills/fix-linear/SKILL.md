@@ -25,6 +25,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 10. **One checklist page for each run, ticked in the same batch as the step that completes the item.** Every later write is an update of that page: never publish it plainly a second time, and never tick in a batch at the end. An unplanned second branch is a second run, with a page of its own.
 11. **Hold the ten resolved flag values for the whole run.** `/autopilot <flags>` during the run changes only what it names. Every other flag keeps its current value, never the machine default. Under `--ping off`, send no ping at all.
 12. **Tick a human step's box only when its confirmation passed or the user says the step is done**, by Step 1e. Never infer it, and tick none on `--autopilot false`.
+13. **When a step needs the user, spell it out in the chat before you ask for it or report it**: short numbered steps, clickable links, the exact commands to paste, and what they should see. Never invent a link or a command.
 
 **The run is not over at the hand-off.** After `autopilot`'s final report, do Step 7, below.
 
