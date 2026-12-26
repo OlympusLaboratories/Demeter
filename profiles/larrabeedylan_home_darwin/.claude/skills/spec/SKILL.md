@@ -104,7 +104,7 @@ Write it yourself once the document's text is final, **from that text alone, and
 [Spec](<document url>)
 ```
 
-- **About 100 words, so that it fits on one screen.** Two to four bullets under **Done when**, two or three under **Shape**, and fewer where the document supports fewer.
+- **At most 200 words, counted with `wc -w`.** This is a ceiling, not a target. Two to six bullets under **Done when**, two to four under **Shape**, and fewer where the document supports fewer.
 - **Include only what stays true until the initiative ends.** No status, ticket list, timing, library or other implementation choice.
 - **Leave out the Out of scope section** when the document excludes nothing.
 - **Leave `<document url>` as it is** for a new document, and say that the link is filled in after the approval.
