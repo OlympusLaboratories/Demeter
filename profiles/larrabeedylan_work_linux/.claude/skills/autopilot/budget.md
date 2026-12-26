@@ -76,4 +76,4 @@ With no such gate open, there is no question. Apply Step 0c's table and move: pa
 
 ## Next
 
-Go back to the step you were in. At the start of a run, open `~/.claude/skills/autopilot/implement.md` for Step 1 on a direct invocation, or `~/.claude/skills/autopilot/commit.md` for Step 2 on a hand-off.
+Go back to the step you were in. At the start of a run, that is Step 0d in `~/.claude/skills/autopilot/setup.md`.

@@ -21,7 +21,7 @@ git show cb9486f --stat -- docs/instruction-audit
 | Root `CLAUDE.md` split by folder, one 40,000-character budget for every rules file | #191 |
 | A `description` for every skill, and a size check for every `SKILL.md` | #191 |
 | The global section on directory-scoped skill copies, cut to two paragraphs | #191 |
-| `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,796 characters, about 4,460 tokens | The pull request after #191 |
+| `autopilot` split into one file for each step. Its `SKILL.md` went from 220,601 to 12,978 characters, about 4,500 tokens | The pull request after #191 |
 
 ## What is open
 

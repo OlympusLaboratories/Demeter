@@ -17,4 +17,4 @@ Two things hold on every route:
 
 ## Next
 
-The fix skill hands the run back at Step 2. Open `~/.claude/skills/autopilot/commit.md`.
+The fix skill hands the run back at Step 2. Open `~/.claude/skills/autopilot/commit.md`, and `~/.claude/skills/autopilot/stack.md` first when the work is several requests.

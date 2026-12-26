@@ -40,7 +40,7 @@ This file holds the rules and the index. **Each step is in its own file, in `~/.
 | File | Holds | Open it |
 |---|---|---|
 | `setup.md` | Steps 0, 0b, 0d: the environment, the deploy path, the phone | first; on an amendment, only when Step 0 has not run |
-| `budget.md` | Step 0c: the quota and the pause | before the first quota reading, and when one says `pause` |
+| `budget.md` | Step 0c: the quota and the pause | after Step 0b and before Step 0d, and when a reading says `pause` |
 | `implement.md` | Step 1: start the fix skill | on a direct invocation |
 | `commit.md` | Step 2: staging, signing, the commit | when the change is ready to commit |
 | `open.md` | Steps 3, 4, 4a, 4b: describe, the flag checkpoint, push, open | after the commit |
@@ -49,11 +49,11 @@ This file holds the rules and the index. **Each step is in its own file, in `~/.
 | `review-loop.md` | Steps 6, 7: threads, verdicts, CI failures, Code fixes go to the implementer | each time the watcher or a swarm wakes the run |
 | `apply.md` | Step 8: the infrastructure apply | when branch 3 of Step 6 says so |
 | `diagram.md` | Step 8b: the diagram | after Step 8 |
-| `merge.md` | Steps 9, 9a: Account for what landed on the base, Re-read the verdict here, A blocking verdict, Merge it | after Step 8b, on a held run too |
-| `stack.md` | Step 10: several requests in order | before Step 4, when the work is several requests |
+| `merge.md` | Steps 9, 9a: Account for what landed on the base, Re-read the verdict here, A blocking verdict, Merge it | before the apply in Step 8 on an infrastructure change, and after Step 8b on every run, a held run too |
+| `stack.md` | Step 10: several requests in order | before Step 2, when the work is several requests |
 | `deploy.md` | Steps 10b, 10c: verify the deploy, or run it | when the change has landed |
 | `reclaim.md` | Step 10d: the worktree | after Step 10c, when the run merged |
-| `close.md` | Step 11, When to stop and ping | at the end, or when the run must stop |
+| `close.md` | Step 11, When to stop and ping | at the end, and before you stop the run early |
 | `checklist.md` | The run checklist | before you seed or tick the page |
 | `decisions.md` | The decision record | at the first decision you make alone |
 | `asking.md` | Asking mid-run | before you ask the user |

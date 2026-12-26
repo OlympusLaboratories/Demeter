@@ -23,7 +23,7 @@ LARGER = {
 BUDGETS = {**LARGER, **SMALLER}
 FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
-STEP_FILE = re.compile(r'`([a-z-]+\.md)`')
+STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
 
 RULES = f"""tests/check-skill-size.py
 
@@ -46,9 +46,10 @@ RULES = f"""tests/check-skill-size.py
   SMALLER holds autopilot, whose SKILL.md is its rules and its step table, with
   every step in a file beside it. a 12,500-character copy measured 4,400
   tokens, so 14,000 is about 4,900 and the whole file survives a summary. its
-  SKILL.md names each file beside it and no other, because no run opens a step
-  that the table leaves out, and a row with no file behind it is a dead end. a
-  skill in SMALLER that no profile ships fails too.
+  SKILL.md has a table row for each file beside it and for no other, because
+  no run opens a step that the table leaves out, and a row with no file behind
+  it is a dead end. a name in the prose does not count. a skill in SMALLER that
+  no profile ships fails too.
 
   every SKILL.md also carries a frontmatter description, of at most
   {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without
@@ -89,12 +90,13 @@ def main(argv):
             if name != 'SKILL.md':
                 continue
             if skill in SMALLER:
-                named = set(STEP_FILE.findall(text))
-                shipped = set(glob.glob('*.md', root_dir=os.path.dirname(path))) - {name}
+                named = set(STEP_ROW.findall(text))
+                beside = glob.glob(os.path.join(os.path.dirname(path), '*.md'))
+                shipped = {os.path.basename(one) for one in beside} - {name}
                 for file in sorted(shipped - named):
-                    problems.append(f'{label}: does not name {file}, so no run opens it')
+                    problems.append(f'{label}: no table row names {file}, so no run opens it')
                 for file in sorted(named - shipped):
-                    problems.append(f'{label}: names {file}, which is not in its folder')
+                    problems.append(f'{label}: a table row names {file}, which is not in its folder')
             largest[skill] = max(largest.get(skill, 0), len(text))
             head = FRONTMATTER.match(text)
             description = DESCRIPTION.search(head.group(1)) if head else None

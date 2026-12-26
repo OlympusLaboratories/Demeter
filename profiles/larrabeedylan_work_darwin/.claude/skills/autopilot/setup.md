@@ -54,6 +54,8 @@ Record all of it with the run state, and **say it in one line before the merge g
 
 On a `--merge false` run this line is still worth producing, and it is arguably worth more: it tells the user what pressing the button is going to set off.
 
+**Step 0c comes next, before Step 0d sends a ping.** Open `~/.claude/skills/autopilot/budget.md`, read the quota, then come back here for Step 0d.
+
 ## Step 0d: Arm the Notifications — before the first unattended step
 
 **Engaging autopilot is the gesture that says the user is walking away, so nothing may reach the unattended tail with their phone unarmed.** The one exception is a run at `--ping off`, below. Usually the run's first ping has already gone out when this step runs — a fix skill sends it at its own Step 0, carrying the run checklist URL and the run's ping threshold — and this step's job is then to confirm that rather than to send again. Where it has not, this step is the last place it can be.
@@ -82,4 +84,4 @@ That single send does both jobs — it tells them the hand-off happened, and it 
 
 ## Next
 
-Open `~/.claude/skills/autopilot/budget.md` for Step 0c. Then open `~/.claude/skills/autopilot/implement.md` for Step 1 on a direct invocation, or `~/.claude/skills/autopilot/commit.md` for Step 2 on a hand-off.
+Open `~/.claude/skills/autopilot/implement.md` for Step 1 on a direct invocation. On a hand-off, open `~/.claude/skills/autopilot/commit.md` for Step 2, and `~/.claude/skills/autopilot/stack.md` first when the work is several requests.

@@ -29,12 +29,14 @@ On a held run go to **Step 8b** with the plan unapplied, and then to Step 9, whi
 In a stack, each member clears its own gate. A predecessor's review says nothing about this change.
 <!-- profile-only: home -->
 
-**Where `merge_claim_label` is set, join the merge queue and take the mutex before the apply rather than before the merge.** The apply is the landing of an infrastructure change, so a second run applying between this apply and this merge is the defect Step 9's mutex exists against, one layer down. Step 9's *Serialize the merge* subsection owns the sequence and the release; this step owes it only the earlier start.
+**Where `merge_claim_label` is set, on a merging run, join the merge queue and take the mutex before the apply rather than before the merge.** The apply is the landing of an infrastructure change, so a second run applying between this apply and this merge is the defect Step 9's mutex exists against, one layer down. Step 9's *Serialize the merge* subsection owns the sequence and the release. **Open `~/.claude/skills/autopilot/merge-queue.md` now and work steps 1 to 4 of its sequence, then come back here to post the apply.** Its step 2 is the base check that the next section asks for, so take that check once, under the mutex. After the apply, Step 9 takes its step 4 again and then its step 5, the merge.
 <!-- end profile-only -->
 
 ### Running the apply
 
 **Only on `--merge true`.** A held run never reaches this sub-step — it has already gone to Step 8b.
+
+**Clear the base check before you post the apply.** Open `~/.claude/skills/autopilot/merge.md` now and work *Account for what landed on the base*. Post only when `basecheck` is `done` or `skipped`: `tick` refuses `apply` while it is `pending`, but nothing refuses the comment itself. A finding from that check sends the run back to Step 6. After any push it made, check the conditions above again before you post.
 
 Collect every directory the bot reported a plan for using `iac_plan_marker`. Run the apply by posting the comment the bot expects, once and idempotently. Then wait — via the watcher, not a sleep loop — until **every** planned directory has reported `iac_apply_marker`.
 

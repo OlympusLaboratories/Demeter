@@ -1525,8 +1525,12 @@ def check_prose(problems, profile, label):
             continue
         named, loose = [], []
         for path in paths:
-            with open(path, encoding="utf-8") as handle:
-                lines = handle.read().split("\n")
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    lines = handle.read().split("\n")
+            except (OSError, UnicodeDecodeError) as error:
+                problems.append("%s: cannot read %s: %s" % (where, os.path.basename(path), error))
+                continue
             spans = marked_spans(lines)
             for index, line in enumerate(lines):
                 if CLAUSE.search(line):

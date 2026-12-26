@@ -621,8 +621,12 @@ def sweep_rest(problems, profile, skill):
         if name == own or not name.endswith('.md'):
             continue
         label = f'{profile}/{os.path.dirname(skill)}/{name}'
-        with open(os.path.join(folder, name), encoding='utf-8') as handle:
-            lines = handle.read().split('\n')
+        try:
+            with open(os.path.join(folder, name), encoding='utf-8') as handle:
+                lines = handle.read().split('\n')
+        except (OSError, UnicodeDecodeError) as error:
+            problems.append(f'{label}: cannot read it: {error}')
+            continue
         for i, line in enumerate(lines):
             for spelling, pattern in BANNED + (('update-index --again --remove', REVERSED),):
                 if pattern.search(line):
