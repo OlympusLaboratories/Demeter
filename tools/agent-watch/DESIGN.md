@@ -652,9 +652,13 @@ wide, and how deep the nesting went.
   again just re-clips it. `MIN_FIT_SCALE` is 0.15, so the graph lands on screen whenever
   0.15 can hold it, and clamps there rather than shrinking a 96-agent run to an illegible
   smear. The two floors are different numbers because they answer different questions.
-- **`expand all` is a toggle, not a one-way door.** Opening 96 nodes and leaving the user
-  to close them one action at a time would be worse than not having the button; it reads
-  the current rendered state and closes everything when everything is already open.
+- **`expand all` and `collapse all` are two buttons, not one toggle.** Opening 96 nodes and
+  leaving the user to close them one action at a time would be worse than not having the
+  button. One toggle did both, and closed only when every branch was drawn open. A branch
+  that `active only` hides, or one in another worktree, is never drawn, so the toggle could
+  open everything and then never close it. Each button now sets every branch of the repo one
+  way, without reading what is on screen. `collapse all` leaves one card per session and,
+  like a collapse by hand, outranks the live path opening itself.
 - **The this-window filter starts on.** Opening onto all 25 project dirs makes the common
   case — "what is running in the thing I have open" — a click away every single time, and
   the sessions it hides are the ones this window could not resume anyway. It is a toggle

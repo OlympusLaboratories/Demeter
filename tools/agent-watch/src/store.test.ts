@@ -592,11 +592,43 @@ describe('Store', () => {
     await store.loadSelected();
     expect(store.view(false).graph.nodes).toHaveLength(1);
 
-    store.toggleAll();
+    store.setAllExpanded(true);
     expect(store.view(false).graph.nodes).toHaveLength(2);
 
-    store.toggleAll();
+    store.setAllExpanded(true);
+    expect(store.view(false).graph.nodes).toHaveLength(2);
+
+    store.setAllExpanded(false);
     expect(store.view(false).graph.nodes).toHaveLength(1);
+  });
+
+  it('collapses every branch while a filter hides a finished one', async () => {
+    const { projects, transcript, subagents } = await fixture();
+    await fs.writeFile(path.join(subagents, 'agent-a1.meta.json'), JSON.stringify({ description: 'worker' }));
+    await fs.writeFile(path.join(subagents, 'agent-a1.jsonl'), '');
+
+    const finished = path.join(projects, '-tmp-repo', 'dddddddd-1111-2222-3333-444444444444');
+    const finishedAgent = path.join(finished, 'subagents', 'agent-b1.jsonl');
+    await fs.mkdir(path.dirname(finishedAgent), { recursive: true });
+    await fs.copyFile(transcript, `${finished}.jsonl`);
+    await fs.writeFile(path.join(finished, 'subagents', 'agent-b1.meta.json'), JSON.stringify({ description: 'over' }));
+    await fs.writeFile(finishedAgent, '');
+    await stale(`${finished}.jsonl`, finishedAgent);
+
+    const store = new Store({ ...settings(projects), liveWindowSeconds: 60 });
+    await store.discover();
+    await store.loadSelected();
+    expect(store.view(false).inactiveHidden).toBe(2);
+    expect(store.view(false).graph.nodes).toHaveLength(2);
+
+    store.setAllExpanded(false);
+    expect(store.view(false).graph.nodes).toHaveLength(1);
+
+    store.setActiveOnly(false);
+    expect(store.view(false).graph.nodes).toHaveLength(2);
+
+    store.setAllExpanded(true);
+    expect(store.view(false).graph.nodes).toHaveLength(4);
   });
 
   it('picks up a subagent that appears after the first load', async () => {
