@@ -9,14 +9,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, vacuous
 
 COMMIT_SITES = (
-    ('autopilot', 'Step 2', re.compile(r'^## Step 2: Commit\s*$'), re.compile(r'^## ')),
-    ('fix-linear', 'Step 6 item 1',
+    ('autopilot/commit.md', 'Step 2', re.compile(r'^## Step 2: Commit\s*$'), re.compile(r'^## ')),
+    ('fix-linear/SKILL.md', 'Step 6 item 1',
      re.compile(r'^1\. Invoke the `commit-msg` skill\b'), re.compile(r'^\d+\. ')),
-    ('fix-freeform', '5a',
+    ('fix-freeform/SKILL.md', '5a',
      re.compile(r'^### 5a\. Commit message\s*$'), re.compile(r'^### ')),
 )
 
-AGENT_SITE = ('autopilot', 'base-check section',
+AGENT_SITE = ('autopilot/merge.md', 'base-check section',
               re.compile(r'^### Account for what landed on the base\b'),
               re.compile(r'^### '))
 
@@ -51,14 +51,14 @@ NOT_STATUS = re.compile(r'never[^.]{0,30}from[^.]{0,10}git status', re.I)
 UNREGISTERED = re.compile(r'forgotten registration[^.]{0,40}like a stray', re.I)
 SUBDIR = re.compile(r'only the paths under the working directory', re.I)
 
-CHECKPOINT_SITE = ('autopilot', 'flag checkpoint',
+CHECKPOINT_SITE = ('autopilot/open.md', 'flag checkpoint',
                    re.compile(r'^### The flag checkpoint\b'),
                    re.compile(r'^### '))
 BRANCH_PATHS = re.compile(r'git diff --name-only \S*\.\.\.HEAD')
 BACK_TO_COMMIT = re.compile(r'back to Step 2', re.I)
 UNPUSHED_ONLY = re.compile(r'on a branch with no pushed commits of its own', re.I)
 
-COMMIT_MSG_SITE = ('commit-msg', 'Step 1c',
+COMMIT_MSG_SITE = ('commit-msg/SKILL.md', 'Step 1c',
                    re.compile(r'^### 1c\. Get the diff\s*$'),
                    re.compile(r'^### '))
 STAGED_IS_CHANGE = re.compile(r'the staged diff is the change', re.I)
@@ -114,6 +114,11 @@ the unit is the SLICE, bounded at BOTH ends
   an unterminated slice is an ERROR rather than a fallback to end-of-file. an
   assertion scoped to a slice is only as strong as the slice, and a slice that
   runs to the end of the file is a file search wearing a section's name.
+
+  autopilot keeps each step in its own file, so its commit slice is in
+  commit.md, its flag checkpoint in open.md and its base check in merge.md. the
+  forbidden spellings are refused in every other .md file of each skill's
+  folder too, or a step in a file nobody reads could bring one back.
 
   the fence mask is computed before BOTH anchor searches, not only before the
   terminator hunt. five sibling checkers built the start list one line earlier,
@@ -353,10 +358,9 @@ def fence_text(lines, start, stop, mask):
 
 
 def read_skill(problems, label, profile, skill):
-    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        skill, 'SKILL.md')
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill)
     if not os.path.isfile(path):
-        problems.append(f'{label}: no SKILL.md at {path}, but it is listed')
+        problems.append(f'{label}: no file at {path}, but it is listed')
         return None
     with open(path, encoding='utf-8') as handle:
         return handle.read().split('\n')
@@ -609,6 +613,29 @@ def check_agent_slice(problems, label, site, lines, start, stop, mask):
             f'as redundant')
 
 
+def sweep_rest(problems, profile, skill):
+    folder, own = os.path.split(os.path.join(REPO, 'profiles', profile, '.claude',
+                                             'skills', skill))
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    for name in names:
+        if name == own or not name.endswith('.md'):
+            continue
+        label = f'{profile}/{os.path.dirname(skill)}/{name}'
+        try:
+            with open(os.path.join(folder, name), encoding='utf-8') as handle:
+                lines = handle.read().split('\n')
+        except (OSError, UnicodeDecodeError) as error:
+            problems.append(f'{label}: cannot read it: {error}')
+            continue
+        for i, line in enumerate(lines):
+            for spelling, pattern in BANNED + (('update-index --again --remove', REVERSED),):
+                if pattern.search(line):
+                    problems.append(
+                        f'{label}: line {i + 1} carries {spelling}, and the rule '
+                        f'against it lives in {own}. a step in this file that runs the '
+                        f'command is the regression the rule exists for')
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES, end='')
@@ -630,6 +657,7 @@ def main():
     for profile in profiles:
         for skill, site, start_re, stop_re in COMMIT_SITES:
             label = f'{profile}/{skill}'
+            sweep_rest(problems, profile, skill)
             lines = read_skill(problems, label, profile, skill)
             if lines is None:
                 continue

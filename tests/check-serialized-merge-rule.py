@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import glob
 import os
 import re
 import sys
@@ -8,11 +9,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, merge_claim_label, vacuous
 
-SKILL = 'skills/autopilot/SKILL.md'
-SIBLINGS = ('skills/pause/SKILL.md', 'skills/unpause/SKILL.md')
+MERGE = 'skills/autopilot/merge.md'
+QUEUE = 'skills/autopilot/merge-queue.md'
+SWEPT = ('autopilot', 'pause', 'unpause')
 
 BASE_START = re.compile(r'^### Account for what landed on the base\b')
 CLAIM_START = re.compile(r'^### Serialize the merge\b')
+POINTER = re.compile(r'^\*\*On a merging run, open `~/\.claude/skills/autopilot/merge-queue\.md` now')
 MERGE_START = re.compile(r'^### Merge it, once every gate is clear\b')
 HEADING = re.compile(r'^#')
 FENCE = re.compile(r'^\s*```')
@@ -193,6 +196,11 @@ what the base-check section owes, in every profile
   ready hand-over. the section must therefore come BEFORE the flag check, and
   that ordering is asserted by line number rather than by prose.
 
+  the base check and the merge bullets are in merge.md. the claim section is in
+  merge-queue.md, which only a profile that takes claims ships. merge.md points
+  at it after the flag check and before "Merge it", and that order is asserted
+  too, so a held run takes no claim and a merging run reads the claim first.
+
 what the claim section owes, in a profile that takes claims
 
   the auto-merge branch for a run holding the mutex is asserted in the MERGE
@@ -361,8 +369,8 @@ what a profile that takes no claims owes instead
   masks nothing and caught a queue.py line in exactly such a fence, so the
   asymmetry between the siblings was this file's defect rather than its policy.
 
-  the absence is checked in autopilot AND in its two siblings, pause and
-  unpause, because the defect that made this necessary was in unpause. the
+  the absence is checked in every .md file of autopilot AND of its two siblings,
+  pause and unpause, because the defect that made this necessary was in unpause. the
   bullet voiding a resumed run's base check justified itself with "under a mutex
   this run released" and sent the reader to "autopilot Step 9, item 2" - a
   numbered item that exists only inside the wrapped section, so on a work copy
@@ -457,7 +465,7 @@ why a separate checker at all
   that profile's own seam. check-profile-literals.py forbids naming a profile
   here, and a hand-split list is the roster defect this repo has replaced twice.
   an unreadable label is reported rather than silently choosing a half. BOTH are named
-  because this checker asserts about autopilot/SKILL.md AND about
+  because this checker asserts about the autopilot skill AND about
   scripts/skill-env.sh, so discovering on skills alone would admit a profile
   owning skills without scripts and then die on a path that is not there. zero
   discovered profiles is an error, that being the state in which every
@@ -921,7 +929,12 @@ def check_no_claim(problems, label, lines):
     return 1
 
 
-def check_order(problems, label, lines, base_at, claim_at):
+def check_order(problems, label, lines, base_at):
+    pointer_at = find_one(problems, label, 'pointer(s) to merge-queue.md', lines, POINTER)
+    merge_at = find_one(problems, label, '"Merge it, once every gate is clear" heading(s)',
+                        lines, MERGE_START)
+    if pointer_at is None or merge_at is None:
+        return
     flag = [i for i, line in enumerate(lines)
             if line.startswith('**Check `--merge` before anything else')]
     if len(flag) != 1:
@@ -933,10 +946,14 @@ def check_order(problems, label, lines, base_at, claim_at):
             f'{label}: the base-check section sits after the --merge false exit, '
             f'so a held run never reads it - while tick still refuses the ready '
             f'hand-over until basecheck is discharged')
-    if claim_at < flag[0]:
+    if pointer_at < flag[0]:
         problems.append(
-            f'{label}: the claim section sits before the --merge false exit, so a '
-            f'held run would take a merge claim it never releases')
+            f'{label}: the pointer to merge-queue.md sits before the --merge false '
+            f'exit, so a held run would take a merge claim it never releases')
+    if pointer_at > merge_at:
+        problems.append(
+            f'{label}: the pointer to merge-queue.md sits after "Merge it", so a run '
+            f'merges before it reads that the merge is serialized')
 
 
 def check_seam(problems, profile, claimed):
@@ -983,39 +1000,43 @@ def main():
     checked = 0
     claiming = []
     for profile in profiles:
-        label = f'{profile}/{SKILL}'
-        path = os.path.join(REPO, 'profiles', profile, '.claude', SKILL)
-        lines = read_lines(problems, label, path)
+        base = os.path.join(REPO, 'profiles', profile, '.claude')
         try:
             claimed = bool(merge_claim_label(profile))
         except ValueError as error:
             problems.append(f'{error}, so which half this profile owes cannot be '
                             f'derived')
             continue
-        if lines is None:
-            continue
         checked += check_seam(problems, profile, claimed)
         if not claimed:
-            checked += check_no_claim(problems, label, lines)
-            for sibling in SIBLINGS:
-                kin = f'{profile}/{sibling}'
-                kin_lines = read_lines(
-                    problems, kin,
-                    os.path.join(REPO, 'profiles', profile, '.claude', sibling))
-                if kin_lines is not None:
-                    checked += check_no_claim(problems, kin, kin_lines)
+            for skill in SWEPT:
+                paths = sorted(glob.glob(os.path.join(base, 'skills', skill, '*.md')))
+                if not paths:
+                    problems.append(f'{profile}/skills/{skill}: no .md file to sweep')
+                    continue
+                for path in paths:
+                    kin = f'{profile}/{os.path.relpath(path, base)}'
+                    kin_lines = read_lines(problems, kin, path)
+                    if kin_lines is not None:
+                        checked += check_no_claim(problems, kin, kin_lines)
             continue
         claiming.append(profile)
+        label = f'{profile}/{MERGE}'
+        queue_label = f'{profile}/{QUEUE}'
+        lines = read_lines(problems, label, os.path.join(base, MERGE))
+        queue = read_lines(problems, queue_label, os.path.join(base, QUEUE))
+        if lines is None or queue is None:
+            continue
         base_at = find_one(problems, label, '"Account for what landed on the base" '
                            'heading(s)', lines, BASE_START)
-        claim_at = find_one(problems, label, '"Serialize the merge" heading(s)',
-                            lines, CLAIM_START)
+        claim_at = find_one(problems, queue_label, '"Serialize the merge" heading(s)',
+                            queue, CLAIM_START)
         if base_at is None or claim_at is None:
             continue
         checked += check_base_section(problems, label, lines, base_at)
-        checked += check_claim_section(problems, label, lines, claim_at)
+        checked += check_claim_section(problems, queue_label, queue, claim_at)
         checked += check_merge_bullet(problems, label, lines)
-        check_order(problems, label, lines, base_at, claim_at)
+        check_order(problems, label, lines, base_at)
 
     if not claiming:
         problems.append('no discovered profile carries a non-empty '

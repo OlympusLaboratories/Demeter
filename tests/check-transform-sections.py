@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import glob
 import importlib.util
 import os
 import shutil
@@ -281,15 +282,16 @@ def filing_file(suite, profile, tag):
     for needle in FILING_RULES if home else ():
         suite.ok("%s %s carries %r" % (profile, FILING_FILE, needle),
                  needle in (rules or ""), skills)
-    want = 2 if home else 0
-    for skill in ("fix-linear", "fix-freeform", "autopilot"):
-        path = os.path.join(skills, skill, "SKILL.md")
-        text = read(path) or ""
+    for skill, named in (("fix-linear", 2), ("fix-freeform", 2), ("autopilot", 3)):
+        want = named if home else 0
+        folder = os.path.join(skills, skill)
+        texts = [read(path) or "" for path in sorted(glob.glob(os.path.join(folder, "*.md")))
+                 if os.path.basename(path) != FILING_FILE]
         suite.ok("%s %s names %s %d time(s)" % (profile, skill, FILING_FILE, want),
-                 text.count(FILING_FILE) == want, path)
+                 sum(text.count(FILING_FILE) for text in texts) == want, folder)
         if home:
             suite.ok("%s %s names it only in home-only sections" % (profile, skill),
-                     in_home_section(text, tag, FILING_FILE), path)
+                     all(in_home_section(text, tag, FILING_FILE) for text in texts), folder)
 
 
 def real_repo(suite):

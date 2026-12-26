@@ -84,7 +84,7 @@ Produce one short block — this is the most useful thing the whole skill output
 - **Git**: HEAD then → HEAD now. Whether the tree is still dirty in the same way. Do this for every repository the file records, each with `git -C <path>` and fetched first, because a member in another repository moves on its own.
 - **Infrastructure**: for every recorded planned directory, whether its apply marker is now present.
 
-- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause says nothing about now: commits can have landed on the base while the run was parked. Re-run it per `autopilot`'s *Account for what landed on the base* — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
+- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause says nothing about now: commits can have landed on the base while the run was parked. Re-run it per *Account for what landed on the base* in `~/.claude/skills/autopilot/merge.md` — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
 
 - **The run checklist**: read the page back before touching it. Its items are the run's record of what it still owes, and the file's copy is only the pause-time snapshot.
 

@@ -59,7 +59,7 @@ It reads the session id from the environment, sets this session's threshold to `
 
 ### Publish the run checklist — before Step 1, not later
 
-This run owes a dozen things in a fixed order, across a context long enough to be compacted, and neither this file nor your notes are a record of which ones are still outstanding. The checklist is that record: **one published page, seeded from the resolved flags, re-read and updated in place as the run advances**, which the user refreshes to see where the run is. `autopilot`'s **The run checklist** section owns the full contract — the per-machine store, the URL-stability rule, the item shape — and `~/.claude/scripts/run-checklist.py rules` prints the guarantees. This step owes the first publish.
+This run owes a dozen things in a fixed order, across a context long enough to be compacted, and neither this file nor your notes are a record of which ones are still outstanding. The checklist is that record: **one published page, seeded from the resolved flags, re-read and updated in place as the run advances**, which the user refreshes to see where the run is. **The run checklist** in `~/.claude/skills/autopilot/checklist.md` owns the full contract, and `~/.claude/scripts/run-checklist.py rules` prints the guarantees. This step owes the first publish.
 
 Seed it from the values Step 0 just resolved, so the page cannot list an obligation this run does not have:
 
@@ -105,9 +105,9 @@ When `fix_autopilot` resolves true, **the run ends at a merge request, not at a 
 
 ### `/autopilot` can amend the run at any point
 
-The user may run `/autopilot <flags>` while this skill is working — to turn on a diagram they have decided they want, or to hold a merge they had been happy to let go. That is an **amendment to this run**, not a new run and not a question to put back to them. Apply it per `autopilot`'s *Amending a run in flight* section: change only the flags they named, leave every other flag at its **current** value rather than resetting it to the machine default, say in one line what changed and what it caused to happen now, and carry on from where you were.
+The user may run `/autopilot <flags>` while this skill is working — to turn on a diagram they have decided they want, or to hold a merge they had been happy to let go. That is an **amendment to this run**, not a new run and not a question to put back to them. Apply it per *Amending a run in flight* in `~/.claude/skills/autopilot/amend.md`: change only the flags they named, leave every other flag at its **current** value rather than resetting it to the machine default, say in one line what changed and what it caused to happen now, and carry on from where you were.
 
-A bare `/autopilot` token inside the *initial* invocation is now redundant rather than wrong — autopilot is already on. Strip it, apply any flags it carries, and say nothing further about it.
+A bare `/autopilot` token inside the *initial* invocation is redundant: autopilot is already on. Strip it, apply any flags it carries, and say nothing about it.
 
 ### Arm the phone at Step 0, on every run
 
@@ -135,7 +135,7 @@ When the review's provider includes `codex`, find out now, while the user is sti
 ~/.claude/skills/review-code/run-codex.js check
 ```
 
-Exit `3` with a login message is a dead credential: fire **The re-auth gate** in `autopilot`, with `codex login` as the command. On any other failure, give the user its message and carry on, with the review still owed. Never switch the review to Claude yourself: which model reviews is the user's choice.
+Exit `3` with a login message is a dead credential: fire **The re-auth gate** in Step 4, with `codex login` as the command. On any other failure, give the user its message and carry on, with the review still owed. Never switch the review to Claude yourself: which model reviews is the user's choice.
 
 ## Step 1: Understand What Is Being Asked
 
@@ -236,7 +236,7 @@ mv <items>.next.json <items>.json
 
 **`--carry` is not optional.** Without it the re-seed un-ticks everything already discharged and drops `plan_page`, every stage's repository and every step `add` put on the page; the `--update` keeps the link the user is holding. **Write to a second file and move it over**: a redirect onto the file `--carry` reads empties it first. **Pass `--stack` again if the page has stages**, with the same members, or `--carry` refuses.
 
-**Pass `--iac` whatever `--merge` resolved to.** With `--merge` it seeds the `apply` item `autopilot` Step 8 discharges; without it, it marks the hand-over as unapplied as well as unmerged.
+**Pass `--iac` whatever `--merge` resolved to.** With `--merge` it seeds the `apply` item Step 8 in `~/.claude/skills/autopilot/apply.md` discharges; without it, it marks the hand-over as unapplied as well as unmerged.
 
 **The two later arrival points get the same re-seed**: Step 3, once reading the code settles an open question, and the Step 2e escalation mid-implementation. Never pass `--iac` on a guess: an `apply` item the run never applies has to be cleared with `skipped:<reason>`, a waiver for an obligation that never existed.
 
@@ -461,7 +461,7 @@ URL=$(~/.claude/scripts/publish-artifact.sh <plan>.html \
 
 It prints `plan_page=<the url>`, then the tick's own output. `--purpose plan` is the whole of the configuration: the script resolves `plan_folder` itself and publishes the page **public**, so the reader needs no session. **Never pass `--folder` with a name of your own**, since publishing refuses a folder that does not exist. `--expires 7d` is deliberate: a plan is clutter a fortnight later.
 
-**The URL reaches the checklist the moment the page exists, not at approval.** The plan item links to it and reads `in-flight` while the question is open. `plan_page` in the items file is also how the URL reaches the merge request's description at `autopilot` Step 4b, and it survives the hand-off, a pause and a compaction.
+**The URL reaches the checklist the moment the page exists, not at approval.** The plan item links to it and reads `in-flight` while the question is open. `plan_page` in the items file is also how the URL reaches the merge request's description at Step 4b in `~/.claude/skills/autopilot/open.md`, and it survives the hand-off, a pause and a compaction.
 
 **A failed tick never re-runs the publish.** A `plan_page=` line with a non-zero exit status means the page is live and only the tick failed: run the tick again on its own, with that URL. Running the whole command again mints a second plan page.
 
@@ -562,7 +562,7 @@ The implementer executes the approved plan by these rules, and this session keep
   **Get the terraform version from the module's own `.mise.toml`**, the pin Atlantis uses, never from a `TFENV_TERRAFORM_VERSION=…` note. `mise exec terraform@<pinned> -- terraform fmt -check` / `validate` is the check that counts.
 - **Terraform renders long strings across lines, so parse what actually ships.** `yamlencode` folds a >80-column value onto continuation lines; render the exact values block and parse it. `python3` here has no `yaml` module — `ruby -ryaml` does, and `jq` is available.
 - **Clean up what `terraform init` leaves behind**: a gitignored ~430 MB `.terraform/` in the module directory. `rm -rf` it when done.
-- **Running the repo's own installer or bootstrap as a verification is often safe, and the safe way is a scratch `HOME`.** Where the change *is* an installer, executing it is the only honest check, and pointing `HOME` at a `mktemp -d` makes that harmless. Unset `XDG_CONFIG_HOME` and pin `GIT_CONFIG_GLOBAL` as well, or an XDG-derived path escapes back to the real config directory. Run it **twice** and diff the second run's output; the second run should report only "already linked". Never run it against the real `HOME` **from a worktree**: every link would point into a directory that gets deleted at cleanup. It may initialise submodules, after which `git worktree remove` fails and cleanup needs `rm -rf` plus `git worktree prune` (autopilot Step 10d). A build step may run the test suite, so budget for it.
+- **Running the repo's own installer or bootstrap as a verification is often safe, and the safe way is a scratch `HOME`.** Where the change *is* an installer, executing it is the only honest check, and pointing `HOME` at a `mktemp -d` makes that harmless. Unset `XDG_CONFIG_HOME` and pin `GIT_CONFIG_GLOBAL` as well, or an XDG-derived path escapes back to the real config directory. Run it **twice** and diff the second run's output; the second run should report only "already linked". Never run it against the real `HOME` **from a worktree**: every link would point into a directory that gets deleted at cleanup. It may initialise submodules, after which `git worktree remove` fails and cleanup needs `rm -rf` plus `git worktree prune` (Step 10d in `~/.claude/skills/autopilot/reclaim.md`). A build step may run the test suite, so budget for it.
 
   **From inside the worktree every form of the `HOME=` assignment is refused, so leave the worktree.** A wrapper script holding the assignment is accepted and is still wrong, because it works only by being unreadable to the guard. Call `ExitWorktree` with `action: "keep"`, which removes nothing, run the worktree's own copy **by absolute path**, then return with `EnterWorktree` and `path:` set to the worktree.
 
@@ -596,7 +596,7 @@ When the implementer reports a credential failure, this session runs the gate an
 
 **A fallback this file already names is not a workaround.** The offline harness above, and any other technique this file records, may be used *after* the gate has fired, with its ceiling reported honestly. Only an invented workaround is what this gate exists against.
 
-`autopilot`'s **The re-auth gate** section carries the rationale, and the exception it takes to that skill's rule against pinging beside a question. The procedure is here in full because a `--autopilot false` run never reaches it, and because the credential wall is usually hit in this step rather than in the tail.
+**The re-auth gate** in `~/.claude/skills/autopilot/re-auth.md` carries the rationale, and the exception it takes to that skill's rule against pinging beside a question. The procedure is here in full because a `--autopilot false` run never reaches it.
 
 After implementation is complete, give the user a summary of what was changed, which branch it is on, and whether any Step 2b check escalated the run.
 
@@ -608,7 +608,7 @@ Immediately after implementation is complete — do not wait for the user to com
 
 ### 5a. Commit message
 
-Register the run's paths as below first, then invoke the `commit-msg` skill using the `Skill` tool: it reads the index, so registration comes first. On an autopilot run this registers the paths and produces the message, and `autopilot` Step 2 makes the commit; commit here only on `--autopilot false` or when the user asks.
+Register the run's paths as below first, then invoke the `commit-msg` skill using the `Skill` tool: it reads the index, so registration comes first. On an autopilot run this registers the paths and produces the message, and Step 2 in `~/.claude/skills/autopilot/commit.md` makes the commit; commit here only on `--autopilot false` or when the user asks.
 
 **Register by name, then refresh immediately before the commit.** `git add -A` and `git add .` are forbidden, and so are `git add -u`, `git commit -a`, their long forms, and `git add -- .` — a blanket pathspec after the separator is the same sweep wearing the explicit form's clothes. Register the paths this run changed, and nothing else, as soon as the implementer reports them — before `commit-msg`, which reads the index:
 
@@ -626,7 +626,7 @@ It re-stages each path whose index entry differs from `HEAD` with that path's cu
 
 **The forbidden shapes fail in opposite directions, which is why all four are named.** A run refused one reaches for the other. Measured in a planted repository whose tree held a modified tracked file, a new file the run had created, and an agent's stray `CLAUDE.md.entries`: `git add -A` staged **all three**, so whatever is sitting in the tree gets committed — and a subagent's working file is sitting in the tree, which an emphatic read-only prompt has twice out of twice failed to prevent. `git add .` is that same sweep scoped to the working directory, which from the repository root is the same thing. `git add -u` staged the modified file alone and **silently dropped the new file the run had created**, so the change ships incomplete and nothing says so; `git commit -a` applies that same rule at commit time. The explicit path list was the only one of the three forms measured that staged exactly the run's own paths, and it is the policy because it removes the mechanism rather than detecting it. **It bounds paths and not content**, which is the one thing it cannot do and the reason that wording is exact: an agent line appended to a file this run also changed is staged along with the run's own edit to it, and the read below reports nothing, so neither half of this control sees a stray write that lands inside a path already on the list. **Immediately before** carries as much of this as the paths do: an index staged earlier does not hold an edit made since. A fact-check correction was once left unstaged that way, and it surfaced only because a later base merge refused the dirty tree.
 
-**When this skill made the commit, then read the tree after the commit, against the paths the commit touched.** On an autopilot hand-off this skill made no commit: `HEAD` is still the upstream tip, so `git branch -r --contains HEAD` would print `origin/<default>` and send the run to a bogus follow-up commit. There `autopilot` Step 2 owns the same read.
+**When this skill made the commit, then read the tree after the commit, against the paths the commit touched.** On an autopilot hand-off this skill made no commit: `HEAD` is still the upstream tip, so `git branch -r --contains HEAD` would print `origin/<default>` and send the run to a bogus follow-up commit. There Step 2 in `~/.claude/skills/autopilot/commit.md` owns the same read.
 
 ```bash
 git status --porcelain --untracked-files=all
@@ -706,7 +706,7 @@ Invoking it is the opt-in — `--review true` was the user asking for a swarm, a
 
 It launches in the background and yields the turn, with a `wf_…` run ID for each provider. Yield with it, present the findings when the completion notification arrives, and name `/fix-feedback` as the way to work through them. If the skill is not installed on this machine, say so in one line rather than hand-rolling a review. A Codex review that did not run is a review that did not happen: say that, and never run it on Claude instead. An incomplete review does not satisfy `--review` either: continue it, as `review-code` says.
 
-**On `--branch default` the findings are about code bound for the default branch with no merge request.** On `--autopilot false` it is already committed there; on a hand-off `autopilot` Step 2 commits and pushes it. Say so when you present them: a confirmed finding is a further commit on the default branch rather than a comment on a merge request.
+**On `--branch default` the findings are about code bound for the default branch with no merge request.** On `--autopilot false` it is already committed there; on a hand-off Step 2 in `~/.claude/skills/autopilot/commit.md` commits and pushes it. Say so when you present them: a confirmed finding is a further commit on the default branch rather than a comment on a merge request.
 
 ### 5f. Hand the run to `autopilot`, unless `--autopilot false` was passed
 
@@ -716,15 +716,15 @@ In the same turn that the description and the re-printed commit message go out, 
 
 **The hand-off is not a question.** Say in one line that you are handing over and what the run will do when it gets there — "Handing to autopilot: push, open the MR, work the review, merge when it is green" — then hand over.
 
-What crosses the hand-off is the *state*, not the invocation: the branch, the worktree, the registered paths, the commit message and the description all already exist, and autopilot starts at its Step 2, which commits, rather than re-entering this skill.
+What crosses the hand-off is the *state*, not the invocation: the branch, the worktree, the registered paths, the commit message and the description all already exist, and autopilot starts at Step 2 in `~/.claude/skills/autopilot/commit.md` rather than re-entering this skill.
 
-**On `--branch default` the hand-off still happens, after 5c and 5e, and it is short.** There is no merge request to open, so autopilot pushes the default branch at its Step 4a, records the commit, and ends with a report saying the change is live and nobody reviewed it. That is the trade `--branch default` makes; it is the user's to make, and it is the one fact they need back from a run they were not watching.
+**On `--branch default` the hand-off still happens, after 5c and 5e, and it is short.** There is no merge request to open, so autopilot pushes the default branch at Step 4a in `~/.claude/skills/autopilot/open.md`, records the commit, and ends with a report saying the change is live and nobody reviewed it. That is the trade `--branch default` makes; it is the user's to make, and it is the one fact they need back from a run they were not watching.
 
 ## Step 6: Close Out the Run
 
 Run this step once the run is over, whether `--merge` is true or false: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
-**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, if this run wrote it. Under autopilot, its Step 11 sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
+**On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, if this run wrote it. Under autopilot, Step 11 in `~/.claude/skills/autopilot/close.md` sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
 
 Close out this run.
 

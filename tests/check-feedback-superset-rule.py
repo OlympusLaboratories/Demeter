@@ -98,7 +98,7 @@ why a separate checker at all, and why the reason is sharper here than usual
 
   that is wider than the familiar "an identical deletion across three copies is
   not drift" that earned check-review-mutation-rule.py and
-  check-swarm-opt-in-rule.py theirs. autopilot/SKILL.md is not exempt, so its
+  check-swarm-opt-in-rule.py theirs. autopilot/review-loop.md is not exempt, so its
   branch-1 assertions here are the usual case: an identical reversion in all
   three copies is not drift.
 
@@ -389,7 +389,7 @@ def check_autonomous(problems, profile):
 def check_autopilot(problems, profile):
     label = f'{profile}/autopilot'
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        'autopilot', 'SKILL.md')
+                        'autopilot', 'review-loop.md')
     lines = read_lines(problems, label, path)
     if lines is None:
         return 0

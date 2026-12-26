@@ -1,10 +1,65 @@
 # autopilot: history and measurements
 
-Moved verbatim out of `profiles/<profile>/.claude/skills/autopilot/SKILL.md`. Each section names the step whose rule it explains. Read the section before you change that rule.
+Moved verbatim out of the autopilot skill, `profiles/<profile>/.claude/skills/autopilot/`. Each section names the step whose rule it explains. Read the section before you change that rule. The steps are now in files beside `SKILL.md`, and a *full text* section holds what `SKILL.md` said before it was cut to the rules and the index.
+
+## Why each step is in its own file
+
+The whole skill was one file until 25 December 2026: 220,601 characters in the home copy. Claude Code keeps the first 5,000 tokens of an invoked skill when it summarizes a session, and no numbered step was in them. The Important Rules were at the very end, so they were lost too. So a run that reached the merge after a summary no longer had the merge step in front of it.
+
+So `SKILL.md` holds what must survive: the rules, the table that names each step's file, the flags and the ways in. A step file is read when the run enters the step, so its text arrives fresh. The budget is 14,000 characters. A 12,500-character copy measured 4,400 tokens on Claude Sonnet 5.6, which puts 14,000 near 4,900.
+
+`tests/check-skill-size.py` enforces the budget, and 30,000 characters for each file beside it. Every step file ends with `## Next`, so a check that slices the last section of a file has a far end.
 
 ## Preamble: the name is the contract
 
 The name is the contract, and it is worth taking literally. An autopilot holds a course somebody else set: it does not re-decide the destination, and it has no opinion about why the route was chosen. Everything from the branch to the description to whether a review swarm runs was settled before this skill was reached — it flies the plan it was handed, and the whole of its judgment goes into the part the fix skills leave undone.
+
+## The main file: what the mode is (full text)
+
+**This is a mode, not a task.** `fix-linear` and `fix-freeform` do the work; this skill adds the part they deliberately refuse to do — commit, push, open the merge request, work the review until it is clean, and merge it at the first moment that is actually safe — and changes nothing else about the run. The history behind its rules is in Demeter's `docs/rationale/autopilot.md`; read it before changing a rule here.
+
+**It is usually on.** Where `fix_autopilot` resolves true, the ordinary way to reach this skill is not for a user to type it: a fix skill hands the run over once the implementation, the commit message and the description are done. Being typed is the exception, and there are two of those — a direct `/autopilot <ticket or statement>`, and an `/autopilot <flags>` arriving mid-run to amend what is already happening.
+
+**The standing instruction, scoped precisely: trust your judgment for everything after the code is written, and pull the user in only if absolutely needed.** That scope is the whole of it. Autopilot automates the *tail*; it does not close the fix skill's own gates. A vague ticket still gets a question, an ambiguous requirement still gets `AskUserQuestion`, and a plan worth seeing still gets shown — those happen in the fix skill, before this one is reached, and being unattended later is not a reason to guess earlier. From the commit onwards the user is away from the terminal but **not out of reach** — Remote Control is armed when the session starts and Step 0d arms the notifications, so a question raised mid-run reaches their phone and can be answered from it. Asking is therefore a real option rather than a dead end, and in a few places it is the right one; see **Asking mid-run** below. It is still not the default, because a question stalls the run until somebody answers it, so every judgment call you do make alone gets written down, because the record is what replaces the conversation you would otherwise have had. **Where it gets written down is fixed and narrow** — see **The decision record** below. It is never a comment.
+
+## The main file: the flags (full text)
+
+**Parameter:** `$ARGUMENTS` — on a direct invocation, a Linear ticket identifier or a freeform problem statement, plus optional flags. On a mid-run amendment, flags only.
+
+| Argument | Env key | Effect |
+|---|---|---|
+| A ticket id (`PLAT-123`) | — | Implement via `fix-linear`. |
+| Anything else | — | Implement via `fix-freeform`. |
+| `--merge [true\|false]` | `fix_merge` | `false` stops after the review is clean and the merge request is ready, without applying an infrastructure plan and without merging. |
+| `--max-rounds N` | `fix_max_rounds` | Review rounds with the same reviewer before escalating. |
+| `--autopilot [true\|false]` | `fix_autopilot` | `false` arriving here means the user has switched the tail off. See **Amending a run in flight**. |
+| `--branch`, `--quick-description`, `--diagram`, `--review`, `--ping`, `--spec`, `--approve-plan` | `fix_*` | The fix skill's. Forward them; do not restate a default for them here. |
+
+**No default is written in this file.** Step 0 reads every one of them out of `skill-env.sh`, and a flag in the invocation wins. A bare flag means `true` — `/autopilot --merge` is `--merge true`, which is exactly how a user releases a merge they had been holding. `--merge` and `--max-rounds` are the two flags this skill owns, and the test is that no fix skill has an opinion on either: they describe **how far the automation goes**, not what the change is.
+
+## The main file: what the mode owns, and what it inherits (full text)
+
+Autopilot never does the meat of the work. A fix skill does, and by the time either of them has parsed the invocation, every decision a parameter expresses has already been made there.
+
+So **it owns the automation and inherits the change.** It carries no defaults of its own — they all live in `skill-env.sh` alongside the fix skills' — and it never re-decides a question the fix skill already answered. A default this skill restated would be a default it eventually contradicted, so it restates none.
+
+**`--branch` is the fix skill's, and there are no exceptions, including the ones that look like safety.** It is tempting to force `new` on a freeform run so that a merge request exists to review — and it is wrong, because that judgment was already made, and made better, inside the fix skill: its escalation checks force a feature branch when the change touches Terraform, when the default branch is protected, or when the tree is dirty. If `default` survived those checks, it survived them on this repository's own terms, and this skill is not better placed to overrule it than the skill holding the checks. "I would have chosen differently" is never sufficient, and neither is "I would have felt safer". A `default` run is a short run: Step 4a pushes and ends.
+
+## The main file: three ways in (full text)
+
+1. **By hand-off — the normal one.** A fix skill finishes its implementation, its commit message and its description, and invokes this skill with the run's resolved flag values. The branch and the worktree exist, and the change is uncommitted. **Start at Step 2**, which commits it with the message the fix skill produced; do not invoke a fix skill, because the one that just handed over is where you came from.
+2. **Directly** — `/autopilot <ticket or statement>`, with no fix skill run yet. A mode has nothing to qualify on its own, so **Step 1** picks `fix-linear` for a ticket id and `fix-freeform` for anything else, and that skill's flow then governs the run exactly as if the user had typed it themselves — including its interactive gates. It will hand back here at Step 2 by itself.
+3. **As an amendment** — `/autopilot <flags>` while a fix run is already in flight. See the next section. This is the only route that changes a decision rather than acting on one.
+
+Routes 1 and 2 converge on identical behaviour from Step 2 onwards, and neither is the "real" one. A user who types `/fix-linear PLAT-123 /autopilot` has written a redundancy, not a mistake: autopilot was already on. Strip the token, apply any flags it carries, and say nothing further about it.
+
+## The main file: `--merge false` is the flag to actually honour (full text)
+
+`--merge` decides where the run stops, and it is the one flag whose `true` value does something irreversible. `true` means this run merges as soon as it is genuinely safe. `false` means the change wants a human's eyes before it lands: drive it to a green pipeline, a clean review and a ready change request, then **stop and hand them the link**. Do not arm auto-merge, do not merge because the review came back clean, and do not treat a quiet reviewer as consent. A run that merges under `--merge false` has done the one thing the user explicitly reached for a flag to prevent.
+
+**On an infrastructure change the flag holds the apply too, which is Step 8 and is the easiest thing to miss from here.** An apply mutates real resources, so it is the landing rather than a step towards it: `--merge false` means neither the apply nor the merge happens, and the run hands over a reviewed change whose plan is still unapplied. Step 8 carries the argument and the consequences, including that a required apply check stays red on purpose.
+
+Where `fix_merge` resolves `false`, the ordinary run *always* stops at a ready merge request, and `/autopilot --merge` is how the user releases it. Read the flag early and record it next to the run state, not just at parse time — the merge decision is made hours later, in Step 9, by which point it is easy to have forgotten.
 
 ## Asking mid-run: the incident behind the budget ban
 
@@ -165,6 +220,10 @@ This used to say to ask by pinging, which was incoherent — a notification cann
 ## Important Rules: Rule 17 (full text)
 
 17. **A published page is linked bare.** A label and the URL on their own line, and nothing after it — never a clause naming what the page contains, who can see it, or that it updates as the run goes. Step 4b's plan link, Step 4b's checklist link and Step 8b's diagram link are all this, and so is any link added here later. Whoever reads a trailing clause is either the user, who wrote the run that produced the page, or a reviewer, who opens the link rather than reading about it. Two of them were wrong as well as redundant: the checklist clause restated the page's own heading, and the diagram's "private" note is false on a store that publishes public. **The fix skills' plan gate is the same rule in the chat** — the message before the approval question carries the URL and nothing else — and it is theirs to keep, not this skill's.
+
+## Important Rules: Rule 18 (full text)
+
+18. **One swarm at a time.** Run every swarm the flags name — Rule 7 and **Step 4**'s flag checkpoint both require it, and this rule is not permission to skip one — but run them **one after another**, with each swarm's completion notification as the trigger for the next. **Two providers in one `review-code` call count as one swarm**: the flag asked for the pair, and each half spends its own provider's quota. Several correctly-sized swarms running together are not correctly sized: `review-code` and `changes-description` each size a fleet against the diff in front of them and neither can see the other, and Step 0c's quota reading happens at a step boundary, where it cannot see spend already committed to agents in flight — so the window is gone before the next boundary arrives to notice. **In a stack (Step 10) the limit is one swarm across the whole stack**, not one per merge request, and that is where it broke: a run launched the review and the full description panel for two merge requests at once, roughly 72 agents, and spent about a quarter of a session window in five minutes. It did that immediately after being caught skipping swarms altogether, which is the thing to watch for in yourself here — the over-correction was a second defect, not the fix for the first. **A directory-scoped variant is not a swarm the flags named.** Where the harness lists scoped copies of `review-code` or `changes-description` — this repo ships one per profile, and a worktree puts its own path in front of them — and tells the run to invoke each variant whose directory the changes touch, that is one swarm multiplied by the variant count rather than several the flags asked for. Decline the variants and run the unscoped skill once. This rule's first clause does not reach that case and must not be read as reaching it: skipping a scoped copy is not skipping a swarm. The user-level `CLAUDE.md` carries the mechanism.
 
 ## Important Rules: Rule 19 (full text)
 

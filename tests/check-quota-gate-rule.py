@@ -11,7 +11,7 @@ from profile_discovery import discover, merge_claim_label, vacuous
 FENCE = re.compile(r'^\s*```')
 
 STEP_0C_START = re.compile(r'^## Step 0c:')
-STEP_0D_START = re.compile(r'^## Step 0d\b')
+NEXT = re.compile(r'^## Next\s*$')
 RULE_13_START = re.compile(r'^13\. \*\*Pause on purpose')
 RULE_14_START = re.compile(r'^14\. ')
 PAUSE_STEP_4_START = re.compile(r'^## Step 4: Arm the Return')
@@ -369,7 +369,7 @@ def require_command(problems, label, section, command, why):
 def check_step_0c(problems, profile, lines, claimed):
     label = f'{profile}/autopilot Step 0c'
     section = slice_at(problems, label, '"Step 0c:" heading(s)', lines,
-                       STEP_0C_START, (STEP_0D_START,))
+                       STEP_0C_START, (NEXT,))
     if section is None:
         return
     text = plain(section)
@@ -611,13 +611,14 @@ def check_unpause(problems, profile):
 
 def check_autopilot(problems, profile, claimed):
     label = f'{profile}/autopilot'
-    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        'autopilot', 'SKILL.md')
-    lines = read_lines(problems, label, path)
-    if lines is None:
+    folder = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
+                          'autopilot')
+    step = read_lines(problems, label, os.path.join(folder, 'budget.md'))
+    rule = read_lines(problems, label, os.path.join(folder, 'SKILL.md'))
+    if step is None or rule is None:
         return False
-    check_step_0c(problems, profile, lines, claimed)
-    check_rule_13(problems, profile, lines)
+    check_step_0c(problems, profile, step, claimed)
+    check_rule_13(problems, profile, rule)
     return True
 
 

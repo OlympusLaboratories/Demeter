@@ -69,6 +69,8 @@ PRESENCE_EXEMPT = {
         'a link to the home copy, which the work copy hands over to in a GitHub repository',
     'skills/autopilot/filing.md':
         'files tickets in the Linear workspace only the home machines use; home-only by design',
+    'skills/autopilot/merge-queue.md':
+        'the merge queue, which only the forge the home machines use needs; home-only by design',
     'skills/reflect-week/SKILL.md':
         'reads Slack; work-only by design',
     'skills/reflect-peer/SKILL.md':
