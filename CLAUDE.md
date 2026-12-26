@@ -94,7 +94,7 @@ Demeter/
             run-codex.js  # review-code only: runs its workflow.js with `codex exec` as the agents
             fallback.md   # fix-freeform, fix-linear, review-kludge: the rare-path steps, read on demand
             github.md     # fix-feedback, work profiles only: a link to the home copy, read in a GitHub repository
-            <step>.md     # autopilot only: one file for each step, named by the table in its SKILL.md; merge-queue.md and filing.md are home only
+            <step>.md     # autopilot, fix-linear and fix-freeform only: one file for each step, named by the table in its SKILL.md; autopilot's merge-queue.md and filing.md are home only
             questions.md  # spec only: the question rules /spec and both fix skills' --spec read
         hooks/            # Hook scripts, synced to ~/.claude/hooks/
         scripts/          # Helper scripts used by skills

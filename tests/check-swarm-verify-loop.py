@@ -334,30 +334,31 @@ LOOPS = {
 }
 
 SAVED = '~/.claude/pause-state/<repo>--<%s>.spec.md'
-SPEC_RUN = (
-    '`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',
-    '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
-    'render-plan.py <plan>.json --requirements \\\n  > ' + SAVED % 'branch' + '\n',
-    '**Then append the requirements block',
-    '**An answer that asks to spec it out turns `--spec` on.**',
-    '`--ping`, `--spec`, `--approve-plan` — as',
-    'mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',
-)
-
 GATE_CLEAR = '~/.claude/hooks/notify.py --gate-clear \\\n  && ~/.claude/scripts/run-checklist.py tick <items>.json \\\n'
 IN_ADVANCE = "    'plan=done:approved in advance by --approve-plan'"
 PLAN_URL = ' \\\n    --run plan_page=<the published plan url> --publish\n'
-APPROVE_RUN = (
-    '| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
-    '**Never turn `--approve-plan` on yourself**',
-    '- Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money',
-    '**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty.',
-    'Ask each open question first, one `AskUserQuestion` call for each',
-    'Where `AskUserQuestion` is unavailable, stop and report the open questions.',
-    'After **every** plan publish, a revision included',
-    '**On a run already seeded as a stack, tick `implement@1` instead of `implement`**',
-    GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL,
-)
+FIX_RUN = {
+    'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',),
+    'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
+    'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
+    'plan.md': (
+        '`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+        '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
+        'render-plan.py <plan>.json --requirements \\\n  > ' + SAVED % 'branch' + '\n',
+        '**An answer that asks to spec it out turns `--spec` on.**',
+        '**Never turn `--approve-plan` on yourself**',
+        '- Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money',
+        '**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty.',
+        'Ask each open question first, one `AskUserQuestion` call for each',
+        'Where `AskUserQuestion` is unavailable, stop and report the open questions.',
+        'After **every** plan publish, a revision included',
+        '**On a run already seeded as a stack, tick `implement@1` instead of `implement`**',
+        GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL),
+    'explore.md': ('`mechanical` or `judgement`', '`Done when:` line'),
+    'build.md': ('forbids touching any other', 'forbids every git write', 'restates the no-comments rule', 'never starts a second round',
+                 'every path the executor changed'),
+    'deliver.md': ('**Then append the requirements block', '`--ping`, `--spec`, `--approve-plan` — as'),
+}
 
 HUMAN_STEPS = (
     '`## Human steps` section', '`needs human`',
@@ -370,21 +371,17 @@ PROSE = {
     'plan-tasks/SKILL.md': HUMAN_STEPS + (
         '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
         '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**'),
-    'fix-freeform/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
-                              '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
-                              'restates the no-comments rule', 'never starts a second round', 'every path the executor changed') + SPEC_RUN + APPROVE_RUN,
-    'fix-linear/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
-                            '`mechanical` or `judgement`', '`Done when:` line', 'forbids touching any other', 'forbids every git write',
-                            'restates the no-comments rule', 'never starts a second round', 'every path the executor changed',
-                            'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
-                            'Under `--approve-plan true`, say the same: there is no plan to approve.',
-                            '### 1e. Read the human steps — before any code', '**No section means no human steps**',
-                            'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
-                            'with the `ping` skill at level `blocked`, naming the ticket and the step',
-                            '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
-                            '**When every box on a ticket is ticked, remove its `needs human` label**',
-                            'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
-                            '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**') + HUMAN_STEPS + SPEC_RUN + APPROVE_RUN,
+    **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in FIX_RUN.items()},
+    'fix-linear/plan.md': FIX_RUN['plan.md'] + ('escalate by Step 2b before the first edit, which also moves the saved `--spec` file',),
+    'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
+    'fix-linear/human-steps.md': HUMAN_STEPS + (
+        '### 1e. Read the human steps — before any code', '**No section means no human steps**',
+        'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
+        'with the `ping` skill at level `blocked`, naming the ticket and the step',
+        '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
+        '**When every box on a ticket is ticked, remove its `needs human` label**',
+        'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
+        '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**'),
     'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
     'autopilot/human-steps.md': ('### A step only the user can take holds the landing',
                                  '**Read the section again right before each of those four actions**',

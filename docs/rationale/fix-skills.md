@@ -1,6 +1,20 @@
 # fix-freeform, fix-linear and ping: history and measurements
 
-Moved verbatim out of `profiles/<profile>/.claude/skills/{fix-freeform,fix-linear,ping}/SKILL.md`. Each section names the skill and the heading whose rule it explains, and holds the paragraphs as they read before they were cut. A `fix-linear` paragraph identical to a `fix-freeform` one appears once, under `fix-freeform`. Where a paragraph here disagrees with the skill, the skill is right: some were cut because they were wrong. Read the section before you change that rule.
+Moved verbatim out of the three skills, `profiles/<profile>/.claude/skills/{fix-freeform,fix-linear,ping}/`. The steps of `fix-freeform` and `fix-linear` are now in files beside their `SKILL.md`, and the table there gives the file of each step. Each section names the skill and the heading whose rule it explains, and holds the paragraphs as they read before they were cut. A `fix-linear` paragraph identical to a `fix-freeform` one appears once, under `fix-freeform`. Where a paragraph here disagrees with the skill, the skill is right: some were cut because they were wrong. Read the section before you change that rule.
+
+## Why each step is in its own file
+
+Each skill was one file until 25 December 2026: 82,682 characters for `fix-linear` and 66,295 for `fix-freeform` in the home copies. Claude Code keeps the first 5,000 tokens of an invoked skill when it summarizes a session. The Important Rules were the last section of both files, so a long run went on without them and without most of its steps. `autopilot` had the same problem, and [its history](autopilot.md#why-each-step-is-in-its-own-file) has the measurement behind the 14,000-character budget.
+
+**The whole-run rules are at the top of `SKILL.md`.** Rules 1 to 3 are the old ones, and so is Rule 4 of `fix-freeform`, because other files cite them by number. The others are short forms of rules that a step file states in full, each with that step's exceptions. They are there because a run breaks them between steps, when no step file is open. A rule that only one step needs stays in that step's file.
+
+**The planning step is split by reader.** The main session reads `plan.md`: the brief, the questions, the gate and the approval. The implementer reads `explore.md` and `build.md`, and the guard entries in `worktree.md`. Its brief used to send it to the whole skill, where the spawn, publish and gate instructions are not for it.
+
+**The close-out step stays in `SKILL.md`.** It runs last, after `autopilot`, so it is the step a run is most likely to forget.
+
+**A skill can also be dropped whole.** After a summary all invoked skills share 25,000 tokens, filled from the most recent one, so a fix skill invoked at the start of a run is the first to go. `autopilot/close.md` therefore ends by naming the fix skill's close-out step by path.
+
+The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. One rule changed too: the implementer makes no git write, so where the freshness test in `fix-linear/explore.md` needs a merge, it reports the path and the main session merges. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
 
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 

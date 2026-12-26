@@ -10,9 +10,9 @@ from profile_discovery import discover, vacuous
 
 SKILLS = (
     ('autopilot/commit.md', 'Step 2', re.compile(r'^## Step 2: Commit\s*$'), re.compile(r'^## ')),
-    ('fix-linear/SKILL.md', 'Step 6 item 1',
+    ('fix-linear/deliver.md', 'Step 6 item 1',
      re.compile(r'^1\. Invoke the `commit-msg` skill\b'), re.compile(r'^\d+\. ')),
-    ('fix-freeform/SKILL.md', '5a',
+    ('fix-freeform/deliver.md', '5a',
      re.compile(r'^### 5a\. Commit message\s*$'), re.compile(r'^### ')),
 )
 
@@ -45,9 +45,9 @@ what it is written against
   unsigned commits bought nothing at all.
 
   the prohibition now lives in the commit step of autopilot, fix-linear and
-  fix-freeform. this file pins it there. autopilot keeps that step in commit.md,
-  beside its SKILL.md, so the flag is refused in every other .md file of each
-  skill's folder too.
+  fix-freeform. this file pins it there. autopilot keeps that step in commit.md
+  and each fix skill in deliver.md, beside its SKILL.md, so the flag is refused
+  in every other .md file of each skill's folder too.
 
 why a separate checker at all
 

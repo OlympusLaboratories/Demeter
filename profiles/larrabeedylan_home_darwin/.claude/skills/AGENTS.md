@@ -6,7 +6,7 @@ Each skill is a subdirectory containing a `SKILL.md` file that defines the skill
 
 **Every `SKILL.md` starts with frontmatter that carries a `name` and a `description`.** The description says what the skill does and when to use it, and the skill list shows nothing else. `tests/check-skill-size.py` fails a skill without one, and a skill over its size budget. Put a step that only some runs reach in its own `.md` file beside `SKILL.md`, as `autopilot/amend.md` is. Name its trigger exactly.
 
-**`autopilot` keeps every step in its own file.** Its `SKILL.md` holds only the rules, the step table, the flags and the ways in, because Claude Code keeps the first 5,000 tokens of a skill when it summarizes a session. Edit a step in its own file. End each step file with a `## Next` heading that names the next file: the checks end their last slice there. Before you add to its `SKILL.md`, read [Why each step is in its own file](../../../../docs/rationale/autopilot.md#why-each-step-is-in-its-own-file).
+**`autopilot`, `fix-linear` and `fix-freeform` keep their steps in their own files.** Each `SKILL.md` holds only the rules, the step table and the flags, plus the ways in for `autopilot` and the close-out step for a fix skill, because Claude Code keeps the first 5,000 tokens of a skill when it summarizes a session. Edit a step in its own file. End each step file with a `## Next` heading that names the next file: the checks end their last slice there. The implementer agent reads `explore.md`, `build.md` and the guard entries in `worktree.md`, and never `SKILL.md`, so put a rule it needs in one of those or in its brief in `plan.md`. Before you add to a `SKILL.md`, read [autopilot: Why each step is in its own file](../../../../docs/rationale/autopilot.md#why-each-step-is-in-its-own-file) or [the fix skills: Why each step is in its own file](../../../../docs/rationale/fix-skills.md#why-each-step-is-in-its-own-file).
 
 ## The `reflect-*` skills
 
@@ -142,11 +142,11 @@ still never resolves a thread it disagreed with.
 3. If the skill needs helper scripts, add them to `../scripts/`
 4. Run `./install.sh` from the repo root to symlink it
 
-**If the skill writes or edits code, restate the no-comments rule in its `SKILL.md`.**
+**If the skill writes or edits code, restate the no-comments rule in the file that its agents read.**
 `~/.claude/CLAUDE.md` (from `.claude/CLAUDE.md` in this repo) forbids agent-written code
 comments in every repository, but a skill's subagents receive only the skill's own prompt
 — they never see the user's `CLAUDE.md`. A skill that leaves the rule implicit will have
-its subagents comment freely. Copy the wording from `fix-linear`'s Step 5.
+its subagents comment freely. Copy the wording from `fix-linear/build.md`.
 
 ## Before changing a mechanism, read its history
 
