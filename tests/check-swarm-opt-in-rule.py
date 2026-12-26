@@ -156,7 +156,7 @@ the slices, bounded at both ends
   was entirely correct, with the message "2 ... heading(s); expected exactly
   1". measured by copying the real profiles/ tree, planting a ```markdown
   quotation of each anchor above the real one and running main(): exit 0
-  before, exit 1 after, in all three profiles. CLAUDE.md and autopilot/SKILL.md
+  before, exit 1 after, in all three profiles. CLAUDE.md and the autopilot skill
   already carry fenced blocks, so one ordinary documentation edit reached it,
   and a gate that fires on correct behaviour is a gate people switch off. the
   mask is now computed once, before the start search, and both searches
@@ -197,7 +197,8 @@ the profile list is derived, not written down
   TWO rosters, because this file drives two artefacts and the filter must name
   everything it drives. check_global reads .claude/CLAUDE.md and rosters on
   discover("instructions"); check_autopilot and check_review_code read
-  .claude/skills/<skill>/SKILL.md and roster on discover("skills"). a single
+  .claude/skills/<skill>/, swarm.md for autopilot and SKILL.md for
+  review-code, and roster on discover("skills"). a single
   skills roster shipped first and the review caught what it cost: a profile
   owning a real CLAUDE.md while reaching skills/ through a symlink - the pi
   profile's layout plus its own instruction file - was dropped entirely, so
@@ -315,7 +316,7 @@ def check_global(problems, profile):
 def check_autopilot(problems, profile):
     label = f'{profile}/autopilot'
     path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        'autopilot', 'SKILL.md')
+                        'autopilot', 'swarm.md')
     lines = read_lines(problems, label, path)
     if lines is None:
         return False

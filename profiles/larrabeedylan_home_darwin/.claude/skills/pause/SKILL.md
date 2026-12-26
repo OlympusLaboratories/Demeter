@@ -86,7 +86,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 **Identity and position**
 - repo, repo root, **worktree path**, branch, run id, session id, timestamp, reason (`quota` / `manual`), the providers the run was using, and the lines `quota.py read` printed for them at the pause.
 - **One record per stage in another repository**: its `slug`, its `path`, its branch, its change request, and its worktree path while that worktree exists. The checklist carries the first four already. Copy them anyway, because the file has to stand alone.
-- Skill, step and round — `autopilot Step 6, round 2 of 3`.
+- Skill, step, the step's file and round — `autopilot Step 6, round 2 of 3`, `~/.claude/skills/autopilot/review-loop.md`.
 - **`next_action`**: the single next thing to do, written as an instruction, not a description. This is the item that earns its place; everything else supports it.
 - **`goal`**: what the run is trying to achieve, in the user's terms, plus the ticket id or problem statement.
 

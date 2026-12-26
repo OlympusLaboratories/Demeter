@@ -9,10 +9,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import discover, vacuous
 
 SKILLS = (
-    ('autopilot', 'Step 2', re.compile(r'^## Step 2: Commit\s*$'), re.compile(r'^## ')),
-    ('fix-linear', 'Step 6 item 1',
+    ('autopilot/commit.md', 'Step 2', re.compile(r'^## Step 2: Commit\s*$'), re.compile(r'^## ')),
+    ('fix-linear/SKILL.md', 'Step 6 item 1',
      re.compile(r'^1\. Invoke the `commit-msg` skill\b'), re.compile(r'^\d+\. ')),
-    ('fix-freeform', '5a',
+    ('fix-freeform/SKILL.md', '5a',
      re.compile(r'^### 5a\. Commit message\s*$'), re.compile(r'^### ')),
 )
 
@@ -45,7 +45,9 @@ what it is written against
   unsigned commits bought nothing at all.
 
   the prohibition now lives in the commit step of autopilot, fix-linear and
-  fix-freeform. this file pins it there.
+  fix-freeform. this file pins it there. autopilot keeps that step in commit.md,
+  beside its SKILL.md, so the flag is refused in every other .md file of each
+  skill's folder too.
 
 why a separate checker at all
 
@@ -199,10 +201,9 @@ def fenced_mask(lines):
 
 
 def read_skill(problems, label, profile, skill):
-    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills',
-                        skill, 'SKILL.md')
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'skills', skill)
     if not os.path.isfile(path):
-        problems.append(f'{label}: no SKILL.md at {path}, but it is listed')
+        problems.append(f'{label}: no file at {path}, but it is listed')
         return None
     with open(path, encoding='utf-8') as handle:
         return handle.read().split('\n')
@@ -230,6 +231,25 @@ def commit_slice(problems, label, site, lines, start_re, stop_re):
     return start, stop, mask
 
 
+def sweep_rest(problems, profile, skill):
+    folder, own = os.path.split(os.path.join(REPO, 'profiles', profile, '.claude',
+                                             'skills', skill))
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    for name in names:
+        if name == own or not name.endswith('.md'):
+            continue
+        label = f'{profile}/{os.path.dirname(skill)}/{name}'
+        with open(os.path.join(folder, name), encoding='utf-8') as handle:
+            lines = handle.read().split('\n')
+        for i, line in enumerate(lines):
+            for spelling, pattern in BANNED:
+                if pattern.search(line):
+                    problems.append(
+                        f'{label}: line {i + 1} carries {spelling}, and the rule '
+                        f'against it lives in {own}. a step in this file that runs the '
+                        f'command is the regression the rule exists for')
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'rules':
         print(RULES, end='')
@@ -247,6 +267,7 @@ def main():
     for profile in profiles:
         for skill, site, start_re, stop_re in SKILLS:
             label = f'{profile}/{skill}'
+            sweep_rest(problems, profile, skill)
             lines = read_skill(problems, label, profile, skill)
             if lines is None:
                 continue

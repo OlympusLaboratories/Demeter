@@ -87,9 +87,9 @@ Produce one short block — this is the most useful thing the whole skill output
 <!-- profile-only: home -->
 - **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind. Read the queue page the run checklist records as `queue_page` only for the link; the queue itself is the answer, and the page is only as fresh as its last writer.
 <!-- end profile-only -->
-- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause says nothing about now: commits can have landed on the base while the run was parked. Re-run it per `autopilot`'s *Account for what landed on the base* — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
+- **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause says nothing about now: commits can have landed on the base while the run was parked. Re-run it per *Account for what landed on the base* in `~/.claude/skills/autopilot/merge.md` — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
 <!-- profile-only: home -->
-- **And the recorded answer was taken under a mutex this run released**, so its staleness was never only a question of elapsed time. Re-run the check under the mutex, in the order *Serialize the merge* gives: join the queue, take the mutex, then account for what landed.
+- **And the recorded answer was taken under a mutex this run released**, so its staleness was never only a question of elapsed time. Re-run the check under the mutex, in the order *Serialize the merge* gives in `~/.claude/skills/autopilot/merge-queue.md`: join the queue, take the mutex, then account for what landed.
 <!-- end profile-only -->
 
 - **The run checklist**: read the page back before touching it. Its items are the run's record of what it still owes, and the file's copy is only the pause-time snapshot.

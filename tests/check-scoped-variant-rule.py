@@ -188,7 +188,7 @@ why a slice, and bounded at both ends
   above it. a fenced example quoting `18. `, `## Step 2:` or the global
   heading therefore counted as a second anchor and failed a repo whose prose
   was correct, with the message "2 ... opener(s); expected exactly 1".
-  autopilot/SKILL.md already carries fenced blocks, so an ordinary
+  autopilot/SKILL.md carried fenced blocks at the time, so an ordinary
   documentation edit reached it, and a gate that fires on correct behaviour is
   a gate people switch off. the mask is now computed once, before the start
   search, and both searches consult it.

@@ -401,13 +401,15 @@ PROSE = {
         r'`--review [true\|false\|codex\|claude\|codex,claude]`', '`[codex]`', '`[codex, claude]`', 'run-codex.js check',
         'Never switch the review to Claude yourself', 'with `--provider <list>` when `--review` named one',
         'with a `wf_…` run ID for each provider', 'An incomplete review does not satisfy `--review` either: continue it'),
-    'autopilot/SKILL.md': (
-        'with `--provider <list>` when `--review` named one', 'plus `--provider <list>` when `--review` named one',
-        '`review=in-flight:workflow <wf_codex id> and workflow <wf id>`', 'exit `5` from `run-codex.js`',
+    'autopilot/SKILL.md': ('**Two providers in one `review-code` call count as one swarm**',),
+    'autopilot/budget.md': ('exit `5` from `run-codex.js`',),
+    'autopilot/watch.md': ('`review=in-flight:workflow <wf_codex id> and workflow <wf id>`',),
+    'autopilot/swarm.md': (
+        'with `--provider <list>` when `--review` named one',
         'then continue the review with `/workflow-resume <run id>`', 'With `shortVotes` above 0, start it again in full instead', '**When a usage limit caused it, pause per Step 0c**', '**Never relaunch it on Claude unless the user asks**',
-        '**Two providers in one `review-code` call count as one swarm**',
-        '**An incomplete or failed review does not satisfy `--review`, and it blocks the apply and the merge.**',
-        'A review that failed or came back incomplete has not reported.', 'already reported in full'),
+        '**An incomplete or failed review does not satisfy `--review`, and it blocks the apply and the merge.**'),
+    'autopilot/review-loop.md': ('plus `--provider <list>` when `--review` named one', 'already reported in full'),
+    'autopilot/apply.md': ('A review that failed or came back incomplete has not reported.',),
     'autopilot/amend.md': ('`[codex]`', '`[codex, claude]`', 'with `--provider <list>` when one is named'),
     'pause/SKILL.md': ('**A Codex review is recorded by its run id alone.** `TaskStop` it like the others.',),
     'unpause/SKILL.md': ('**A Codex review is restored the same way.** Hand over its `wf_codex-…` id.',
@@ -1383,7 +1385,7 @@ def check_waiting_label(problems, profile):
     claude = os.path.join(REPO, 'profiles', profile, '.claude')
     ids = {'<wf_codex id>': 'wf_codex-Ab12Cd', '<wf id>': 'wf_ab12cd34-567'}
     labels = [re.sub('|'.join(ids), lambda found: ids[found.group()], label)
-              for label in re.findall(r'review=in-flight:([^`\']+)', read(os.path.join(claude, 'skills', 'autopilot', 'SKILL.md')))]
+              for label in re.findall(r'review=in-flight:([^`\']+)', read(os.path.join(claude, 'skills', 'autopilot', 'watch.md')))]
     for wanted in ([ids['<wf id>']], list(ids.values())):
         for reader in ('scripts/run-checklist.py', 'hooks/notify.py'):
             handle = load(os.path.join(claude, reader)).WORKFLOW_HANDLE

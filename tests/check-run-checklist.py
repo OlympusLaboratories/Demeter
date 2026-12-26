@@ -249,7 +249,7 @@ autopilot's Step 4b, over every profile shipping its own .claude/skills:
 
   the Step 4b link paragraph                  is present and is terminated
   it names run.plan_page and run.url          the fields, read out of the items file
-  no SKILL.md in the profile                  prescribes `items` against an items file
+  no .md file in a skill's folder             prescribes `items` against an items file
   fix-freeform, fix-linear and autopilot      name run-checklist.py record, and carry
                                               neither `run-checklist.py open <url>` nor
                                               the ping "in the same tool-call batch as
@@ -271,8 +271,8 @@ Both halves are pinned here because they have to agree: the prose quotes the ref
 message, so the driven assertion above is what stops the quote going stale, and the
 prohibition is what stops the command coming back. The prohibition is scoped to an
 items-file operand rather than to `items` itself, because `items` on a page is the
-documented /unpause recovery route and must keep working. It covers every SKILL.md in the
-profile rather than Step 4b alone, so a reintroduction anywhere is caught.
+documented /unpause recovery route and must keep working. It covers every .md file in every
+skill's folder rather than Step 4b alone, so a reintroduction anywhere is caught.
 
 A prohibition is a negative assertion, so it passes whether the prose is clean or the
 pattern behind it is broken, and the two are indistinguishable from the exit code. The
@@ -290,8 +290,8 @@ wrong sentence in all three copies is not drift and nothing else looks at it.
 
 The multi-ticket linking rule, over the same profiles:
 
-  autopilot Step 4b                           names multi-ticket.md and no longer carries
-                                              the paragraph itself
+  autopilot Step 4b, in open.md               names multi-ticket.md, and that file alone
+                                              carries the paragraph itself
   autopilot/multi-ticket.md                   is present and states all of
                                               a one-identifier title linking only that
                                               ticket, the bundling being prescribed, the
@@ -309,7 +309,7 @@ The multi-ticket linking rule, over the same profiles:
                                               transition being inference
   its fenced example                          carries a closing magic word and carries no
                                               bare `**Tickets:**` label
-  autopilot Step 11's first item              reads the covered list out of the items
+  autopilot Step 11's first item, in close.md reads the covered list out of the items
                                               file, reads each ticket's state and
                                               attachments, re-reads before concluding a
                                               link was missed, attaches by hand, names
@@ -369,7 +369,7 @@ THE FLAG-CALLER RULE
 A template flag no caller passes gates an item nothing can ever seed. It looks entirely
 present in the script and is unreachable in practice, and --iac was exactly that from the
 day it shipped: it gates the apply item, the one obligation on the page whose step mutates
-real resources, and no SKILL.md passed it. So the flag list is DERIVED rather than written
+real resources, and no skill passed it. So the flag list is DERIVED rather than written
 down, because fixing the instances leaves the next flag free to repeat them - the
 hand-maintained-roster failure this repo has already fixed three times.
 
@@ -392,13 +392,13 @@ hand-maintained-roster failure this repo has already fixed three times.
                             widen what the derivation can SEE rather than to catch anything
                             today: narrowing it to "adds or removes an id, with every other
                             flag already set" is how a derived check stops being derived
-  a gating flag             must be named by some SKILL.md that also mentions the script,
+  a gating flag             must be named by some skill file that also mentions the script,
                             matched on a word boundary so --branch does not answer for
                             --branch-mode. unnamed is a failure naming the flag
   zero gating flags         is a failure, that being the one state in which every assertion
                             here passes vacuously - profile_discovery's zero-profile guard,
                             applied to flags
-  autopilot's section       the checklist-adoption slice must carry a template command. it
+  autopilot's checklist.md  the checklist-adoption slice must carry a template command. it
                             tells the mid-run amendment route that it is the only route
                             which publishes a checklist, and a step prescribing nothing
                             runnable prescribes nothing
@@ -1963,6 +1963,16 @@ def check_record(suite, tag, script, work, environment, no_store, opened):
         suite.ok("%s %s" % (tag, label), calls == want, "got %s" % calls)
 
 
+def skill_files(profile, name="*"):
+    found = glob.glob(os.path.join(REPO, "profiles", profile, ".claude", "skills", name, "*.md"))
+    return sorted(path for path in found if not os.path.islink(path))
+
+
+def skill_text(profile, name):
+    return "\n".join(open(path, encoding="utf-8").read()
+                     for path in skill_files(profile, name))
+
+
 RECORD_SKILLS = ("fix-freeform", "fix-linear", "autopilot")
 RETIRED_PHRASES = ("same tool-call batch as the checklist publish",
                    "run-checklist.py open <url>")
@@ -1971,12 +1981,10 @@ RETIRED_PHRASES = ("same tool-call batch as the checklist publish",
 def check_artifact_record(suite, profile):
     tag = "%s:" % profile
     for name in RECORD_SKILLS:
-        path = os.path.join(REPO, "profiles", profile, ".claude", "skills", name,
-                            "SKILL.md")
-        if not os.path.isfile(path):
-            suite.ok("%s ships %s/SKILL.md" % (tag, name), False, path)
+        text = skill_text(profile, name)
+        if not text:
+            suite.ok("%s ships %s" % (tag, name), False, "no .md file in the skill")
             continue
-        text = open(path, encoding="utf-8").read()
         suite.ok("%s %s names run-checklist.py record" % (tag, name),
                  "run-checklist.py record" in text,
                  "the Artifact-tool path has no command to record its url")
@@ -1995,6 +2003,9 @@ MULTI_OPEN = ("**A change request may cover several tickets, and a title naming 
 MULTI_CLOSE = ("**The user may land the change themselves while the run is still "
                "working.**")
 MULTI_FILE = "multi-ticket.md"
+OPEN_FILE = "open.md"
+CLOSE_FILE = "close.md"
+CHECKLIST_FILE = "checklist.md"
 
 STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the change "
                 "covers, not just the one in the title.**")
@@ -2104,24 +2115,25 @@ def check_multi_ticket(suite, profile):
     tag = "%s:" % profile
     skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
 
-    autopilot = os.path.join(skills, "autopilot", "SKILL.md")
-    if not os.path.isfile(autopilot):
-        suite.ok("%s ships autopilot/SKILL.md for the multi-ticket rule" % tag, False,
-                 "the profile ships .claude/skills but no %s" % autopilot)
+    absent = [name for name in (OPEN_FILE, CLOSE_FILE)
+              if not os.path.isfile(os.path.join(skills, "autopilot", name))]
+    if absent:
+        suite.ok("%s ships autopilot's %s for the multi-ticket rule"
+                 % (tag, " and ".join(absent)), False, "the profile ships .claude/skills")
     else:
-        text = open(autopilot, encoding="utf-8").read()
+        text = open(os.path.join(skills, "autopilot", OPEN_FILE), encoding="utf-8").read()
 
         suite.ok("%s Step 4b points at %s" % (tag, MULTI_FILE), MULTI_FILE in text,
-                 "SKILL.md never names %s, so nothing sends a run to it" % MULTI_FILE)
+                 "%s never names %s, so nothing sends a run to it" % (OPEN_FILE, MULTI_FILE))
         multi = os.path.join(skills, "autopilot", MULTI_FILE)
         multi_text = open(multi, encoding="utf-8").read() if os.path.isfile(multi) else ""
         suite.ok("%s ships autopilot/%s" % (tag, MULTI_FILE), bool(multi_text),
                  "no %s" % multi)
         step = slice_between(suite, tag, "Step 4b multi-ticket paragraph",
                              multi_text + MULTI_CLOSE, MULTI_OPEN, MULTI_CLOSE)
-        suite.ok("%s Step 4b's multi-ticket paragraph left SKILL.md" % tag,
-                 MULTI_OPEN not in text,
-                 "SKILL.md still carries %r, so two copies can drift" % MULTI_OPEN)
+        suite.ok("%s Step 4b's multi-ticket paragraph is in %s only" % (tag, MULTI_FILE),
+                 skill_text(profile, "autopilot").count(MULTI_OPEN) == 1,
+                 "autopilot carries %r more than once, so two copies can drift" % MULTI_OPEN)
         if step:
             for label, needle in MULTI_CLAIMS:
                 suite.ok("%s Step 4b says %s" % (tag, label), needle in step,
@@ -2144,7 +2156,9 @@ def check_multi_ticket(suite, profile):
                      "a bare label attaches nothing, measured: %r" % body)
 
         close = slice_between(suite, tag, "Step 11 covered-ticket item",
-                              text, STEP_11_OPEN, STEP_11_CLOSE)
+                              open(os.path.join(skills, "autopilot", CLOSE_FILE),
+                                   encoding="utf-8").read(),
+                              STEP_11_OPEN, STEP_11_CLOSE)
         if close:
             for label, needle in STEP_11_CLAIMS:
                 suite.ok("%s Step 11 says %s" % (tag, label), needle in close,
@@ -2197,7 +2211,7 @@ SCRIPT_NAME = "run-checklist.py"
 TEMPLATE_CALL = re.compile(r"run-checklist\.py\s+template")
 
 AMEND_OPEN = "**Adopt the existing checklist; do not publish a second.**"
-AMEND_CLOSE = "### The decision record"
+AMEND_CLOSE = "\n## Next\n"
 
 
 def template_flags(suite, tag, script):
@@ -2285,19 +2299,19 @@ def check_flag_callers(suite, profile):
              "every assertion below passes vacuously")
 
     callers = {}
-    for path in sorted(glob.glob(os.path.join(skills, "*", "SKILL.md"))):
+    for path in skill_files(profile):
         text = open(path, encoding="utf-8").read()
         if SCRIPT_NAME in text:
-            callers[os.path.basename(os.path.dirname(path))] = text
+            callers[os.path.relpath(path, skills)] = text
     suite.ok("%s a skill names %s" % (tag, SCRIPT_NAME), bool(callers),
-             "no SKILL.md under %s mentions the script, so no flag has a caller"
+             "no skill file under %s mentions the script, so no flag has a caller"
              % skills)
 
     for flag in gating:
         named = sorted(name for name, text in callers.items()
                        if re.search(re.escape(flag) + r"(?![\w-])", text))
         suite.ok("%s a caller passes %s" % (tag, flag), bool(named),
-                 "%s changes what template seeds and no SKILL.md naming %s passes "
+                 "%s changes what template seeds and no skill file naming %s passes "
                  "it, so the item it gates can never be seeded - prescribe it "
                  "where the run can know, or retire the flag and its item together"
                  % (flag, SCRIPT_NAME))
@@ -2307,9 +2321,9 @@ def check_amendment_seed(suite, profile):
     """The one route told it publishes the checklist must carry the command."""
     tag = "%s:" % profile
     autopilot = os.path.join(REPO, "profiles", profile, ".claude", "skills",
-                             "autopilot", "SKILL.md")
+                             "autopilot", CHECKLIST_FILE)
     if not os.path.isfile(autopilot):
-        suite.ok("%s ships autopilot/SKILL.md for the amendment seed" % tag, False,
+        suite.ok("%s ships autopilot/%s for the amendment seed" % (tag, CHECKLIST_FILE), False,
                  "the profile ships .claude/skills but no %s" % autopilot)
         return
     text = open(autopilot, encoding="utf-8").read()
@@ -2327,10 +2341,10 @@ def check_amendment_seed(suite, profile):
 def check_step_4b(suite, profile):
     tag = "%s:" % profile
     skills = os.path.join(REPO, "profiles", profile, ".claude", "skills")
-    autopilot = os.path.join(skills, "autopilot", "SKILL.md")
+    autopilot = os.path.join(skills, "autopilot", OPEN_FILE)
 
     if not os.path.isfile(autopilot):
-        suite.ok("%s ships autopilot/SKILL.md" % tag, False,
+        suite.ok("%s ships autopilot/%s" % (tag, OPEN_FILE), False,
                  "the profile ships .claude/skills but no %s" % autopilot)
     else:
         text = open(autopilot, encoding="utf-8").read()
@@ -2347,11 +2361,10 @@ def check_step_4b(suite, profile):
                     suite.ok("%s Step 4b names %s" % (tag, field), field in step,
                              "the paragraph reads: %s" % step)
 
-    skill_files = sorted(glob.glob(os.path.join(skills, "*", "SKILL.md")))
-    suite.ok("%s has skills to read" % tag, bool(skill_files),
-             "no SKILL.md under %s" % skills)
-    for path in skill_files:
-        name = os.path.basename(os.path.dirname(path))
+    paths = skill_files(profile)
+    suite.ok("%s has skills to read" % tag, bool(paths), "no skill file under %s" % skills)
+    for path in paths:
+        name = os.path.relpath(path, skills)
         offender = ITEMS_FILE_FORM.search(open(path, encoding="utf-8").read())
         suite.ok("%s %s prescribes no items-file form" % (tag, name),
                  offender is None,

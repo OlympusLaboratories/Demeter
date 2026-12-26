@@ -8,7 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, vacuous
 
-SKILL = 'skills/autopilot/SKILL.md'
+LOOP = 'skills/autopilot/review-loop.md'
+MERGE = 'skills/autopilot/merge.md'
 RULES_DOC = 'profiles/.claude/rules/runs.md'
 
 FACTS_START = re.compile(r'^Two facts that look like failures and are not:')
@@ -128,7 +129,8 @@ why a separate checker at all
   review like a tidy simplification, and what it reinstates is a false fact.
 
   the profile list is derived, not written down: discover("skills") answers
-  it, every assertion here being about skills/autopilot/SKILL.md. zero
+  it, every assertion here being about autopilot's review-loop.md, which holds
+  Step 6, and its merge.md, which holds Step 9. zero
   discovered profiles is an error, that being the state in which every
   assertion above would pass vacuously.
 
@@ -305,20 +307,23 @@ def main():
 
     checked = check_rules_doc(problems)
     for profile in profiles:
-        label = f'{profile}/{SKILL}'
-        path = os.path.join(REPO, 'profiles', profile, '.claude', SKILL)
-        lines = read_lines(problems, label, path)
-        if lines is None:
-            continue
-        find_one(problems, label, '"Cap the loop" terminator(s)', lines, FACTS_END)
-        facts_at = find_one(problems, label, '"Two facts that look like failures" '
-                            'line(s)', lines, FACTS_START)
-        verdict_at = find_one(problems, label, '"Re-read the verdict here" '
-                              'heading(s)', lines, VERDICT_START)
-        if facts_at is not None:
-            checked += check_facts_block(problems, label, lines, facts_at)
-        if verdict_at is not None:
-            checked += check_verdict_section(problems, label, lines, verdict_at)
+        label = f'{profile}/{LOOP}'
+        lines = read_lines(problems, label,
+                           os.path.join(REPO, 'profiles', profile, '.claude', LOOP))
+        if lines is not None:
+            find_one(problems, label, '"Cap the loop" terminator(s)', lines, FACTS_END)
+            facts_at = find_one(problems, label, '"Two facts that look like failures" '
+                                'line(s)', lines, FACTS_START)
+            if facts_at is not None:
+                checked += check_facts_block(problems, label, lines, facts_at)
+        label = f'{profile}/{MERGE}'
+        lines = read_lines(problems, label,
+                           os.path.join(REPO, 'profiles', profile, '.claude', MERGE))
+        if lines is not None:
+            verdict_at = find_one(problems, label, '"Re-read the verdict here" '
+                                  'heading(s)', lines, VERDICT_START)
+            if verdict_at is not None:
+                checked += check_verdict_section(problems, label, lines, verdict_at)
 
     if problems:
         print(f'{len(problems)} problem(s):')
