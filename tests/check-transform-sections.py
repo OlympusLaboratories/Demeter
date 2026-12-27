@@ -263,7 +263,13 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "Search for the same root cause", "It was declined. File nothing",
                 "Never reopen it", "at most five tickets in one run",
                 "carries `found in passing`. File at most one", "state type `triage`",
-                "**Repo:** <owner/name>", "`needs human`", "leave every line where it is")
+                "**Repo:** <owner/name>", "`needs human`", "leave every line where it is",
+                "cannot be finished, or cannot run, until the problem is fixed",
+                "state type `backlog`", "`Initiative` label of the ticket it blocks",
+                "it blocks each of those tickets", "do not apply to a blocker",
+                "take both from the one with the lowest phase",
+                "link the subtask that waits, never the parent",
+                "still in Triage, also move it to the backlog")
 CLOSING = "you can close this session"
 CLOSING_RULES = ("**Before the last line, list what is left for me**, with every step that an "
                  "earlier report in this run named and that is still open.",
