@@ -175,6 +175,11 @@ Rules for any change here:
   come back as `F` and `L` lines in a temp file. Call it as a plain statement, never under
   `if`, `||` or `&&`, which turn `set -e` off inside. `tests/check-installer-failures.sh`
   checks the call sites.
+- **Only the account's own `HOME` is checked.** The search covers the real `PATH` and
+  `/opt/homebrew/bin` whatever `HOME` is, so a scratch-`HOME` run could remove real tools.
+  The guard is at the top of `check_stale_installs`, before the search. It compares `HOME`
+  with `stale_account_home` by `-ef`, which accepts a symlink and is false for a missing
+  folder, so an unknown home folder skips too. A skip is listed and never fails the run.
 - **Removal has one budget.** `STALE_STEP_BUDGET` (180 s) covers every removal command in
   a run, and each command gets what is left through `run_with_timeout`. rdev kills the whole
   installer at 1200 s, so a limit per command would not hold. Where neither `timeout` nor

@@ -217,14 +217,14 @@ what the installer step owes, in both fix skills in every profile
   <WORKTREE>/-rooted path. these are pinned INSIDE the fenced block, not
   anywhere in the bullet, and that distinction was a defect twice over. MKTEMP
   was meant to stand for "still carries the technique" and matches the bullet's
-  own prose sentence "pointing HOME at a mktemp -d makes that harmless", so the
-  whole fenced block could be deleted -- the XDG and GIT_CONFIG_GLOBAL pins
-  with it -- and every assertion still passed. ABSOLUTE_PATH likewise matches
-  the sentence "the absolute path is the load-bearing part", so rewriting the
-  recipe's last line to a bare ./install.sh passed the very check whose message
-  says the run would verify the main checkout's installer instead. an assertion
-  pointed at the prose describing a command is not an assertion about the
-  command.
+  own prose sentence "pointing HOME at a mktemp -d keeps its links and settings
+  out of the real home folder", so the whole fenced block could be deleted --
+  the XDG and GIT_CONFIG_GLOBAL pins with it -- and every assertion still
+  passed. ABSOLUTE_PATH likewise matches the sentence "the absolute path is the
+  load-bearing part", so rewriting the recipe's last line to a bare
+  ./install.sh passed the very check whose message says the run would verify
+  the main checkout's installer instead. an assertion pointed at the prose
+  describing a command is not an assertion about the command.
 
   it names both legs of the escape -- ExitWorktree with action "keep", and
   EnterWorktree to come back. keep is the action because the worktree was
