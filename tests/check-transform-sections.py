@@ -56,8 +56,10 @@ the real script over a throwaway profile tree:
 
 the real repository, read-only:
 
-  fix-linear and fix-freeform        carry the close-out step and its closing line in
-                                     every profile that ships its own skills
+  fix-linear and fix-freeform        carry the close-out step in every profile that ships
+                                     its own skills. it names the closing line once, for
+                                     a run that leaves the user nothing to do, and gives
+                                     every other run a different last line
   their ticket-filing paragraphs     sit inside a home-only section in a home copy,
                                      and appear in no other copy
   autopilot/filing.md                ships in a home copy only, states each filing rule,
@@ -262,7 +264,12 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "Never reopen it", "at most five tickets in one run",
                 "carries `found in passing`. File at most one", "state type `triage`",
                 "**Repo:** <owner/name>", "`needs human`", "leave every line where it is")
-CLOSING = 'End your reply with exactly "you can close this session"'
+CLOSING = "you can close this session"
+CLOSING_RULES = ("**Before the last line, list what is left for me**, with every step that an "
+                 "earlier report in this run named and that is still open.",
+                 '**Nothing left:** end your reply with exactly "%s" on its own line.' % CLOSING,
+                 "**Anything left, or you are not sure:** never say that I can close the session.",
+                 'exactly "keep this session open: the steps above are yours to do" on its own line.')
 REPORT = "Report in this order: what you changed, and anything I need to do."
 
 
@@ -308,7 +315,9 @@ def real_repo(suite):
             text = read(path) or ""
             label = "%s %s" % (profile, skill)
             suite.ok(label + " carries the close-out step", heading in text, path)
-            suite.ok(label + " carries the closing line", CLOSING in text, path)
+            for needle in CLOSING_RULES:
+                suite.ok("%s carries %r" % (label, needle), needle in text, path)
+            suite.ok(label + " names the closing line once", text.count(CLOSING) == 1, path)
             if tag in MODULE.SECTION_TAGS["home"]:
                 suite.ok(label + " carries no work report", REPORT not in text, path)
             else:
