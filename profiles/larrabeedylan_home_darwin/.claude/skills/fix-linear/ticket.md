@@ -66,6 +66,12 @@ For all three questions, anything short of a clear go-ahead is a stop.
 
 **Any other `statusType` — say so in one line that names the status, and continue to Step 1e.**
 
+**Before Step 1e, move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its `statusType` is `triage`, `backlog` or `unstarted`. Read the states of the ticket's team and set the one whose type is `started`, with the lowest position where there are several. Never go by a state's name. Find the update tool with the search `+Linear update issue` and `max_results: 10`, and change no other field.
+
+- **Leave a `started` ticket as it is**, and never move a completed or canceled one back, not even on `Work it anyway`.
+- **On `--autopilot false`, move nothing.**
+- **A move that fails never stops the run.** Say so in one line and continue.
+
 ## Next
 
 When the ticket is work to do, open `~/.claude/skills/fix-linear/human-steps.md` for Step 1e.

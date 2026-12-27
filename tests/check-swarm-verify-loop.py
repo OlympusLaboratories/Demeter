@@ -140,7 +140,9 @@ what it checks, and what each one is written against:
   fix-linear carry the same three template lines, so neither can change the
   form alone. fix-linear ticks a box only on a passed confirmation or the
   user's word, removes `needs human` after the last one, and writes nothing on
-  --autopilot false. autopilot reads the tickets again at each landing: the
+  --autopilot false. it also moves an open ticket to the team's first started
+  state before any plan, never moves a closed one, and never stops on a failed
+  move. autopilot reads the tickets again at each landing: the
   direct push, the apply and the merge. the order on the run checklist is not
   enough, because it never held the apply and a re-seed drops it. it never arms
   auto-merge for a ticket with the section, moves held commits off the local
@@ -374,6 +376,13 @@ PROSE = {
     **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in FIX_RUN.items()},
     'fix-linear/plan.md': FIX_RUN['plan.md'] + ('escalate by Step 2b before the first edit, which also moves the saved `--spec` file',),
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
+    'fix-linear/ticket.md': (
+        'move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its '
+        '`statusType` is `triage`, `backlog` or `unstarted`.',
+        'set the one whose type is `started`, with the lowest position where there are several',
+        'never move a completed or canceled one back, not even on `Work it anyway`',
+        '**On `--autopilot false`, move nothing.**',
+        '**A move that fails never stops the run.**'),
     'fix-linear/human-steps.md': HUMAN_STEPS + (
         '### 1e. Read the human steps — before any code', '**No section means no human steps**',
         'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
