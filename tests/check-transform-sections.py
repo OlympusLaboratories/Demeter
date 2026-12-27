@@ -261,7 +261,10 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "Search for the same root cause", "It was declined. File nothing",
                 "Never reopen it", "at most five tickets in one run",
                 "carries `found in passing`. File at most one", "state type `triage`",
-                "**Repo:** <owner/name>", "`needs human`", "leave every line where it is")
+                "**Repo:** <owner/name>", "`needs human`", "leave every line where it is",
+                "cannot be finished, or cannot run, until the problem is fixed",
+                "state type `backlog`", "`Initiative` label of the ticket it blocks",
+                "it blocks each of those tickets", "do not apply to a blocker")
 CLOSING = 'End your reply with exactly "you can close this session"'
 REPORT = "Report in this order: what you changed, and anything I need to do."
 

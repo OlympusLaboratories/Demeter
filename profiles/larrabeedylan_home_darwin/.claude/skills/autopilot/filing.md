@@ -1,6 +1,6 @@
 # Filing a problem a run found and does not fix
 
-The fix skills and `autopilot` read this file, and it is the one copy of these rules. A run often finds a real problem that its own change does not fix. That problem becomes a Linear ticket in **Triage**, out of the user's backlog, until the user or a scheduled job takes it up.
+The fix skills and `autopilot` read this file, and it is the one copy of these rules. A run often finds a real problem that its own change does not fix. That problem becomes a Linear ticket in **Triage**, out of the user's backlog, until the user or a scheduled job takes it up. The one exception is a problem that blocks a ticket of an initiative.
 
 ## Note it when you see it
 
@@ -30,14 +30,29 @@ A line from an earlier run can be out of date. Check that the problem is still t
 
 ## Search before you file
 
-Find the Linear tools by keyword: `+Linear search entities` to search, `+Linear list issues` to list, `+Linear create issue` to file and `+Linear comment` to comment. Search for the same root cause rather than the same words, in every state, Triage and archived tickets included. Then list the open tickets that carry the label `found in passing`, because a search can miss one filed minutes ago.
+Find the Linear tools by keyword: `+Linear search entities` to search, `+Linear list issues` to list, `+Linear create issue` to file, `+Linear comment` to comment, and `+Linear update issue` with `max_results: 10` to change one. Search for the same root cause rather than the same words, in every state, Triage and archived tickets included. Then list the open tickets that carry the label `found in passing`, because a search can miss one filed minutes ago.
 
 | What you find | What to do |
 |---|---|
 | An open ticket with the same root cause | Comment there with what this run saw. File nothing. |
+| One of those in Triage that blocks a ticket of an initiative | Comment, then make it a blocker by the next section: move it, and add the labels and the relation. Keep the labels it has. |
 | A canceled one | It was declined. File nothing, and say so in the report. |
 | A completed one | Never reopen it. File a new ticket for what is left, related to the old one. |
 | Two or more open ones that share a root | Comment on one, and recommend in the report that the user merges them. |
+
+## A problem that blocks an initiative
+
+`/next-task` holds back a ticket in Triage, and offers the ticket that waits for it as free to start. **So a problem that blocks an open ticket of an initiative goes to the backlog instead.**
+
+Before you file, list the open tickets that carry a label of the `Initiative` group, to the last page. A filter on the ID of the group itself returns the tickets of every label in it. Read the description of each one that the problem could touch. **The problem blocks a ticket only when that ticket cannot be finished, or cannot run, until the problem is fixed.** The same files or a related subject is not a block. When you are in doubt, file to Triage.
+
+A blocker differs from the ticket described below in three ways:
+
+- **State:** the backlog, by its state type `backlog`.
+- **Labels:** also the `Initiative` label of the ticket it blocks, and that ticket's `Phase` label when it has one. When it blocks several, take both from the one with the lowest phase.
+- **Relation:** it blocks each of those tickets. This replaces `related` where one of them is the ticket this run works. Where a ticket has subtasks, link the subtask that waits, never the parent.
+
+**The limits in the next section do not apply to a blocker.** Always file it, whatever its priority, and do not count it.
 
 ## How many
 
@@ -54,7 +69,7 @@ A line you did not file for one of these limits stays in the file, and a later r
 
 Set each of these when you create it:
 
-- **State:** Triage, by its state type `triage`. Never file in another state.
+- **State:** Triage, by its state type `triage`. Only a blocker goes to another state.
 - **Team and project:** those of the repository that has the problem. A completed project still takes the ticket, so leave the project's status alone.
 - **Priority:** always one of the four, because a job works the highest first.
 
@@ -66,7 +81,7 @@ Set each of these when you create it:
 | Low | Everything else that qualifies. |
 
 - **Labels, by ID:** `found in passing`, one Complexity and one Risk label chosen by their descriptions in Linear, and `Bug` for wrong behaviour. Get each ID by listing the workspace's issue labels (search `+Linear list issue labels`), and for a label you create, use the ID the creation returns. When the workspace has no `found in passing`, create it for the whole workspace, in no group, with the description `A problem noticed during other work. Filed to Triage.`
-- **Relation:** related to the ticket this run works, if there is one. Set no parent, no blocking relation, no assignee and no `Initiative` label. A parent would stay open for it, and `/fix-linear` stops to ask about a blocker.
+- **Relation:** related to the ticket this run works, if there is one. Set no parent and no assignee, and on any ticket but a blocker no blocking relation and no `Initiative` label. A parent would stay open for it, and `/fix-linear` stops to ask about a blocker.
 
 Somebody who never saw this run must be able to start from the description alone:
 
@@ -86,10 +101,10 @@ Somebody who never saw this run must be able to start from the description alone
 
 **Add `## Human steps` and the label `needs human` only when the fix needs a person**, a decision included, in the form that Step 1e in `~/.claude/skills/fix-linear/human-steps.md` reads. Leave the section out otherwise. A job skips a ticket with that label.
 
-Read each ticket back, and check its state, priority, labels and project. Then delete its line from the file. A line that a comment or a declined ticket settled goes too. Another run can be writing the same file, so read it again just before you change it, and remove only the lines you settled.
+Read each ticket back, and check its state, priority, labels, relations and project. Then delete its line from the file. A line that a comment or a declined ticket settled goes too. Another run can be writing the same file, so read it again just before you change it, and remove only the lines you settled.
 
 **When Linear cannot be reached, or the team has no Triage state, leave every line where it is** and say so in one line. It never fails the run.
 
 ## Say what you filed
 
-Give each new ticket's identifier, title, priority and link in the report, then the number of lines left in the file. Name an Urgent one first, and in the closing ping too when that is still to come: nobody is watching Triage.
+Give each new ticket's identifier, title, priority and link in the report, then the number of lines left in the file. For a blocker, filed or moved, also name the ticket that waits for it. Name an Urgent one first, and in the closing ping too when that is still to come: nobody is watching Triage.
