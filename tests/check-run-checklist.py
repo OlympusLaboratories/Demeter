@@ -314,9 +314,12 @@ The multi-ticket linking rule, over the same profiles:
                                               requests and attachments, re-reads before
                                               concluding a link was missed, attaches by
                                               hand, takes an already-linked answer as
-                                              success, names which the run linked
-                                              itself, records that an attachment
-                                              carries no provenance, and
+                                              success and claims that link for nobody,
+                                              names which the run linked itself, records
+                                              that an attachment carries no provenance,
+                                              moves a ticket the change closes that is
+                                              still open once the change has landed,
+                                              never a contributing one, and
                                               closes a parent with no open subtask left,
                                               only after the change has landed, never on
                                               a partial read, with canceled and duplicate
@@ -2065,10 +2068,27 @@ STEP_11_CLAIMS = (
      "URL is in either list"),
     ("an already-linked answer is a success",
      "\"already been linked\" is a success"),
+    ("an already-linked answer claims the link for nobody",
+     "claim it neither for this run nor for the integration"),
+    ("a landed change moves the open tickets it closes, however they got linked",
+     "**Once the change has landed, move each ticket it closes that is still open, "
+     "however it got linked.**"),
+    ("the title and a closing word name the tickets a change closes",
+     "It closes a ticket named in the title, behind a closing word in the description"),
+    ("the state is read again before the run moves it",
+     "Read that ticket's `statusType` again first"),
+    ("only a ticket still not completed is moved",
+     "Where it is still not `completed`, move the ticket"),
+    ("a canceled or duplicate ticket is not moved",
+     "Leave a `canceled` or `duplicate` ticket as it is."),
+    ("a contributing ticket keeps its state",
+     "A ticket the change only contributes to keeps its state."),
+    ("a change that has not landed moves no ticket",
+     "**A change that has not landed moves no ticket.**"),
     ("the asynchronous integration is re-read before concluding",
      "read it again before concluding it was missed"),
-    ("a missed link is attached by hand",
-     "attach it by hand and move that ticket's state yourself"),
+    ("a url absent from both lists is attached by hand",
+     "is absent from both, attach it by hand"),
     ("the report names which were linked by hand",
      "which this run linked by hand"),
     ("an attachment carries no provenance",
