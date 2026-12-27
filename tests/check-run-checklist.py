@@ -310,11 +310,13 @@ The multi-ticket linking rule, over the same profiles:
   its fenced example                          carries a closing magic word and carries no
                                               bare `**Tickets:**` label
   autopilot Step 11's first item, in close.md reads the covered list out of the items
-                                              file, reads each ticket's state and
-                                              attachments, re-reads before concluding a
-                                              link was missed, attaches by hand, names
-                                              which the run linked itself, records that
-                                              an attachment carries no provenance, and
+                                              file, reads each ticket's state, pull
+                                              requests and attachments, re-reads before
+                                              concluding a link was missed, attaches by
+                                              hand, takes an already-linked answer as
+                                              success, names which the run linked
+                                              itself, records that an attachment
+                                              carries no provenance, and
                                               closes a parent with no open subtask left,
                                               only after the change has landed, never on
                                               a partial read, with canceled and duplicate
@@ -2057,8 +2059,12 @@ STEP_11_CLAIMS = (
      "comes from the items file's `ticket` field"),
     ("one identifier stays the ordinary case",
      "One identifier is the ordinary case"),
-    ("each covered ticket's state and attachments are read",
-     "read its state and its attachments"),
+    ("each covered ticket's state and both link lists are read by name",
+     "select `statusType`, `description`, `pullRequests` and `attachments` by name"),
+    ("the url in either list is a link",
+     "URL is in either list"),
+    ("an already-linked answer is a success",
+     "\"already been linked\" is a success"),
     ("the asynchronous integration is re-read before concluding",
      "read it again before concluding it was missed"),
     ("a missed link is attached by hand",
