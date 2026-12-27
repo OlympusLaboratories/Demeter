@@ -22,7 +22,7 @@ BUDGETS = {**LARGER, **SMALLER}
 FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
 STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
-SKILL_PATH = re.compile(r'~/\.claude/skills/([\w-]+/[\w-]+\.md)')
+SKILL_PATH = re.compile(r'~/\.claude/skills/([\w-]+/[\w-]+\.(?:md|py|js|sh))\b')
 
 RULES = f"""tests/check-skill-size.py
 
@@ -51,10 +51,11 @@ RULES = f"""tests/check-skill-size.py
   link whose target is gone is no file, and a name in the prose is no row. a
   skill in SMALLER that no profile ships fails too.
 
-  each ~/.claude/skills/<skill>/<file>.md path that a file of any skill names is
-  in the same profile, because a run opens the file by that path. a file that
-  the user writes is skipped: the root .gitignore has a line for it that reads
-  profiles/*/.claude/skills/<skill>/<file>.md.
+  each ~/.claude/skills/<skill>/<file> path to a .md, .py, .js or .sh file that
+  a file of any skill names is in the same profile, because a run opens or runs
+  the file by that path. a file that the user writes is skipped: the root
+  .gitignore has a line for it that reads
+  profiles/*/.claude/skills/<skill>/<file>.
 
   every SKILL.md also carries a frontmatter description, of at most
   {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without
