@@ -123,6 +123,16 @@ Outside every repository, deliberately. In-repo state is the wrong place — `gi
 9. **The ping leads with the hazard**, if there is one.
 10. **Release the merge queue before parking.** A parked run holding a place blocks every change request behind it, and its own change request stays open, which is the one state a prune cannot clear on a signal. Releasing twice is safe.
 
+## unpause: Step 2: Get Into the Right Place
+
+This section was written for the rule, not moved out of the skill. `autopilot`, `fix-linear` and `fix-freeform` were split into a main file and step files on 25 December 2026. The split changed the paths that `unpause` names to step files, and nothing told a resumed run to load the main file. A new session could then act on `merge.md` without the rules that hold for the whole run, such as the approval gate. This was read from the text, and no failed resume was observed.
+
+**It is a `Skill` call and not a `Read`.** Claude Code keeps the first 5,000 tokens of an invoked skill when it summarizes a session, and the 14,000-character budget of a main file is set to fit in them. A `Read` gets none of that. The call is made in the recorded session too, because all invoked skills share 25,000 tokens after a summary and an early one can be dropped whole.
+
+**The text forbids a start because a load looks like one.** With no arguments, `fix-linear` says to ask for the ticket ID and stop, and none of `autopilot`'s three ways in is a resume. With flags, `autopilot` reads them as an amendment.
+
+**Only the skill whose step was recorded is loaded.** `autopilot`'s rules cover its part of the run, and `close.md` reaches the fix skill's close-out by path. It has to know which fix skill that is, and 4 of the 6 state files on one machine never named it, so `pause` records it.
+
 ## unpause: Step 4: Check There Is Budget To Resume Into
 
 - The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. `percent` is quota **used**. **Read it by `group` rather than by the id `session`**, which is the defect `autopilot` Step 0c carried for six filings: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the file does carry.

@@ -139,6 +139,12 @@ what it checks, and what each one is written against:
   its irreversible steps first, and a late false assumes no plan link. pause
   and unpause carry the value over.
 
+  a RESUMED RUN LOADS ITS SKILL before any step file. unpause invokes the skill
+  whose step was recorded, for its rules only, because a step file holds none of
+  the whole-run rules, and opens the file of the step it resumes in. pause
+  records the fix skill that handed the run over, which the close-out needs. NOT
+  caught: the load moved below the first step file that unpause names
+
   a HUMAN STEP is read before any code and holds the landing. plan-tasks and
   fix-linear carry the same three template lines, so neither can change the
   form alone. fix-linear ticks a box only on a passed confirmation or the
@@ -441,8 +447,12 @@ PROSE = {
                            '| `--approve-plan false` | after the plan is approved | Too late for this plan.',
                            "with the plan's link when `run.plan_page` holds one",
                            "When the user approves it, tick `'plan=done:approved by the user'`"),
-    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them',),
-    'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',),
+    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,'),
+    'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
+                         '**Then load the rules of the skill the run is in, before you open any of its step files.** Invoke the skill '
+                         'whose step the state file records, such as `autopilot`, `fix-linear` or `fix-freeform`, with the `Skill` tool and no arguments.',
+                         '**The call loads the rules and starts nothing**',
+                         'Open the file of the step you resume in first, by the table in the skill that Step 2 loaded.'),
     'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
