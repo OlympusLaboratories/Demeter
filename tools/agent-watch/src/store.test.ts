@@ -6,6 +6,11 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Store, type StoreSettings } from './store';
 
+vi.mock('node:os', async (importActual) => ({
+  ...(await importActual<typeof import('node:os')>()),
+  uptime: () => 24 * 60 * 60,
+}));
+
 const run = promisify(execFile);
 
 const SESSION_ID = 'aaaaaaaa-1111-2222-3333-444444444444';
