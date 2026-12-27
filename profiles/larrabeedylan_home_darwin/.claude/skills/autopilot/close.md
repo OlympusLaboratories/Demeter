@@ -5,7 +5,7 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
 1. **Record it where the work lives — on every ticket the change covers, not just the one in the title.** Comment the PR URL and what shipped — **not the decision ledger**, which belongs in the description fold and must not be duplicated as a wall of text on the ticket as well. Anything noteworthy beyond those two is a line, not a section. A `--branch default` run has no PR, so record the pushed commit SHA and its forge URL instead. Work you deliberately did not do becomes its own ticket, linked back — never a buried bullet in a closing comment.
 
    <!-- profile-only: home -->
-   **On this machine that ticket goes to Triage, with every other problem the run noted.** File them now, by `filing.md` beside this file, on a run that stopped or failed too. The fix skill's close-out then reports them.
+   **On this machine that ticket is filed with every other problem the run noted.** File them now, by `filing.md` beside this file, on a run that stopped or failed too. The fix skill's close-out then reports them.
 
    <!-- end profile-only -->
    **The covered list comes from the items file's `ticket` field**, which Step 4b wrote with every identifier in it. Read it from there rather than from this context, which may have been compacted since. One identifier is the ordinary case and this step then reads exactly as it always did.
