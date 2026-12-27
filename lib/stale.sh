@@ -5,6 +5,10 @@ if [[ -n "${__DEMETER_STALE_LIB:-}" ]]; then
 fi
 __DEMETER_STALE_LIB=1
 
+stale_account_home() {
+  (unset HOME && echo ~)
+}
+
 stale_search_dirs() {
   local dir data="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
   local IFS=:
