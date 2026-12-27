@@ -21,7 +21,7 @@ Put the history and reasoning in the doc that owns the code, or in
 | `vscode/` | [vscode/CLAUDE.md](vscode/CLAUDE.md) |
 | `lib/`, or an installer step that calls it | [lib/CLAUDE.md](lib/CLAUDE.md) |
 | `profiles/<p>/.claude/`, or `profiles/check-transform.py` | [skills.md](profiles/.claude/rules/skills.md) |
-| `autopilot`, the fix skills, `commit-msg`, `plan-tasks`, `pause`, `unpause`, `spec`, `changes-diagram`, a script a run calls | [runs.md](profiles/.claude/rules/runs.md) |
+| `autopilot`, the fix skills, `commit-msg`, `plan-tasks`, `refine-brief`, `pause`, `unpause`, `spec`, `changes-diagram`, a script a run calls | [runs.md](profiles/.claude/rules/runs.md) |
 | `review-code`, `review-kludge`, `changes-description`, `docs-humanize`, `workflow-resume` | [reviews.md](profiles/.claude/rules/reviews.md) |
 | `.claude/hooks/`, `ping`, the notification transports | [hooks.md](profiles/.claude/rules/hooks.md) |
 | A profile's `.zshrc`, `.zshrc.local` or `.bashrc` | [shell-rcs.md](profiles/.claude/rules/shell-rcs.md) |
@@ -95,7 +95,8 @@ Demeter/
             fallback.md   # fix-freeform, fix-linear, review-kludge: the rare-path steps, read on demand
             github.md     # fix-feedback, work profiles only: a link to the home copy, read in a GitHub repository
             <step>.md     # autopilot, fix-linear and fix-freeform only: one file for each step, named by the table in its SKILL.md; autopilot's merge-queue.md and filing.md are home only
-            questions.md  # spec only: the question rules /spec and both fix skills' --spec read
+            questions.md  # spec only: the question rules /spec, /refine-brief and both fix skills' --spec read
+            templates.md  # refine-brief only: the shape of a brief and of the phase overview
         hooks/            # Hook scripts, synced to ~/.claude/hooks/
         scripts/          # Helper scripts used by skills
           skill-env.sh    # the per-machine seam; `check` prints what a skill will see

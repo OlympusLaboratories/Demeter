@@ -38,6 +38,22 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **`/spec` finds its Linear tools by keyword.** On 2026-12-22 a `select:` for `get_document`, `save_issue`, `get_issue`, `list_projects` and `save_document` matched nothing, and the connector offered `CreateDocument` and `RetrieveEntities` instead. `plan-tasks` does the same. `fix-linear` still names the old tools and carries a keyword fallback at Step 1d. `docs-humanize` and the `settings.json` permission lists name only the old ones. It is not confirmed that Claude Code has no built-in called `/spec`; a built-in with that name would win silently, as `/resume` does.
 
+### A brief comes before the spec, and is its input
+
+`refine-brief` crystallizes what the user did by hand for one large initiative on 2026-12-26: one stream of notes became an overview and one brief for each phase, to be turned into specs one at a time. The shape of its templates comes from those documents. **Decided** and **Assumed** keep the user's choices apart from the drafter's, and the table of where each item of the notes landed is what shows that nothing was dropped.
+
+`spec` looks for a document that already covers a decision and offers to update it. A brief covers the same decision, so `spec` names a brief as its input and never updates it. It tells the two apart by `Requirements`, which only a spec has. `Decision` does not work, because a brief that was not split has a `Decisions` section.
+
+**A second run updates the briefs of the first, and never the notes.** Two briefs for one phase would leave `spec` to guess which one holds. The notes are the only record of what the user first said, so a rough brief the user wrote counts as notes.
+
+**A spec of one phase keeps the initiative's description.** `refine-brief` fills that description when it is empty, and `spec` runs once for each phase. Before this rule each of those runs would have offered to replace a text about the whole initiative with one about a single phase.
+
+**The skill searches for the tool that reads a document by its own name.** On 2026-12-27 `+Linear document` returned tools that create, delete and list documents, and none that reads or updates one.
+
+**After a split the chat shows the overview, and only the goal and the assumptions of each brief.** The briefs of that first initiative came to about 29,000 characters, which nobody reads before an approval.
+
+**The skill asks for as few phases as possible, because a trial cut too many.** On 2026-12-27 an agent got the skill and the notes behind those first briefs, with nobody to ask. The rule then split work wherever two outcomes were each useful alone, and that gave ten phases where the user had six. The present rule gave eight from the same notes. The user agrees the phase table before any brief is written, which is where the rest is settled.
+
 ### The ticket above a task is its project or initiative, never another ticket
 
 `plan-tasks` takes one spec and files one ticket per task, each in the project of the one repository it changes. Its predecessor put one parent ticket above all the work. The user rejected that on 2026-12-24: the initiative, or the project, already is that parent, and a second copy of the relationship at ticket level only confuses. A parent ticket now means one thing, a task too big for one change request, and its subtasks stay in one repository and one project.
