@@ -45,6 +45,8 @@ If the file is older than a few days, say so and confirm before continuing.
 
 This is not housekeeping. The wake may land while the session's working directory is somewhere else entirely, and **subagents inherit the session's working directory** — so a swarm launched from the wrong place reviews the wrong repository and looks entirely plausible doing it. If the worktree is gone, say so and ask; do not re-create it silently, because its uncommitted state is not reproducible.
 
+**Then load the rules of the skill the run is in, before you open any of its step files.** When the state file records a step of `autopilot`, `fix-linear` or `fix-freeform`, invoke that one skill with the `Skill` tool and no arguments. Do this in the recorded session too, because a summary can drop a skill whole. For any other recorded skill, such as a swarm, load nothing here, because the call would start it again. The loaded skill's main file holds the whole-run rules and the step table; a step file holds neither. **The call loads the rules and starts nothing**: take none of its ways in, restart no finished step, and ask for no ticket or problem statement.
+
 ## Step 3: If This Wake Was an Interruption
 
 The watcher can fire while the user is mid-conversation about something completely unrelated. The wake is an event, not a user turn, and it is not permission.
@@ -141,7 +143,7 @@ Recompute the resumable prefix; do not trust any figure the state file carries.
 
 ## Step 8: Carry On
 
-Resume at the recorded `next_action`, with the Step 5 diff overriding it wherever the two disagree. **Where the run checklist names a next item, that wins over `next_action`**: the page was written at every step boundary and the state file only at the pause.
+When Step 2 loaded a skill, first open the file that its table gives for the step you resume in. A fix skill's close-out has no file of its own, so read that step in the fix skill's `SKILL.md`. Resume at the recorded `next_action`, with the Step 5 diff overriding it wherever the two disagree. **Where the run checklist names a next item, that wins over `next_action`**: the page was written at every step boundary and the state file only at the pause.
 
 **The recorded authority still stands.** A `--merge true` from before the pause still authorises the merge — the user chose that deliberately, and an unattended run that stops to re-ask has failed at being unattended. A recorded `--approve-plan true` still approves a plan that was not approved before the pause, by the fix skill's own approval command, and any open question in that plan is still asked first. What does not carry over is the *evidence*: re-read the approvals, re-read the pipeline, and re-read the apply markers, then apply the ordinary gates to what you find. `require_human_approval` is unchanged by a pause, and so is every other gate.
 
