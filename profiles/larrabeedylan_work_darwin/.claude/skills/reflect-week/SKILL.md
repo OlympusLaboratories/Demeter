@@ -95,35 +95,29 @@ IMPORTANT: Never use curl with API tokens directly. Always use the helper script
 
 ## Step 3: Gather Linear Ticket Data
 
-Load the Linear tools via `ToolSearch` (query: `+linear list issues`) if not already available. Use the `mcp__claude_ai_Linear__*` remote tools (NOT a local `mcp__linear__*` server).
+Load the Linear tools via `ToolSearch` (query: `+Linear list issues`) if not already available. Its own schema wins over any field name written here. Use the `mcp__claude_ai_Linear__*` remote tools (NOT a local `mcp__linear__*` server).
 
 ### 3a. Completed Tickets
-Use `mcp__claude_ai_Linear__list_issues` to find issues assigned to Dylan that were completed in the past week:
-- Status: "Done" or "Completed"
-- Updated within the date range
-- Assigned to Dylan
+List all issues, with this filter, to find those assigned to Dylan that were completed in the date range:
 
-The `list_issues` response already includes the `description` field — no need to call `get_issue` per ticket. For each completed ticket, note the identifier (e.g., TEAM-123), title, and description. Use the description to write more precise and informative snippet bullets.
+```
+{"assignee": {"$is": "current"}, "completedAt": {"$within": ["<start date>", "<the day after the end date>"]}}
+```
 
-**`fields` rejects `identifier`.** The ticket ID field is named **`id`** (it returns
-`PLAT-2525`, not a UUID); passing `identifier` fails the whole call with an
-`InputValidationError` listing the valid options. A working set:
-`["id", "title", "description", "url", "priority", "status", "completedAt", "updatedAt"]`.
+**`$within` leaves its second date out**, so pass the day after the end date. It filters on the completion, so a ticket that was only touched in the range does not come back.
 
-**`updatedAt` filters on update, not completion — always re-filter client-side on
-`completedAt`.** A `state: "Done"` + `updatedAt: <start>` query returns every ticket *touched*
-in the range, including ones completed weeks or months earlier (a linked sub-issue closing, an
-MR merging, a comment). Request `completedAt` in `fields` and drop
-anything before the start date, exactly as you already do for `merged_at` on MRs.
+Select `identifier`, `title`, `description`, `url`, `priority`, `status` and `completedAt` by name, because a default read leaves out the description, the URL and the completion date. `identifier` is the ticket ID, such as `PLAT-2525`, and `id` is a UUID. A page holds at most 50 issues, so read on while `hasMore` is true.
+
+For each completed ticket, note the identifier (e.g., TEAM-123), title, and description. Use the description to write more precise and informative snippet bullets.
 
 ### 3b. In-Progress Tickets
-Use `mcp__claude_ai_Linear__list_issues` to find issues assigned to Dylan that are currently in progress:
-- Status: "In Progress" or "In Review"
-- Assigned to Dylan
+List all issues again, with the same fields and this filter:
 
-**NOTE:** `state` is matched exactly, and Dylan's active tickets almost always sit in **"In Review"** (statusType `started`), not "In Progress" — the latter frequently returns empty. Always query **both** `state: "In Progress"` and `state: "In Review"` as separate `list_issues` calls (run them in parallel) so no active work is missed.
+```
+{"assignee": {"$is": "current"}, "statusType": {"$is": "started"}}
+```
 
-**There is a third started state: "Approved".** Tickets whose MR is open and reviewed but not yet merged sit there, and they show up in *neither* the "In Progress" nor the "In Review" query — so open MRs appear in the GitLab data with no matching ticket and look untracked. Query `state: "Approved"` alongside the other two.
+**Filter on `statusType`, never on a status name.** Dylan's active tickets sit in "In Review" or "Approved" more often than in "In Progress", and all three are of the type `started`. A query for one name leaves the others out, and their MRs then look untracked.
 
 For each in-progress ticket, note the identifier, title, description, and current status.
 
