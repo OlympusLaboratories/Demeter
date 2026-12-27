@@ -157,6 +157,13 @@ what it checks, and what each one is written against:
   copy's `pull request` is read as `merge request` before matching. NOT caught:
   an agent that does not obey the text
 
+  the PHASE LABEL has one form in three skills, so none can change it alone.
+  refine-brief titles a brief `Phase <n>: <name>`, plan-tasks reads the number
+  there or in the spec's title and puts `Phase › Phase <n>` on every ticket,
+  parents and subtasks included, and next-task orders by that number. plan-tasks
+  once added no such label, and next-task lets a ticket without one start at
+  any time. NOT caught: a run that reads the wrong number
+
   `fix_approve_plan` is OFF UNLESS THE USER TURNS IT ON. every skill-env.sh is
   run under an empty HOME and must print false, and every profile's
   environment.json.example, the ones with no skills of their own included, must
@@ -380,7 +387,11 @@ HUMAN_STEPS = (
 PROSE = {
     'plan-tasks/SKILL.md': HUMAN_STEPS + (
         '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
-        '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**'),
+        '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**',
+        '**For a spec of one phase, `Phase › Phase <n>`**', 'With none titled `Phase <n>: <name>`, there is no phase label.',
+        '**Every ticket also gets each scope label from Step 2e: every simple task, every parent and every subtask.**'),
+    'next-task/SKILL.md': ('`phase` is the number in the ticket\'s phase label, such as 1 for `Phase 1` in a label group named `Phase`.',),
+    'refine-brief/templates.md': ('A phase brief is titled `Phase <n>: <name>`',),
     **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in FIX_RUN.items()},
     'fix-linear/plan.md': FIX_RUN['plan.md'] + ('escalate by Step 2b before the first edit, which also moves the saved `--spec` file',),
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
