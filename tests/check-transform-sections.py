@@ -265,9 +265,11 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "carries `found in passing`. File at most one", "state type `triage`",
                 "**Repo:** <owner/name>", "`needs human`", "leave every line where it is")
 CLOSING = "you can close this session"
-CLOSING_RULES = ('**Nothing left:** end your reply with exactly "%s"' % CLOSING,
+CLOSING_RULES = ("**Before the last line, list what is left for me**, with every step that an "
+                 "earlier report in this run named and that is still open.",
+                 '**Nothing left:** end your reply with exactly "%s" on its own line.' % CLOSING,
                  "**Anything left, or you are not sure:** never say that I can close the session.",
-                 'exactly "keep this session open: the steps above are yours to do"')
+                 'exactly "keep this session open: the steps above are yours to do" on its own line.')
 REPORT = "Report in this order: what you changed, and anything I need to do."
 
 
