@@ -466,5 +466,5 @@ Name the first ticket that nothing blocks, and never a parent. **On a run with a
 4. **Never invent spec.** Silence becomes an open question in the ticket and a question to the user — never a confident-sounding fabrication.
 5. **The spec link on every ticket**, in the description header *and* as an attached link. A ticket read in isolation must be able to reach its context, and a rerun finds it by that link.
 6. **Ground every ticket in real paths** unless `--shallow`, and say when you didn't.
-7. **This skill writes no code and creates no branches.** Implementation is `/fix-linear`'s job.
+7. **This skill writes no code and creates no branches.** It produces tickets. Implementation is `/fix-linear`'s job.
 8. **If a ticket description would tell the implementer to write a comment in the code, delete that instruction.** Explanation belongs in the PR description, and the repo-wide rule forbids agent-written code comments.
