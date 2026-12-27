@@ -148,7 +148,9 @@ what it checks, and what each one is written against:
   auto-merge for a ticket with the section, moves held commits off the local
   default branch, and holds nothing on a --merge false change request. a
   confirmation command that could leak or change something is not run. a reply
-  with no description field is a failed read, never a ticket with no steps. the home
+  with no description field is a failed read, never a ticket with no steps. the
+  steps are printed in the chat, and neither that question nor the re-auth one
+  carries a step or a command. the home
   copy's `pull request` is read as `merge request` before matching. NOT caught:
   an agent that does not obey the text
 
@@ -338,9 +340,12 @@ LOOPS = {
 SAVED = '~/.claude/pause-state/<repo>--<%s>.spec.md'
 GATE_CLEAR = '~/.claude/hooks/notify.py --gate-clear \\\n  && ~/.claude/scripts/run-checklist.py tick <items>.json \\\n'
 IN_ADVANCE = "    'plan=done:approved in advance by --approve-plan'"
+REAUTH_ASK = '`Have you reauthenticated? <what expired>. The steps are in the chat.`'
 PLAN_URL = ' \\\n    --run plan_page=<the published plan url> --publish\n'
 FIX_RUN = {
-    'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',),
+    'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
+                 '**No step goes in a question dialog.**'),
+    're-auth.md': ('1. **Print the steps in the chat**', REAUTH_ASK),
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
@@ -387,6 +392,9 @@ PROSE = {
         '### 1e. Read the human steps — before any code', '**No section means no human steps**',
         'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
         'with the `ping` skill at level `blocked`, naming the ticket and the step',
+        '2. **Print every step that is still open in the chat, by `fix-linear` Rule 13**',
+        'print its steps again, then ask** with `AskUserQuestion`',
+        'question `<ticket>: is <the step in a few words> done? The steps are in the chat.`',
         '**Tick a box only when its confirmation passed or the user says the step is done.** Never infer it',
         '**When every box on a ticket is ticked, remove its `needs human` label**',
         'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
@@ -397,6 +405,7 @@ PROSE = {
                                  '**A read that failed is not an empty section**',
                                  'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
                                  'On a merge request, `--merge false` lands nothing, so there is nothing to hold and nothing to ask.'),
+    'autopilot/re-auth.md': ('1. **Print the steps in the chat**', REAUTH_ASK),
     'autopilot/setup.md': ('`fix_spec`', '`fix_approve_plan`'),
     'autopilot/implement.md': ('**The one exception is the plan approval under `--approve-plan true`**',),
     'autopilot/open.md': ('**Read the human steps before the push.**',
