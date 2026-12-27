@@ -59,6 +59,22 @@ it is silent. An invented step is worse than the wall it replaced.
 the above is a reason to put headings on it. Over-structuring is its own noise, and a
 section per thought reads as padding.
 
+## When the user has to do something, print numbered steps
+
+This covers every action that only the user can do: a login, a setting in a console, a command
+you cannot run, a check on a device. In every skill and outside one, print the steps in the chat
+before you ask about them or report them.
+
+- **One action in each step.** Say where it happens: the app, the page or the menu.
+- **Each command is alone in its own fenced block and runs as it is.** Where the user has to
+  compare values, the command prints only those values, each with a label. The user never reads
+  raw JSON and never does arithmetic.
+- **Link every page the user opens**, and say what they should see when the step worked.
+- **Never put a step in an `AskUserQuestion` dialog**: it shows one dense line and no links.
+  Ask for the answer in the chat, or ask with one short line that names the action and says that
+  the steps are in the chat.
+- **Never invent a link, a command or a menu name.** Say which one you do not know.
+
 ## Do not add comments to code
 
 Write no comments in code you create or change. That means no explanatory comment, no

@@ -8,12 +8,12 @@ What the trigger looks like, so it fires rather than being reasoned about: `inva
 
 **Four things, in this order, in the same turn:**
 
-1. **Say it in the reply**, with the exact re-auth command in a fenced block of its own. This is the one shape of command that is genuinely the user's to run, so it is Rule 14's own carve-out rather than an exception to it: the credential is one this session cannot see.
+1. **Print the steps in the chat**: where to run the re-auth command, the exact command in a fenced block of its own, and what it prints when the login worked. This is the one shape of command that is genuinely the user's to run, so it is Rule 14's own carve-out rather than an exception to it: the credential is one this session cannot see.
 2. **Record the blocker on the run checklist**, against whichever item is in flight — `implement=in-flight:waiting on gcloud ADC re-auth`. The page is the only place that survives a compaction, and a run blocked on a login with nothing saying so on the page reads as a run still working.
 3. **Send a `permission` ping** — the level the `ping` skill already maps `auth` to — naming the credential and carrying the same command. This is the exception named in **Asking mid-run**: a re-auth is answered at a machine rather than on a lock screen, so it earns the second message.
-4. **Call `AskUserQuestion`** — header `Re-auth`, options `Yes` and `No`, and a question reading `Have you reauthenticated? <what expired> — run: <command>`.
+4. **Call `AskUserQuestion`** — header `Re-auth`, options `Yes` and `No`, and a question reading `Have you reauthenticated? <what expired>. The steps are in the chat.`
 
-**The question carries the credential and the command because the question is its own notification body.** `notify.py` returns the `AskUserQuestion` text verbatim for the push, so a bare *Have you reauthenticated?* reaches a lock screen saying nothing about what to re-authenticate. The two options stay `Yes` and `No`; everything the user needs goes in the question's one line.
+**The question names the credential, because the question is its own notification body, and it never carries the command.** `notify.py` returns the `AskUserQuestion` text verbatim for the push, so a bare *Have you reauthenticated?* reaches a lock screen saying nothing about what to re-authenticate. The command is in the chat and in the ping, because a dialog turns a step into one dense line. The two options stay `Yes` and `No`.
 
 **`Yes` is verified once, with the command that failed.** An answer is a claim, and checking it costs one command — the *same* command, not a cheaper substitute and not a variant. Still failing means the wrong account or the wrong project, which is the common case and not something to guess at: say what it printed and ask again. Never a third variation.
 
