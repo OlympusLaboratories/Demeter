@@ -4,10 +4,10 @@ A command that fails for a missing or expired login is not work to route around.
 
 When the implementer reports a credential failure, this session runs the gate and then resumes it with `SendMessage`. Do four things, in this order, in the same turn:
 
-1. **Say it in the reply**, with the exact re-auth command in a fenced block of its own. The command is the user's to run.
+1. **Print the steps in the chat**: where to run the re-auth command, the exact command in a fenced block of its own, and what it prints when the login worked. The command is the user's to run.
 2. **Record the blocker on the run checklist**, against whichever item is in flight — `implement=in-flight:waiting on gcloud ADC re-auth`.
 3. **Send a `permission` ping** with the `ping` skill, naming the credential and carrying the same command.
-4. **Call `AskUserQuestion`** — header `Re-auth`, options `Yes` and `No`, question `Have you reauthenticated? <what expired> — run: <command>`. The question text *is* the push notification's body, so it must name what to re-authenticate.
+4. **Call `AskUserQuestion`** — header `Re-auth`, options `Yes` and `No`, question `Have you reauthenticated? <what expired>. The steps are in the chat.` The question text *is* the push notification's body, so it must name what to re-authenticate. It never carries the command: the chat and the ping do.
 
 **`Yes` is verified once, with the command that failed** — the same command, not a cheaper substitute and not a variant. Still failing means the wrong account or the wrong project: say what it printed and ask again.
 
