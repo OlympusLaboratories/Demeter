@@ -14,7 +14,7 @@ HELP = '''next-task.py - which tickets can start now, in what order, and which a
   next-task.py <tickets>.json    print the groups below as JSON
   next-task.py help              print this
 
-The input is a JSON object with two lists.
+The input is a JSON object with two lists and one switch.
 
 "tickets" has one object for each ticket:
   id          required, such as "ENG-123"
@@ -31,9 +31,13 @@ Every id in parent and blocked_by needs an object of its own.
 Control and cloud ones, each with a "name", a "status" and a "where". The script finds the
 sessions of this machine itself.
 
+"triage" is optional. true orders the tickets in triage like any other open ticket, for a list that
+is a view the user named. Without it they are held.
+
 An open ticket is in the first of these groups that fits:
   in_progress  a live session has it, or its state is started
-  held         it is in triage, or it is a parent whose subtasks are all closed or all outside
+  held         it is in triage and "triage" is not true, or it is a parent whose subtasks are all
+               closed or all outside
   later_phase  a ticket of an earlier phase is still open, in any state, in the list or outside it
   blocked      a ticket in blocked_by is still open
   workable     the rest, best first
@@ -73,6 +77,8 @@ def problems(given):
     if not isinstance(elsewhere, list) or not all(
             isinstance(one, dict) and one.get('name') and isinstance(one['name'], str) for one in elsewhere):
         return ['"sessions" is not a list of objects that each have a name']
+    if type(given.get('triage', False)) is not bool:
+        return ['"triage" is not true or false']
     ids = [one['id'] for one in tickets]
     found = [f'{one} is there twice' for one in sorted({one for one in ids if ids.count(one) > 1})]
     for one in tickets:
@@ -128,7 +134,7 @@ def sessions(elsewhere):
         yield {**one, 'this': False}, f'{one["name"]}\n{one.get("where") or ""}'
 
 
-def rank(tickets, live):
+def rank(tickets, live, triage):
     by_id = {one['id']: one for one in tickets}
     still_open = {one['id'] for one in tickets if one['state'] in OPEN}
     phases = {one['id']: one['phase'] for one in tickets if one['id'] in still_open and one.get('phase') is not None}
@@ -172,7 +178,7 @@ def rank(tickets, live):
         if taken(ident):
             groups['in_progress'].append({'id': ident, 'state': one['state'], 'sessions': busy[ident],
                                           'unblocks': unblocks(ident)})
-        elif one['state'] == 'triage':
+        elif one['state'] == 'triage' and not triage:
             groups['held'].append({'id': ident, 'why': 'in triage'})
         elif ident in children:
             groups['held'].append({'id': ident, 'why': 'every subtask is closed, so only closing it is left'})
@@ -215,7 +221,7 @@ def main(argv):
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         print(f'the live sessions could not be read, so no ticket is known to be free: {error!r}', file=sys.stderr)
         return 1
-    print(json.dumps(rank(given['tickets'], live), indent=1))
+    print(json.dumps(rank(given['tickets'], live, given.get('triage')), indent=1))
     return 0
 
 

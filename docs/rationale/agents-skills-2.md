@@ -124,6 +124,8 @@ Home profiles only. Until 2026-12-25 the close-out step of both fix skills told 
 
 **The findings `review-code` discards are not captured.** `workflow.js` returns only their count and their files, and no skeptic checked them.
 
+**`next-task` suggests a ticket in Triage only from a view that the user named.** This holds on every profile. On 2026-12-27 the user asked for it to choose from their Triage view. The view held 64 tickets and the script held back all of them, so nothing could start. Naming the view is the choice that Triage waits for. In an initiative, a project or a label such a ticket sits among accepted work, where an Urgent one that nobody accepted would come first. An initiative that leads to its own view counts as an initiative. Starting a suggested ticket accepts it, because `fix-linear` moves it to In Progress. That list is also why the report stops at ten: one Linear call reads ten descriptions.
+
 ### A plan approved in advance is still a plan, and never a waiver
 
 `--approve-plan` exists because some changes are so simple, or so well specified, that the approval question only delays them. The user asked for that question to go and for the plan page to stay. A waiver, `plan=skipped:<reason>`, already removed the question, but it means that no plan was written, so the page and its links would go with it.

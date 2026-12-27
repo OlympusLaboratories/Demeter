@@ -1,11 +1,11 @@
 ---
 name: next-task
-description: Pick the next Linear ticket to start from a long list, such as an initiative that spans several projects. Leaves out the tickets that are blocked, the ones of a later phase and the ones a live session already works on, then orders the rest by priority, by parents already begun and by how many tickets wait for them. Use when the user says what should I work on next, which ticket is next, what can I start now, is anything unblocked, what are my sessions working on, or runs /next-task. To start the ticket, use fix-linear.
+description: Pick the next Linear ticket to start from a long list, such as an initiative that spans several projects, or a view. Leaves out the tickets that are blocked, the ones of a later phase and the ones a live session already works on, then orders the rest by priority, by parents already begun and by how many tickets wait for them. Use when the user says what should I work on next, which ticket is next, what can I start now, is anything unblocked, what are my sessions working on, or runs /next-task. To start the ticket, use fix-linear.
 ---
 
 # Next Task — Pick the Next Ticket to Start
 
-Name the one ticket to start now, then every other ticket that can start, in order. When nothing can start, say so and name what everything waits for.
+Name the one ticket to start now, then the next ones that can start, in order. When nothing can start, say so and name what everything waits for.
 
 **This skill only reads.** It starts no ticket, writes nothing to Linear and sends no message to a session. It can run again as soon as a suggested ticket is started, and it then leaves that ticket out.
 
@@ -25,7 +25,7 @@ A Linear link, an ID or a name. With none, use the list this conversation alread
 
 | The user named | The list |
 |---|---|
-| A view | The tickets of that view. |
+| A view, saved or built in, such as a team's Triage page | Every ticket of that view, the ones in triage included. |
 | An initiative | The view that its links or its text name. With no such view, the tickets with the initiative's own label. With no such label, the tickets of its projects. |
 | A project or a label | Its tickets. |
 
@@ -48,6 +48,8 @@ Write the input file in your scratch directory, one object for each ticket, by t
 - A parent, a subtask or a blocker that the list does not hold gets an object of its own with `outside: true`. For a parent like that, read its subtasks too and add them the same way: one that is closed or in progress counts in the order.
 - A subtask names its `parent`, also when only the parent's own list of subtasks shows it.
 - `phase` is the number in the ticket's phase label, such as 1 for `Phase 1` in a label group named `Phase`. A phase label with no number has no order: leave `phase` out and say so in the report.
+
+**Set `triage` to true beside `tickets` when the user named the view itself.** They asked to choose from every ticket it lists, so one in triage can be suggested too. Leave it out for an initiative, a project or a label, also when Step 1 found a view for the initiative: a ticket in triage there is not accepted work yet.
 
 Count the objects without `outside` before you continue. The number must equal the number of tickets that Linear returned.
 
@@ -78,9 +80,9 @@ Never send a session a message to ask what it does. That interrupts its work.
 - **Exit 2** names what is wrong in the input file. Correct the file from Linear and run it again.
 - **Any other exit that is not 0** means that the live sessions could not be read. Show what it printed and stop. **Never read a failure as "nothing is in progress"**, and suggest no ticket, because a session can already have it.
 
-## Step 5: Read what each free ticket needs
+## Step 5: Read what the first free tickets need
 
-For each ticket in `workable`, read two parts of its description:
+For each of the first ten tickets in `workable`, read two parts of its description:
 
 - the `Repo:` line, which names the repository it changes,
 - the open boxes marked `Before start` in its `## Human steps` section. A line there with no bold tag is due before the start too.
@@ -91,7 +93,7 @@ Find the checkout of each repository. It is usually a folder beside this one's m
 
 ## Step 6: Report
 
-Use this order, and leave out a part that is empty. Each ticket is a link with its ID and its title.
+Use this order, and leave out a part that is empty. Each ticket is a link with its ID and its title. When the list holds tickets in triage and accepted ones, say which of the free ones are in triage.
 
 1. **Start now:** the first ticket of `workable`, and one line on why it is first: its priority, its parent when `parent_begun` is true, and how many tickets wait for it. Name the folder to open a session in, then give the command in a block of its own:
 
@@ -100,7 +102,7 @@ Use this order, and leave out a part that is empty. Each ticket is a link with i
    ```
 
    Put an open `Before start` step above the command, in full, as a step for the user.
-2. **Also free, in order:** the rest of `workable`, one line each, with its folder where that differs and its open `Before start` step. A second session can start any of them now.
+2. **Also free, in order:** the next nine tickets of `workable`, one line each, with its folder where that differs and its open `Before start` step. A second session can start any of them now. When more are free, give only their number for each priority, and repeat Step 5 for the next ten when the user asks.
 3. **In progress:** each ticket with the name of its session, whether that session is busy or idle, and where it runs. A session with `this: true` is this one. When a session has a parent ticket, say so beside each free subtask of that parent, because the session can be working on it.
 4. **In progress in Linear, no session found:** each ticket in `in_progress` with an empty `sessions`. Its change can be in review, its session can be on another machine, or its run was abandoned. If it was abandoned, the user moves it back to Backlog to free it.
 5. **Needs a decision:** each ticket in `held`, with its `why`.
