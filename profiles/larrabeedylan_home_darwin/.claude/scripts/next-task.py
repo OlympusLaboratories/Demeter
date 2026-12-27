@@ -125,7 +125,7 @@ def sessions(elsewhere):
                 'this': one['sessionId'] == os.environ.get('CLAUDE_CODE_SESSION_ID')},
                '\n'.join([one['cwd'], one.get('name') or '', *starts(one['sessionId'])]))
     for one in elsewhere:
-        yield {**one, 'this': False}, f'{one["name"]}\n{one.get("where")}'
+        yield {**one, 'this': False}, f'{one["name"]}\n{one.get("where") or ""}'
 
 
 def rank(tickets, live):
