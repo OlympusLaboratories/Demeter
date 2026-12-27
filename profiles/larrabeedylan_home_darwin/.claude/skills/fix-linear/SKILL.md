@@ -13,7 +13,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 ## Important Rules
 
-1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Step 1e is an exception**: it ticks a box and removes the `needs human` label. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
+1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, and 1e ticks a box and removes the `needs human` label. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
    <!-- profile-only: home -->
    On this machine Rule 1 has two more exceptions. **Decide `--review` from the ticket**, in `context.md`, adds labels after the plan approval, with `addLabels` and no other field. Step 7 files tickets in Triage, and never edits the ticket this run works.
 
@@ -21,7 +21,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 2. **Respect uncommitted work.** Never discard or stash uncommitted changes without the user's explicit approval.
 3. **Keep the user informed.** Summarize what you're doing at each major step so the user can course-correct early.
 4. **Escalation is one-way within a run.** Once a Step 2b check has fired, or `BASE_BRANCH` is work that has not landed, `--branch default` is off the table even if the user restates the flag: explain why rather than complying. Only the dirty-tree check can clear, when the user commits or stashes their own work.
-5. **No change starts before the plan is approved, whatever its size.** Before the approval, create and modify nothing except the run's own pages, saved state and scratch files, the branch, the worktree, the install and a human step's box. Only the user opens the gate: by an answer, by `--approve-plan true`, or by a waiver in their own words. Never turn `--approve-plan` on yourself, and never call `EnterPlanMode` or `ExitPlanMode`. A Step 3e ticket goes to `fix-feedback` and has no plan.
+5. **No change starts before the plan is approved, whatever its size.** Before the approval, create and modify nothing except the run's own pages, saved state and scratch files, the branch, the worktree, the install, the ticket's move to In Progress and a human step's box. Only the user opens the gate: by an answer, by `--approve-plan true`, or by a waiver in their own words. Never turn `--approve-plan` on yourself, and never call `EnterPlanMode` or `ExitPlanMode`. A Step 3e ticket goes to `fix-feedback` and has no plan.
 6. **This session writes no code.** One `implementer` agent plans and builds, and every later fix goes back to it. The checklist, the questions, the pings, and every git, forge and CI step stay here. Plan and build inline only inside a subagent or without the `Agent` tool, and say so.
 7. **No comments in the code**, and none that names the ticket. Put this rule in the brief of every agent that edits code.
 8. **A missing credential is a question, never a puzzle.** The moment a command fails for a login you can name, stop and run **The re-auth gate**. Never work around it, switch the check off, or report a weaker check as the real one. A fallback that this skill records can follow the gate, never replace it. **Exception:** the protected-branch check in Step 2b escalates to a feature branch instead.
@@ -38,7 +38,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 | File | Holds | Open it |
 |---|---|---|
 | `start.md` | Step 0: the defaults, the run checklist, the first ping, Check the reviewer | first |
-| `ticket.md` | Steps 1a to 1d: the ticket ID, the branch name, whether the ticket is still open | after Step 0 |
+| `ticket.md` | Steps 1a to 1d: the ticket ID, the branch name, whether the ticket is still open, the move to In Progress | after Step 0 |
 | `human-steps.md` | Step 1e: the steps only a person can take, and how to tick a box | after Step 1d, and each time a human step is due |
 | `branch.md` | Steps 2 to 2c: the escalation checks, the re-seed recipe of check 1, `--branch default` | after Step 1e, and when a check fires late |
 | `worktree.md` | Steps 2d to 2f: the worktree, the install, what the isolation guard refuses | on `--branch new`, and when the guard refuses a command |

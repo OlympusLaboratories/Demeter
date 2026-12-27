@@ -23,6 +23,7 @@ tests/
   check-plan-gate.py      # the plan gate's Stop-hook interlock, the question hook's link hold, its TTL and its url validation; `rules` prints it
   check-quota-gate-rule.py # the pause gate reads every provider through quota.py and derives its meter by `group`, across autopilot, pause and unpause; `rules` prints it
   check-quota-script.py   # quota.py on planted readings, a stub codex and a local server: the floor, the return, the request limits; `rules` prints it
+  check-next-task.py      # next-task.py on planted tickets and sessions: the order, the phase gate, each way a session has a ticket, both error exits; `rules` prints it
   check-checklist-gate.py # the run checklist's Stop-hook interlock and reconcile's blocker ladder; `rules` prints it
   check-notify-body.py    # when a notification body earns a change-request link or, on an unarmed or threshold ping, a checklist link; `rules` prints it
   check-ping-threshold.py # the ping threshold in handle() and in --ping, the pings that always send, and both fix skills passing it; `rules` prints it
@@ -65,7 +66,7 @@ tests/
   check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
   check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
   check-swarm-payload-rule.py # review-code never trims its diff, changes-description's payload sizing, and the collapse of identical copies; `rules` prints it
-  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, the --spec round, --approve-plan and human steps; `rules` prints it
+  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, the --spec round, --approve-plan, human steps and the move to In Progress; `rules` prints it
   check-slack-mention.py    # the Slack mention's position in the sent payload, on a thread's root only; `rules` prints it
   check-feedback-superset-rule.py # the superset rule across fix-feedback and autopilot branch 1; `rules` prints it
   check-review-code-git-shape.py # no $(git ...) in review-code's Step 0/1 fences, single quotes around branch names, whole diffs; `rules` prints it
