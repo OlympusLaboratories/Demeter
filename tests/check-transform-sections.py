@@ -264,7 +264,10 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "**Repo:** <owner/name>", "`needs human`", "leave every line where it is",
                 "cannot be finished, or cannot run, until the problem is fixed",
                 "state type `backlog`", "`Initiative` label of the ticket it blocks",
-                "it blocks each of those tickets", "do not apply to a blocker")
+                "it blocks each of those tickets", "do not apply to a blocker",
+                "take both from the one with the lowest phase",
+                "link the subtask that waits, never the parent",
+                "still in Triage, also move it to the backlog")
 CLOSING = 'End your reply with exactly "you can close this session"'
 REPORT = "Report in this order: what you changed, and anything I need to do."
 

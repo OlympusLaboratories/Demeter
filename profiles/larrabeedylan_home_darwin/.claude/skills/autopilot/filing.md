@@ -35,7 +35,7 @@ Find the Linear tools by keyword: `+Linear search entities` to search, `+Linear 
 | What you find | What to do |
 |---|---|
 | An open ticket with the same root cause | Comment there with what this run saw. File nothing. |
-| One of those in Triage that blocks a ticket of an initiative | Comment, then make it a blocker by the next section: move it, and add the labels and the relation. Keep the labels it has. |
+| One of those that blocks a ticket of an initiative | Read it again, because the user may have declined it. If it is still open, comment and add the relation of the next section, whatever its state. Only if it is still in Triage, also move it to the backlog, in one update with the relation: its `Initiative` and `Phase` labels become those of the next section, and its other labels stay. |
 | A canceled one | It was declined. File nothing, and say so in the report. |
 | A completed one | Never reopen it. File a new ticket for what is left, related to the old one. |
 | Two or more open ones that share a root | Comment on one, and recommend in the report that the user merges them. |
@@ -103,8 +103,8 @@ Somebody who never saw this run must be able to start from the description alone
 
 Read each ticket back, and check its state, priority, labels, relations and project. Then delete its line from the file. A line that a comment or a declined ticket settled goes too. Another run can be writing the same file, so read it again just before you change it, and remove only the lines you settled.
 
-**When Linear cannot be reached, or the team has no Triage state, leave every line where it is** and say so in one line. It never fails the run.
+**When Linear cannot be reached, leave every line where it is** and say so in one line. When the team has no Triage state, file only the blockers, leave every other line in the file, and say so too. It never fails the run.
 
 ## Say what you filed
 
-Give each new ticket's identifier, title, priority and link in the report, then the number of lines left in the file. For a blocker, filed or moved, also name the ticket that waits for it. Name an Urgent one first, and in the closing ping too when that is still to come: nobody is watching Triage.
+Give each new ticket's identifier, title, priority and link in the report, then the number of lines left in the file. For a blocker, filed, moved or only linked, also name the ticket that waits for it. Name an Urgent one first, and in the closing ping too when that is still to come: nobody is watching Triage.
