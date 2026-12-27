@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-import glob
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import FILES, REPO, discover, vacuous
@@ -16,9 +16,9 @@ RATIONALE = os.path.join(DOCS, 'rationale')
 
 RULES = f"""tests/check-agents-md-size.py
 
-  every AGENTS.md stays under {BUDGET:,} characters. every .md file under {DOCS}/
-  stays under {READ_LIMIT:,} bytes, and under {ONE_READ:,} when its name starts
-  with {CONVENTIONS}.
+  every AGENTS.md stays under {BUDGET:,} characters. every .md file under {DOCS}/,
+  and every file of any kind in {RATIONALE}/, stays under {READ_LIMIT:,}
+  bytes, and under {ONE_READ:,} when its name starts with {CONVENTIONS}.
 
   the root CLAUDE.md's Context Discovery orders a read of every AGENTS.md from the directory being
   changed up to the root, so each one is paid for on every change in its
@@ -43,10 +43,16 @@ RULES = f"""tests/check-agents-md-size.py
 
   what it covers: every AGENTS.md in the repository outside any .claude
   directory, found by walking the tree; each discovered profile's
-  .claude/{FILES['agents']} and .claude/hooks/AGENTS.md; and every .md file
-  under {DOCS}/. zero AGENTS.md files, zero agents profiles or zero files in
-  {RATIONALE}/ is an error, since each is a state in which every assertion
-  passes.
+  .claude/{FILES['agents']} and .claude/hooks/AGENTS.md; and the {DOCS}/ files
+  above, hidden ones included. a linked folder under {DOCS}/ is not entered,
+  since it can lead out of the checkout. a file that cannot be read, such as a
+  dangling link, fails by name and the rest are still measured. zero AGENTS.md
+  files, zero agents profiles or zero files in {RATIONALE}/ is an error,
+  since each is a state in which every assertion passes.
+
+  the {DOCS}/ half also runs over a planted tree on every run, and fails when a
+  file there gets the wrong answer. no real {CONVENTIONS} file is over the smaller
+  limit, so without that tree the limit could go and the suite stay green.
 """
 
 
@@ -70,12 +76,63 @@ def profile_agents(problems):
         yield os.path.join('profiles', profile, '.claude', 'hooks', 'AGENTS.md')
 
 
-def docs(problems):
-    names = sorted(glob.glob(os.path.join(DOCS, '**', '*.md'), root_dir=REPO, recursive=True))
+def doc_names(root):
+    for folder, dirs, files in os.walk(os.path.join(root, DOCS)):
+        dirs.sort()
+        label = os.path.relpath(folder, root)
+        for name in sorted(files):
+            if name.endswith('.md') or label == RATIONALE:
+                yield os.path.join(label, name)
+
+
+def docs(root):
+    passed, problems = [], []
+    names = list(doc_names(root))
     if not any(os.path.dirname(name) == RATIONALE for name in names):
         problems.append(f'{RATIONALE}/ holds no file, so the index lines in every '
                         f'AGENTS.md point at nothing')
-    return names
+    for label in names:
+        limit = ONE_READ if os.path.basename(label).startswith(CONVENTIONS) else READ_LIMIT
+        try:
+            size = os.path.getsize(os.path.join(root, label))
+        except OSError as error:
+            problems.append(f'{label}: cannot read it ({error.strerror})')
+            continue
+        if size > limit:
+            problems.append(f'{label}: {size:,} bytes, over its limit of {limit:,}. '
+                            f'split it at a section or bullet boundary')
+        else:
+            passed.append(f'{label}: {size:,} of {limit:,} bytes')
+    return passed, problems
+
+
+def plant(root, label, size):
+    path = os.path.join(root, label)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as handle:
+        handle.truncate(size)
+
+
+def planted_problems():
+    fits = {'docs/rationale/conventions-full.md': ONE_READ,
+            'docs/rationale/older.md': ONE_READ + 1,
+            'docs/zz-last.md': READ_LIMIT}
+    fails = {'docs/conventions-index.md': ONE_READ + 1,
+             'docs/rationale/conventions-over.md': ONE_READ + 1,
+             'docs/rationale/.hidden.md': READ_LIMIT + 1,
+             'docs/rationale/notes.txt': READ_LIMIT + 1,
+             'docs/.folder/over.md': READ_LIMIT + 1}
+    with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
+        for label, size in {**fits, **fails}.items():
+            plant(root, label, size)
+        plant(outside, 'over.md', READ_LIMIT + 1)
+        os.symlink(outside, os.path.join(root, 'docs/linked'))
+        os.symlink('missing.md', os.path.join(root, 'docs/dangling.md'))
+        found = [sorted(line.split(':')[0] for line in lines) for lines in docs(root)]
+    for kind, got, want in (('passed', found[0], sorted(fits)),
+                            ('failed', found[1], sorted([*fails, 'docs/dangling.md']))):
+        if got != want:
+            yield f'on the planted {DOCS}/ tree, {got} {kind} and {want} should have'
 
 
 def main(argv):
@@ -101,14 +158,10 @@ def main(argv):
                             f'keep the rule here and move the history into {RATIONALE}/')
         else:
             print(f'ok  {label}: {size:,} of {BUDGET:,}')
-    for label in docs(problems):
-        size = os.path.getsize(os.path.join(REPO, label))
-        limit = ONE_READ if os.path.basename(label).startswith(CONVENTIONS) else READ_LIMIT
-        if size > limit:
-            problems.append(f'{label}: {size:,} bytes, over its limit of {limit:,}. '
-                            f'split it at a section or bullet boundary')
-        else:
-            print(f'ok  {label}: {size:,} of {limit:,} bytes')
+    passed, failed = docs(REPO)
+    for line in passed:
+        print(f'ok  {line}')
+    problems += [*failed, *planted_problems()]
     for problem in problems:
         print(f'FAIL  {problem}', file=sys.stderr)
     return 1 if problems else 0
