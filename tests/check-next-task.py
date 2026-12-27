@@ -24,6 +24,10 @@ RULES = """tests/check-next-task.py
              suggested: it is in no group while a subtask of the list is open,
              and in held when only closing it is left or its open subtasks are
              outside the list
+  triage     a ticket in triage is in held, unless the input says "triage": true,
+             as it does for a view that the user named. then it is ordered like
+             any other open ticket, and a session, its closed subtasks, an
+             earlier phase or a blocker still keep it back
   phases     no ticket is suggested while one of an earlier phase is open: in
              triage, blocked, in progress, a parent, or outside the list. the
              later ticket is in later_phase, also when a blocker holds it too,
@@ -102,8 +106,8 @@ class Machine:
             'HOME': self.home, 'PATH': self.programs if path is None else path, 'ENDS_WITH': str(ends_with),
             'LISTED': self.write(os.path.join(self.home, 'listed.json'), listed), 'CLAUDE_CODE_SESSION_ID': this})
 
-    def ask(self, *tickets, live=(), elsewhere=(), this=''):
-        done = self.run({'tickets': tickets, 'sessions': elsewhere}, json.dumps(live), this=this)
+    def ask(self, *tickets, live=(), elsewhere=(), this='', **more):
+        done = self.run({'tickets': tickets, 'sessions': elsewhere, **more}, json.dumps(live), this=this)
         assert done.returncode == 0, f'exit {done.returncode}: {done.stderr.strip()}'
         return json.loads(done.stdout)
 
@@ -178,6 +182,23 @@ def the_state_decides_the_group(m):
     expect(ids(found['workable']), ['X-2', 'X-8'], 'the free tickets')
     expect(ids(found['held']), ['X-1'], 'a ticket in triage')
     expect(found['blocked'], [{'id': 'X-7', 'blocked_by': ['X-6']}], 'an open blocker outside the list')
+
+
+def a_named_view_suggests_its_triage_tickets(m):
+    listed = [ticket('X-1', 'triage', 'Low', phase=0), ticket('X-2', phase=0), ticket('X-3', 'triage', 'Urgent', phase=0),
+              ticket('X-4', 'triage', phase=0, blocked_by=['X-2']), ticket('X-5', 'triage', phase=1),
+              ticket('X-6', 'triage', phase=0), ticket('X-7', 'completed', parent='X-6'), ticket('X-8', 'triage'),
+              ticket('X-9', 'triage', outside=True)]
+    live = [session('a', name='X-8')]
+    found = m.ask(*listed, live=live, triage=True)
+    expect(ids(found['workable']), ['X-3', 'X-2', 'X-1'], 'the free tickets of a named view')
+    expect([ids(found[group]) for group in ('in_progress', 'blocked', 'later_phase', 'held')],
+           [['X-8'], ['X-4'], ['X-5'], ['X-6']], 'what keeps a ticket in triage back')
+    assert 'subtask' in found['held'][0]['why'], 'a parent in triage is held for its state'
+    for more in ({}, {'triage': False}):
+        found = m.ask(*listed, live=live, **more)
+        expect((ids(found['workable']), ids(found['held'])), (['X-2'], ['X-1', 'X-3', 'X-4', 'X-5', 'X-6']),
+               f'any other list, with {more}')
 
 
 def a_later_phase_waits_for_every_earlier_ticket(m):
@@ -314,7 +335,8 @@ def a_bad_input_is_named(m):
             ({'tickets': [ticket('X-1', blocked_by='X-2')]}, 'not a list'),
             ({'tickets': [ticket('X-1', blocked_by=['X-2'])]}, 'X-1 names X-2'),
             ({'tickets': [ticket('X-1', parent='X-3')]}, 'X-1 names X-3'),
-            ({'tickets': [], 'sessions': [{'status': 'busy'}]}, '"sessions"')):
+            ({'tickets': [], 'sessions': [{'status': 'busy'}]}, '"sessions"'),
+            ({'tickets': [], 'triage': 'false'}, '"triage"')):
         done = m.run(given)
         expect((done.returncode, done.stdout), (2, ''), f'the input {given}')
         assert named in done.stderr, f'the input {given}: {named!r} is not in {done.stderr!r}'
@@ -330,7 +352,8 @@ def an_unread_session_list_gives_no_result(m):
 
 
 CASES = (priority_comes_first, a_begun_parent_comes_next, the_most_waiting_tickets_come_next, a_circle_of_blockers_ends,
-         a_parent_is_never_suggested, the_state_decides_the_group, a_later_phase_waits_for_every_earlier_ticket,
+         a_parent_is_never_suggested, the_state_decides_the_group, a_named_view_suggests_its_triage_tickets,
+         a_later_phase_waits_for_every_earlier_ticket,
          a_closed_phase_opens_the_next_one, a_ticket_with_no_phase_neither_waits_nor_holds,
          a_later_phase_that_is_in_progress_or_held_is_shown_there, each_way_a_session_has_a_ticket,
          a_mention_is_not_a_start, an_id_is_matched_whole, odd_records_do_not_stop_it, a_session_elsewhere_counts,

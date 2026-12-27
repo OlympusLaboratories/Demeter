@@ -174,6 +174,10 @@ what it checks, and what each one is written against:
   once added no such label, and next-task lets a ticket without one start at
   any time. NOT caught: a run that reads the wrong number
 
+  next-task sets `triage` WHEN THE USER NAMED THE VIEW. the script holds every
+  ticket in triage without it, so with that sentence gone a view of Triage
+  gives "nothing can start" and no error
+
   `fix_approve_plan` is OFF UNLESS THE USER TURNS IT ON. every skill-env.sh is
   run under an empty HOME and must print false, and every profile's
   environment.json.example, the ones with no skills of their own included, must
@@ -406,7 +410,8 @@ PROSE = {
         '**A `--label` from the `Phase` group, or named `Phase <n>`, is the phase label.**',
         '**On a run with a phase label, print `Next: /next-task <initiative or project>` instead**',
         '**Every ticket also gets each scope label from Step 2e: every simple task, every parent and every subtask.**'),
-    'next-task/SKILL.md': ('`phase` is the number in the ticket\'s phase label, such as 1 for `Phase 1` in a label group named `Phase`.',),
+    'next-task/SKILL.md': ('`phase` is the number in the ticket\'s phase label, such as 1 for `Phase 1` in a label group named `Phase`.',
+                           '**Set `triage` to true beside `tickets` when the user named the view itself.**'),
     'refine-brief/templates.md': ('A phase brief is titled `Phase <n>: <name>`',),
     **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in FIX_RUN.items()},
     'fix-linear/plan.md': FIX_RUN['plan.md'] + ('escalate by Step 2b before the first edit, which also moves the saved `--spec` file',),
