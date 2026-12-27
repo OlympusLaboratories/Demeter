@@ -196,7 +196,7 @@ Brief each subagent:
 > - `size_signal`: rough scale of the change — files touched and whether it drags a migration, a codegen step, or a config rollout with it
 > - `landmines`: anything that will surprise the implementer (generated files, a lockstep deploy, a shared fixture, a flag system)
 
-Collect the results into one table keyed by repository and area. Where the spec names a file or symbol as existing and it does not, **say so explicitly in the plan**.
+Collect the results into one table keyed by repository and area. Where the spec names a file or symbol as existing and it does not, **say so explicitly in the plan**, so no ticket sends anyone to find it.
 
 ---
 
