@@ -119,7 +119,10 @@ what it checks, and what each one is written against:
   branch is written as `-`. /spec points at the same file and
   writes nothing to Linear before the approval, and then only onto a project or
   an initiative. an initiative also gets a description, whose existing text is
-  never replaced unasked, and a project does not. questions.md is adapted from
+  never replaced unasked, and a project does not. it reads a brief as its input
+  and never updates one. /refine-brief points at the same file, writes nothing
+  to Linear before the approval, never changes the user's notes, and fills an
+  initiative's description only when it is empty. questions.md is adapted from
   Spec Kit, so it keeps that project's copyright and permission notice
 
   --approve-plan APPROVES A FINISHED PLAN IN ADVANCE and never waives one. both
@@ -445,7 +448,13 @@ PROSE = {
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
                       '**The parent is a project or an initiative by default.**',
                       '**Never replace existing text unasked.**', 'A project gets no description change.',
+                      '**A brief, its overview and the notes behind them are the input, never that document**',
                       '**Never use a tool for an "initiative update"**'),
+    'refine-brief/SKILL.md': ('section 3 of `~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+                              'writes nothing to Linear before the user approves the drafts',
+                              "**Never delete, trash or replace the user's notes**",
+                              '**Fill an empty initiative description, and never replace one that has text.**',
+                              '**Never use a tool for an "initiative update"**'),
     'spec/questions.md': ('Copyright GitHub, Inc.', 'Permission is hereby granted, free of charge',
                           'The above copyright notice and this permission notice shall be included in all'),
 }

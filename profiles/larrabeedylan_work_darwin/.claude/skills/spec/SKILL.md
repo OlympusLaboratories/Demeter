@@ -23,7 +23,7 @@ With no target, Step 3 asks. With two, ask which one.
 ## Step 1: Investigate
 
 1. **Restate the decision in one sentence** and show it to the user. The topic is usually a solution ("move the queue to Redis"); the decision is what it is meant to solve.
-2. **Look for a document that already covers it**, in Linear with the tools **Step 4** describes and in the repository's own docs. Name what you find, with its link. Decisions it settled are not asked again, and Step 3 offers to update a Linear document instead of adding a second one.
+2. **Look for a document that already covers it**, in Linear with the tools **Step 4** describes and in the repository's own docs. **A brief, its overview and the notes behind them are the input, never that document**, so leave them as they are. A brief has a `Goal` and a `Done when` and no `Requirements`. Do not ask what it marks **Decided**, treat **Assumed** as open, and start from its questions. Name what you find, with its link. Decisions it settled are not asked again, and Step 3 offers to update a Linear document instead of adding a second one.
 3. **Spawn one agent to investigate and draft**: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"` and `name: "designer"`. Its prompt restates what a subagent does not inherit:
    - The topic, your one-sentence decision, the absolute path of every repository involved, and what item 2 found.
    - It is read-only: it creates, edits and deletes nothing under those repositories, makes no git write, and writes nothing to Linear. Give it a scratch directory under the session scratchpad, and tell it to clean up.
@@ -112,7 +112,7 @@ Write it yourself once the document's text is final, **from that text alone, and
 
 **Read both fields before you show anything, and ask for them by name**, with the tools **Step 4** describes. A default read leaves the content out, and a field that is missing from the reply is not an empty one.
 
-**Never replace existing text unasked.** Where a field already holds text that you would replace, show the old and the new text, and ask in a question of its own before the approval, with the options `Replace it` and `Keep the current text`. Text the user keeps is not written, and the document still is.
+**Never replace existing text unasked.** Where a field already holds text that you would replace, show the old and the new text, and ask in a question of its own before the approval, with the options `Replace it` and `Keep the current text`. Text the user keeps is not written, and the document still is. **When the spec covers one phase of the initiative, keep the text that is there and do not ask**, because it describes every phase.
 
 ## Step 4: Write It to Linear
 
@@ -120,7 +120,7 @@ Write it yourself once the document's text is final, **from that text alone, and
 
 **Find the tools by keyword, never by a remembered name**, because the Linear connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project` and `+Linear initiative`, pick the tool whose description matches the job, and follow its schema. The tool that edits an initiative is not among the first five results: search `+Linear update initiative` with `max_results: 10`. **Never use a tool for an "initiative update"**, which posts a status report to the whole workspace.
 
-1. Create one document with the approved title and text, and set its parent to the target. The tool was `CreateDocument` when this was written, with `parent: {type: "Project", id: <uuid>}` or `parent: {type: "Initiative", id: <uuid>}`. An approved update replaces the text of the existing document instead, and leaves its parent alone.
+1. Create one document with the approved title and text, the icon `:triangular_ruler:`, and set its parent to the target. The tool was `CreateDocument` when this was written, with `parent: {type: "Project", id: <uuid>}` or `parent: {type: "Initiative", id: <uuid>}`. An approved update replaces the text of the existing document instead, and leaves its parent alone.
 2. **Read it back** and compare: the title, the parent's type and ID against the target, and every section, with no text cut off. Correct a difference once with the update tool, and report one that remains.
 3. **A create that fails or times out may still have landed.** Look for the document before trying again, so that no second copy appears.
 4. **Then write the initiative's description**, when the user approved one. Read both fields again first: when one no longer holds what the user saw, show it and ask again. Put the document's link in place of `<document url>`. Send only the fields that change: the content, the short description or both, and never one the user kept or one that is still accurate. The tool was `UpdateInitiative` when this was written, with `content` as a list that holds one `replace` operation, and `description` as plain text.
