@@ -1,8 +1,8 @@
 # The Question Round
 
-The one set of rules for questioning a user before a plan or a design. `/spec`, `/fix-freeform --spec` and `/fix-linear --spec` all read this file. It turns an unclear request into answers, and the answers into requirements somebody can check.
+The one set of rules for questioning a user before a plan or a design. `/spec`, `/refine-brief`, `/fix-freeform --spec` and `/fix-linear --spec` all read this file. It turns an unclear request into answers, and the answers into requirements somebody can check.
 
-**The caller sets the cap**: 5 questions in a fix run, 10 in `/spec`. A cap is a ceiling and never a target.
+**The caller sets the cap**: 5 questions in a fix run, 10 in `/spec` and `/refine-brief`. A cap is a ceiling and never a target.
 
 Sections 1 to 3 belong to the agent that investigates and drafts. Section 4 belongs to the session that talks to the user. Section 5 belongs to whoever writes the plan or the design document.
 
