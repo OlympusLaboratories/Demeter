@@ -118,7 +118,7 @@ Write it yourself once the document's text is final, **from that text alone, and
 
 **Only after `Approve`.**
 
-**Find the tools by keyword, never by a remembered name**, because the Linear connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project` and `+Linear initiative`, pick the tool whose description matches the job, and follow its schema. The tool that edits an initiative is not among the first five results: search `+Linear update initiative` with `max_results: 10`. **Never use a tool for an "initiative update"**, which posts a status report to the whole workspace.
+**Find the tools by keyword, never by a remembered name**, because the Linear connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project` and `+Linear initiative`, for `+Linear retrieve entities` to find or read one, and with `max_results: 10` for `+Linear update document` and `+Linear update initiative` to change one. Pick the tool whose description matches the job, and follow its schema. **Never use a tool for an "initiative update"**, which posts a status report to the whole workspace.
 
 1. Create one document with the approved title and text, the icon `:triangular_ruler:`, and set its parent to the target. The tool was `CreateDocument` when this was written, with `parent: {type: "Project", id: <uuid>}` or `parent: {type: "Initiative", id: <uuid>}`. An approved update replaces the text of the existing document instead, and leaves its parent alone.
 2. **Read it back** and compare: the title, the parent's type and ID against the target, and every section, with no text cut off. Correct a difference once with the update tool, and report one that remains.

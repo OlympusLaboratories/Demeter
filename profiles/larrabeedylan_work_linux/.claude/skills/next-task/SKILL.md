@@ -21,7 +21,7 @@ A Linear link, an ID or a name. With none, use the list this conversation alread
 
 ## Step 1: Find the list
 
-**Find every Linear tool by keyword**, because the connector has renamed its tools before. Search `ToolSearch` for `+Linear issue`, `+Linear initiative`, `+Linear view`, `+Linear label` or `+Linear retrieve`, and use the tool whose description matches the job. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
+**Find every Linear tool by keyword**, because the connector has renamed its tools before. Search `ToolSearch` for `+Linear retrieve entities` to find or read one, and for `+Linear list issues`, `+Linear list issue views` or `+Linear list issue labels` to list them. A noun alone, such as `+Linear issue`, returns only tools that create and change. Use the tool whose description matches the job. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
 
 | The user named | The list |
 |---|---|

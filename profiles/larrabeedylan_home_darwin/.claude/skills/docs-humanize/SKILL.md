@@ -17,7 +17,7 @@ The history behind its rules is in Demeter's `docs/rationale/swarm-skills.md`; r
 |---|---|
 | A Notion URL | `notion.so/…`, `notion.com/…`, `*.notion.site/…` — fetched via the Notion MCP. |
 | A Linear issue key | `PLAT-1180`. Several, space-separated, are processed as a set. |
-| A Linear document URL | Fetched via `get_document`. |
+| A Linear document URL | Fetched via the Linear MCP. |
 | A file path | Any `.md`, `.mdx`, `.txt`, or plain text file in the checkout. |
 | Any other URL | Fetched via `WebFetch`. |
 | *(none)* | Look for a document pasted or produced earlier in this conversation; if there is none, ask what to humanize and stop. |
@@ -49,8 +49,8 @@ Faithful, short, comprehensible and human-written trade against each other, and 
 Load tools via `ToolSearch` as needed — the resolution ladder is the same one `plan-tasks` uses:
 
 1. **Notion URL** → `select:mcp__claude_ai_Notion__notion-fetch`, passing the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. Also fetch comments with `notion-get-comments` — late corrections live in comments and contradict the body more often than not, and a comment that contradicts the body is a **conflict for the ledger**, never something to silently resolve.
-2. **Linear issue key** → `select:mcp__claude_ai_Linear__get_issue` with `includeRelations: true`, plus `list_comments`. With `--children`, `list_issues` with `parentId` set to the parent.
-3. **Linear document** → `select:mcp__claude_ai_Linear__get_document`.
+2. **Linear issue key** → search `+Linear retrieve entities`, and read the ticket with `title`, `description`, `comments`, `relations`, `creator`, `updatedAt` and `url` selected by name, because a default read leaves the text out. With `--children`, select `subIssues` too, read every page of it, and read each child the same way.
+3. **Linear document** → the same tool, with `title`, `body`, `comments`, `creator`, `updatedAt` and `url`.
 4. **File path** → `Read` it. Record whether it is tracked in git (`git ls-files --error-unmatch <path>`), because that decides whether a write-back is recoverable.
 5. **Other URL** → `select:WebFetch`.
 
@@ -167,7 +167,7 @@ First, **save the original.** Write the fetched source verbatim to the session s
 Then offer, naming the exact target:
 
 - **Notion** — two options, and say which you recommend. `notion-create-suggested-edit` leaves the author a reviewable diff and is the right default when `sourceMeta.isOwn` is false or the page has other collaborators. `notion-update-page` overwrites the body and is right for the user's own draft. Never pick overwrite silently on a page the user does not own.
-- **Linear** — `save_issue` with the new `description`. The title is **not** rewritten unless the user asks: a renamed ticket breaks every link anyone has pasted into Slack. For a set, write each ticket separately and report each result; one failure does not abort the rest, and you say which ones landed.
+- **Linear** — search `+Linear update issue` with `max_results: 10`, and send only the new `description`. For a document, search `+Linear update document` the same way, and replace only its text. The title is **not** rewritten unless the user asks: a renamed ticket breaks every link anyone has pasted into Slack. For a set, write each ticket separately and report each result; one failure does not abort the rest, and you say which ones landed.
 - **File** — `Write` the file. If it is untracked, say so when you ask: there is no undo but the scratchpad copy.
 
 Ask once, for all targets, and take a single yes. After writing, confirm what changed where, with URLs.
