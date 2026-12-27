@@ -75,3 +75,6 @@ jobs:
 
       - name: make check in every tools/ directory with a Makefile
         run: dirname tools/*/Makefile | xargs -I{} make -C {} check
+
+      - name: every tools/ lockfile matches its package.json
+        run: git diff --exit-code -- tools/*/package-lock.json
