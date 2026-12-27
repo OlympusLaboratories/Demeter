@@ -50,6 +50,12 @@ npm, brew, pipx, uv, cargo, dpkg-query and sudo, and asserts:
      and the later steps run
  15. a remover that exits 1 leaves a failed step with its command, and a
      remover that hangs is killed when the removal budget runs out
+ 16. with a HOME that is not the account's home folder, the step searches,
+     removes and prunes nothing; one warning and one listed line say so, and
+     the report passes. With the account's home folder, reached through a
+     symlink too, the same step removes
+ 17. the account's home folder comes from the system, whatever HOME is, under
+     each bash on the machine and in the strict mode install.sh sets
 RULES
 }
 
@@ -215,7 +221,7 @@ case "${FAULT:-}" in
 esac
 FAULTS
   sed -n '/^SKIP_LIST=($/,/^)$/p' "$REPO_DIR/install.sh"
-  for fn in shell_command fail_step run_contained_save run_contained should_skip run_with_timeout mise_copy_runs remove_stale_copies report_run; do
+  for fn in shell_command fail_step run_contained_save run_contained should_skip run_with_timeout mise_config_tools mise_copy_runs remove_stale_copies check_stale_installs report_run; do
     sed -n "/^$fn() {\$/,/^}\$/p" "$REPO_DIR/install.sh"
   done
   cat <<'DRIVE'
@@ -225,8 +231,21 @@ if [[ "$machine" == detect ]]; then
   stale_copies claude-code "$@"
   exit 0
 fi
-STALE_DEADLINE=$((SECONDS + ${STALE_STEP_BUDGET:-180}))
-run_contained "other installs of claude-code" retry-here remove_stale_copies "$machine" claude-code "$@"
+STALE_STEP_BUDGET="${STALE_STEP_BUDGET:-180}"
+if [[ -n "${STEP_TOOLS:-}" ]]; then
+  step_dirs=("$@")
+  stale_search_dirs() {
+    echo searched >>"$root/search.log"
+    printf '%s\n' "${step_dirs[@]}"
+  }
+  if [[ -n "${ACCOUNT_HOME:-}" ]]; then
+    stale_account_home() { echo "$ACCOUNT_HOME"; }
+  fi
+  run_contained "other installs of the mise tools" retry-here check_stale_installs "$machine" retry-here "$STEP_TOOLS"
+else
+  STALE_DEADLINE=$((SECONDS + STALE_STEP_BUDGET))
+  run_contained "other installs of claude-code" retry-here remove_stale_copies "$machine" claude-code "$@"
+fi
 if [[ -n "${FAULT:-}" ]]; then
   run_contained "other installs of gh" retry-here remove_stale_copies "$machine" gh "$@"
 fi
@@ -448,6 +467,47 @@ took=$((SECONDS - started))
    "$out" == *"failed:$root/cellar/bin/claude (formula claude-code 2.0.5) still shadows the mise copy of claude-code. Remove it with: $root/cellar/bin/brew uninstall --formula claude-code"* ]] && v=ok || v=bad
 check "a remover that hangs is killed when the removal budget runs out (${took}s), and what is left fails with its command" "$v"
 
+printf '[tools]\nclaude-code = "latest"\n' >"$scratch/step.toml"
+
+root="$scratch/other-home"
+plant "$root"
+out="$(STEP_TOOLS="$scratch/step.toml" drive "$root" mac yes)"
+v=ok
+for kept in "$root/hb/bin/claude" "$root/brew/bin/claude" "$root/cellar/bin/claude" "$root/pipx/bin/claude" \
+  "$root/home/go/bin/claude" "$root/home/.local/share/mise/installs/claude-code/9.9.8"; do
+  exists "$kept" || v=bad
+done
+for log in search npm brew tools; do
+  exists "$root/$log.log" && v=bad
+done
+skipped="not this account's home folder, so other installs of the mise tools were not checked"
+[[ "$(count '^warn:' "$out")" -eq 1 && "$out" == *"warn:HOME is $root/home, $skipped."* && "$(count '^left:' "$out")" -eq 1 &&
+   "$out" == *"left:HOME is $skipped"* && "$out" != *asked:* && "$out" != *failed:* && "$out" == *later:ran* &&
+   "$out" == *report:0* ]] || v=bad
+check "with a HOME that is not the account's, nothing is searched, removed or pruned, it is warned about and listed once, and the report passes" "$v"
+
+root="$scratch/account-home"
+plant "$root"
+ln -s "$root/home" "$root/account"
+out="$(STEP_TOOLS="$scratch/step.toml" ACCOUNT_HOME="$root/account" drive "$root" mac yes)"
+v=ok
+for gone in "$root/hb/bin/claude" "$root/brew/bin/claude" "$root/cellar/bin/claude" "$root/pipx/bin/claude" \
+  "$root/home/go/bin/claude" "$root/home/.local/share/mise/installs/claude-code/9.9.8"; do
+  exists "$gone" && v=bad
+done
+exists "$root/search.log" && [[ "$out" != *"HOME is"* && "$out" == *later:ran* ]] || v=bad
+check "with the account's own HOME, reached through a symlink, the same step searches, removes and prunes" "$v"
+
+account="$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+shells=("$BASH")
+[[ /bin/bash -ef "$BASH" ]] || shells+=(/bin/bash)
+for shell in "${shells[@]}"; do
+  version="$("$shell" -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')"
+  found="$(HOME="$scratch" "$shell" -c 'set -euo pipefail; source "$1"; stale_account_home' - "$REPO_DIR/lib/stale.sh" 2>&1)" || true
+  [[ -n "$account" && "$found" == "$account" ]] && v=ok || v=bad
+  check "bash $version: the account's home folder is found whatever HOME is" "$v"
+done
+
 install_fn="$(sed -n '/^install_mise_tools() {$/,/^}$/p' "$REPO_DIR/install.sh")"
 main_fn="$(sed -n '/^main() {$/,/^}$/p' "$REPO_DIR/install.sh")"
 after_prompt="$(sed -n '/Skipped. Run later with: mise upgrade/,$p' <<<"$main_fn")"
@@ -467,6 +527,7 @@ STUBS
   echo "source '$REPO_DIR/lib/stale.sh'"
   cat <<'STUBS'
 stale_search_dirs() { echo /nowhere; }
+stale_account_home() { echo "$HOME"; }
 remove_stale_copies() { echo "checked:$2"; }
 STUBS
   for fn in fail_step run_contained_save run_contained mise_config_tools check_stale_installs; do

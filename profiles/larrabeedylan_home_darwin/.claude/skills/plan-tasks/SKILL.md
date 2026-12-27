@@ -41,9 +41,9 @@ If no spec is given, ask for it and stop.
 
 Load `ToolSearch` tools as needed: `select:mcp__claude_ai_Notion__notion-fetch`, `select:WebFetch`, and the Linear ones by keyword.
 
-**Find every Linear tool by keyword**, because the connector has renamed its tools before. Search `ToolSearch` for `+Linear document`, `+Linear project`, `+Linear initiative`, `+Linear issue`, `+Linear label`, `+Linear view`, `+Linear team` or `+Linear user`, and use the tool whose description matches the job. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
+**Find every Linear tool by keyword**, because the connector has renamed its tools before. Put the job's verb in the `ToolSearch` query, because a noun alone, such as `+Linear document`, returns mostly tools that create and delete. Search `+Linear retrieve entities` to find or read one, `+Linear list issues` to list them (or `projects`, `documents`, `teams`, `issue labels`, `issue views`), `+Linear create issue` to create, `+Linear update issue` or `+Linear update initiative` with `max_results: 10` to change, and `+Linear current user` for the user's own ID. Use the tool whose description matches the job. **Never use a tool for an "initiative update"**, which posts to the whole workspace. Its own schema wins over any field name written here. Only when the keyword search finds nothing is Linear not connected: say so and stop.
 
-1. **Notion URLs** (`notion.so/…`, `notion.com/…`, `*.notion.site/…`) → `mcp__claude_ai_Notion__notion-fetch` with the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. If the Notion MCP server is unauthorized, say so plainly and stop — this skill has nothing to plan from without the spec.
+1. **Notion URLs** (`notion.so/…`, `notion.com/…`, `*.notion.site/…`) → `mcp__claude_ai_Notion__notion-fetch` with the URL as `id`. If the fetch fails, retry once, then try `notion-search` on the page title. If the Notion MCP server is unauthorized, say so plainly and stop.
 2. **Local paths** → `Read`. **Linear documents** → the Linear tool that retrieves a document, with its text and its parent. **Anything else** → `WebFetch`.
 3. **Follow one level of sub-pages and links.** Specs routinely push detail into child pages ("Phase 2 detail", "API shapes", "Migration plan"). Fetch those that are clearly part of this spec. Do not crawl the workspace.
 4. **Read the comments** on the spec if the tool exposes them. Late decisions live in comments and contradict the body more often than not.
@@ -196,7 +196,7 @@ Brief each subagent:
 > - `size_signal`: rough scale of the change — files touched and whether it drags a migration, a codegen step, or a config rollout with it
 > - `landmines`: anything that will surprise the implementer (generated files, a lockstep deploy, a shared fixture, a flag system)
 
-Collect the results into one table keyed by repository and area. Where the spec names a file or symbol as existing and it does not, **say so explicitly in the plan** — a stale reference copied into a ticket sends the implementer hunting for something that was renamed six months ago.
+Collect the results into one table keyed by repository and area. Where the spec names a file or symbol as existing and it does not, **say so explicitly in the plan**.
 
 ---
 
@@ -224,7 +224,7 @@ A ticket fits one PR when **all** of these hold:
 
 ### How to cut
 
-- Start from the work outline, then **re-cut it** where the repository disagrees. Specs habitually write "Phase 2: build the controller" where the repo says that's four PRs.
+- Start from the work outline, then **re-cut it** where the repository disagrees.
 - Prefer **vertical cuts that ship something observable** over horizontal layers ("all the types", then "all the handlers"), unless the layers genuinely land independently.
 - **Split** anything that: touches more than one deployable in a way requiring lockstep, mixes a migration with logic that reads it, mixes a refactor with a behavior change, or has more than one acceptance criterion pointing at unrelated behavior.
 - **Merge** anything that: cannot be tested without its neighbor, is a two-line change plus its caller, or would leave the tree in a state nobody could review in isolation.
@@ -356,10 +356,10 @@ deploy ordering, anything the spec got wrong.
 - **Address the implementer directly**, imperative mood. "Add", not "we should add".
 - **Every term a newcomer wouldn't know gets defined once, in-line**, in six words or fewer.
 - **Name real paths and symbols** from the Step 3 probe, and mark a path that does not exist yet as new. A ticket that says "the relevant service" has failed.
-- **Do not restate the spec.** Summarize its decision in a sentence. The link is in the header for exactly this reason.
+- **Do not restate the spec.** Summarize its decision in a sentence.
 - **Target 250–600 words per ticket.** Past ~900 words, either the ticket is too big or the description is doing the spec's job.
 - **Do not invent specifics the spec doesn't contain.** Where it is silent on something the implementer needs, write it as an open question in `## Notes` and raise it with the user in Step 7. This includes a format that crosses tickets or repositories: never settle an undefined one yourself. A plausible invention presented as spec is the worst thing this skill can produce.
-- Omit any section that would be empty. An empty heading is noise.
+- Omit any section that would be empty.
 
 ### The parent of a complex task
 
@@ -431,7 +431,7 @@ Tool notes that will otherwise cost a retry:
 - **A label field can replace the entire label set** when you update a ticket, or only add to it. Read the tool's schema and use the form that adds. Where there is none, pass the full intended list, with the labels the ticket already has.
 - **Descriptions take literal newlines**, not `\n` escape sequences.
 
-**If a create fails partway through,** stop and report exactly which tickets exist and which don't. Do not retry the whole batch blindly — that is how duplicates appear. A create that timed out may still have landed, so look for it first.
+**If a create fails partway through,** stop and report exactly which tickets exist and which don't. Do not retry the whole batch blindly. A create that timed out may still have landed, so look for it first.
 
 ---
 

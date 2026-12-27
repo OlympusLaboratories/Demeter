@@ -60,3 +60,18 @@ jobs:
 
       - name: tests/
         run: tests/run-all.sh
+
+  tools-checks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+
+      - name: make check in every tools/ directory with a Makefile
+        run: dirname tools/*/Makefile | xargs -I{} make -C {} check

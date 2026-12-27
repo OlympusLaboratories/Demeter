@@ -30,7 +30,7 @@ A line from an earlier run can be out of date. Check that the problem is still t
 
 ## Search before you file
 
-Find the Linear tools by keyword, such as `+Linear issue`. Search for the same root cause rather than the same words, in every state, Triage and archived tickets included. Then list the open tickets that carry the label `found in passing`, because a search can miss one filed minutes ago.
+Find the Linear tools by keyword: `+Linear search entities` to search, `+Linear list issues` to list, `+Linear create issue` to file and `+Linear comment` to comment. Search for the same root cause rather than the same words, in every state, Triage and archived tickets included. Then list the open tickets that carry the label `found in passing`, because a search can miss one filed minutes ago.
 
 | What you find | What to do |
 |---|---|

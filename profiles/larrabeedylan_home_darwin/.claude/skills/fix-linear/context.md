@@ -2,9 +2,9 @@
 
 ### 3a. Fetch by identifier
 
-Use `mcp__claude_ai_Linear__get_issue` with `id: TICKET_ID` and `includeRelations: true`. It returns the full issue, with its relations and the **`parent`** field. Step 1d already settled the ticket's state, so do not re-litigate it here.
+Read `TICKET_ID` with the tool that Step 1d found, and select by name `title`, `description`, `status`, `statusType`, `priority`, `labels`, `url`, `parentIssue`, `project`, `projectInitiatives`, `relations`, `attachments`, `pullRequests` and `comments`. Step 1d already settled the ticket's state, so do not re-litigate it here.
 
-**`get_issue`'s default response omits `parentId` entirely**, even with `includeRelations: true`. Make a second call passing `fields: ["id", "title", "parentId", "projectId"]` before concluding a ticket is parentless. A project-level PR stack (siblings sharing the `PR<n>` title prefix with no shared parent) needs `list_issues` with `project:` rather than `parentId:`.
+**A default read leaves out `parentIssue`, `relations` and `comments`.** `parentIssue: null` means that the ticket has no parent. A reply without the field is a failed read, so ask for it by name before concluding a ticket is parentless. For a project-level PR stack (siblings sharing the `PR<n>` title prefix with no shared parent), list the issues of the ticket's `project` instead, with the tool that `+Linear list issues` finds.
 
 **Record now whether the issue has a parent, and its identifier.** Step 3f is mandatory either way.
 
@@ -14,12 +14,7 @@ Tell the user the ticket could not be located and ask them to provide the ticket
 
 ### 3c. Fetch ticket comments
 
-Fetch all comments on the ticket. Find the tool with `ToolSearch`, trying these queries in order until one returns it:
-1. `select:mcp__claude_ai_Linear__list_comments`
-2. `select:mcp__claude_ai_Linear__get_comments`
-3. `+Linear comment`
-
-Call it with the issue ID. If none is available, tell the user that comments could not be fetched.
+The comments are the ticket's `comments` field, each with its `replies`. No tool lists them apart. When the Step 3a reply has no `comments`, read the ticket again for that field alone. If that fails too, tell the user that comments could not be fetched.
 
 ### 3d. Display the ticket
 
@@ -37,9 +32,9 @@ If comments were fetched, display ALL of them below the summary, because they of
 <!-- profile-only: home -->
 ### Decide `--review` from the ticket
 
-Run this only when Step 0 recorded `from the ticket`. Read the labels and the priority from the Step 3a result, or call `get_issue` again with `fields: ["id", "labels", "priority"]` when either key is absent. Priority 0 is No priority, 1 Urgent, 2 High, 3 Medium and 4 Low. Compare label names without case, treat a space, a hyphen and an underscore alike, and drop a group prefix first: `Risk › high risk` is `high risk`.
+Run this only when Step 0 recorded `from the ticket`. Read the labels and the priority from the Step 3a result, or read the ticket again for `labels` and `priority` when either key is absent. `priority` is a name: No priority, Urgent, High, Medium or Low. Compare label names without case, treat a space, a hyphen and an underscore alike, and drop a group prefix first: `Risk › high risk` is `high risk`.
 
-**A ticket with no labels, or with none outside `needs human` and the groups `Initiative` and `Phase`, or with No priority and no `complex` label, is unclassified: label it first.** Read the group before you drop the prefix. List the team's labels with `mcp__claude_ai_Linear__list_issue_labels`, loaded through `ToolSearch`. Tell the implementer at Step 4 to put in the plan's `decisions` the labels the ticket should carry, from that list only and read against the code, and a working priority when it has none, which is never written to the ticket. Decide once the plan is approved, on the ticket's labels plus the approved ones, and on its priority or the approved working one.
+**A ticket with no labels, or with none outside `needs human` and the groups `Initiative` and `Phase`, or with No priority and no `complex` label, is unclassified: label it first.** Read the group before you drop the prefix. List the team's labels, every page of them, with the tool that `+Linear list issue labels` finds. Tell the implementer at Step 4 to put in the plan's `decisions` the labels the ticket should carry, from that list only and read against the code, and a working priority when it has none, which is never written to the ticket. Decide once the plan is approved, on the ticket's labels plus the approved ones, and on its priority or the approved working one.
 
 On the Step 3e path no plan approves labels, so an unclassified ticket gets `--review false`: say why in the result line, and write no labels.
 
@@ -55,7 +50,7 @@ No match sets `--review false`. State the result in one line with the rule that 
 
 **The result replaces `from the ticket` in your notes and is the run's `--review` from then on.** When it is `true`, the user's standing request for one swarm, run Step 0's **Check the reviewer**, then re-seed the checklist by Step 2b check 1's recipe, adding `--review` to every flag the page was last seeded with, and pass it in every later re-seed. Never hand `from the ticket` to `autopilot`: if it is still unset at Step 6, decide it there.
 
-**For an unclassified ticket, add the approved labels after the approval tick.** Call `mcp__claude_ai_Linear__save_issue`, loaded through `ToolSearch`, with `id: TICKET_ID` and `addLabels`. Never pass `labels`: it replaces the whole set. Write no other field. On `--autopilot false` nothing leaves this machine, so name the labels in the Step 5 summary instead.
+**For an unclassified ticket, add the approved labels after the approval tick.** Find the update tool with the search `+Linear update issue` and `max_results: 10`. Pass the ticket's UUID, which is the `id` in every read, and `labels` in the form that adds. Never use a form that replaces the whole set, and write no other field. On `--autopilot false` nothing leaves this machine, so name the labels in the Step 5 summary instead.
 
 <!-- end profile-only -->
 ## Step 3e: Detect "address PR comments" tickets
@@ -79,8 +74,8 @@ Otherwise continue to Step 3f.
 
 **If the issue HAS a parent, you MUST load all of the following before planning:**
 
-1. **Parent ticket** — call `get_issue` with `id:` set to the parent's identifier and `includeRelations: true`. Read its full title, description, and comments (as in Step 3c).
-2. **Sibling tickets** — call `mcp__claude_ai_Linear__list_issues` with `parentId:` set to the parent's identifier. Read each sibling's title and description to avoid overlap or conflicting approaches. For any sibling that looks closely related, fetch its full issue with `get_issue`.
+1. **Parent ticket** — read it as in Step 3a, with its `subIssues` too. Read its full title, description, and comments.
+2. **Sibling tickets** — they are the parent's `subIssues`. Select the `identifier`, `title`, `description` and `statusType` of each, and read every page. Read each sibling's title and description to avoid overlap or conflicting approaches. For any sibling that looks closely related, read the full ticket as in Step 3a.
 3. **Related tickets** — from the parent's `relations` (blocks / blocked-by / related) and its `project`, fetch the linked issues.
 
 Do not treat a failed or empty tool call as "no context." Retry it or try the alternate tool, and only move on once you have genuinely confirmed there is nothing there.
@@ -96,7 +91,7 @@ Do not treat a failed or empty tool call as "no context." Retry it or try the al
 
 **This step is not optional when the ticket links a Notion doc** — implementing without reading the linked spec is a failure of this skill even if the code is correct.
 
-**The document on the ticket's `Spec:` line is just as mandatory, whatever service holds it.** Load it first, with the tool for that service (`+Linear document` in `ToolSearch` for a Linear one), and name it in the checkpoint below as you would a Notion page.
+**The document on the ticket's `Spec:` line is just as mandatory, whatever service holds it.** Load it first, with the tool for that service (for a Linear one, the tool of Step 3a, with `body` selected by name), and name it in the checkpoint below as you would a Notion page.
 
 1. **Scan for Notion links.** Search the ticket **title, description, comments**, and its **attachments/links/relations** for any Notion URL: `notion.so/...`, `www.notion.so/...`, or a workspace subdomain such as `<workspace>.notion.site/...`. Collect every distinct page.
 

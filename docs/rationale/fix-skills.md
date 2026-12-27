@@ -343,7 +343,7 @@ The identifier must survive into the branch name literally. It is one of the two
 
 A completed or canceled ticket is not a change to implement, and nothing later in this skill will notice. Step 3d reads the ticket's status and only *prints* it; Step 3e branches on the ticket's content and never on its state. So settle the state here, where the answer is still free: Step 2 cuts a branch and a worktree, and a ticket read after that has already cost both.
 
-The selection is deliberately narrow — no description, no relations — because Step 3a still makes the full call. Two fields are the reason it is spelled out. **Read `statusType`, never `status`**: `status` is the team's own display name for the column and teams rename those, while `statusType` is a fixed enum (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `triage`). And **`attachments` is where the closing merge request lives**, as a `title` and a `url`; it is the one field that names what shipped the work.
+The selection leaves out what only Step 3a needs, such as the parent and the comments. Two fields are the reason it is spelled out. **Read `statusType`, never `status`**: `status` is the team's own display name for the column and teams rename those, while `statusType` is a fixed enum (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate`, `triage`). And **the closing merge request is in `pullRequests` or `attachments`**, as a `title` and a `url`. On 2026-12-27 a sample of 25 completed tickets all held their merged change request in `pullRequests`, and none in `attachments`. The work forge was not sampled, so the step reads both.
 
 Verify the claim from the repository rather than trusting the field, using the trick Step 2e already documents: a squash merge leaves `git merge-base --is-ancestor` false while the commit subject is present in the log, so grep for the identifier.
 
@@ -397,7 +397,9 @@ No feature branch, no worktree, and **no merge request**. This is an unusual sha
 
 **This is the full fetch; the ticket's state was already settled at Step 1d.** That step read `statusType` with a narrow `fields` selection and either stopped the run or recorded that the ticket is open, so do not re-litigate it here. The two calls are deliberately separate rather than one: 1d has to answer before Step 2 spends a branch and a worktree, and this one wants the description and the relations that 1d omitted.
 
-**`get_issue`'s default response omits `parentId` entirely.** `includeRelations: true` adds blocks/blocked-by/related but *not* the parent, so the field is simply absent and reads as "no parent" when there may well be one. Make a second call passing `fields: ["id", "title", "parentId", "projectId"]` — a nonempty `fields` selection is the only way to surface it. Do this before concluding a ticket is parentless, and note that a project-level MR stack (siblings sharing the `MR<n>` title prefix with no shared parent) needs `list_issues` with `project:` rather than `parentId:`.
+**A default read omits the parent.** It also omits the description, the relations and the comments, so an absent field reads as "no parent" when there may well be one. Select `parentIssue` by name before concluding a ticket is parentless. Until 2026-12-27 this step named `get_issue` with its `parentId` and `projectId` fields, which the connector no longer has.
+
+**No list takes a parent.** `parentIssue` in a filter tests only whether a ticket has one, so the siblings come from the parent's `subIssues`, which always comes in pages. A project-level MR stack (siblings sharing the `MR<n>` title prefix with no shared parent) needs the issues of the project instead. Comments have no list tool either: they are a field of the ticket.
 
 ## fix-linear: 3d. Display the ticket
 
