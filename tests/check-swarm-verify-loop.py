@@ -388,7 +388,10 @@ PROSE = {
     'plan-tasks/SKILL.md': HUMAN_STEPS + (
         '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
         '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**',
-        '**For a spec of one phase, `Phase › Phase <n>`**', 'With none titled `Phase <n>: <name>`, there is no phase label.',
+        '**For a spec of one phase, `Phase › Phase <n>`**', 'use the number of the `Phase <n>: <name>` brief that covers the same work',
+        'With no brief of that form, there is no phase label, unless the text says that the spec itself is a phase. Then ask',
+        '**A `--label` from the `Phase` group, or named `Phase <n>`, is the phase label.**',
+        '**On a run with a phase label, print `Next: /next-task <initiative or project>` instead**',
         '**Every ticket also gets each scope label from Step 2e: every simple task, every parent and every subtask.**'),
     'next-task/SKILL.md': ('`phase` is the number in the ticket\'s phase label, such as 1 for `Phase 1` in a label group named `Phase`.',),
     'refine-brief/templates.md': ('A phase brief is titled `Phase <n>: <name>`',),

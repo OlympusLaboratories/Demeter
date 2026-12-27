@@ -102,7 +102,7 @@ List the labels of each team and of the workspace, with groups and descriptions.
 - **On an initiative run, `Initiative › <initiative name>`.** It is an issue label. Linear's labels for initiatives themselves cannot go on a ticket. A single-project run has neither this label nor the view of Step 2f.
 - **For a spec of one phase, `Phase › Phase <n>`**, on an initiative or a project. `/next-task` holds a later phase back by this label alone.
 
-**Take `<n>` from the spec's title**, such as `Phase 2 spec: <name>`. When it names no phase, list the live documents of that initiative or project. With none titled `Phase <n>: <name>`, there is no phase label. Otherwise use the number of the brief that covers the same work. Ask which phase it is, or none, when that is not clear, for a `Later:` brief, and for a spec of several phases. **Never use a phase that the text only mentions, or one of its own work outline.**
+**A `--label` from the `Phase` group, or named `Phase <n>`, is the phase label.** Otherwise take `<n>` from the spec's title, such as `Phase 2 spec: <name>`. When it names no phase, list the live documents of that initiative or project, and use the number of the `Phase <n>: <name>` brief that covers the same work. With no brief of that form, there is no phase label, unless the text says that the spec itself is a phase. Then ask which phase it is, or none. Ask the same when the brief is not clear, for a `Later:` brief, and when the title or the briefs give several numbers. **Never use a phase that the text only mentions, or one of its own work outline.**
 
 1. **Find each label's group first**, `Initiative` or `Phase`. It belongs to the whole workspace, and a ticket can carry only one label from it. When it is missing, plan to create it.
 2. **Then find the label by its name**, without its group prefix, ignoring case and punctuation. The first row that fits wins:
@@ -202,7 +202,7 @@ Collect the results into one table keyed by repository and area. Where the spec 
 
 ## Step 4: Cut the Work into Tasks
 
-This is the judgement the skill exists for. **One task is one part of the work outline in one repository, and one ticket.** A pull request never spans two repositories. Work that touches two becomes one task in each, and one blocks the other.
+**One task is one part of the work outline in one repository, and one ticket.** A pull request never spans two repositories. Work that touches two becomes one task in each, and one blocks the other.
 
 ### What "one reviewable PR" means
 
@@ -274,7 +274,7 @@ The labels and the priority say how much review a change needs, so every ticket 
 
 ## Step 5: Write the Descriptions
 
-Every description serves two readers at once: a coding agent that must implement to spec without asking questions, and a human who must be able to read the ticket in two minutes and know what to build. Optimize for both — the failure modes are a vague ticket the agent guesses its way through, and an exhaustive one no human will read.
+Every description serves two readers at once: a coding agent that must implement to spec without asking questions, and a human who must be able to read the ticket in two minutes and know what to build.
 
 ### Template
 
@@ -403,7 +403,7 @@ Present, in this order:
 2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Write out every label on every row, a subtask's too, such as `Initiative › <name>` and `Phase › Phase <n>`. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
 3. **The merge order** in one line: `Add expiry column (org/api) → Show expiry (org/web)`.
 4. **Every human step in full**, under the title of its ticket: when it is due, what the person does, and how an agent can confirm it. With none in the whole plan, say so in one line.
-5. **The hardest description in full**, and one parent's if there is a parent. Not all of them; a wall of N descriptions is unreviewable, and the user is approving the *cut*, plus a sample of the writing quality.
+5. **The hardest description in full**, and one parent's if there is a parent. Not all of them: the user approves the cut, plus a sample of the writing.
 6. **Open questions** — every gap you found in the spec, and how you plan to word the ticket around it.
 7. **Anything the spec claims that the code contradicts.**
 
@@ -454,17 +454,17 @@ Then print a final table in merge order: identifier · title · repository · UR
 
 > Next: `/fix-linear <ID>`, started in `<owner/name>`.
 
-Name the first ticket that nothing blocks, and never a parent. Where the plan has a parent, add that the `/fix-linear` run that merges its last subtask closes it. After a last subtask merged by hand, the user closes it, unless the team closes parents automatically.
+Name the first ticket that nothing blocks, and never a parent. **On a run with a phase label, print `Next: /next-task <initiative or project>` instead**, because an earlier phase can still be open. Where the plan has a parent, add that the `/fix-linear` run that merges its last subtask closes it. After a last subtask merged by hand, the user closes it, unless the team closes parents automatically.
 
 ---
 
 ## Important Rules
 
 1. **One write phase, gated.** Steps 1–7 touch nothing. If the user never approves, nothing exists in Linear.
-2. **The user confirms the repository map once per run**, as part of the plan. Wrong-project tickets are invisible to the people tracking the work.
+2. **The user confirms the repository map once per run**, as part of the plan.
 3. **One repository and one PR per ticket, no exceptions.** Only a parent has no PR.
 4. **Never invent spec.** Silence becomes an open question in the ticket and a question to the user — never a confident-sounding fabrication.
 5. **The spec link on every ticket**, in the description header *and* as an attached link. A ticket read in isolation must be able to reach its context, and a rerun finds it by that link.
 6. **Ground every ticket in real paths** unless `--shallow`, and say when you didn't.
-7. **This skill writes no code and creates no branches.** It produces tickets. Implementation is `/fix-linear`'s job.
+7. **This skill writes no code and creates no branches.** Implementation is `/fix-linear`'s job.
 8. **If a ticket description would tell the implementer to write a comment in the code, delete that instruction.** Explanation belongs in the PR description, and the repo-wide rule forbids agent-written code comments.
