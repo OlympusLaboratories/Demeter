@@ -189,7 +189,7 @@ Demeter/
     workflows/
       ai-review.yml       # Hephaestus AI review on every PR
       check-transform.yml # profile drift check, on any PR touching profiles/
-      shell-checks.yml    # shellcheck + tests/run-all.sh, on every PR
+      shell-checks.yml    # shellcheck + tests/run-all.sh + make check in tools/, on every PR
   _starter/               # Template for new contributors — copy to get started
     .bash_profile
   _vendor/                # Vendor packages (skills + tools) — linked/installed by installer
