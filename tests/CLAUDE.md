@@ -23,7 +23,7 @@ tests/
   check-plan-gate.py      # the plan gate's Stop-hook interlock, the question hook's link hold, its TTL and its url validation; `rules` prints it
   check-quota-gate-rule.py # the pause gate reads every provider through quota.py and derives its meter by `group`, across autopilot, pause and unpause; `rules` prints it
   check-quota-script.py   # quota.py on planted readings, a stub codex and a local server: the floor, the return, the request limits; `rules` prints it
-  check-next-task.py      # next-task.py on planted tickets and sessions: the order, the phase gate, each way a session has a ticket, both error exits; `rules` prints it
+  check-next-task.py      # next-task.py on planted tickets and sessions: the order, the triage switch, the phase gate, each way a session has a ticket, both error exits; `rules` prints it
   check-checklist-gate.py # the run checklist's Stop-hook interlock and reconcile's blocker ladder; `rules` prints it
   check-notify-body.py    # when a notification body earns a change-request link or, on an unarmed or threshold ping, a checklist link; `rules` prints it
   check-ping-threshold.py # the ping threshold in handle() and in --ping, the pings that always send, and both fix skills passing it; `rules` prints it
