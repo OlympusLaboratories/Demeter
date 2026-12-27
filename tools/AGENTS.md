@@ -96,6 +96,9 @@ that link working.
 
 ## Tests
 
+The `tools-checks` job in `.github/workflows/shell-checks.yml` runs `make check` on Linux,
+on every pull request, in each directory here that has a Makefile.
+
 `make install` runs the suite, so a test that asserts the kernel did something — an
 `fs.watch`/inotify event arriving within a timeout — turns an ordinary install into a
 hard failure on containers, overlay and network filesystems, or a box that has exhausted
