@@ -97,7 +97,9 @@ that link working.
 ## Tests
 
 The `tools-checks` job in `.github/workflows/shell-checks.yml` runs `make check` on Linux,
-on every pull request, in each directory here that has a Makefile.
+on every pull request, in each directory here that has a Makefile. It then fails when that
+run changed a `package-lock.json`, because `npm install` rewrites a stale lockfile instead
+of failing.
 
 `make install` runs the suite, so a test that asserts the kernel did something — an
 `fs.watch`/inotify event arriving within a timeout — turns an ordinary install into a
