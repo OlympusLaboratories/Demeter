@@ -120,7 +120,7 @@ if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] && forge_token="$("$FORGE_TOKEN" GI
   export GH_TOKEN="$forge_token"
 fi
 
-QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
+QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved comments(last:1){totalCount nodes{viewerDidAuthor}}}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
 
 JQ='.data.repository.pullRequest as $pr
 | (["PR", ($pr.state // ""), ($pr.merged | tostring), ($pr.reviewDecision // "NONE"),
@@ -131,6 +131,9 @@ JQ='.data.repository.pullRequest as $pr
     (([($pr.latestOpinionatedReviews.nodes // [])[]
        | select(.state == "CHANGES_REQUESTED") | .submittedAt // empty] | max) // ""),
     (($pr.body // "") | @base64)] | join("\u001f")),
+  ($pr.reviewThreads.nodes[] | select(.isResolved == false)
+   | ["THREAD", (.comments.totalCount // 0 | tostring),
+      (.comments.nodes[0].viewerDidAuthor // false | tostring)] | join("\u001f")),
   (($pr.commits.nodes[0].commit.statusCheckRollup.contexts.nodes // [])[]
    | if .__typename == "CheckRun"
      then ["CHECK", .name, .status, (.conclusion // "")]
@@ -144,6 +147,7 @@ JQ='.data.repository.pullRequest as $pr
 SAID=$'\n'
 HEAD_KEY=""
 SETTLED=""
+LAST_THREADS=""
 ROUND=0
 polls=0
 errors=0
@@ -218,6 +222,11 @@ benign_conclusion() {
   esac
 }
 
+answered_by_run() {
+  local comments="$1" last_is_ours="$2"
+  [[ "$comments" -gt 1 && "$last_is_ours" == "true" ]]
+}
+
 verdict_predates_head() {
   local head_at="${1//[^0-9]/}" blocked_at="${2//[^0-9]/}"
   [[ -n "$head_at" && -n "$blocked_at" ]] || return 1
@@ -279,7 +288,14 @@ poll() {
   elif [[ "$decision" != "NONE" ]]; then
     say_once "REVIEW decision=$decision"
   fi
-  [[ "${unresolved:-0}" != "0" ]] && say_once "THREADS unresolved=$unresolved"
+  while IFS=$'\037' read -r kind a b; do
+    [[ "$kind" == "THREAD" ]] || continue
+    answered_by_run "$a" "$b" && unresolved=$((unresolved - 1))
+  done <<<"$raw"
+  if [[ "$LAST_THREADS" != "$HEAD_KEY|${unresolved:-0}" ]]; then
+    LAST_THREADS="$HEAD_KEY|${unresolved:-0}"
+    [[ "${unresolved:-0}" != "0" ]] && say "THREADS unresolved=$unresolved"
+  fi
 
   while IFS=$'\037' read -r kind a b c; do
     [[ "$kind" == "CHECK" ]] || continue

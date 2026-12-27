@@ -50,9 +50,10 @@ forge-watch's terminal-state classification
       stamp being the committer's clock and so the author's to set
   the QUERY line and the JQ program are read from the script's own source: both
       selections present, both stamps emitted ahead of the body in the order
-      `read` consumes
+      `read` consumes, the last comment's author selected and the thread line emitted
   and where jq is installed the JQ program is driven, pinning the whole
-      eleven-field layout and that `max` takes the NEWEST blocking review
+      eleven-field layout, that `max` takes the NEWEST blocking review, and the line
+      each unresolved thread gets
   the two stamps are MEASURED ones: the stale pair is OLY-318's own incident, a
       blocking review submitted 00:59:55 against a head committed 01:03:03, and
       the fresh pair a request still reading CHANGES_REQUESTED on its final head,
@@ -74,6 +75,15 @@ forge-watch's terminal-state classification
   both mergeability values reach the reconcile call, and an absent one sends no
       flag at all -- the line is of no use on the page the user refreshes if it
       only ever reaches the watch stream
+  an unresolved thread counts as open work unless it has more than one comment and
+      the watcher's own account wrote the last one, which is the shape of a finding
+      the run answered and left for its reviewer. one comment by that account is a
+      finding nobody worked, a reviewer's last word reopens the thread, and a
+      response carrying no thread line leaves the raw count standing
+  the open count is what reaches reconcile, not the raw one
+  the open count is said each time it changes, so 1, 0, 1 on one head is said
+      twice: answering pushes no commit, so the reviewer's reply lands on the same
+      head. an unchanged count is said once
   the README's Monitor filter carries TERMINAL, CHECKS and MERGE, and every
       alternative in it is a prefix watch.sh still emits
   a failed poll emits POLL ERROR carrying stderr, and MAX_ERRORS in a row exits 1
@@ -306,6 +316,13 @@ PR_BLOCK_SAME_SECOND=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\
 PR_BLOCK_PRECISION=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\0372026-11-29T01:03:03.000Z\0372026-11-29T01:05:00Z'
 PR_APPROVED_STALE=$'PR\037OPEN\037false\037APPROVED\0370\037abc1234\037MERGEABLE\037CLEAN\037'"$STALE_HEAD"$'\037'"$STALE_REVIEW"
 PR_WITH_BODY=$'PR\037OPEN\037false\037NONE\0370\037abc1234\037MERGEABLE\037CLEAN\037\037\037bGVkZ2VyIGhlcmU='
+
+PR_ONE_THREAD=$'PR\037OPEN\037false\037NONE\0371\037abc1234\037MERGEABLE\037CLEAN'
+PR_TWO_THREADS=$'PR\037OPEN\037false\037NONE\0372\037abc1234\037MERGEABLE\037CLEAN'
+UNWORKED_FINDING=$'\nTHREAD\0371\037true'
+REVIEWER_OPENED=$'\nTHREAD\0371\037false'
+RUN_ANSWERED=$'\nTHREAD\0372\037true'
+REVIEWER_REPLIED=$'\nTHREAD\0373\037false'
 
 PR_BLOCK_FUTURE_HEAD=$'PR\037OPEN\037false\037CHANGES_REQUESTED\0370\037abc1234\037MERGEABLE\037BLOCKED\0372099-01-01T00:00:00Z\037'"$STALE_REVIEW"
 
@@ -588,6 +605,46 @@ check "the review age does not displace the mergeability flags" "$out" "--mergea
 check "nor the merge state beside them" "$out" "--merge-state BLOCKED"
 check "nor the decision reconcile reads" "$out" "--review CHANGES_REQUESTED"
 
+run_synced() {
+  STUB_OUT="$1" MAX_POLLS=1 SLEEP=0 \
+    RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
+    PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1
+}
+
+out="$(run_synced "$PR_ONE_THREAD$RUN_ANSWERED")"
+refute "a thread the run answered is not open work" "$out" "THREADS"
+check "and reconcile is told so" "$out" "--unresolved 0 --checks-pending"
+
+out="$(run_synced "$PR_ONE_THREAD$UNWORKED_FINDING")"
+check "a finding the run posted and nobody answered is open work" "$out" "THREADS unresolved=1"
+check "and reconcile counts it" "$out" "--unresolved 1 --checks-pending"
+
+out="$(run_synced "$PR_ONE_THREAD$REVIEWER_REPLIED")"
+check "a reviewer's reply to an answered thread reopens it" "$out" "THREADS unresolved=1"
+check "and reconcile hears of it" "$out" "--unresolved 1 --checks-pending"
+
+out="$(run_synced "$PR_ONE_THREAD")"
+check "a response with no thread line leaves the raw count standing" "$out" \
+  "--unresolved 1 --checks-pending"
+
+out="$(run_synced "$PR_TWO_THREADS$RUN_ANSWERED$REVIEWER_OPENED")"
+check "only the answered thread is taken off the count" "$out" "THREADS unresolved=1"
+check "and reconcile gets the same count" "$out" "--unresolved 1 --checks-pending"
+
+out="$(run_thrice "$PR_ONE_THREAD$REVIEWER_OPENED" "$PR_ONE_THREAD$RUN_ANSWERED" \
+                  "$PR_ONE_THREAD$REVIEWER_REPLIED")"
+[[ "$(grep -c 'THREADS unresolved=1' <<<"$out")" == "2" ]] \
+  && { printf '  ok   — a reply on the head that already had an open thread is said again\n'
+       PASS=$((PASS + 1)); } \
+  || { printf '  fail — a reply on the head that already had an open thread is said again\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
+out="$(run "$PR_ONE_THREAD$REVIEWER_OPENED" 3)"
+[[ "$(grep -c 'THREADS unresolved=1' <<<"$out")" == "1" ]] \
+  && { printf '  ok   — an unchanged thread count is said once\n'; PASS=$((PASS + 1)); } \
+  || { printf '  fail — an unchanged thread count is said once\n'
+       printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
+
 cat >"$STUB_DIR/body-checklist" <<'BODYCL'
 #!/usr/bin/env bash
 while [[ $# -gt 0 ]]; do
@@ -701,6 +758,8 @@ QSRC="$(sed -n "/^QUERY='/p" "$WATCH")"
 check "the query asks for the head commit's own date" "$QSRC" "committedDate"
 check "and for the newest opinionated reviews" "$QSRC" "latestOpinionatedReviews"
 check "with the stamp that does not move" "$QSRC" "submittedAt"
+check "and for who wrote each thread's last comment" "$QSRC" \
+  "comments(last:1){totalCount nodes{viewerDidAuthor}}"
 
 JSRC="$(sed -n "/^JQ='/,/'$/p" "$WATCH")"
 JORDER="$(grep -oE 'committedDate|submittedAt|@base64' <<<"$JSRC" | tr '\n' ' ')"
@@ -709,6 +768,8 @@ JORDER="$(grep -oE 'committedDate|submittedAt|@base64' <<<"$JSRC" | tr '\n' ' ')
        PASS=$((PASS + 1)); } \
   || { printf '  fail — the jq program emits the two stamps ahead of the body\n'
        printf '         got:    %s\n' "$JORDER"; FAIL=$((FAIL + 1)); }
+
+check "and it emits a line for each unresolved thread" "$JSRC" '["THREAD", (.comments.totalCount'
 
 RORDER="$(grep -A1 'IFS=\$.\\037. read -r _ state' "$WATCH" | tr -s ' ' | tr '\n' ' ')"
 check "and read consumes them in that same order" "$RORDER" "head_at blocked_at body64"
@@ -722,17 +783,27 @@ if command -v jq >/dev/null 2>&1; then
     {"state":"CHANGES_REQUESTED","submittedAt":"2026-11-29T00:59:55Z"},
     {"state":"CHANGES_REQUESTED","submittedAt":"2026-11-29T01:20:00Z"},
     {"state":"APPROVED","submittedAt":"2026-11-29T09:00:00Z"}]},
-  "reviewThreads":{"nodes":[{"isResolved":false}]},
+  "reviewThreads":{"nodes":[
+    {"isResolved":true,"comments":{"totalCount":4,"nodes":[{"viewerDidAuthor":false}]}},
+    {"isResolved":false,"comments":{"totalCount":2,"nodes":[{"viewerDidAuthor":true}]}},
+    {"isResolved":false}]},
   "commits":{"nodes":[{"commit":{
     "oid":"abc1234def","committedDate":"2026-11-29T01:03:03Z",
     "statusCheckRollup":null}}]}}}}}
 RESP
   printf '%s' "${JSRC#JQ=\'}" | sed "s/'\$//" > "$STUB_DIR/prog.jq"
-  JOUT="$(jq -r -f "$STUB_DIR/prog.jq" "$STUB_DIR/response.json" | head -1 | tr '\037' '|')"
+  JALL="$(jq -r -f "$STUB_DIR/prog.jq" "$STUB_DIR/response.json" | tr '\037' '|')"
+  JOUT="$(head -1 <<<"$JALL")"
   check "the jq program lays the line out exactly as the fixtures do" "$JOUT" \
-    "PR|OPEN|false|CHANGES_REQUESTED|1|abc1234|MERGEABLE|BLOCKED|2026-11-29T01:03:03Z|2026-11-29T01:20:00Z|bGVkZ2VyIGhlcmU="
+    "PR|OPEN|false|CHANGES_REQUESTED|2|abc1234|MERGEABLE|BLOCKED|2026-11-29T01:03:03Z|2026-11-29T01:20:00Z|bGVkZ2VyIGhlcmU="
   refute "and never picks an older blocking review than the newest" "$JOUT" "00:59:55"
   refute "nor an approval's stamp" "$JOUT" "09:00:00"
+  JTHREADS="$(grep '^THREAD|' <<<"$JALL" | tr '\n' ' ')"
+  [[ "$JTHREADS" == "THREAD|2|true THREAD|0|false " ]] \
+    && { printf '  ok   — and emits one line per unresolved thread, an unreadable one reading as open\n'
+         PASS=$((PASS + 1)); } \
+    || { printf '  fail — and emits one line per unresolved thread, an unreadable one reading as open\n'
+         printf '         got:    %s\n' "$JTHREADS"; FAIL=$((FAIL + 1)); }
 else
   printf '  --   jq is absent, so the extracted program was not driven; the static pins above stand alone\n'
 fi
