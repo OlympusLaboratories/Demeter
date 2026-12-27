@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -142,11 +143,11 @@ what it checks, and what each one is written against:
   a RESUMED RUN LOADS ITS SKILL before any step file. unpause invokes the
   recorded autopilot, fix-linear or fix-freeform and no other skill, for its
   rules only, because a step file holds none of the whole-run rules. the load
-  must stand before the first `skills/autopilot/` path that unpause names. it
-  then opens the file of the step it resumes in, or the fix skill's SKILL.md for
-  the close-out, which has no file. pause records the fix skill that handed the
-  run over, which the close-out needs. NOT caught: the load moved below a step
-  file that unpause names without that path
+  must stand before the first path that unpause names in the folder of any of
+  the three. it then opens the file of the step it resumes in, or the fix
+  skill's SKILL.md for the close-out, which has no file. pause records the fix
+  skill that handed the run over, which the close-out needs. NOT caught: the
+  load moved below a step file that unpause names without its folder
 
   a HUMAN STEP is read before any code and holds the landing. plan-tasks and
   fix-linear carry the same three template lines, so neither can change the
@@ -661,8 +662,8 @@ def check_prose(problems, profile):
         for needle in needles:
             if needle not in text:
                 problems.append(f'{profile}: {name} no longer carries {needle!r}')
-        if name == 'unpause/SKILL.md' and LOAD not in text.partition('skills/autopilot/')[0]:
-            problems.append(f'{profile}: {name} names an autopilot step file before the sentence that loads the skill')
+        if name == 'unpause/SKILL.md' and LOAD not in re.split('skills/(?:autopilot|fix-linear|fix-freeform)/', text)[0]:
+            problems.append(f'{profile}: {name} names a file of autopilot, fix-linear or fix-freeform before the sentence that loads the skill')
         named, ruled = text.count('<branch>.spec.md'), text.count('each `/` in the branch')
         if named != ruled:
             problems.append(f'{profile}: {name} names the saved requirements file {named} time(s) and says how to write `/` in the branch {ruled} time(s)')
