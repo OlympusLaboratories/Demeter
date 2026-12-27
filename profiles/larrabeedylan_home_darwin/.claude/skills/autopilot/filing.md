@@ -35,7 +35,7 @@ Find the Linear tools by keyword: `+Linear search entities` to search, `+Linear 
 | What you find | What to do |
 |---|---|
 | An open ticket with the same root cause | Comment there with what this run saw. File nothing. |
-| One of those that blocks a ticket of an initiative | Read it again, because the user may have declined it. If it is still open, comment and add the relation of the next section, whatever its state. Only if it is still in Triage, also move it to the backlog, in one update with the relation: its `Initiative` and `Phase` labels become those of the next section, and its other labels stay. |
+| One of those that blocks a ticket of an initiative | Read it again, because the user may have declined it. If it is still open, comment and add the relation that *A problem that blocks an initiative* describes, whatever its state. Only if it is still in Triage, also move it to the backlog, in one update with the relation: its `Initiative` and `Phase` labels become the ones that section names, and its other labels stay. |
 | A canceled one | It was declined. File nothing, and say so in the report. |
 | A completed one | Never reopen it. File a new ticket for what is left, related to the old one. |
 | Two or more open ones that share a root | Comment on one, and recommend in the report that the user merges them. |
