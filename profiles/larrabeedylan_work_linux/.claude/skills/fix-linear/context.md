@@ -2,9 +2,9 @@
 
 ### 3a. Fetch by identifier
 
-Use `mcp__claude_ai_Linear__get_issue` with `id: TICKET_ID` and `includeRelations: true`. It returns the full issue, with its relations and the **`parent`** field. Step 1d already settled the ticket's state, so do not re-litigate it here.
+Read `TICKET_ID` with the tool that Step 1d found, and select by name `title`, `description`, `status`, `statusType`, `priority`, `labels`, `url`, `parentIssue`, `project`, `projectInitiatives`, `relations`, `attachments`, `pullRequests` and `comments`. Step 1d already settled the ticket's state, so do not re-litigate it here.
 
-**`get_issue`'s default response omits `parentId` entirely**, even with `includeRelations: true`. Make a second call passing `fields: ["id", "title", "parentId", "projectId"]` before concluding a ticket is parentless. A project-level MR stack (siblings sharing the `MR<n>` title prefix with no shared parent) needs `list_issues` with `project:` rather than `parentId:`.
+**A default read leaves out `parentIssue`, `relations` and `comments`.** `parentIssue: null` means that the ticket has no parent. A reply without the field is a failed read, so ask for it by name before concluding a ticket is parentless. For a project-level MR stack (siblings sharing the `MR<n>` title prefix with no shared parent), list the issues of the ticket's `project` instead, with the tool that `+Linear list issues` finds.
 
 **Record now whether the issue has a parent, and its identifier.** Step 3f is mandatory either way.
 
@@ -14,12 +14,7 @@ Tell the user the ticket could not be located and ask them to provide the ticket
 
 ### 3c. Fetch ticket comments
 
-Fetch all comments on the ticket. Find the tool with `ToolSearch`, trying these queries in order until one returns it:
-1. `select:mcp__claude_ai_Linear__list_comments`
-2. `select:mcp__claude_ai_Linear__get_comments`
-3. `+Linear comment`
-
-Call it with the issue ID. If none is available, tell the user that comments could not be fetched.
+The comments are the ticket's `comments` field, each with its `replies`. No tool lists them apart. When the Step 3a reply has no `comments`, read the ticket again for that field alone. If that fails too, tell the user that comments could not be fetched.
 
 ### 3d. Display the ticket
 
@@ -55,8 +50,8 @@ Otherwise continue to Step 3f.
 
 **If the issue HAS a parent, you MUST load all of the following before planning:**
 
-1. **Parent ticket** — call `get_issue` with `id:` set to the parent's identifier and `includeRelations: true`. Read its full title, description, and comments (as in Step 3c).
-2. **Sibling tickets** — call `mcp__claude_ai_Linear__list_issues` with `parentId:` set to the parent's identifier. Read each sibling's title and description to avoid overlap or conflicting approaches. For any sibling that looks closely related, fetch its full issue with `get_issue`.
+1. **Parent ticket** — read it as in Step 3a, with its `subIssues` too. Read its full title, description, and comments.
+2. **Sibling tickets** — they are the parent's `subIssues`. Select the `identifier`, `title`, `description` and `statusType` of each, and read every page. Read each sibling's title and description to avoid overlap or conflicting approaches. For any sibling that looks closely related, read the full ticket as in Step 3a.
 3. **Related tickets** — from the parent's `relations` (blocks / blocked-by / related) and its `project`, fetch the linked issues.
 
 Do not treat a failed or empty tool call as "no context." Retry it or try the alternate tool, and only move on once you have genuinely confirmed there is nothing there.
@@ -72,7 +67,7 @@ Do not treat a failed or empty tool call as "no context." Retry it or try the al
 
 **This step is not optional when the ticket links a Notion doc** — implementing without reading the linked spec is a failure of this skill even if the code is correct.
 
-**The document on the ticket's `Spec:` line is just as mandatory, whatever service holds it.** Load it first, with the tool for that service (`+Linear document` in `ToolSearch` for a Linear one), and name it in the checkpoint below as you would a Notion page.
+**The document on the ticket's `Spec:` line is just as mandatory, whatever service holds it.** Load it first, with the tool for that service (for a Linear one, the tool of Step 3a, with `body` selected by name), and name it in the checkpoint below as you would a Notion page.
 
 1. **Scan for Notion links.** Search the ticket **title, description, comments**, and its **attachments/links/relations** for any Notion URL: `notion.so/...`, `www.notion.so/...`, or a workspace subdomain such as `<workspace>.notion.site/...`. Collect every distinct page.
 

@@ -15,7 +15,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, and 1e ticks a box and removes the `needs human` label. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
    <!-- profile-only: home -->
-   On this machine Rule 1 has two more exceptions. **Decide `--review` from the ticket**, in `context.md`, adds labels after the plan approval, with `addLabels` and no other field. Step 7 files tickets in Triage, and never edits the ticket this run works.
+   On this machine Rule 1 has two more exceptions. **Decide `--review` from the ticket**, in `context.md`, adds labels after the plan approval, in the form that adds, and changes no other field. Step 7 files tickets in Triage, and never edits the ticket this run works.
 
    <!-- end profile-only -->
 2. **Respect uncommitted work.** Never discard or stash uncommitted changes without the user's explicit approval.
