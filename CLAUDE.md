@@ -103,6 +103,7 @@ Demeter/
           pagekit.py          # the design system every published page is drawn from
           render-plan.py      # validates a plan's JSON and renders the plan page; `schema`, `rules`
           quota.py            # `pause` or `carry on`, from the limits of every provider a run uses; `help`
+          next-task.py        # which tickets can start now, in what order, and which a live session has; `help`
           run-checklist.py    # renders and publishes a fix/autopilot run's checklist; `rules` prints it
 ```
 
