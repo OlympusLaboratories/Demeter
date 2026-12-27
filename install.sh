@@ -578,7 +578,7 @@ check_stale_installs() {
   shift 2
   if [[ ! "$HOME" -ef "$(stale_account_home)" ]]; then
     warn "HOME is $HOME, not this account's home folder, so other installs of the mise tools were not checked."
-    STALE_LEFT+=("HOME is $HOME, not this account's home folder, so other installs of the mise tools were not checked")
+    STALE_LEFT+=("HOME is not this account's home folder, so other installs of the mise tools were not checked")
     return 0
   fi
   listing="$(stale_capture mise_config_tools "$@")" || return 1

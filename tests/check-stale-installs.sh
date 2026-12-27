@@ -234,7 +234,10 @@ fi
 STALE_STEP_BUDGET="${STALE_STEP_BUDGET:-180}"
 if [[ -n "${STEP_TOOLS:-}" ]]; then
   step_dirs=("$@")
-  stale_search_dirs() { printf '%s\n' "${step_dirs[@]}"; }
+  stale_search_dirs() {
+    echo searched >>"$root/search.log"
+    printf '%s\n' "${step_dirs[@]}"
+  }
   if [[ -n "${ACCOUNT_HOME:-}" ]]; then
     stale_account_home() { echo "$ACCOUNT_HOME"; }
   fi
@@ -474,14 +477,14 @@ for kept in "$root/hb/bin/claude" "$root/brew/bin/claude" "$root/cellar/bin/clau
   "$root/home/go/bin/claude" "$root/home/.local/share/mise/installs/claude-code/9.9.8"; do
   exists "$kept" || v=bad
 done
-for log in npm brew tools; do
+for log in search npm brew tools; do
   exists "$root/$log.log" && v=bad
 done
-skipped="HOME is $root/home, not this account's home folder, so other installs of the mise tools were not checked"
-[[ "$(count '^warn:' "$out")" -eq 1 && "$out" == *"warn:$skipped."* && "$(count '^left:' "$out")" -eq 1 &&
-   "$out" == *"left:$skipped"* && "$out" != *asked:* && "$out" != *failed:* && "$out" == *later:ran* &&
+skipped="not this account's home folder, so other installs of the mise tools were not checked"
+[[ "$(count '^warn:' "$out")" -eq 1 && "$out" == *"warn:HOME is $root/home, $skipped."* && "$(count '^left:' "$out")" -eq 1 &&
+   "$out" == *"left:HOME is $skipped"* && "$out" != *asked:* && "$out" != *failed:* && "$out" == *later:ran* &&
    "$out" == *report:0* ]] || v=bad
-check "with a HOME that is not the account's, no copy outside or inside it is removed or pruned, it is warned about and listed once, and the report passes" "$v"
+check "with a HOME that is not the account's, nothing is searched, removed or pruned, it is warned about and listed once, and the report passes" "$v"
 
 root="$scratch/account-home"
 plant "$root"
@@ -492,8 +495,8 @@ for gone in "$root/hb/bin/claude" "$root/brew/bin/claude" "$root/cellar/bin/clau
   "$root/home/go/bin/claude" "$root/home/.local/share/mise/installs/claude-code/9.9.8"; do
   exists "$gone" && v=bad
 done
-[[ "$out" != *"HOME is"* && "$out" == *later:ran* ]] || v=bad
-check "with the account's own HOME, reached through a symlink, the same step removes and prunes" "$v"
+exists "$root/search.log" && [[ "$out" != *"HOME is"* && "$out" == *later:ran* ]] || v=bad
+check "with the account's own HOME, reached through a symlink, the same step searches, removes and prunes" "$v"
 
 account="$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
 shells=("$BASH")
