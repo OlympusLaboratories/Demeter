@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import glob
 import os
 import sys
 
@@ -7,13 +8,17 @@ from profile_discovery import FILES, REPO, discover, vacuous
 
 BUDGET = 75_000
 READ_LIMIT = 262_144
+ONE_READ = 70_000
+CONVENTIONS = 'conventions-'
 PRUNE = {'.git', '.claude', 'node_modules', '_vendor', 'dist'}
-RATIONALE = os.path.join('docs', 'rationale')
+DOCS = 'docs'
+RATIONALE = os.path.join(DOCS, 'rationale')
 
 RULES = f"""tests/check-agents-md-size.py
 
-  every AGENTS.md stays under {BUDGET:,} characters, and every file under
-  {RATIONALE}/ stays under {READ_LIMIT:,} bytes.
+  every AGENTS.md stays under {BUDGET:,} characters. every .md file under {DOCS}/
+  stays under {READ_LIMIT:,} bytes, and under {ONE_READ:,} when its name starts
+  with {CONVENTIONS}.
 
   the root CLAUDE.md's Context Discovery orders a read of every AGENTS.md from the directory being
   changed up to the root, so each one is paid for on every change in its
@@ -24,15 +29,24 @@ RULES = f"""tests/check-agents-md-size.py
   each AGENTS.md keeps its rules and an index. the budget is about twice the
   largest AGENTS.md after that split.
 
-  the rationale cap is the Read tool's own limit: a file over {READ_LIMIT:,}
+  the {DOCS}/ cap is the Read tool's own limit: a file over {READ_LIMIT:,}
   bytes is refused whole, so an index line pointing into it leads nowhere a
   single read can reach. split the file at a section boundary instead.
+  {DOCS}/conventions-rationale.md reached 352,689 bytes, because this check
+  looked only at {RATIONALE}/, one folder below it.
+
+  the {CONVENTIONS} files it was split into have the smaller cap, and so has the
+  index left in its place. one Read call returns 25,000 tokens by default, and
+  that text measured 3.05 bytes a token, so {ONE_READ:,} bytes is one whole read.
+  split a full one at a bullet and add its row to the index. five older files
+  in {RATIONALE}/ are over that size, so the smaller cap is not for the folder.
 
   what it covers: every AGENTS.md in the repository outside any .claude
   directory, found by walking the tree; each discovered profile's
-  .claude/{FILES['agents']} and .claude/hooks/AGENTS.md; and every file in
-  {RATIONALE}/. zero AGENTS.md files, zero agents profiles or zero rationale
-  files is an error, since each is a state in which every assertion passes.
+  .claude/{FILES['agents']} and .claude/hooks/AGENTS.md; and every .md file
+  under {DOCS}/. zero AGENTS.md files, zero agents profiles or zero files in
+  {RATIONALE}/ is an error, since each is a state in which every assertion
+  passes.
 """
 
 
@@ -56,13 +70,12 @@ def profile_agents(problems):
         yield os.path.join('profiles', profile, '.claude', 'hooks', 'AGENTS.md')
 
 
-def rationale(problems):
-    folder = os.path.join(REPO, RATIONALE)
-    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-    if not names:
+def docs(problems):
+    names = sorted(glob.glob(os.path.join(DOCS, '**', '*.md'), root_dir=REPO, recursive=True))
+    if not any(os.path.dirname(name) == RATIONALE for name in names):
         problems.append(f'{RATIONALE}/ holds no file, so the index lines in every '
                         f'AGENTS.md point at nothing')
-    return [os.path.join(RATIONALE, name) for name in names]
+    return names
 
 
 def main(argv):
@@ -88,13 +101,14 @@ def main(argv):
                             f'keep the rule here and move the history into {RATIONALE}/')
         else:
             print(f'ok  {label}: {size:,} of {BUDGET:,}')
-    for label in rationale(problems):
+    for label in docs(problems):
         size = os.path.getsize(os.path.join(REPO, label))
-        if size > READ_LIMIT:
-            problems.append(f'{label}: {size:,} bytes, over the Read limit of '
-                            f'{READ_LIMIT:,}. split it at a section boundary')
+        limit = ONE_READ if os.path.basename(label).startswith(CONVENTIONS) else READ_LIMIT
+        if size > limit:
+            problems.append(f'{label}: {size:,} bytes, over its limit of {limit:,}. '
+                            f'split it at a section or bullet boundary')
         else:
-            print(f'ok  {label}: {size:,} of {READ_LIMIT:,} bytes')
+            print(f'ok  {label}: {size:,} of {limit:,} bytes')
     for problem in problems:
         print(f'FAIL  {problem}', file=sys.stderr)
     return 1 if problems else 0
