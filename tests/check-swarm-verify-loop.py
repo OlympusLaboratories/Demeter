@@ -139,11 +139,14 @@ what it checks, and what each one is written against:
   its irreversible steps first, and a late false assumes no plan link. pause
   and unpause carry the value over.
 
-  a RESUMED RUN LOADS ITS SKILL before any step file. unpause invokes the skill
-  whose step was recorded, for its rules only, because a step file holds none of
-  the whole-run rules, and opens the file of the step it resumes in. pause
-  records the fix skill that handed the run over, which the close-out needs. NOT
-  caught: the load moved below the first step file that unpause names
+  a RESUMED RUN LOADS ITS SKILL before any step file. unpause invokes the
+  recorded autopilot, fix-linear or fix-freeform and no other skill, for its
+  rules only, because a step file holds none of the whole-run rules. the load
+  must stand before the first `skills/autopilot/` path that unpause names. it
+  then opens the file of the step it resumes in, or the fix skill's SKILL.md for
+  the close-out, which has no file. pause records the fix skill that handed the
+  run over, which the close-out needs. NOT caught: the load moved below a step
+  file that unpause names without that path
 
   a HUMAN STEP is read before any code and holds the landing. plan-tasks and
   fix-linear carry the same three template lines, so neither can change the
@@ -383,6 +386,9 @@ HUMAN_STEPS = (
     '\n- [ ] **After merge:** <what the person does>. Confirm: <a command or a page, and what it shows>.\n',
 )
 
+LOAD = ('**Then load the rules of the skill the run is in, before you open any of its step files.** When the state file records a step of '
+        '`autopilot`, `fix-linear` or `fix-freeform`, invoke that one skill with the `Skill` tool and no arguments.')
+
 PROSE = {
     'plan-tasks/SKILL.md': HUMAN_STEPS + (
         '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
@@ -449,10 +455,10 @@ PROSE = {
                            "When the user approves it, tick `'plan=done:approved by the user'`"),
     'pause/SKILL.md': ('`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,'),
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
-                         '**Then load the rules of the skill the run is in, before you open any of its step files.** Invoke the skill '
-                         'whose step the state file records, such as `autopilot`, `fix-linear` or `fix-freeform`, with the `Skill` tool and no arguments.',
+                         LOAD, 'For any other recorded skill, such as a swarm, load nothing here',
                          '**The call loads the rules and starts nothing**',
-                         'Open the file of the step you resume in first, by the table in the skill that Step 2 loaded.'),
+                         'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',
+                         "A fix skill's close-out has no file of its own, so read that step in the fix skill's `SKILL.md`."),
     'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
@@ -655,6 +661,8 @@ def check_prose(problems, profile):
         for needle in needles:
             if needle not in text:
                 problems.append(f'{profile}: {name} no longer carries {needle!r}')
+        if name == 'unpause/SKILL.md' and LOAD not in text.partition('skills/autopilot/')[0]:
+            problems.append(f'{profile}: {name} names an autopilot step file before the sentence that loads the skill')
         named, ruled = text.count('<branch>.spec.md'), text.count('each `/` in the branch')
         if named != ruled:
             problems.append(f'{profile}: {name} names the saved requirements file {named} time(s) and says how to write `/` in the branch {ruled} time(s)')

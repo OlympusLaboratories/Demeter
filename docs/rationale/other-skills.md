@@ -131,7 +131,7 @@ This section was written for the rule, not moved out of the skill. `autopilot`, 
 
 **The text forbids a start because a load looks like one.** With no arguments, `fix-linear` says to ask for the ticket ID and stop, and none of `autopilot`'s three ways in is a resume. With flags, `autopilot` reads them as an amendment.
 
-**Only the skill whose step was recorded is loaded.** `autopilot`'s rules cover its part of the run, and `close.md` reaches the fix skill's close-out by path. It has to know which fix skill that is, and 4 of the 6 state files on one machine never named it, so `pause` records it.
+**Only the skill whose step was recorded is loaded, and only when it is one of those three.** A call to another recorded skill, such as `review-code`, would launch its swarm again. `autopilot`'s rules cover its part of the run, and `close.md` reaches the fix skill's close-out by path. It has to know which fix skill that is, and 4 of the 6 state files on one machine never named it, so `pause` records it.
 
 ## unpause: Step 4: Check There Is Budget To Resume Into
 
