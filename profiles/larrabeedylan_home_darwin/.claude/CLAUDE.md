@@ -143,9 +143,10 @@ agents is itself the question.
 and mechanical edits, `opus` for judgement and implementation. Omit `effort`: `high` is
 already the default.
 
-**After each advisor call, restate its advice** in 2-4 lines, in a text message that begins
-exactly with `Advisor said:`. The advisor's reply reaches the client encrypted, so the user
-cannot read it, and `tools/agent-watch/` displays that line.
+**After each advisor call, restate its advice** in one sentence of at most 150 characters that
+begins exactly with `Advisor said:`, before the next tool call. A longer note there is stored
+as a summary, and the line is lost. The advisor's reply reaches the client encrypted, so the
+user cannot read it, and `tools/agent-watch/` displays that line.
 
 ## Never invoke a directory-scoped copy of a skill this repo ships
 
