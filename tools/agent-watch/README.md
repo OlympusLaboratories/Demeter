@@ -98,7 +98,7 @@ minutes of work left.
 **The whole path from a working agent to its session is amber**, edges included, and a
 working edge flows. A node with a working descendant is shown as working, because a `DONE`
 on it would be a lie
-about the subtree underneath. A failure stays visible — `error` is never painted over, and
+about the subtree underneath. A failure keeps its own status — `error` is never painted over, and
 never propagates upward either. A failed node reads red `FAILED` with an exclamation mark.
 
 **Nothing on the canvas jumps.** Cards persist between refreshes and glide to new positions,
@@ -162,7 +162,7 @@ and stops at `0.15` rather than shrinking a 96-agent run to nothing.
 
 **active only** keeps the path, not just the leaf: a session is kept because something
 under it is working, which is the same rule that paints that path amber, so a live agent
-nine levels down still arrives with its ancestors attached. A `FAILED` **failed or killed node
+nine levels down still arrives with its ancestors attached. A **failed or killed node
 is hidden** like any other — it is not doing anything, and `error` is the one terminal
 state that never ages out, so keeping them filled the filtered canvas with dead work.
 Switch the filter off to read them. A `FAILED` node with something still running beneath it stays,
