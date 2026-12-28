@@ -29,7 +29,9 @@ DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
 STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
 INSTALLED_PATH = re.compile(r'(?:~|\$HOME)/\.claude/((?:(?:skills|tools)(?:/[\w-]+)+|scripts|hooks)/[\w-]+\.(?:md|py|js|sh|html))\b')
 SIZED = ('skills/*.md', 'skills/*/*.md')
-NAMING = (*SIZED, 'hooks/AGENTS.md', *(f'skills/**/*.{kind}' for kind in ('py', 'js', 'sh', 'html')))
+KINDS = ('py', 'js', 'sh', 'html')
+SKILL_SCRIPT_PATTERNS = [f'skills/**/*.{kind}' for kind in KINDS]
+NAMING = (*SIZED, 'hooks/AGENTS.md', *SKILL_SCRIPT_PATTERNS)
 
 RULES = f"""tests/check-skill-size.py
 
