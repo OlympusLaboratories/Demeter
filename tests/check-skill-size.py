@@ -22,7 +22,7 @@ BUDGETS = {**LARGER, **SMALLER}
 FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
 STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
-SKILL_PATH = re.compile(r'~/\.claude/skills/([\w-]+/[\w-]+\.(?:md|py|js|sh))\b')
+INSTALLED_PATH = re.compile(r'(?:~|\$HOME)/\.claude/((?:skills/[\w-]+|scripts|hooks)/[\w-]+\.(?:md|py|js|sh))\b')
 
 RULES = f"""tests/check-skill-size.py
 
@@ -51,8 +51,9 @@ RULES = f"""tests/check-skill-size.py
   link whose target is gone is no file, and a name in the prose is no row. a
   skill in SMALLER that no profile ships fails too.
 
-  each ~/.claude/skills/<skill>/<file> path to a .md, .py, .js or .sh file that
-  a file of any skill names is in the same profile, because a run opens or runs
+  a file of any skill names a .md, .py, .js or .sh file by its path under
+  ~/.claude/skills/<skill>/, ~/.claude/scripts/ or ~/.claude/hooks/, with ~ or
+  $HOME in front. each one is in the same profile, because a run opens or runs
   the file by that path. a file that the user writes is skipped: the root
   .gitignore has a line for it that reads
   profiles/*/.claude/skills/<skill>/<file>.
@@ -64,7 +65,9 @@ RULES = f"""tests/check-skill-size.py
 
   the skills come from every profile discover("skills") finds, and the largest
   copy of a skill is the one an entry is judged against. a link is skipped,
-  since the file it points at is measured in its own profile.
+  since the file it points at is measured in its own profile. the paths that
+  file names are looked for there too, and not in the profile that holds the
+  link.
 """
 
 
@@ -95,11 +98,11 @@ def main(argv):
                 problems.append(f'{label}: {len(text):,} characters, over its {budget:,} budget. move a '
                                 f'step that only some runs reach into a file beside SKILL.md, and '
                                 f'history into docs/rationale/')
-            for file in sorted(set(SKILL_PATH.findall(text))):
-                if f'profiles/*/.claude/skills/{file}' in ignored:
+            for file in sorted(set(INSTALLED_PATH.findall(text))):
+                if f'profiles/*/.claude/{file}' in ignored:
                     continue
-                if not os.path.isfile(os.path.join(REPO, 'profiles', profile, '.claude', 'skills', file)):
-                    problems.append(f'{label}: names ~/.claude/skills/{file}, which its profile does not ship')
+                if not os.path.isfile(os.path.join(REPO, 'profiles', profile, '.claude', file)):
+                    problems.append(f'{label}: names ~/.claude/{file}, which its profile does not ship')
             if name != 'SKILL.md':
                 continue
             if skill in SMALLER:
