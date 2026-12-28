@@ -35,6 +35,7 @@ tests/
   check-org-repos.sh      # step 20 against planted repos, on the Mac and the Pi path; `rules` prints it
   check-installer-mise.sh # the mise step under `set -e` must not abort the installer, every `npm:` tool has `node` declared, no tool is in both mise files, and no tool may prompt under `-y`; `rules` prints it
   check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; the failure push and record; `rules` prints it
+  check-installer-profiles.sh # install.sh's help, menu and single-profile choice leave out profiles/__pycache__; `rules` prints it
   check-dead-skill-links.py # a session start removes dead skill links into this repo, and nothing else; `rules` prints it
   check-stale-installs.sh # lib/stale.sh and the stale-install step against planted fake installs; `rules` prints it
   check-rdev-bootstrap-size.sh # the rdev bootstrap under a scratch HOME: under 4 CPUs or 4 GiB it clones only Demeter and writes no done marker; skipped off Linux; `rules` prints it
