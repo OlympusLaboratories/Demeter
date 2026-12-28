@@ -376,9 +376,8 @@ def check_unreadable(suite):
         using(root)
         plant(root, "real", ["agents"])
         skills = os.path.join("profiles", "real", ".claude", "skills")
-        suite.ok("a readable skills folder has no unreadable file",
-                 profile_discovery.unreadable_skills("real") == {},
-                 repr(profile_discovery.unreadable_skills("real")))
+        found = profile_discovery.unreadable_skills("real")
+        suite.ok("a readable skills folder has no unreadable file", found == {}, repr(found))
         gone = os.path.join(skills, "one", "gone.md")
         os.makedirs(os.path.join(root, skills, "one"))
         os.symlink("nowhere.md", os.path.join(root, gone))
