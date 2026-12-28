@@ -8,6 +8,7 @@ HELPERS=(
   check_link_roots.py
   profile_discovery.py
   rc_discovery.py
+  skip_unless_os.sh
 )
 
 usage() {
@@ -36,7 +37,8 @@ RULES
   check_link_roots.py is reached from check-link-roots.sh, which passes it
   install.sh as an argument. profile_discovery.py is imported by the checkers
   that need the real profile list, and rc_discovery.py by the two that locate
-  the profile rc copies and the regions inside them. A file added to tests/ and
+  the profile rc copies and the regions inside them. skip_unless_os.sh is
+  sourced by the checkers that run on one OS only. A file added to tests/ and
   not declared above is run as a checker. Forgetting to declare one is usually
   loud: a new file is not executable, so the precheck names it and says to
   declare it, and an argv-driven helper like check_link_roots.py exits non-zero
