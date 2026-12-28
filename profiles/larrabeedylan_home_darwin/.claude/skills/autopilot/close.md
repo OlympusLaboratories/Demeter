@@ -2,6 +2,15 @@
 
 When the PR merges, when a `--branch default` run has pushed, or when you stop for any reason:
 
+**Do what is left yourself, before items 4 and 5.** Take each step that this run would leave to the user, an open `After merge` human step included:
+
+- **You can do it here:** do it now. A command, a check, a log to read and the cleanup of what this run made are never the user's. Drop a step that nothing needs.
+- **It waits for a result that comes within a day:** start one background command (`run_in_background: true`) that checks for the result and for its own deadline, and exits at the first of the two. Use a `Monitor` only for a wait under 30 minutes, because it stops then. Tick `close=in-flight:<what it waits for>`, and do the step when the command ends. A check that waits for an event with no date, such as the next release, is not a step: report it as not checked.
+- **It is a hazard that Step 10c names**, in `~/.claude/skills/autopilot/deploy.md`: ask for permission by `~/.claude/skills/autopilot/asking.md`, and do it on a yes.
+- **Only the user can do it**, because it needs their login, a secret value, their device or a decision: leave it to the user, and say in the report why you cannot do it.
+
+This rule overrides none of these holds: `--autopilot false`, `--merge false`, an open `Before merge` step, **The re-auth gate**, and **Never remediate** in Step 10b. **A run that ends `failed` or `blocked` sends its closing ping at once** and waits for nothing first.
+
 1. **Record it where the work lives — on every ticket the change covers, not just the one in the title.** Comment the PR URL and what shipped — **not the decision ledger**, which belongs in the description fold and must not be duplicated as a wall of text on the ticket as well. Anything noteworthy beyond those two is a line, not a section. A `--branch default` run has no PR, so record the pushed commit SHA and its forge URL instead. Work you deliberately did not do becomes its own ticket, linked back — never a buried bullet in a closing comment.
 
    <!-- profile-only: home -->
@@ -14,7 +23,7 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
 
    **Then name in the report which tickets the integration linked and which this run linked by hand.** That claim comes from what this run did, never from reading the ticket back: **an attachment carries no provenance** — measured here, where one ticket's integration-made attachment and another's hand-made one were identical in every field the API returns, same title and same url, with nothing marking which was which. So the only question a ticket can answer is *is this URL present*, and the only thing that knows *who put it there* is the run.
 
-   **Read its `## Human steps` section in the same call, and list every open step in the report**, the `After merge` ones in full, as the user's to do. Confirm and tick by Step 1e in `~/.claude/skills/fix-linear/human-steps.md`. The `needs human` label stays while a box is open.
+   **Read its `## Human steps` section in the same call, and list every open step in the report**, the `After merge` ones in full, as the user's to do where the rule above leaves them to the user. Confirm and tick by Step 1e in `~/.claude/skills/fix-linear/human-steps.md`. The `needs human` label stays while a box is open.
 
    **Once the change has landed, move each ticket it closes that is still open, however it got linked.** It closes a ticket named in the title, behind a closing word in the description, or in the commit of a `--branch default` run. Read that ticket's `statusType` again first, because the integration may move it a moment later. Where it is still not `completed`, move the ticket to its own team's completed state, by state type where the tool takes one, and read it back. Leave a `canceled` or `duplicate` ticket as it is. A ticket the change only contributes to keeps its state. **A change that has not landed moves no ticket.**
 
@@ -61,7 +70,7 @@ Escalate — ping with a level of `question` or `blocked`, saying precisely what
 
 **The rest genuinely end the run**, because asking does not help: a failed deploy, a failed apply, a test failing for a reason nobody can explain, a thread that has reopened `--max-rounds` times, a repository this run cannot reach. Each of those needs the user to *look* at something rather than choose between two options, and a question pretending otherwise stalls on a worse surface than a ping. Ping and stop. `require_human_approval` with nobody having approved yet is neither — it is a wait, and Step 9 governs it.
 
-Stopping and asking are both reserved for this list. Everything else — surprising test failures, undecidable details, awkward trade-offs — gets the most defensible option, recorded, and the run continues.
+Stopping is reserved for this list, and asking for this list and the Step 10c hazards. Everything else — surprising test failures, undecidable details, awkward trade-offs — gets the most defensible option, recorded, and the run continues.
 
 ## Next
 
