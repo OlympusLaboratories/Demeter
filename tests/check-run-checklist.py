@@ -310,15 +310,24 @@ The multi-ticket linking rule, over the same profiles:
   its fenced example                          carries a closing magic word and carries no
                                               bare `**Tickets:**` label
   autopilot Step 11's first item, in close.md reads the covered list out of the items
-                                              file, reads each ticket's state and
-                                              attachments, re-reads before concluding a
-                                              link was missed, attaches by hand, names
-                                              which the run linked itself, records that
-                                              an attachment carries no provenance, and
+                                              file, reads each ticket's state, pull
+                                              requests and attachments, re-reads before
+                                              concluding a link was missed, attaches by
+                                              hand, takes an already-linked answer as
+                                              success and claims that link for nobody,
+                                              names which the run linked itself, records
+                                              that an attachment carries no provenance,
+                                              moves a ticket the change closes that is
+                                              still open once the change has landed,
+                                              never a contributing one, and
                                               closes a parent with no open subtask left,
                                               only after the change has landed, never on
                                               a partial read, with canceled and duplicate
-                                              subtasks counted as closed
+                                              subtasks counted as closed. where the profile
+                                              ships autopilot/filing.md, a ticket the run
+                                              filed or linked a blocker for keeps its
+                                              state, is named in the report, and counts as
+                                              an open subtask
   fix-linear Step 1c                          says the branch cannot carry a second
                                               identifier, refuses to widen it, and hands
                                               the rest to Step 4b and Step 11
@@ -2005,6 +2014,7 @@ MULTI_CLOSE = ("**The user may land the change themselves while the run is still
 MULTI_FILE = "multi-ticket.md"
 OPEN_FILE = "open.md"
 CLOSE_FILE = "close.md"
+FILING_FILE = "filing.md"
 CHECKLIST_FILE = "checklist.md"
 
 STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the change "
@@ -2057,12 +2067,33 @@ STEP_11_CLAIMS = (
      "comes from the items file's `ticket` field"),
     ("one identifier stays the ordinary case",
      "One identifier is the ordinary case"),
-    ("each covered ticket's state and attachments are read",
-     "read its state and its attachments"),
+    ("each covered ticket's state and both link lists are read by name",
+     "select `statusType`, `description`, `pullRequests` and `attachments` by name"),
+    ("the url in either list is a link",
+     "URL is in either list"),
+    ("an already-linked answer is a success",
+     "\"already been linked\" is a success"),
+    ("an already-linked answer claims the link for nobody",
+     "claim it neither for this run nor for the integration"),
+    ("a landed change moves the open tickets it closes, however they got linked",
+     "**Once the change has landed, move each ticket it closes that is still open, "
+     "however it got linked.**"),
+    ("the title and a closing word name the tickets a change closes",
+     "It closes a ticket named in the title, behind a closing word in the description"),
+    ("the state is read again before the run moves it",
+     "Read that ticket's `statusType` again first"),
+    ("only a ticket still not completed is moved",
+     "Where it is still not `completed`, move the ticket"),
+    ("a canceled or duplicate ticket is not moved",
+     "Leave a `canceled` or `duplicate` ticket as it is."),
+    ("a contributing ticket keeps its state",
+     "A ticket the change only contributes to keeps its state."),
+    ("a change that has not landed moves no ticket",
+     "**A change that has not landed moves no ticket.**"),
     ("the asynchronous integration is re-read before concluding",
      "read it again before concluding it was missed"),
-    ("a missed link is attached by hand",
-     "attach it by hand and move that ticket's state yourself"),
+    ("a url absent from both lists is attached by hand",
+     "is absent from both, attach it by hand"),
     ("the report names which were linked by hand",
      "which this run linked by hand"),
     ("an attachment carries no provenance",
@@ -2081,6 +2112,15 @@ STEP_11_CLAIMS = (
      "neither does a read that failed or stopped part way"),
     ("a change that has not landed closes no parent",
      "**A change that has not landed closes no parent.**"),
+)
+
+STEP_11_BLOCKER_CLAIMS = (
+    ("a ticket this run filed or linked a blocker for keeps its state",
+     "**A ticket that this run filed or linked a blocker for keeps its state**"),
+    ("the report names that ticket with its blocker",
+     "Name it in the report with its blocker."),
+    ("that ticket holds its parent open even when it reads completed",
+     "it counts as an open subtask, even when it reads `completed`"),
 )
 
 STEP_1C_CLAIMS = (
@@ -2160,7 +2200,10 @@ def check_multi_ticket(suite, profile):
                                    encoding="utf-8").read(),
                               STEP_11_OPEN, STEP_11_CLOSE)
         if close:
-            for label, needle in STEP_11_CLAIMS:
+            claims = STEP_11_CLAIMS
+            if os.path.isfile(os.path.join(skills, "autopilot", FILING_FILE)):
+                claims += STEP_11_BLOCKER_CLAIMS
+            for label, needle in claims:
                 suite.ok("%s Step 11 says %s" % (tag, label), needle in close,
                          "found no %r in the item" % needle)
 
