@@ -21,6 +21,9 @@ cgroup memory.max, so it reaches no network and no real HOME, and asserts:
   3. a run on a big enough instance after a small one clones every repo the
      small one skipped, so a resize needs nothing done by hand
   4. REPOS parses to more than one repo, so no case passes vacuously
+
+Off Linux it prints a skip, asserts nothing and exits 0, because the bootstrap
+runs only on the Linux rdev box and calls flock.
 RULES
 }
 
@@ -29,6 +32,11 @@ case "${1:-}" in
   "") ;;
   *) echo "usage: tests/check-rdev-bootstrap-size.sh [rules]" >&2; exit 2 ;;
 esac
+
+if [[ "$(uname -s)" != Linux ]]; then
+  echo "  skip — the rdev bootstrap runs only on Linux"
+  exit 0
+fi
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT

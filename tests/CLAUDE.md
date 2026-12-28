@@ -36,8 +36,8 @@ tests/
   check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; the failure push and record; `rules` prints it
   check-dead-skill-links.py # a session start removes dead skill links into this repo, and nothing else; `rules` prints it
   check-stale-installs.sh # lib/stale.sh and the stale-install step against planted fake installs; `rules` prints it
-  check-rdev-bootstrap-size.sh # the rdev bootstrap under a scratch HOME: under 4 CPUs or 4 GiB it clones only Demeter and writes no done marker; `rules` prints it
-  check-rdev-refresh.sh   # the rdev refresh against planted repos: once per start, local edits carried over or parked under refs/rdev-refresh/, never the shared stash; `rules` prints it
+  check-rdev-bootstrap-size.sh # the rdev bootstrap under a scratch HOME: under 4 CPUs or 4 GiB it clones only Demeter and writes no done marker; skipped off Linux; `rules` prints it
+  check-rdev-refresh.sh   # the rdev refresh against planted repos: once per start, local edits carried over or parked under refs/rdev-refresh/, never the shared stash; skipped off Linux; `rules` prints it
   check-claude-wrapper.sh # the editor wrapper takes the passed binary off argv, never as a prompt; `rules` prints it
   check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns, and one advisorModel in every shipped settings.json that the merge lands; `rules` prints it
   check-advisor-gate.py   # notify.py's advisor gate: the hold, systemMessage and push when a reply ran without the profile's advisor; `rules` prints it
