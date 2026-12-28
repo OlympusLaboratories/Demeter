@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import os
 import re
 import shutil
@@ -103,13 +104,12 @@ def seed(home, for_git):
 
 
 def main(argv):
-    for_git = argv[1:2] == ["--git"]
-    homes = argv[2:] if for_git else argv[1:]
-    if len(homes) != 1:
-        print("usage: seed-gh-auth.py [--git] <home>", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(prog="seed-gh-auth.py")
+    parser.add_argument("--git", action="store_true")
+    parser.add_argument("home")
+    args = parser.parse_args(argv[1:])
     try:
-        print(seed(homes[0], for_git))
+        print(seed(args.home, args.git))
     except Failed as error:
         print("failed: %s" % error)
         return 1
