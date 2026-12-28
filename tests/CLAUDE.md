@@ -35,6 +35,7 @@ tests/
   check-org-repos.sh      # step 20 against planted repos, on the Mac and the Pi path; `rules` prints it
   check-installer-mise.sh # the mise step under `set -e` must not abort the installer, every `npm:` tool has `node` declared, no tool is in both mise files, and no tool may prompt under `-y`; `rules` prints it
   check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; the failure push and record; `rules` prints it
+  check-installer-profiles.sh # install.sh's help, menu and single-profile choice leave out profiles/__pycache__; `rules` prints it
   check-dead-skill-links.py # a session start removes dead skill links into this repo, and nothing else; `rules` prints it
   check-stale-installs.sh # lib/stale.sh and the stale-install step against planted fake installs; `rules` prints it
   check-rdev-bootstrap-size.sh # the rdev bootstrap under a scratch HOME: under 4 CPUs or 4 GiB it clones only Demeter and writes no done marker; skipped off Linux; `rules` prints it
@@ -80,7 +81,7 @@ tests/
   check-usage-shared.py   # the files that claude-usage and codex-usage share are identical and name no provider; `rules` prints it
   check-page-determinism.py # plan, checklist, queue and diagram render byte-identical across hash seeds, time zones and locales; `rules` prints it
   check-page-theme.py     # pagekit.py: token parity, 4.5:1 text contrast, system fonts, icons, no style in a renderer; `rules` prints it
-  check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it; `rules` prints it
+  check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it, and `pr-status` prints the label that marks the skip; `rules` prints it
   check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
   check-claude-md-size.py # every CLAUDE.md and .claude/rules/ file stays under a 40k-char budget, is linked from the root, and names paths that exist; `rules` prints it
   check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it. autopilot, fix-linear and fix-freeform have a smaller budget, and a table row for each of those files and for no other, and each of those files ends with a `## Next` section unless `NO_FOOTER` names it. no file of any skill, a linked one and `skills/AGENTS.md` included, names a path to a skill, script, hook or tool file that does not exist, unless the root .gitignore names that file or its folder; `rules` prints it

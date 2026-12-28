@@ -145,7 +145,7 @@ Available profiles:
 EOF
   local listed=0
   for dir in "$PROFILES_DIR"/*/; do
-    [[ -d "$dir" ]] || continue
+    [[ -d "$dir" && "$dir" != */__pycache__/ ]] || continue
     echo "  - $(basename "$dir")"
     listed=1
   done
@@ -177,7 +177,7 @@ resolve_profile() {
 
   local candidates=()
   for dir in "$PROFILES_DIR"/*/; do
-    [[ -d "$dir" ]] || continue
+    [[ -d "$dir" && "$dir" != */__pycache__/ ]] || continue
     candidates+=("$(basename "$dir")")
   done
 
