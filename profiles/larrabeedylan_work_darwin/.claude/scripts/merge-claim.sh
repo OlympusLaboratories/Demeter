@@ -107,7 +107,7 @@ QUEUE=
 read_queue() {
     local remote=$1 ns=$2 pfx raw status
     pfx=$(q_prefix "$ns")
-    raw=$(git ls-remote "$remote" "$pfx/*" 2>/dev/null)
+    raw=$(git ls-remote "$remote" "$pfx/*")
     status=$?
     if [ $status -ne 0 ]; then
         return 1
@@ -169,7 +169,7 @@ reread_if_unlisted() {
 
 read_holder() {
     local remote=$1 ns=$2 out status
-    out=$(git ls-remote "$remote" "$(holder_ref "$ns")" 2>/dev/null)
+    out=$(git ls-remote "$remote" "$(holder_ref "$ns")")
     status=$?
     [ $status -ne 0 ] && return 1
     printf '%s' "$out" | awk '{ print $1; exit }'

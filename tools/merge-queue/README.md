@@ -233,6 +233,10 @@ still-running. Every subprocess therefore runs under `QUEUE_TIMEOUT` seconds wit
 closed, and `merge-claim.sh` runs with `GIT_TERMINAL_PROMPT=0`: it shells out to `git
 ls-remote`, where a credential helper with no token waits on a prompt forever.
 
+When that read fails, `merge-claim.sh` passes git's own error through on stderr. `queue.py`
+prints it directly after `QUEUE ERROR could not read the queue:`, because `watch.sh` cuts the
+line at 200 characters.
+
 ## Where it runs from
 
 Nowhere in particular. `queue.py` names no local path and reads no checkout: the slug and

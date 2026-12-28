@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import os
 import re
 import shutil
@@ -6,6 +7,8 @@ import subprocess
 import sys
 
 HOST = "github.com"
+GIT_HOSTS = (HOST, "gist." + HOST)
+HELPER = '!cd && PATH="$PATH:$HOME/.local/share/mise/shims" gh auth git-credential'
 NAME = "GITHUB_PERSONAL_ACCESS_TOKEN"
 TIMEOUT = 60
 ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*?)\s*$")
@@ -46,28 +49,38 @@ def find_gh(home):
     return shutil.which("gh", path=os.pathsep.join([os.environ.get("PATH", ""), shims]))
 
 
-def gh(binary, *args, stdin=None):
+def run(binary, *args, stdin=None):
     environment = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
     feed = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
     try:
         return subprocess.run([binary, *args], env=environment, capture_output=True, text=True,
                               timeout=TIMEOUT, **feed)
     except subprocess.TimeoutExpired:
-        raise Failed("gh %s timed out after %ds" % (" ".join(args), TIMEOUT))
+        raise Failed("%s %s timed out after %ds" % (os.path.basename(binary), " ".join(args), TIMEOUT))
     except OSError as error:
-        raise Failed("gh %s could not run: %s" % (" ".join(args), error.strerror))
+        raise Failed("%s %s could not run: %s" % (os.path.basename(binary), " ".join(args), error.strerror))
 
 
-def require(done, token):
+def require(done, token=None):
     if done.returncode != 0:
-        said = " ".join((done.stderr + " " + done.stdout).replace(token, "<token>").split())
-        raise Failed("gh %s exited %d: %s" % (" ".join(done.args[1:]), done.returncode, said or "no output"))
+        said = " ".join((done.stderr + " " + done.stdout).split())
+        if token:
+            said = said.replace(token, "<token>")
+        raise Failed("%s %s exited %d: %s" % (os.path.basename(done.args[0]), " ".join(done.args[1:]),
+                                              done.returncode, said or "no output"))
 
 
-def seed(home):
-    binary = find_gh(home)
-    if not binary:
-        return "skipped: gh is not on PATH or in %s" % os.path.join(home, ".local", "share", "mise", "shims")
+def point_git_at_gh(binary):
+    if run(binary, "auth", "token", "--hostname", HOST).returncode != 0:
+        return "skipped: gh is not logged in to %s" % HOST
+    for host in GIT_HOSTS:
+        key = "credential.https://%s.helper" % host
+        require(run("git", "config", "--global", "--replace-all", key, ""))
+        require(run("git", "config", "--global", "--add", key, HELPER))
+    return "git uses gh for %s" % " and ".join(GIT_HOSTS)
+
+
+def log_in(binary, home):
     secrets = os.path.join(home, ".secrets")
     token, refused = from_secrets(NAME, secrets)
     if refused:
@@ -75,23 +88,28 @@ def seed(home):
                      % (secrets, NAME, NAME))
     if not token:
         return "skipped: %s is not set in %s" % (NAME, secrets)
-    stored = gh(binary, "auth", "token", "--hostname", HOST)
+    stored = run(binary, "auth", "token", "--hostname", HOST)
     if stored.returncode == 0 and stored.stdout.strip() == token:
-        outcome = "already logged in to %s with %s" % (HOST, NAME)
-    else:
-        require(gh(binary, "auth", "login", "--hostname", HOST, "--with-token", stdin=token + "\n"), token)
-        replaced = stored.returncode == 0 and stored.stdout.strip()
-        outcome = "%s %s with %s" % ("replaced the stored token for" if replaced else "logged in to", HOST, NAME)
-    require(gh(binary, "auth", "setup-git", "--hostname", HOST), token)
-    return "%s; git uses gh for %s" % (outcome, HOST)
+        return "already logged in to %s with %s" % (HOST, NAME)
+    require(run(binary, "auth", "login", "--hostname", HOST, "--with-token", stdin=token + "\n"), token)
+    replaced = stored.returncode == 0 and stored.stdout.strip()
+    return "%s %s with %s" % ("replaced the stored token for" if replaced else "logged in to", HOST, NAME)
+
+
+def seed(home, for_git):
+    binary = find_gh(home)
+    if not binary:
+        return "skipped: gh is not on PATH or in %s" % os.path.join(home, ".local", "share", "mise", "shims")
+    return point_git_at_gh(binary) if for_git else log_in(binary, home)
 
 
 def main(argv):
-    if len(argv) != 2:
-        print("usage: seed-gh-auth.py <home>", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(prog="seed-gh-auth.py")
+    parser.add_argument("--git", action="store_true")
+    parser.add_argument("home")
+    args = parser.parse_args(argv[1:])
     try:
-        print(seed(argv[1]))
+        print(seed(args.home, args.git))
     except Failed as error:
         print("failed: %s" % error)
         return 1
