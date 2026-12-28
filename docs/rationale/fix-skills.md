@@ -16,7 +16,7 @@ Each skill was one file until 25 December 2026: 82,682 characters for `fix-linea
 
 **A skill can also be dropped whole.** After a summary all invoked skills share 25,000 tokens, filled from the most recent one, so a fix skill invoked at the start of a run is the first to go. `autopilot/close.md` therefore ends by naming the fix skill's close-out step by path.
 
-The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. One rule changed too: the implementer makes no git write, so where the freshness test in `fix-linear/explore.md` needs a merge, it reports the path and the main session merges. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
+The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. One rule changed too: the implementer makes no git write, so where the freshness test in `fix-linear/explore.md` needed a merge, it reported the path and the main session merged. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
 
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 
@@ -89,6 +89,8 @@ A `/ping` token in the invocation no longer decides *whether* to arm, since ever
 **Check that the tree you are about to read is current.** Everything below compares the statement against the code, and a checkout that is behind produces findings that are internally consistent, specific, and about code that no longer exists. Resolve the default branch first — the `git symbolic-ref` from Step 2a — then.
 
 **1 or more.** Test each path you are about to check a claim against, in both directions. `git log --oneline HEAD..origin/<DEFAULT_BRANCH> -- <path>` says whether upstream moved it; no output means the working tree is still authoritative for that path. Output means it did, and then `git log --oneline origin/<DEFAULT_BRANCH>..HEAD -- <path>` decides what to do about it. Silent, and the branch has not touched that path, so read it with `git show origin/<DEFAULT_BRANCH>:<path>`. **Not silent, and you never read the upstream blob** — it carries none of this branch's own work, which on a base that is itself a feature branch means the whole predecessor. Merge `origin/<DEFAULT_BRANCH>` in and read the result, or say the two have diverged on that path and treat every claim about it as unsettled.
+
+**The freshness test never merges.** Until 27 December 2026 both skills could merge `origin/<DEFAULT_BRANCH>` when both sides had changed a path. That changed the branch before the user approved the plan. In `fix-freeform` the test also runs before the run has a branch of its own, so the merge landed on whichever branch was checked out. Now the run reads both versions with `git show` and reports that they diverged. The merges in Step 2 stay: they bring the run's own branch up to date during setup, and Rule 5 allows the branch and the worktree before the approval.
 
 **`HEAD` more than 7 days old.** Run the per-path test over every path you touch rather than only the ones the statement names. The per-path log *does* report a rename of a path you name, for the old path and the new one alike, so what defeats it is never naming the path at all — which is exactly what happens when a symbol moved and you are still grepping where it used to live. At a week's distance, assume that has happened.
 
