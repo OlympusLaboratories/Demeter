@@ -18,7 +18,6 @@ DISABLERS = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "NOTIFY_SUMMARIZING")
 CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 RESTATEMENT = re.compile(r"(?<![^\n])[^\w\n]*Advisor said:", re.ASCII)
 TOOL_CALLS = ("tool_use", "server_tool_use")
-LONG_NOTE = ("thinking", "thinking")
 REASON = (
     "You called the advisor, and no visible text block starting `Advisor said:` follows it"
     " in your transcript. The user can read encrypted advice only through that line. Start"
@@ -89,17 +88,17 @@ def blocks(records):
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict):
-                yield block
+                yield message.get("id"), block
 
 
 def newest_call(records, final=""):
     call = None
     previous = ()
-    for block in blocks(records):
+    for message_id, block in blocks(records):
         kind = block.get("type")
-        if call and kind in TOOL_CALLS and previous == LONG_NOTE:
+        if call and kind in TOOL_CALLS and previous == ((message_id, "thinking"),) * 2:
             call["noted"] = True
-        previous = previous[-1:] + (kind,)
+        previous = previous[-1:] + ((message_id, kind),)
         if kind == "server_tool_use" and block.get("name") == "advisor":
             if not call or call["id"] != block.get("id"):
                 call = {"id": block.get("id") or "", "result": None, "restated": False,
@@ -124,7 +123,7 @@ def held(call_id):
 
 
 def final_on_disk(records, final):
-    texts = [(block.get("text") or "").strip() for block in blocks(records)
+    texts = [(block.get("text") or "").strip() for _, block in blocks(records)
              if block.get("type") == "text"]
     return any(text and final.endswith(text) for text in texts[-3:])
 

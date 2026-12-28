@@ -84,9 +84,10 @@ RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
   a note before a tool call that is longer than a sentence or two reaches the
   transcript as another model's summary, in a thinking block directly before
   the call and after any reasoning block. two thinking blocks in a row before
-  a tool call may therefore be a restatement that nobody can read back, so
-  that shape after the advice is skipped, whatever the blocks hold. one
-  thinking block alone still holds. the reason asks for at most 150
+  a tool call of the same message may therefore be a restatement that nobody
+  can read back, so that shape after the advice is skipped, at Stop too,
+  whatever the blocks hold. one thinking block alone still holds, and so do
+  two from different messages. the reason asks for at most 150
   characters, because a line that short stays a text block.
 
   lag may delay a hold but never cause one on PostToolUse. the advisor call,
@@ -132,9 +133,9 @@ def load(profile, scratch):
     return module
 
 
-def line(block, sidechain=False, entrypoint="claude-vscode"):
+def line(block, sidechain=False, entrypoint="claude-vscode", message="msg_01"):
     record = {"type": "assistant", "isSidechain": sidechain,
-              "message": {"id": "msg_01", "role": "assistant", "content": [block]}}
+              "message": {"id": message, "role": "assistant", "content": [block]}}
     if entrypoint:
         record["entrypoint"] = entrypoint
     return record
@@ -382,6 +383,18 @@ def case_a_long_note_before_a_server_tool_never_holds(module):
                     "input": {}})]
     records = advice() + thought() + thought() + search + tool()
     return verdict(module, post(module, records), False, "stored as thinking")
+
+
+def case_a_long_note_never_holds_at_stop(module):
+    records = advice() + thought() + thought() + tool() + said("Done.")
+    return (verdict(module, stop(module, records, "Done."), False, "stored as thinking")
+            or no_marker(module))
+
+
+def case_two_thinking_blocks_from_different_messages_hold(module):
+    records = (advice() + thought() + [USER_LINE]
+               + thought(message="msg_02") + tool(message="msg_02"))
+    return verdict(module, post(module, records), True, "held: " + CALL)
 
 
 def case_a_short_remark_after_two_thinking_blocks_holds(module):
