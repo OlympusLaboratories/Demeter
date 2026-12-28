@@ -12,17 +12,7 @@ Each skill is a subdirectory containing a `SKILL.md` file that defines the skill
 
 The three `reflect-*` skills ship **only in the two work profiles**, and that is deliberate rather than an oversight. `reflect-week` reads Slack and is the sole producer of the input the other two consume — `reflect-self` reads its weekly reports out of `reflect-self/context/`, and `reflect-peer` reads its per-peer collaboration profiles out of `reflect-peer/context/`. Nothing on a home machine writes either directory, so shipping the consumers there would put two skills in every session's skill index that can only ever report an empty context directory, and a user who reads the listing would reasonably assume they work. `profiles/check-transform.py` carries all three in `PRESENCE_EXEMPT` with that reason, so the absence is *reported* on every drift run rather than silently tolerated, and `install.sh` creates a `context/` directory only for a `reflect-*` skill the profile actually linked.
 
-## Backlog
-
-**`reflect-peer` is unfinished, and this is what is left.** It has three steps and no output contract — no output format, no sections, no review-period selection. The list lives here rather than as a `## TODO` at the end of `SKILL.md`, because a TODO list inside a skill body is text the model reads and tries to act on: an invocation would work through the unbuilt items as if they were instructions. As documentation it is a backlog; as a skill step it was a trap.
-
-- Parameterize by peer name, rather than naming the argument and never using it.
-- Pull the peer's merged merge requests for the review period, to tie code contributions to the collaboration evidence already in the context reports.
-- Define the output format and sections. `reflect-self` is the template worth copying — it states where the answers go, how the word count is shown, and how an unverified claim is flagged.
-- Define review-period selection (quarterly, half, custom range).
-- Add instructions for synthesizing across multiple weekly profiles.
-
-Finishing it is a feature build, not a cleanup. Until somebody does, the skill stays listed and unfinished on work only.
+**Keep a list of unbuilt work out of every `SKILL.md`.** The model reads a TODO list in a skill body as steps, and tries to do them.
 
 ## Worktrees
 
@@ -38,7 +28,7 @@ Two facts those four skills depend on: a workflow reports `completed` even when 
 
 ## GitLab Data
 
-MR-related skills (`changes-explain`, `fix-feedback`, `reflect-week`) name `~/.claude/scripts/gitlab-api.sh` directly; `autopilot`, `fix-linear` and `fix-freeform` reach it through `skill-env.sh`'s `api_script` instead, which is the form a new skill should copy. In a GitHub repository `fix-feedback` hands over to `fix-feedback/github.md`, a link to the home copy, because its commands and thread ids are GitLab's; `scripts/github-api.sh` is a link to the home copy too. Both scripts read their token through `scripts/forge-token.py`, so tokens never enter conversation context. GitHub is `GITHUB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is required. GitLab is `GITLAB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is required wherever `gitlab-api.sh` runs. Run it with `help` to get every subcommand and its arguments, generated from the script's own source.
+MR-related skills (`changes-explain`, `fix-feedback`, `reflect-peer`, `reflect-week`) name `~/.claude/scripts/gitlab-api.sh` directly; `autopilot`, `fix-linear` and `fix-freeform` reach it through `skill-env.sh`'s `api_script` instead, which is the form a new skill should copy. In a GitHub repository `fix-feedback` hands over to `fix-feedback/github.md`, a link to the home copy, because its commands and thread ids are GitLab's; `scripts/github-api.sh` is a link to the home copy too. Both scripts read their token through `scripts/forge-token.py`, so tokens never enter conversation context. GitHub is `GITHUB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is required. GitLab is `GITLAB_PERSONAL_ACCESS_TOKEN`, one export line in `~/.secrets`, and is required wherever `gitlab-api.sh` runs. Run it with `help` to get every subcommand and its arguments, generated from the script's own source.
 
 `fix-feedback` is the only one that **writes** through it, and both writes are gated on an explicit yes in chat: Step 3b opens one new anchored discussion per unique review-swarm finding (`create-diff-comment` — body over stdin, so the single-quote rule that governs `reply-to-thread` does not apply; falls back to an unanchored note when the line sits outside the MR diff or the commit is unpushed), and Step 7b replies into an existing thread (`reply-to-thread`). `mr-for-branch` finds the MR when only the branch is known — both its arguments accept `-` to derive the project from `origin` and the branch from `HEAD`.
 
