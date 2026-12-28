@@ -19,6 +19,10 @@ LARGER = {
     'reflect-week': 24_000,
 }
 BUDGETS = {**LARGER, **SMALLER}
+FENCE = re.compile(r'^\s*(?:```|~~~)')
+FOOTER = re.compile(r'^## Next\n+[^\s#<](?:(?!^#).)*\Z', re.M | re.S)
+NO_FOOTER = {'autopilot/amend.md', 'autopilot/filing.md', 'autopilot/multi-ticket.md',
+             'fix-freeform/fallback.md', 'fix-linear/fallback.md'}
 FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
 STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
@@ -58,6 +62,15 @@ RULES = f"""tests/check-skill-size.py
   .gitignore has a line for it that reads
   profiles/*/.claude/skills/<skill>/<file>.
 
+  each file beside the SKILL.md of a skill in SMALLER ends with a "## Next"
+  section that has text in it, and no heading comes after that one. a line in a
+  fenced code block is never a heading. the section says which file the run
+  opens next, and other checks end their last slice there. NO_FOOTER holds the
+  files that end without one, and an entry that has the section, or that no
+  profile ships, fails. a section lost from one copy already failed
+  check-profile-transform.sh, and one lost from every copy failed nothing. NOT
+  caught: a section that names the wrong step.
+
   every SKILL.md also carries a frontmatter description, of at most
   {DESCRIPTION_LIMIT:,} characters, which is where Claude Code cuts it. without
   one the listing shows only the title, which does not say when to use the
@@ -71,6 +84,23 @@ RULES = f"""tests/check-skill-size.py
 """
 
 
+def fenced_mask(lines):
+    mask = [False] * len(lines)
+    inside = False
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            mask[i] = True
+            inside = not inside
+            continue
+        mask[i] = inside
+    return mask
+
+
+def has_footer(text):
+    lines = text.split('\n')
+    return FOOTER.search('\n'.join('(code)' if fenced else line for line, fenced in zip(lines, fenced_mask(lines))))
+
+
 def main(argv):
     if argv[1:] == ['rules']:
         print(RULES, end='')
@@ -80,6 +110,7 @@ def main(argv):
         return 2
     problems = []
     largest = {}
+    unfooted = set()
     with open(os.path.join(REPO, '.gitignore'), encoding='utf-8') as handle:
         ignored = set(handle.read().splitlines())
     profiles = discover('skills')
@@ -104,6 +135,10 @@ def main(argv):
                 if not os.path.isfile(os.path.join(REPO, 'profiles', profile, '.claude', file)):
                     problems.append(f'{label}: names ~/.claude/{file}, which its profile does not ship')
             if name != 'SKILL.md':
+                if skill in SMALLER and not has_footer(text):
+                    unfooted.add(f'{skill}/{name}')
+                    if f'{skill}/{name}' not in NO_FOOTER:
+                        problems.append(f'{label}: does not end with a "## Next" section that has text in it')
                 continue
             if skill in SMALLER:
                 named = set(STEP_ROW.findall(text))
@@ -126,6 +161,9 @@ def main(argv):
         if largest.get(skill, 0) <= BUDGET:
             problems.append(f'LARGER names {skill}, whose largest copy is {largest.get(skill, 0):,} '
                             f'characters. remove the entry')
+    for file in sorted(NO_FOOTER - unfooted):
+        problems.append(f'NO_FOOTER names {file}, which has a "## Next" section or which no profile ships. '
+                        f'remove the entry')
     for skill in sorted(SMALLER.keys() - largest.keys()):
         problems.append(f'SMALLER names {skill}, which no profile ships. remove the entry')
     for skill, size in sorted(largest.items()):
