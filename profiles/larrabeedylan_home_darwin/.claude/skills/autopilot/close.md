@@ -5,7 +5,7 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
 **Do what is left yourself, before items 4 and 5.** Take each step that this run would leave to the user, an open `After merge` human step included:
 
 - **You can do it here:** do it now. A command, a check, a log to read and the cleanup of what this run made are never the user's. Drop a step that nothing needs.
-- **It waits for a result that comes within a day:** start one background command (`run_in_background: true`) that ends when the result is there or its time has passed. Use a `Monitor` only for a wait under 30 minutes, because it stops then. Tick `close=in-flight:<what it waits for>`, and do the step when the command ends. A check that waits for an event with no date, such as the next release, is not a step: report it as not checked.
+- **It waits for a result that comes within a day:** start one background command (`run_in_background: true`) that checks for the result and for its own deadline, and exits at the first of the two. Use a `Monitor` only for a wait under 30 minutes, because it stops then. Tick `close=in-flight:<what it waits for>`, and do the step when the command ends. A check that waits for an event with no date, such as the next release, is not a step: report it as not checked.
 - **It is a hazard that Step 10c names**, in `~/.claude/skills/autopilot/deploy.md`: ask for permission by `~/.claude/skills/autopilot/asking.md`, and do it on a yes.
 - **Only the user can do it**, because it needs their login, a secret value, their device or a decision: leave it to the user, and say in the report why you cannot do it.
 
