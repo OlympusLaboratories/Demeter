@@ -17,11 +17,13 @@ MARKER_TTL = 86400
 DISABLERS = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "NOTIFY_SUMMARIZING")
 CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 RESTATEMENT = re.compile(r"(?<![^\n])[^\w\n]*Advisor said:", re.ASCII)
+TOOL_CALLS = ("tool_use", "server_tool_use")
 REASON = (
     "You called the advisor, and no visible text block starting `Advisor said:` follows it"
     " in your transcript. The user can read encrypted advice only through that line. Start"
-    " your next message with a text block that begins exactly `Advisor said:` and restates"
-    " the advice in 2-4 lines. This reminder fires once per advisor call.")
+    " your next message with one sentence of at most 150 characters that begins exactly"
+    " `Advisor said:` and restates the advice. A longer note before a tool call is stored as"
+    " a summary, and the line is lost. This reminder fires once per advisor call.")
 
 
 def log(event, who, outcome):
@@ -86,16 +88,21 @@ def blocks(records):
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else ():
             if isinstance(block, dict):
-                yield block
+                yield message.get("id"), block
 
 
 def newest_call(records, final=""):
     call = None
-    for block in blocks(records):
+    previous = ()
+    for message_id, block in blocks(records):
         kind = block.get("type")
+        if call and kind in TOOL_CALLS and previous == ((message_id, "thinking"),) * 2:
+            call["noted"] = True
+        previous = previous[-1:] + ((message_id, kind),)
         if kind == "server_tool_use" and block.get("name") == "advisor":
             if not call or call["id"] != block.get("id"):
-                call = {"id": block.get("id") or "", "result": None, "restated": False}
+                call = {"id": block.get("id") or "", "result": None, "restated": False,
+                        "noted": False}
         elif call and kind == "advisor_tool_result" and block.get("tool_use_id") == call["id"]:
             result = block.get("content")
             call["result"] = result.get("type") if isinstance(result, dict) else None
@@ -116,7 +123,7 @@ def held(call_id):
 
 
 def final_on_disk(records, final):
-    texts = [(block.get("text") or "").strip() for block in blocks(records)
+    texts = [(block.get("text") or "").strip() for _, block in blocks(records)
              if block.get("type") == "text"]
     return any(text and final.endswith(text) for text in texts[-3:])
 
@@ -205,6 +212,8 @@ def judge(payload):
     if call["restated"]:
         after = " after hold" if held(call["id"]) else ""
         return None, "ok: %s restated%s" % (call["id"], after)
+    if call["noted"]:
+        return None, "skip: %s a long note is stored as thinking" % call["id"]
     if entrypoint(records).startswith("sdk"):
         return None, "skip: %s unrestated in an sdk session" % call["id"]
     outcome = claim(call["id"])
