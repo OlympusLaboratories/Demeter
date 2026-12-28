@@ -301,7 +301,7 @@ export class AgentWatchPanel {
     <span id="status-text"></span>
     <span class="spacer"></span>
     <button class="chip" id="only-window" type="button" title="Show only sessions that ran in the repo this window has open">this repo</button>
-    <button class="chip" id="active-only" type="button" title="Show only sessions and agents that are live or running — failures stay visible">active only</button>
+    <button class="chip" id="active-only" type="button" title="Show only live or running sessions and agents, and the path to them — everything else is hidden, failures included">active only</button>
     <button class="chip" id="expand-all" type="button" title="Expand every branch">expand all</button>
     <button class="chip" id="collapse-all" type="button" title="Collapse every branch, leaving one card per session">collapse all</button>
   </div>
