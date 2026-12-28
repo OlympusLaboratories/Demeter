@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from profile_discovery import REPO, discover, vacuous
+from profile_discovery import REPO, discover, unreadable_skills, vacuous
 
 BUDGET = 20_000
 BESIDE_BUDGET = 30_000
@@ -28,6 +28,10 @@ FRONTMATTER = re.compile(r'\A---\n(.*?)\n---\n', re.S)
 DESCRIPTION = re.compile(r'^description: *(\S.*)$', re.M)
 STEP_ROW = re.compile(r'^\| `([a-z-]+\.md)` \|', re.M)
 INSTALLED_PATH = re.compile(r'(?:~|\$HOME)/\.claude/((?:(?:skills|tools)(?:/[\w-]+)+|scripts|hooks)/[\w-]+\.(?:md|py|js|sh|html))\b')
+SIZED = ('skills/*.md', 'skills/*/*.md')
+KINDS = ('py', 'js', 'sh', 'html')
+SKILL_SCRIPT_PATTERNS = [f'skills/**/*.{kind}' for kind in KINDS]
+NAMING = (*SIZED, 'hooks/AGENTS.md', *SKILL_SCRIPT_PATTERNS)
 
 RULES = f"""tests/check-skill-size.py
 
@@ -36,37 +40,44 @@ RULES = f"""tests/check-skill-size.py
   {BESIDE_BUDGET:,}.
 
   a skill is loaded whole when it is invoked, and Claude Code keeps only its
-  first 5,000 tokens when a long session is summarized. so length costs twice,
-  and the end of a long skill is what a long run loses. #145 cut autopilot from
-  226,305 bytes to 202,119, and twenty days later it was back at 221,429,
-  because nothing measured it.
+  start when a long session is summarized. that was the first 20,000 characters
+  on 2.1.334 to 2.1.339, and the first 60,000 on 2.1.341 to 2.1.358. its docs
+  still say 5,000 tokens, which is 20,000 at 4 characters each. the measurement
+  is in docs/rationale/autopilot.md, under "What a summary keeps of a skill". so
+  length costs twice, and the end of a long skill is what a long run loses. #145
+  cut autopilot from 226,305 bytes to 202,119, and twenty days later it was back
+  at 221,429, because nothing measured it.
 
   LARGER holds the skills that are over the general budget today, each a little
   above its present size. lower an entry when a skill shrinks. do not raise one
   to make room: move a step that only some runs reach into a file beside
-  SKILL.md, and the history into docs/rationale/. an entry whose skill fits the
-  general budget, or no longer exists, fails, so the table cannot go stale.
+  SKILL.md, and the history into docs/rationale/. every entry is under 60,000,
+  so these skills survive a summary whole on 2.1.341 to 2.1.358, and are cut
+  where the older limit applies. an entry whose skill fits the general budget,
+  or no longer exists, fails, so the table cannot go stale.
 
   SMALLER holds autopilot, fix-linear and fix-freeform, whose SKILL.md is the
-  rules and the step table, with the steps in files beside it. a
-  12,500-character copy of autopilot's measured 4,400 tokens, so 14,000 is
-  about 4,900 and the whole file survives a summary. each SKILL.md has a table
+  rules and the step table, with the steps in files beside it. 14,000 is under
+  both limits, so the whole file survives a summary. each SKILL.md has a table
   row for each file beside it and for no other, because no run opens a step
   that the table leaves out, and a row with no file behind it is a dead end. a
   link whose target is gone is no file, and a name in the prose is no row. a
   skill in SMALLER that no profile ships fails too.
 
-  a file of any skill, and skills/AGENTS.md, names a .md, .py, .js, .sh or
-  .html file by its path under ~/.claude/skills/<skill>/, ~/.claude/scripts/,
-  ~/.claude/hooks/ or ~/.claude/tools/<tool>/, with ~ or $HOME in front. each
-  one exists, because a run opens or runs the file by that path. a tool file is
-  looked for in the root tools/ folder, and any other in the same profile. a
-  file that the user writes is skipped: the root .gitignore has a line for it
-  that reads profiles/*/.claude/skills/<skill>/<file>, or a line for its folder
-  that ends in /. any other line must equal the whole path. this half also runs
-  over a planted tree on every run, because no real file names a missing path,
-  so without that tree it could go and the suite stay green. NOT caught: a path
-  with a placeholder in it, such as ~/.claude/skills/<skill>/workflow.js.
+  a .md, .py, .js, .sh or .html file of any skill, skills/AGENTS.md and
+  hooks/AGENTS.md name a file of one of those types by its path under
+  ~/.claude/skills/<skill>/, ~/.claude/scripts/, ~/.claude/hooks/ or
+  ~/.claude/tools/<tool>/, with ~ or $HOME in front. each one exists, because a
+  run opens or runs the file by that path. a tool file is looked for in the root
+  tools/ folder, and any other in the same profile. a file that the user writes
+  is skipped: the root .gitignore has a line for it that reads
+  profiles/*/.claude/skills/<skill>/<file>, or a line for its folder that ends
+  in /. any other line must equal the whole path. this half also runs over a
+  planted tree on every run, because no real file names a missing path, so
+  without that tree it could go and the suite stay green. NOT caught: a path
+  with a placeholder in it, such as ~/.claude/skills/<skill>/workflow.js, a path
+  that code builds from parts, and a path in a .md file in a folder below a
+  skill's own, where a skill keeps the user's data.
 
   each file beside the SKILL.md of a skill in SMALLER ends with a "## Next"
   section that has text in it, and no heading comes after that one. a line in a
@@ -86,7 +97,8 @@ RULES = f"""tests/check-skill-size.py
   copy of a skill is the one an entry is judged against. a linked file has no
   budget here, since the file it points at is measured in its own profile. the
   paths it names are looked for in the profile that holds the link, because a
-  run reads it there. a link with no file behind it fails.
+  run reads it there. a link with no file behind it fails, and so does a file
+  that cannot be read, by name.
 """
 
 
@@ -107,24 +119,28 @@ def has_footer(text):
     return FOOTER.search('\n'.join('(code)' if fenced else line for line, fenced in zip(lines, fenced_mask(lines))))
 
 
-def skill_files(root, base):
-    return sorted(os.path.relpath(path, root) for pattern in ('*.md', '*/*.md')
-                  for path in glob.glob(os.path.join(root, base, 'skills', pattern)))
+def profile_files(root, base, patterns):
+    return sorted(os.path.relpath(path, root) for pattern in patterns
+                  for path in glob.glob(os.path.join(root, base, pattern), recursive=True))
 
 
-def path_problems(root, base, label, ignored):
-    if not os.path.isfile(os.path.join(root, label)):
-        yield f'{label}: a link with no file behind it'
-        return
-    with open(os.path.join(root, label), encoding='utf-8') as handle:
-        named = set(INSTALLED_PATH.findall(handle.read()))
-    for file in sorted(named):
-        target = file if file.startswith('tools/') else f'{base}/{file}'
-        entry = f'profiles/*/.claude/{file}'
-        if any(entry == line or line.endswith('/') and entry.startswith(line) for line in ignored):
+def path_problems(root, base, ignored, unreadable):
+    for label in profile_files(root, base, NAMING):
+        if label in unreadable:
             continue
-        if not os.path.isfile(os.path.join(root, target)):
-            yield f'{label}: names ~/.claude/{file}, and {target} does not exist'
+        try:
+            with open(os.path.join(root, label), encoding='utf-8') as handle:
+                named = set(INSTALLED_PATH.findall(handle.read()))
+        except OSError as error:
+            yield f'{label}: cannot read it ({error.strerror})'
+            continue
+        for file in sorted(named):
+            target = file if file.startswith('tools/') else f'{base}/{file}'
+            entry = f'profiles/*/.claude/{file}'
+            if any(entry == line or line.endswith('/') and entry.startswith(line) for line in ignored):
+                continue
+            if not os.path.isfile(os.path.join(root, target)):
+                yield f'{label}: names ~/.claude/{file}, and {target} does not exist'
 
 
 def plant(root, label, text=''):
@@ -139,19 +155,21 @@ def planted_problems():
     gone = [file.replace('here', 'gone') for file in here]
     text = '\n'.join(f'~/.claude/{file}' for file in (*here, *gone, 'skills/one/mine.md', 'skills/one/mine/notes.md'))
     ignored = [f'profiles/*/.claude/{line}' for line in ('scripts/gone', 'skills/one/mine.md', 'skills/one/mine/')]
+    read = ('hooks/AGENTS.md', 'skills/AGENTS.md', 'skills/one/run.js', 'skills/one/run.sh',
+            'skills/one/scripts/run.py', 'skills/one/assets/page.html')
     with tempfile.TemporaryDirectory() as root:
         for file in here:
             plant(root, file if file.startswith('tools/') else f'base/{file}')
         plant(root, 'other/scripts/gone.sh')
         plant(root, 'other/skills/one/SKILL.md', text)
-        plant(root, 'base/skills/AGENTS.md', text)
+        for file in read:
+            plant(root, f'base/{file}', text)
         os.symlink('nowhere.md', os.path.join(root, 'base/skills/one/dead.md'))
         os.symlink('../../../other/skills/one/SKILL.md', os.path.join(root, 'base/skills/one/linked.md'))
-        found = [line.split(', ')[0] for label in skill_files(root, 'base')
-                 for line in path_problems(root, 'base', label, ignored)]
-    want = [*(f'base/skills/AGENTS.md: names ~/.claude/{file}' for file in gone),
-            'base/skills/one/dead.md: a link with no file behind it',
-            *(f'base/skills/one/linked.md: names ~/.claude/{file}' for file in gone)]
+        found = sorted(line.split(', ')[0] for line in path_problems(root, 'base', ignored, {}))
+    want = sorted(['base/skills/one/dead.md: cannot read it (No such file or directory)',
+                   *(f'base/{label}: names ~/.claude/{file}' for label in (*read, 'skills/one/linked.md')
+                     for file in gone)])
     if found != want:
         yield f'on the planted skill tree, the path check found {found}, and it should find {want}'
 
@@ -173,8 +191,12 @@ def main(argv):
         problems.append(vacuous('skills'))
     for profile in profiles:
         base = f'profiles/{profile}/.claude'
-        for label in skill_files(REPO, base):
-            problems.extend(path_problems(REPO, base, label, ignored))
+        unreadable = unreadable_skills(profile)
+        problems.extend(unreadable.values())
+        problems.extend(path_problems(REPO, base, ignored, unreadable))
+        for label in profile_files(REPO, base, SIZED):
+            if label in unreadable:
+                continue
             path = os.path.join(REPO, label)
             skill, name = label.split('/')[-2:]
             if skill == 'skills' or os.path.islink(path):

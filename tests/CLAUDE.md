@@ -11,8 +11,8 @@ tests/
   check-link-roots.sh   # every link_file dest is under a declared root; `rules` prints what it checks
   check_link_roots.py   # the static half of the above
   skip_unless_os.sh     # skip_unless_os <uname -s name> <what needs it>, sourced by the checkers that run on one OS only; a declared HELPER
-  profile_discovery.py  # sole owner of "which profiles are real": discover(), names(), merge_claim_label(); a declared HELPER; `rules` prints it
-  check-profile-discovery.py # drives discover() and names() against planted trees; `rules` prints it
+  profile_discovery.py  # sole owner of "which profiles are real": discover(), names(), merge_claim_label(); also unreadable_skills(); a declared HELPER; `rules` prints it
+  check-profile-discovery.py # drives discover(), names() and unreadable_skills() against planted trees; `rules` prints it
   rc_discovery.py       # sole owner of rc copies, region spans and the shell roster; a declared HELPER; `rules`, `list`, `shells`
   check-rc-discovery.py # drives rc_copies(), span() and resolve_shells() on planted trees; `rules` prints it
   check-profile-literals.py # no file under tests/ hardcodes a profile name, bar declared exemptions; `rules` prints it
@@ -85,7 +85,7 @@ tests/
   check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it, and `pr-status` prints the label that marks the skip; `rules` prints it
   check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
   check-claude-md-size.py # every CLAUDE.md and .claude/rules/ file stays under a 40k-char budget, is linked from the root, and names paths that exist; `rules` prints it
-  check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it. autopilot, fix-linear and fix-freeform have a smaller budget, and a table row for each of those files and for no other, and each of those files ends with a `## Next` section unless `NO_FOOTER` names it. no file of any skill, a linked one and `skills/AGENTS.md` included, names a path to a skill, script, hook or tool file that does not exist, unless the root .gitignore names that file or its folder; `rules` prints it
+  check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it. autopilot, fix-linear and fix-freeform have a smaller budget, and a table row for each of those files and for no other, and each of those files ends with a `## Next` section unless `NO_FOOTER` names it. no .md, .py, .js, .sh or .html file of any skill, a linked one included, nor `skills/AGENTS.md` or `hooks/AGENTS.md`, names a path to a skill, script, hook or tool file that does not exist, unless the root .gitignore names that file or its folder; `rules` prints it
   check-agents-md-size.py # every AGENTS.md under a 75k-char budget, every .md file in docs/ and every file in docs/rationale/ under the Read limit, each docs/ conventions-* file under 70,000 bytes, and the docs/ half driven on a planted tree; `rules` prints it
   check-commit-signing-rule.py # the commit-signing prohibition in the commit steps; `rules` prints it
   check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps, the flag checkpoint and commit-msg Step 1c, and the stray-write read; `rules` prints it
