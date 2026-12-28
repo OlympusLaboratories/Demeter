@@ -63,7 +63,7 @@ tests/
   check-stdin-body-rule.py  # the stdin seam for skills that post prose through a helper; `rules` prints it
   check-worktree-home-rule.py # the scratch-HOME seam in both fix skills; `rules` prints it
   check-swarm-opt-in-rule.py # the swarm-budget seam: Workflow is offered, a flag authorises one run; `rules` prints it
-  check-serialized-merge-rule.py # autopilot Step 9's base check, and the merge-claim sections required or refused per profile by its own label; `rules` prints it
+  check-serialized-merge-rule.py # autopilot Step 9's base check, the direct-merge fallback rules in every profile, and the merge-claim sections required or refused per profile by its own label; `rules` prints it
   check-workflow-scripts.py # the prose/script seam for the Workflow skills' workflow.js; `rules` prints it
   check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
   check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
