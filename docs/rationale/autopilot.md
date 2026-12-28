@@ -8,7 +8,7 @@ The whole skill was one file until 25 December 2026: 220,601 characters in the h
 
 So `SKILL.md` holds what must survive: the rules, the table that names each step's file, the flags and the ways in. A step file is read when the run enters the step, so its text arrives fresh. The budget is 14,000 characters. A 12,500-character copy measured 4,400 tokens on Claude Sonnet 5.6, which puts 14,000 near 4,900.
 
-`tests/check-skill-size.py` enforces the budget, and 30,000 characters for each file beside it. Every step file ends with `## Next`, so a check that slices the last section of a file has a far end.
+`tests/check-skill-size.py` enforces the budget, and 30,000 characters for each file beside it. It also fails a step file that does not end with a `## Next` section, so a check that slices the last section of a file has a far end. Its `NO_FOOTER` set names the files that end without one.
 
 ## Preamble: the name is the contract
 

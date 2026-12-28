@@ -66,7 +66,7 @@ tests/
   check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
   check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
   check-swarm-payload-rule.py # review-code never trims its diff, changes-description's payload sizing, and the collapse of identical copies; `rules` prints it
-  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, the --spec round, what /spec and /refine-brief may write, --approve-plan, the skill a resumed run loads, human steps, the phase label, the re-auth question and the move to In Progress; `rules` prints it
+  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, the --spec round, what /spec and /refine-brief may write, --approve-plan, the skill a resumed run loads, human steps, the phase label, the re-auth question, the main rules of six autopilot step files and the move to In Progress; `rules` prints it
   check-slack-mention.py    # the Slack mention's position in the sent payload, on a thread's root only; `rules` prints it
   check-feedback-superset-rule.py # the superset rule across fix-feedback and autopilot branch 1; `rules` prints it
   check-review-code-git-shape.py # no $(git ...) in review-code's Step 0/1 fences, single quotes around branch names, whole diffs; `rules` prints it
@@ -82,7 +82,7 @@ tests/
   check-oversize-review-rule.py # autopilot replaces a reviewer that declined a too-large change with one --scale 2 swarm and never re-triggers it; `rules` prints it
   check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
   check-claude-md-size.py # every CLAUDE.md and .claude/rules/ file stays under a 40k-char budget, is linked from the root, and names paths that exist; `rules` prints it
-  check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it. autopilot, fix-linear and fix-freeform have a smaller budget, and a table row for each of those files and for no other. no file of any skill names a path to a skill file that the profile does not ship, unless the root .gitignore names that file; `rules` prints it
+  check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it. autopilot, fix-linear and fix-freeform have a smaller budget, and a table row for each of those files and for no other, and each of those files ends with a `## Next` section unless `NO_FOOTER` names it. no file of any skill names a path to a skill file that the profile does not ship, unless the root .gitignore names that file; `rules` prints it
   check-agents-md-size.py # every AGENTS.md under a 75k-char budget, every .md file in docs/ and every file in docs/rationale/ under the Read limit, each docs/ conventions-* file under 70,000 bytes, and the docs/ half driven on a planted tree; `rules` prints it
   check-commit-signing-rule.py # the commit-signing prohibition in the commit steps; `rules` prints it
   check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps, the flag checkpoint and commit-msg Step 1c, and the stray-write read; `rules` prints it
