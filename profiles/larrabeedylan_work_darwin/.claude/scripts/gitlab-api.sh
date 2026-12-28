@@ -356,7 +356,7 @@ print(json.dumps({
     PROJECT="${2:?Usage: gitlab-api.sh create-comment <project_path_urlencoded> <mr_iid>}"
     MR_IID="${3:?}"
     BODY="$(cat)"
-    if [[ -z "$BODY" ]]; then
+    if [[ -z "${BODY//[[:space:]]/}" ]]; then
       echo "Error: empty comment body" >&2
       exit 1
     fi
