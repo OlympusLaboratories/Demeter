@@ -429,6 +429,21 @@ def cmd_pr_for_branch(token, args):
         })
 
 
+def cmd_create_comment(token, args):
+    if len(args) < 3:
+        sys.exit('Usage: github_api.py create-comment <owner> <repo> <pr_number>\n'
+                 '       The comment body is read from stdin.')
+    owner, repo, number = args[0], args[1], args[2]
+    body = sys.stdin.read().strip()
+    if not body:
+        sys.exit('Error: empty comment body')
+    comment = api_post(token, f'/repos/{owner}/{repo}/issues/{number}/comments', {'body': body})
+    emit({
+        'comment_id': comment.get('id'),
+        'url': comment.get('html_url', ''),
+    })
+
+
 def cmd_create_diff_comment(token, args):
     if len(args) < 4:
         sys.exit('Usage: github_api.py create-diff-comment <owner> <repo> <pr_number> <path> [line|-]\n'
@@ -961,6 +976,7 @@ COMMANDS = {
     'reply-to-thread': cmd_reply_to_thread,
     'resolve-thread':  cmd_resolve_thread,
     'unresolve-thread': cmd_unresolve_thread,
+    'create-comment':  cmd_create_comment,
     'create-diff-comment': cmd_create_diff_comment,
     'create-pr':       cmd_create_pr,
     'update-pr-description': cmd_update_pr_description,

@@ -350,6 +350,26 @@ print(json.dumps({
 }))
 "
     ;;
+  create-comment)
+    # Args: project_path (URL-encoded), mr_iid; body read from stdin
+    # Shape: json
+    PROJECT="${2:?Usage: gitlab-api.sh create-comment <project_path_urlencoded> <mr_iid>}"
+    MR_IID="${3:?}"
+    BODY="$(cat)"
+    : "${BODY:?empty comment body}"
+    curl -sf -X POST -H "PRIVATE-TOKEN: $TOKEN" \
+      --data-urlencode "body=$BODY" \
+      "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID/notes" | python3 -c "
+import sys, json
+note = json.load(sys.stdin)
+print(json.dumps({
+    'id': note['id'],
+    'author': note.get('author', {}).get('username', ''),
+    'body': note.get('body', ''),
+    'created_at': note.get('created_at', ''),
+}))
+"
+    ;;
   mr-commits)
     # Args: project_path (URL-encoded), mr_iid
     # Shape: ndjson
