@@ -1,12 +1,13 @@
 # Instruction-file audit: status
 
-The first audit read every skill, `CLAUDE.md` and `AGENTS.md` file at commit `ce68a03`
+The first audit read every skill, `CLAUDE.md` and `AGENTS.md` file as #127 left them
 (3 December 2026). Its line numbers and sizes no longer match any file, so this page
 replaces it. Read the original, with its six appendices, in git:
 
 ```bash
-git show cb9486f:docs/instruction-audit.md
-git show cb9486f --stat -- docs/instruction-audit
+audit="$(git log -1 --format=%H --grep='(#128)$')"
+git show "$audit:docs/instruction-audit.md"
+git show "$audit" --stat -- docs/instruction-audit
 ```
 
 ## What is closed

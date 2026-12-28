@@ -59,6 +59,7 @@ tests/
   check-py-root.py        # changes-diagram's py_root derivation, driven end to end; `rules` prints it
   check-transform-derive.py # the derive guard's refusal, --force report and allowlist liveness; `rules` prints it
   check-profile-transform.sh # runs profiles/check-transform.py check inside the suite; `rules` prints it
+  check-tracked-ignored.sh # no tracked file is named by .gitignore; `rules` prints it
   check-transform-sections.py # profile-only sections: parsing, stripping, marker errors, derive refusal; `rules` prints it
   check-stdin-body-rule.py  # the stdin seam for skills that post prose through a helper; `rules` prints it
   check-worktree-home-rule.py # the scratch-HOME seam in both fix skills; `rules` prints it
