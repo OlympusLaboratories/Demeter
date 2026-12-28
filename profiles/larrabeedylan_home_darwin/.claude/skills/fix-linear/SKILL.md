@@ -15,7 +15,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, and 1e ticks a box and removes the `needs human` label. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
    <!-- profile-only: home -->
-   On this machine Rule 1 has two more exceptions. **Decide `--review` from the ticket**, in `context.md`, adds labels after the plan approval, in the form that adds, and changes no other field. Step 7 files tickets in Triage, and never edits the ticket this run works.
+   On this machine Rule 1 has two more exceptions. **Decide `--review` from the ticket**, in `context.md`, adds labels after the plan approval, in the form that adds, and changes no other field. Step 7 files tickets and can move one out of Triage. All it adds to the ticket this run works is a relation.
 
    <!-- end profile-only -->
 2. **Respect uncommitted work.** Never discard or stash uncommitted changes without the user's explicit approval.
@@ -68,10 +68,12 @@ Then report in this order: what you filed or why you filed nothing, what you cha
 and anything I need to do. No options and no questions — use your judgement, I am done
 for this session. You may change other projects if appropriate.
 
-End your reply with exactly "you can close this session" on its own line, every time,
-whether or not you filed anything.
-
 <!-- end profile-only -->
+
+**Before the last line, list what is left for me**, with every step that an earlier report in this run named and that is still open. Any action or answer that only I can give counts, such as a manual step, a push, an apply or a merge that is mine, or a deploy to check. A ticket you filed does not.
+
+- **Nothing left:** end your reply with exactly "you can close this session" on its own line.
+- **Anything left, or you are not sure:** never say that I can close the session. End with the numbered steps, then exactly "keep this session open: the steps above are yours to do" on its own line.
 
 ## The flags
 

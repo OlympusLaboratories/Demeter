@@ -47,7 +47,7 @@ tests/
   check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it
   check-worktree-rcs.py   # the worktree regions in every profile rc stay byte-identical; `rules` prints it
   check-wtclean-counts.py # wtclean driven under bash and zsh over planted repos; `rules` prints it
-  check-forge-watch.sh    # the watcher's terminal-state classification, stale-verdict ageing, its GH_TOKEN hand-off and a run under /bin/bash; `rules` prints it
+  check-forge-watch.sh    # the watcher's terminal-state classification, stale-verdict ageing, which review threads count as open, its GH_TOKEN hand-off and a run under /bin/bash; `rules` prints it
   check-forge-token.py    # forge-token.py and both forge helpers read ~/.secrets from a planted HOME and never run a line; `rules` prints it
   check-migrate-credentials.py # migrate-credentials.sh against planted HOMEs: dry run, apply, skip, no value printed; `rules` prints it
   check-merge-staged-secrets.py # lib/merge-staged-secrets.py against planted HOMEs, its agreement with forge-token.py and its installer wiring; `rules` prints it
@@ -83,7 +83,7 @@ tests/
   check-claude-md-roster.py # this file's own tests/ roster matches the suite, both directions; `rules` prints it
   check-claude-md-size.py # every CLAUDE.md and .claude/rules/ file stays under a 40k-char budget, is linked from the root, and names paths that exist; `rules` prints it
   check-skill-size.py     # every SKILL.md has a description and stays under its budget, and so does each .md file beside it. autopilot, fix-linear and fix-freeform have a smaller budget, and a table row for each of those files and for no other. no file of any skill names a path to a skill file that the profile does not ship, unless the root .gitignore names that file; `rules` prints it
-  check-agents-md-size.py # every AGENTS.md under a 75k-char budget, every docs/rationale file under the Read limit; `rules` prints it
+  check-agents-md-size.py # every AGENTS.md under a 75k-char budget, every .md file in docs/ and every file in docs/rationale/ under the Read limit, each docs/ conventions-* file under 70,000 bytes, and the docs/ half driven on a planted tree; `rules` prints it
   check-commit-signing-rule.py # the commit-signing prohibition in the commit steps; `rules` prints it
   check-staging-rule.py   # the staging policy, the index refresh and the dirty-path stop in the commit steps, the flag checkpoint and commit-msg Step 1c, and the stray-write read; `rules` prints it
   check-dependency-install-rule.py # the fix skills install dependencies and run `mise trust` in a fresh worktree without asking, and every implementer brief carries the trust rule; `rules` prints it

@@ -27,7 +27,8 @@ the whole protection, and it is cheaper than every alternative — see autopilot
 
 ## What it emits
 
-Every line is an event, and every line is emitted **once per commit**. A state that has not
+Every line is an event, and every line is emitted **once per commit**, except `THREADS`, which
+is emitted each time its count changes. A state that has not
 changed is not repeated, because a `persistent: true` monitor that reports the same thing
 every 60 seconds is stopped by the harness for producing too many events.
 
@@ -38,7 +39,7 @@ every 60 seconds is stopped by the harness for producing too many events.
 | `MERGE behind …` | the base has moved and the forge requires an up-to-date branch |
 | `REVIEW decision=…` | a review verdict exists — `APPROVED`, `CHANGES_REQUESTED` |
 | `REVIEW decision=CHANGES_REQUESTED submitted before this head existed …` | the blocking verdict predates the current head, so nothing has judged it |
-| `THREADS unresolved=N` | at least one unresolved review thread |
+| `THREADS unresolved=N` | N unresolved review threads still wait for an answer; said each time N changes |
 | `CHECK <name> <conclusion>` | a check reaches a terminal conclusion |
 | `WAITING n of m check(s) still running` | checks exist and some are pending |
 | `CHECKS none reported yet` | the head commit has no checks attached yet |
@@ -406,6 +407,35 @@ field order and `max`, neither reachable without executing the program.
 What nothing mechanical covers is whether `latestOpinionatedReviews` is the right connection to
 read at all. That is a question about GitHub rather than about this code, and the smoke test at
 the top of this file, run against a live request, is what settled it.
+
+## An answered thread is not open work
+
+`fix-feedback --autonomous` replies to a finding it rejects and leaves the thread unresolved,
+because the reviewer decides whether the rejection holds. The watcher counted every unresolved
+thread, and OLY-495 is what that cost: the run on TokenUsage#1 ticked `threads=done` with four
+findings rejected, and the watcher put the item back in flight. It stayed there after the merge.
+
+So a thread is **answered** when it has more than one comment and the watcher's own account
+wrote the last one (`viewerDidAuthor`). Both the `THREADS` line and the count that `reconcile`
+gets leave answered threads out. `run-checklist.py` needs no rule of its own: a count of 0 with
+no verdict leaves the item as the run ticked it, and a count above 0 reopens it.
+
+- **The comment count is not optional.** The run posts its own findings from the same account,
+  so a thread with one comment by that account is a finding nobody worked yet.
+- **A reviewer's reply reopens the thread**, because the last comment is no longer the run's.
+- **A missing field reads as open.** The `PR` line carries the raw count, and the shell takes
+  answered threads off it.
+- **The decision is in the shell** (`answered_by_run()`), for the reason the verdict comparison
+  above is: the suite's `gh` stub never runs the `--jq` program.
+
+**`THREADS` is said on every change of the count, not once per commit.** A rejection pushes no
+commit, so the reviewer's reply lands on the head that already had `unresolved=1` reported, and
+`say_once` would swallow it. The page would reopen the item with nothing to wake the run.
+
+**The limit is the shared account.** The run posts as the user, so a reply the user writes on a
+rejected thread reads as the run's own answer and does not reopen it. A new thread the user opens
+has one comment and still counts, until the user adds a second comment to it. Where the watcher and the replies use different accounts, no
+thread reads as answered, and the count is the raw one.
 
 ## Why it uses only `gh`
 

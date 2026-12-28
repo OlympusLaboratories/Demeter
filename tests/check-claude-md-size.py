@@ -37,8 +37,8 @@ RULES = f"""tests/check-claude-md-size.py
   the root file is then the only thing that names it.
 
   a file over budget fails with its size. move the history into the doc that
-  owns the code - docs/conventions-rationale.md for a Conventions bullet - or
-  move the rule to the file that covers its folder.
+  owns the code - for a Conventions bullet, the file docs/conventions-rationale.md
+  names - or move the rule to the file that covers its folder.
 """
 
 

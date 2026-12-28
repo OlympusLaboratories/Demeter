@@ -1,6 +1,6 @@
 # CLAUDE.md files: history and old wording
 
-Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUDE.md`. The root Conventions headings were incident titles; each now names its rule. The table maps each new heading to the old one, so a reader can find the bullet's full text and its incident in [conventions-rationale.md](../conventions-rationale.md), which is keyed on the old headings. Most bullets have since left the root file, with their wording unchanged; its *Where the rules are* table names the file that holds each one now. Where a passage here disagrees with a `CLAUDE.md`, the `CLAUDE.md` is right. Read the section before you change that rule.
+Moved verbatim out of the root `CLAUDE.md` and `profiles/<profile>/.claude/CLAUDE.md`. The root Conventions headings were incident titles; each now names its rule. The table maps each new heading to the old one, so a reader can find the bullet's full text and its incident in the `conventions-*.md` files beside this one, which are keyed on the old headings. [conventions-rationale.md](../conventions-rationale.md) says which file holds which rules. Most bullets have since left the root file, with their wording unchanged; its *Where the rules are* table names the file that holds each one now. Where a passage here disagrees with a `CLAUDE.md`, the `CLAUDE.md` is right. Read the section before you change that rule.
 
 ## Root CLAUDE.md: Conventions headings
 

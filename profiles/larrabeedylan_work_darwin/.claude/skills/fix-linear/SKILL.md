@@ -58,9 +58,12 @@ Close out this run.
 Report in this order: what you changed, and anything I need to do. No options and
 no questions — use your judgement, I am done for this session.
 
-End your reply with exactly "you can close this session" on its own line, every time.
-
 <!-- end profile-only -->
+
+**Before the last line, list what is left for me**, with every step that an earlier report in this run named and that is still open. Any action or answer that only I can give counts, such as a manual step, a push, an apply or a merge that is mine, or a deploy to check. A ticket you filed does not.
+
+- **Nothing left:** end your reply with exactly "you can close this session" on its own line.
+- **Anything left, or you are not sure:** never say that I can close the session. End with the numbered steps, then exactly "keep this session open: the steps above are yours to do" on its own line.
 
 ## The flags
 
