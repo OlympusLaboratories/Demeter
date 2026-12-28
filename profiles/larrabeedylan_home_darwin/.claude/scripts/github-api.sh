@@ -437,7 +437,11 @@ def cmd_create_comment(token, args):
     body = sys.stdin.read().strip()
     if not body:
         sys.exit('Error: empty comment body')
-    comment = api_post(token, f'/repos/{owner}/{repo}/issues/{number}/comments', {'body': body})
+    try:
+        comment = api_post(token, f'/repos/{owner}/{repo}/issues/{number}/comments', {'body': body})
+    except urllib.error.HTTPError as err:
+        emit({'error': http_error_message(err)})
+        sys.exit(1)
     emit({
         'comment_id': comment.get('id'),
         'url': comment.get('html_url', ''),
