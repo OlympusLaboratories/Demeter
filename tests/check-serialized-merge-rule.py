@@ -304,21 +304,13 @@ every assertion names the sentence, never a word that appears twice
                           a hyphen is a word boundary
     "merge **directly**"  is what the infrastructure bullet above says for its
                           own unrelated reason, so the claim's bullet could go
-    "failure"             also matches the refused-merge paragraph below
-    "race"                also matches the auto-merge bullet's "no race", which
-                          is about a different race entirely
-    "push"                appears four times in the slice on its own, so the
-                          zero case is pinned as "nothing to push"
-    "arming"              also matches the closing watch paragraph, which is
-                          about an arming that SUCCEEDED, so the distinction is
-                          pinned as the whole sentence
-    "require_human_       is pre-existing prose in this slice, so it cannot
-     approval"            assert that the direct-merge fallback relaxes no gate
+    "push"                appears many times in the claim slice on its own, so
+                          the zero case is pinned as "nothing to push"
 
-  the slice is wider than it looks, which is why: the claim section runs to
-  "### 9a", so it swallows the require_human_approval paragraph and all three
-  merge bullets. that is intended - the bullets are part of what this pins -
-  but it means every pattern competes with pre-existing prose.
+  every slice stops at the next heading of any level. the claim slice is
+  therefore the one section in merge-queue.md, and it holds none of the merge
+  bullets, which have a slice of their own in merge.md. a pattern still
+  competes with the rest of the prose in its own section.
 
 slice boundaries, masked at both ends
 
@@ -828,8 +820,7 @@ def check_claim_section(problems, label, lines, start):
          'defensive release on a failure path correct rather than a risk')
     want(problems, label, 'claim', section,
          r'release on the way out of a failure',
-         'release on the way out of a failure too, in those words - "failure" '
-         'alone also matches the refused-merge paragraph below')
+         'release on the way out of a failure too, in those words')
 
     want(problems, label, 'claim', section,
          r'the claim is a label none of its four sources reports|'
