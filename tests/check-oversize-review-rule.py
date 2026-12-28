@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import importlib.machinery
+import importlib.util
 import os
 import re
 import sys
@@ -7,6 +9,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from profile_discovery import discover, vacuous
+
+SKIP_LABEL = 'ai-review: needs-other-review'
 
 FENCE = re.compile(r'^\s*(?:```|~~~)')
 BLANK = re.compile(r'^\s*$')
@@ -43,6 +47,10 @@ PARAGRAPH_OWES = (
     ('Rule 18', re.compile(r'Rule 18')),
     ('the failed review job as no CI failure', re.compile(r'not a CI failure')),
     ('a passed review job as no review', re.compile(r'a pass there is not a review')),
+    ('the size-skip label in the status call',
+     re.compile(r'`ai-review: needs-other-review` label, and on GitHub `pr-status` prints it in `labels`')),
+    ('the finished review job the label waits for',
+     re.compile(r'after the review job finishes on the current head')),
     ('`require_human_approval` unchanged', re.compile(r'`require_human_approval` is unchanged')),
     ('the checklist review item', re.compile(r'run-checklist\.py add <items>\.json review ')),
 )
@@ -78,8 +86,10 @@ what each autopilot copy owes
   review-code swarm at --scale 2, once per change request; a Step 5b swarm as
   the replacement, so a run never gets two; an explicit --review false as a
   decline; Rule 18; the failed job as no CI failure; a passed job as no
-  review; require_human_approval unchanged; and the run-checklist add line for
-  the review item. it carries no offer before the launch.
+  review; the ai-review: needs-other-review label that pr-status prints in
+  labels, read after the review job finishes on the current head;
+  require_human_approval unchanged; and the run-checklist add line for the
+  review item. it carries no offer before the launch.
 
   Step 5b says a size skip adds no second swarm.
 
@@ -96,6 +106,13 @@ what each autopilot copy owes
   Step 9's "going green" bullet and its "on which commit" paragraph both say
   the job can go green on a size skip.
 
+what each github-api.sh copy owes
+
+  pr-status, driven with api_get and graphql_post stubbed to return a change
+  request that carries the label, prints that name in labels. the reviewer
+  posts its note once, so after a later push the label is the only sign of
+  the skip.
+
 what each review-code copy owes
 
   Step 0 lists the --scale flag, and Step 2 lets it raise the size table's
@@ -110,7 +127,8 @@ the slices
 
 the profile list is derived
 
-  profile_discovery.discover('skills'). zero profiles is an error.
+  profile_discovery.discover('skills') for the prose and discover('scripts')
+  for the status call. zero profiles in either is an error.
 """
 
 
@@ -228,6 +246,24 @@ def check_review_code(problems, label, lines):
          re.compile(r'A `--scale` from Step 0 can raise the scale and never lower it'))
 
 
+def check_adapter(problems, profile):
+    path = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts', 'github-api.sh')
+    if not os.path.isfile(path):
+        problems.append(f'{profile}: no github-api.sh, which prints the size-skip label')
+        return
+    loader = importlib.machinery.SourceFileLoader('adapter_labels', path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader('adapter_labels', loader))
+    loader.exec_module(module)
+    printed = []
+    module.emit = printed.append
+    module.api_get = lambda *_: {'state': 'closed', 'labels': [{'name': SKIP_LABEL}]}
+    module.graphql_post = lambda *_: {'repository': {'pullRequest': {'reviewDecision': None}}}
+    module.cmd_pr_status(None, ['owner', 'repo', '1'])
+    if printed[0].get('labels') != [SKIP_LABEL]:
+        problems.append(f'{profile}: pr-status prints labels={printed[0].get("labels")!r} '
+                        f'for a change request labelled {SKIP_LABEL!r}')
+
+
 SOURCES = (
     ('autopilot', ('review-loop.md', 'swarm.md', 'apply.md', 'merge.md'), check_autopilot),
     ('review-code', ('SKILL.md',), check_review_code),
@@ -240,12 +276,15 @@ def main():
         return 0
 
     profiles = discover('skills')
-    if not profiles:
+    adapters = discover('scripts')
+    if not profiles or not adapters:
         print('1 problem(s):')
-        print('  %s' % vacuous('skills'))
+        print('  %s' % vacuous('scripts' if profiles else 'skills'))
         return 1
 
     problems = []
+    for profile in adapters:
+        check_adapter(problems, profile)
     for profile in profiles:
         for skill, names, check in SOURCES:
             label = f'{profile}/{skill}'

@@ -16,8 +16,8 @@ records why the checker exists and what its allowlist is for. Run it with
 
 `profiles/.claude/rules/` holds them, one file for each area. Claude Code loads a file when
 you open a path that its `paths:` list matches. The patterns are relative to `profiles/`.
-Nothing there is installed, and `.claude` is not a profile: the installer and
-`tests/profile_discovery.py` both skip it.
+Nothing there is installed, and neither `.claude` nor `__pycache__` is a profile: the
+installer and `tests/profile_discovery.py` both skip them.
 
 They are here and not in a `.claude/rules/` at the repository root, because a subagent in a
 worktree under `.claude/worktrees/` does not load that folder. They are not a `CLAUDE.md` in
