@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-import glob
 import os
 import re
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from profile_discovery import REPO
@@ -67,7 +67,7 @@ def path_problems(label, text):
     base = os.path.join(REPO, label.split(RULES_DIR)[0])
     for pattern in patterns:
         for one in expand(pattern):
-            if not glob.glob(one, root_dir=base, recursive=True, include_hidden=True):
+            if not any(Path(base).glob(one)):
                 yield f'{label}: the path {one} matches no file, so it never loads the rules'
 
 
