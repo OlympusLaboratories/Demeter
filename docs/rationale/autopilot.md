@@ -4,11 +4,34 @@ Moved verbatim out of the autopilot skill, `profiles/<profile>/.claude/skills/au
 
 ## Why each step is in its own file
 
-The whole skill was one file until 25 December 2026: 220,601 characters in the home copy. Claude Code keeps the first 5,000 tokens of an invoked skill when it summarizes a session, and no numbered step was in them. The Important Rules were at the very end, so they were lost too. So a run that reached the merge after a summary no longer had the merge step in front of it.
+The whole skill was one file until 25 December 2026: 220,601 characters in the home copy. Claude Code keeps only the start of an invoked skill when it summarizes a session: the first 60,000 characters on the version of that day. Steps 1 to 11 came after that point, and the Important Rules were at the very end, so all of them were lost. So a run that reached the merge after a summary no longer had the merge step in front of it.
 
-So `SKILL.md` holds what must survive: the rules, the table that names each step's file, the flags and the ways in. A step file is read when the run enters the step, so its text arrives fresh. The budget is 14,000 characters. A 12,500-character copy measured 4,400 tokens on Claude Sonnet 5.6, which puts 14,000 near 4,900.
+So `SKILL.md` holds what must survive: the rules, the table that names each step's file, the flags and the ways in. A step file is read when the run enters the step, so its text arrives fresh. The budget is 14,000 characters, which is under both limits in [What a summary keeps of a skill](#what-a-summary-keeps-of-a-skill).
 
 `tests/check-skill-size.py` enforces the budget, and 30,000 characters for each file beside it. It also fails a step file that does not end with a `## Next` section, so a check that slices the last section of a file has a far end. Its `NO_FOOTER` set names the files that end without one.
+
+## What a summary keeps of a skill
+
+After a summary, Claude Code puts the invoked skills back into the session, and it cuts a long one. This was measured on 28 December 2026 from the session files on one Mac, dated 3 to 28 December 2026. Sizes are in characters.
+
+| | 2.1.334 to 2.1.339 | 2.1.341 to 2.1.358 |
+|---|---|---|
+| Summaries that put a skill back | 43 | 126 |
+| Size of each cut copy | 19,999 or 20,000 (133 copies) | 59,996 or 60,000 (93 copies) |
+| Largest skill kept whole | 19,731 | 50,715 |
+| All skills together | 99,023 was kept, and 102,560 was refused | 268,469 was kept, and nothing was left out for size |
+
+**The Claude Code docs still state the older limit.** On 28 December 2026 they gave 5,000 tokens for each skill and 25,000 for all of them, filled from the most recent one. The older column fits those figures at 4 characters for each token. The changelog names no change, and it is not known whether the release or a server setting raised the limit.
+
+**Count characters, not the model's tokens.** The 14,000-character budget came from a 12,500-character copy that measured 4,400 tokens on Claude Sonnet 5.6. That is about 2.8 characters for each token, so it put the limit too low.
+
+**The rule for a budget:** a file that must survive whole stays at or under 20,000 characters, which holds under both limits. A longer skill stays under 60,000, and it can still be cut where the older limit applies.
+
+**A cut skill is not always named.** Claude Code can add a notice that lists cut skills, so that Claude loads them again. On 2.1.341 and later, `autopilot` was cut in 45 summaries that had the notice, and the notice never named it.
+
+**Not measured:** a context window of 200,000 tokens or less, Bedrock, Vertex, and the newer limit for all skills together. Every summary in the newer column started above 218,000 tokens.
+
+To measure again, search the `.jsonl` files under `~/.claude/projects` for attachments of the type `invoked_skills`. Each one holds the text of every skill that was put back.
 
 ## Preamble: the name is the contract
 

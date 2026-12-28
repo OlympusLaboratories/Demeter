@@ -38,7 +38,17 @@ In a stack, each member clears its own gate. A predecessor's review says nothing
 
 **Clear the base check before you post the apply.** Open `~/.claude/skills/autopilot/merge.md` now and work *Account for what landed on the base*. Post only when `basecheck` is `done` or `skipped`: `tick` refuses `apply` while it is `pending`, but nothing refuses the comment itself. A finding from that check sends the run back to Step 6. After any push it made, check the conditions above again before you post.
 
-Collect every directory the bot reported a plan for using `iac_plan_marker`. Run the apply by posting the comment the bot expects, once and idempotently. Then wait — via the watcher, not a sleep loop — until **every** planned directory has reported `iac_apply_marker`.
+Collect every directory the bot reported a plan for using `iac_plan_marker`. Run the apply by posting the comment the bot expects, once and idempotently, with the forge helper's `create-comment`. It reads the body from stdin, and its `help` row gives the arguments:
+
+```bash
+$(~/.claude/scripts/skill-env.sh get api_script) create-comment <arguments> << 'ENDOFBODY'
+<the comment the bot expects>
+ENDOFBODY
+```
+
+If the worktree isolation guard refuses the heredoc, write the comment to a file and end the command with `< <scratchpad>/apply-comment.md` instead.
+
+Then wait — via the watcher, not a sleep loop — until **every** planned directory has reported `iac_apply_marker`.
 
 - Every planned directory shows the apply marker → tick `apply=done` and go to Step 8b.
 - An apply reported an error → **stop, do not merge, and escalate.** A failed infrastructure apply can leave partial state, and that needs a person. Re-tick the item with the failure as its blocker rather than leaving it claiming to be in flight behind a wait that has ended.
