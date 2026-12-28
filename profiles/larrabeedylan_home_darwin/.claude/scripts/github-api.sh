@@ -754,6 +754,7 @@ def cmd_pr_status(token, args):
         'head_sha': pr.get('head', {}).get('sha', ''),
         'review_decision': data['repository']['pullRequest']['reviewDecision'],
         'merged': pr.get('merged', False),
+        'labels': [label['name'] for label in pr.get('labels', [])],
     })
 
 
