@@ -40,21 +40,25 @@ RULES = f"""tests/check-skill-size.py
   {BESIDE_BUDGET:,}.
 
   a skill is loaded whole when it is invoked, and Claude Code keeps only its
-  first 5,000 tokens when a long session is summarized. so length costs twice,
-  and the end of a long skill is what a long run loses. #145 cut autopilot from
-  226,305 bytes to 202,119, and twenty days later it was back at 221,429,
-  because nothing measured it.
+  start when a long session is summarized. that was the first 20,000 characters
+  on 2.1.334 to 2.1.339, and the first 60,000 on 2.1.341 to 2.1.358. its docs
+  still say 5,000 tokens, which is 20,000 at 4 characters each. the measurement
+  is in docs/rationale/autopilot.md, under "What a summary keeps of a skill". so
+  length costs twice, and the end of a long skill is what a long run loses. #145
+  cut autopilot from 226,305 bytes to 202,119, and twenty days later it was back
+  at 221,429, because nothing measured it.
 
   LARGER holds the skills that are over the general budget today, each a little
   above its present size. lower an entry when a skill shrinks. do not raise one
   to make room: move a step that only some runs reach into a file beside
-  SKILL.md, and the history into docs/rationale/. an entry whose skill fits the
-  general budget, or no longer exists, fails, so the table cannot go stale.
+  SKILL.md, and the history into docs/rationale/. every entry is under 60,000,
+  so these skills survive a summary whole on 2.1.341 to 2.1.358, and are cut
+  where the older limit applies. an entry whose skill fits the general budget,
+  or no longer exists, fails, so the table cannot go stale.
 
   SMALLER holds autopilot, fix-linear and fix-freeform, whose SKILL.md is the
-  rules and the step table, with the steps in files beside it. a
-  12,500-character copy of autopilot's measured 4,400 tokens, so 14,000 is
-  about 4,900 and the whole file survives a summary. each SKILL.md has a table
+  rules and the step table, with the steps in files beside it. 14,000 is under
+  both limits, so the whole file survives a summary. each SKILL.md has a table
   row for each file beside it and for no other, because no run opens a step
   that the table leaves out, and a row with no file behind it is a dead end. a
   link whose target is gone is no file, and a name in the prose is no row. a
