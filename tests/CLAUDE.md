@@ -11,8 +11,8 @@ tests/
   check-link-roots.sh   # every link_file dest is under a declared root; `rules` prints what it checks
   check_link_roots.py   # the static half of the above
   skip_unless_os.sh     # skip_unless_os <uname -s name> <what needs it>, sourced by the checkers that run on one OS only; a declared HELPER
-  profile_discovery.py  # sole owner of "which profiles are real": discover(), names(), merge_claim_label(); a declared HELPER; `rules` prints it
-  check-profile-discovery.py # drives discover() and names() against planted trees; `rules` prints it
+  profile_discovery.py  # sole owner of "which profiles are real": discover(), names(), merge_claim_label(); also unreadable_skills(); a declared HELPER; `rules` prints it
+  check-profile-discovery.py # drives discover(), names() and unreadable_skills() against planted trees; `rules` prints it
   rc_discovery.py       # sole owner of rc copies, region spans and the shell roster; a declared HELPER; `rules`, `list`, `shells`
   check-rc-discovery.py # drives rc_copies(), span() and resolve_shells() on planted trees; `rules` prints it
   check-profile-literals.py # no file under tests/ hardcodes a profile name, bar declared exemptions; `rules` prints it
@@ -59,6 +59,7 @@ tests/
   check-py-root.py        # changes-diagram's py_root derivation, driven end to end; `rules` prints it
   check-transform-derive.py # the derive guard's refusal, --force report and allowlist liveness; `rules` prints it
   check-profile-transform.sh # runs profiles/check-transform.py check inside the suite; `rules` prints it
+  check-tracked-ignored.sh # no tracked file is named by .gitignore; `rules` prints it
   check-transform-sections.py # profile-only sections: parsing, stripping, marker errors, derive refusal; `rules` prints it
   check-stdin-body-rule.py  # the stdin seam for skills that post prose through a helper; `rules` prints it
   check-worktree-home-rule.py # the scratch-HOME seam in both fix skills; `rules` prints it
