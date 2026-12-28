@@ -8,8 +8,8 @@ Demeter is a shared dotfile repo. Each machine setup lives in its own profile di
 file loaded at session start passes 40,000 characters, and cuts one loaded on demand there.
 `tests/check-claude-md-size.py` fails CI above that. Add a rule to the file that covers the
 code it governs, by the map below. This file is only for rules true across the repository.
-Put the history and reasoning in the doc that owns the code, or in
-[docs/conventions-rationale.md](docs/conventions-rationale.md).
+Put the history and reasoning in the doc that owns the code, or in the file that
+[docs/conventions-rationale.md](docs/conventions-rationale.md) names for the rule.
 
 ## Where the rules are
 
@@ -114,8 +114,8 @@ Before planning or making changes in a directory, **read the `README.md`, `AGENT
 **The rationale lives in those docs, not in a rules file.** A `CLAUDE.md` and a file under
 `profiles/.claude/rules/` carry the invariants. The reasoning behind each — the failure it was
 written against, the traps it leaves — lives in the doc that owns the code, named at the end of
-each bullet, and in
-[docs/conventions-rationale.md](docs/conventions-rationale.md): `lib/`, `git/`,
+each bullet, and in the files that
+[docs/conventions-rationale.md](docs/conventions-rationale.md) lists: `lib/`, `git/`,
 `shell/`, `vscode/`, `profiles/`, `tools/` and its tools, and each profile's
 `.claude/skills/` and `.claude/hooks/`. Each `AGENTS.md` keeps the rules and indexes its
 history in [docs/rationale/](docs/rationale/): read the indexed section before you change
@@ -182,9 +182,9 @@ Key behaviors:
 These hold across the repository, or cover the installer. The rest are in the files that
 *Where the rules are* lists. Each bullet is an invariant, then the doc that explains why. Read
 that doc before changing anything in its subtree. The full text of every bullet, wherever it
-lives now, is in [docs/conventions-rationale.md](docs/conventions-rationale.md) under the
-bullet's old heading; [docs/rationale/claude-md.md](docs/rationale/claude-md.md) maps each
-renamed heading to its old one.
+lives now, is in the file that [docs/conventions-rationale.md](docs/conventions-rationale.md)
+names for its rules file, under the bullet's old heading;
+[docs/rationale/claude-md.md](docs/rationale/claude-md.md) maps each renamed heading to its old one.
 
 - **One profile directory per machine setup**, under `profiles/` (e.g. `larrabeedylan_work_linux`)
 - **Dotfiles only**: Files in profile directories should be dotfiles (prefixed with `.`) or inside `.claude/`
