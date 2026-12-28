@@ -54,6 +54,8 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
 
+**Do what is left yourself before you report it**, by the first rule of Step 11 in `~/.claude/skills/autopilot/close.md`. Apply it here to each step you are about to list, also when Step 11 already ran. On `--autopilot false`, do only what stays on this machine.
+
 **On `--autopilot false`, send the run's closing ping first**, via the `ping` skill with the `Skill` tool, at level `done`: the change is committed on its branch and nothing left this machine. Name each open human step from Step 1e in it. Then tick `close` with the outcome, and delete `~/.claude/pause-state/<repo>--<branch>.spec.md`, where each `/` in the branch is written as `-`, if this run wrote it. Under autopilot, Step 11 in `~/.claude/skills/autopilot/close.md` sent the closing ping and deleted that file, so do neither here. Under `--ping off`, send none either, and tick `close` with `no closing ping, pings are off`.
 
 Close out this run.
@@ -65,12 +67,13 @@ here only what you noted after it. On
 `--autopilot false`, file now.
 
 Then report in this order: what you filed or why you filed nothing, what you changed,
-and anything I need to do. No options and no questions — use your judgement, I am done
-for this session. You may change other projects if appropriate.
+and anything I need to do. No options, and no question except the permission that the
+rule above asks for — use your judgement, I am done for this session.
+You may change other projects if appropriate.
 
 <!-- end profile-only -->
 
-**Before the last line, list what is left for me**, with every step that an earlier report in this run named and that is still open. Any action or answer that only I can give counts, such as a manual step, a push, an apply or a merge that is mine, or a deploy to check. A ticket you filed does not.
+**Before the last line, list what is left for me**, with every step that an earlier report in this run named and that is still open. A step counts only when the rule above leaves it to me, such as a decision, a login, a push, an apply or a merge that is mine, or a deploy that you cannot observe. Say beside each one why you cannot do it. A ticket you filed does not count.
 
 - **Nothing left:** end your reply with exactly "you can close this session" on its own line.
 - **Anything left, or you are not sure:** never say that I can close the session. End with the numbered steps, then exactly "keep this session open: the steps above are yours to do" on its own line.
