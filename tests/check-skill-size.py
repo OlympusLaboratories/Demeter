@@ -19,6 +19,7 @@ LARGER = {
     'reflect-week': 24_000,
 }
 BUDGETS = {**LARGER, **SMALLER}
+FENCE = re.compile(r'^\s*(?:```|~~~)')
 FOOTER = re.compile(r'^## Next\n+[^\s#<](?:(?!^#).)*\Z', re.M | re.S)
 NO_FOOTER = {'autopilot/amend.md', 'autopilot/filing.md', 'autopilot/multi-ticket.md',
              'fix-freeform/fallback.md', 'fix-linear/fallback.md'}
@@ -62,10 +63,11 @@ RULES = f"""tests/check-skill-size.py
   profiles/*/.claude/skills/<skill>/<file>.
 
   each file beside the SKILL.md of a skill in SMALLER ends with a "## Next"
-  section that has text in it. the section says which file the run opens next,
-  and other checks end their last slice there. NO_FOOTER holds the files that
-  end without one, and an entry that has the section, or that no profile ships,
-  fails. a section lost from one copy already failed
+  section that has text in it, and no heading comes after that one. a line in a
+  fenced code block is never a heading. the section says which file the run
+  opens next, and other checks end their last slice there. NO_FOOTER holds the
+  files that end without one, and an entry that has the section, or that no
+  profile ships, fails. a section lost from one copy already failed
   check-profile-transform.sh, and one lost from every copy failed nothing. NOT
   caught: a section that names the wrong step.
 
@@ -80,6 +82,23 @@ RULES = f"""tests/check-skill-size.py
   file names are looked for there too, and not in the profile that holds the
   link.
 """
+
+
+def fenced_mask(lines):
+    mask = [False] * len(lines)
+    inside = False
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            mask[i] = True
+            inside = not inside
+            continue
+        mask[i] = inside
+    return mask
+
+
+def has_footer(text):
+    lines = text.split('\n')
+    return FOOTER.search('\n'.join('(code)' if fenced else line for line, fenced in zip(lines, fenced_mask(lines))))
 
 
 def main(argv):
@@ -116,7 +135,7 @@ def main(argv):
                 if not os.path.isfile(os.path.join(REPO, 'profiles', profile, '.claude', file)):
                     problems.append(f'{label}: names ~/.claude/{file}, which its profile does not ship')
             if name != 'SKILL.md':
-                if skill in SMALLER and not FOOTER.search(text):
+                if skill in SMALLER and not has_footer(text):
                     unfooted.add(f'{skill}/{name}')
                     if f'{skill}/{name}' not in NO_FOOTER:
                         problems.append(f'{label}: does not end with a "## Next" section that has text in it')
