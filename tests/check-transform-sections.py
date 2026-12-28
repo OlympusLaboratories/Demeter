@@ -57,9 +57,10 @@ the real script over a throwaway profile tree:
 the real repository, read-only:
 
   fix-linear and fix-freeform        carry the close-out step in every profile that ships
-                                     its own skills. it names the closing line once, for
-                                     a run that leaves the user nothing to do, and gives
-                                     every other run a different last line
+                                     its own skills. it tells the run to do what is left
+                                     itself before it reports, names the closing line once,
+                                     for a run that leaves the user nothing to do, and
+                                     gives every other run a different last line
   their ticket-filing paragraphs     sit inside a home-only section in a home copy,
                                      and appear in no other copy
   autopilot/filing.md                ships in a home copy only, states each filing rule,
@@ -271,7 +272,8 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "link the subtask that waits, never the parent",
                 "still in Triage, also move it to the backlog")
 CLOSING = "you can close this session"
-CLOSING_RULES = ("**Before the last line, list what is left for me**, with every step that an "
+CLOSING_RULES = ("**Do what is left yourself before you report it**",
+                 "**Before the last line, list what is left for me**, with every step that an "
                  "earlier report in this run named and that is still open.",
                  '**Nothing left:** end your reply with exactly "%s" on its own line.' % CLOSING,
                  "**Anything left, or you are not sure:** never say that I can close the session.",
