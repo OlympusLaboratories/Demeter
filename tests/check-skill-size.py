@@ -62,11 +62,11 @@ RULES = f"""tests/check-skill-size.py
   one exists, because a run opens or runs the file by that path. a tool file is
   looked for in the root tools/ folder, and any other in the same profile. a
   file that the user writes is skipped: the root .gitignore has a line for it
-  that reads profiles/*/.claude/skills/<skill>/<file>, or a line for its folder.
-  this half also runs over a planted tree on every run, because no real file
-  names a missing path, so without that tree it could go and the suite stay
-  green. NOT caught: a path with a placeholder in it, such as
-  ~/.claude/skills/<skill>/workflow.js.
+  that reads profiles/*/.claude/skills/<skill>/<file>, or a line for its folder
+  that ends in /. any other line must equal the whole path. this half also runs
+  over a planted tree on every run, because no real file names a missing path,
+  so without that tree it could go and the suite stay green. NOT caught: a path
+  with a placeholder in it, such as ~/.claude/skills/<skill>/workflow.js.
 
   each file beside the SKILL.md of a skill in SMALLER ends with a "## Next"
   section that has text in it, and no heading comes after that one. a line in a
@@ -120,9 +120,11 @@ def path_problems(root, base, label, ignored):
         named = set(INSTALLED_PATH.findall(handle.read()))
     for file in sorted(named):
         target = file if file.startswith('tools/') else f'{base}/{file}'
-        if f'profiles/*/.claude/{file}'.startswith(ignored) or os.path.isfile(os.path.join(root, target)):
+        entry = f'profiles/*/.claude/{file}'
+        if any(entry == line or line.endswith('/') and entry.startswith(line) for line in ignored):
             continue
-        yield f'{label}: names ~/.claude/{file}, and {target} does not exist'
+        if not os.path.isfile(os.path.join(root, target)):
+            yield f'{label}: names ~/.claude/{file}, and {target} does not exist'
 
 
 def plant(root, label, text=''):
@@ -135,7 +137,8 @@ def plant(root, label, text=''):
 def planted_problems():
     here = ('hooks/here.py', 'scripts/here.sh', 'skills/one/assets/here.html', 'tools/kit/here.js')
     gone = [file.replace('here', 'gone') for file in here]
-    text = '\n'.join(f'~/.claude/{file}' for file in (*here, *gone, 'skills/one/mine/notes.md'))
+    text = '\n'.join(f'~/.claude/{file}' for file in (*here, *gone, 'skills/one/mine.md', 'skills/one/mine/notes.md'))
+    ignored = [f'profiles/*/.claude/{line}' for line in ('scripts/gone', 'skills/one/mine.md', 'skills/one/mine/')]
     with tempfile.TemporaryDirectory() as root:
         for file in here:
             plant(root, file if file.startswith('tools/') else f'base/{file}')
@@ -145,7 +148,7 @@ def planted_problems():
         os.symlink('nowhere.md', os.path.join(root, 'base/skills/one/dead.md'))
         os.symlink('../../../other/skills/one/SKILL.md', os.path.join(root, 'base/skills/one/linked.md'))
         found = [line.split(', ')[0] for label in skill_files(root, 'base')
-                 for line in path_problems(root, 'base', label, ('profiles/*/.claude/skills/one/mine/',))]
+                 for line in path_problems(root, 'base', label, ignored)]
     want = [*(f'base/skills/AGENTS.md: names ~/.claude/{file}' for file in gone),
             'base/skills/one/dead.md: a link with no file behind it',
             *(f'base/skills/one/linked.md: names ~/.claude/{file}' for file in gone)]
@@ -164,7 +167,7 @@ def main(argv):
     largest = {}
     unfooted = set()
     with open(os.path.join(REPO, '.gitignore'), encoding='utf-8') as handle:
-        ignored = tuple(line for line in handle.read().splitlines() if line)
+        ignored = set(handle.read().splitlines())
     profiles = discover('skills')
     if not profiles:
         problems.append(vacuous('skills'))
