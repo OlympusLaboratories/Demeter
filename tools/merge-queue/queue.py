@@ -138,9 +138,10 @@ def read_queue(remote, namespace):
     except (OSError, subprocess.SubprocessError) as error:
         raise Unreadable("cannot run %s: %s" % (CLAIM_SCRIPT, error))
     if done.returncode != 0:
-        detail = (done.stdout or done.stderr or "").strip().splitlines()
-        raise Unreadable(detail[0] if detail else
-                         "merge-claim.sh queue exited %d" % done.returncode)
+        said = " ".join((done.stderr or done.stdout).split())
+        raise Unreadable("could not read the queue: %s"
+                         % (said or "merge-claim.sh queue exited %d"
+                            % done.returncode))
     entries = []
     for line in done.stdout.splitlines():
         line = line.strip()
