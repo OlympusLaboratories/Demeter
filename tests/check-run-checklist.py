@@ -14,7 +14,7 @@ import threading
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import discover, vacuous
+from profile_discovery import discover, unreadable_skills, vacuous
 
 PROFILES = discover("scripts")
 SKILL_PROFILES = discover("skills")
@@ -430,7 +430,8 @@ so it discovers on both capabilities, which is the rule that discovery file stat
 filter must name everything the checker drives. A hardcoded roster keeps passing when a
 fourth profile arrives and silently stops covering it. Zero discovered profiles in any of
 the three families is an error, and all three counts and their names go in the passing
-line.
+line. A file in a profile's skills folder that cannot be read is a failure that names it,
+and the prose of that profile is not checked.
 """
 
 
@@ -2445,12 +2446,17 @@ def main():
 
     check_items_pattern(suite)
     for profile in SKILL_PROFILES:
+        unreadable = unreadable_skills(profile)
+        for problem in unreadable.values():
+            suite.ok(problem, False)
+        if unreadable:
+            continue
         check_step_4b(suite, profile)
         check_multi_ticket(suite, profile)
         check_amendment_seed(suite, profile)
         check_artifact_record(suite, profile)
-    for profile in CALLER_PROFILES:
-        check_flag_callers(suite, profile)
+        if profile in CALLER_PROFILES:
+            check_flag_callers(suite, profile)
 
     if suite.failures:
         print("run-checklist: %d of %d checks failed" % (suite.failures, suite.checked))
