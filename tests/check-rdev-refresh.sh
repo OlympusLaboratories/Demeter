@@ -54,6 +54,9 @@ The last two read this repository's own files rather than a planted tree:
  17. every profile whose .zshrc.local runs the rdev bootstrap calls --refresh
      only on a line gated on Demeter.done, reported per file; the profiles
      come from profile_discovery.names(), and finding no such file is an error
+
+Off Linux it prints a skip, asserts nothing and exits 0, because the bootstrap
+runs only on the Linux rdev box and calls flock.
 RULES
 }
 
@@ -62,6 +65,9 @@ case "${1:-}" in
   "") ;;
   *) echo "usage: tests/check-rdev-refresh.sh [rules]" >&2; exit 2 ;;
 esac
+
+source "$REPO_DIR/tests/skip_unless_os.sh"
+skip_unless_os Linux "the rdev bootstrap"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
