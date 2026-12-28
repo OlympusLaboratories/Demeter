@@ -356,7 +356,10 @@ print(json.dumps({
     PROJECT="${2:?Usage: gitlab-api.sh create-comment <project_path_urlencoded> <mr_iid>}"
     MR_IID="${3:?}"
     BODY="$(cat)"
-    : "${BODY:?empty comment body}"
+    if [[ -z "$BODY" ]]; then
+      echo "Error: empty comment body" >&2
+      exit 1
+    fi
     curl -sf -X POST -H "PRIVATE-TOKEN: $TOKEN" \
       --data-urlencode "body=$BODY" \
       "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID/notes" | python3 -c "
