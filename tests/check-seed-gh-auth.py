@@ -22,12 +22,15 @@ NAME = "GITHUB_PERSONAL_ACCESS_TOKEN"
 TOKEN = "planted-token-new"
 OLD = "planted-token-old"
 UNSET = ("GITHUB_PERSONAL_ACCESS_TOKEN", "GITLAB_PERSONAL_ACCESS_TOKEN", "GH_TOKEN", "GITHUB_TOKEN",
-         "GH_CONFIG_DIR", "GH_HOST", "XDG_CONFIG_HOME")
+         "GH_CONFIG_DIR", "GH_HOST", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL")
+HELPER = '!cd && PATH="$PATH:$HOME/.local/share/mise/shims" gh auth git-credential'
+STALE = "!/opt/homebrew/bin/gh auth git-credential"
 
 RULES = """lib/seed-gh-auth.py logs gh in to github.com with the
-GITHUB_PERSONAL_ACCESS_TOKEN that ~/.secrets sets, so git push works on a fresh
-rdev instance with no manual step. Every case runs against a planted HOME and a
-stub gh on a planted PATH, never the real gh, its config or the real ~/.secrets:
+GITHUB_PERSONAL_ACCESS_TOKEN that ~/.secrets sets, and with --git makes gh git's
+credential helper, so git push works on a fresh rdev instance with no manual
+step. Every case runs against a planted HOME and a stub gh on a planted PATH,
+never the real gh, its config, the real ~/.secrets or the real ~/.gitconfig:
 
   no gh                     on PATH or in <home>/.local/share/mise/shims exits 0
                             with skipped:, and a gh found only in those shims
@@ -37,16 +40,27 @@ stub gh on a planted PATH, never the real gh, its config or the real ~/.secrets:
   a value the reader        ($, a backtick, a backslash) exits 1 naming the file
   would refuse              and the variable, runs no gh command, never runs it
   no stored login           runs gh auth login --with-token with the token on
-                            stdin, then gh auth setup-git; the token is in no
-                            argv
-  the same stored token     runs no login and still runs gh auth setup-git,
-                            so a second run is a fixed point
+                            stdin; the token is in no argv
+  the same stored token     runs no login, so a second run is a fixed point
   a different stored token  (a rotated one) is replaced by a login
   GH_TOKEN or GITHUB_TOKEN  in the environment never reaches gh, so the
                             stored login is the one compared and written
-  a failed login or         exits 1 naming the gh command, with the token
-  setup-git                 scrubbed from the gh output it relays
+  a failed login            exits 1 naming the gh command, with the token
+                            scrubbed from the gh output it relays
   no planted token          appears in stdout or stderr on any path
+
+With --git it reads no ~/.secrets and runs no login:
+
+  no gh, or no stored       exits 0 with skipped: and leaves ~/.gitconfig alone
+  login
+  a stored login            sets the helper for github.com and gist.github.com to
+                            an empty line, then one that finds gh when git runs
+                            it. a stale absolute path is replaced, every other
+                            setting stays, and a second run changes no byte
+  the helper itself         answers git credential fill with a gh that is only in
+                            the mise shims, and runs it from HOME: a shim refuses
+                            to run in a directory whose mise config is untrusted
+  a locked ~/.gitconfig     exits 1 naming git config
 
 The token parse is a copy of forge-token.py's, so every discovered profile's
 forge-token.py must read the same value, or refuse, for every planted line.
@@ -56,7 +70,9 @@ of install.sh and run under set -e with stubbed output and install.sh's own
 SKIP_LIST, logs gh in on linux, the rdev box, does nothing on mac or pi, and
 sends a failure to fail_step with a retry command that runs as printed, without
 aborting. SKIP_LIST must carry "gh-auth:mac" and "gh-auth:pi" and no entry that
-skips linux; a gh-auth entry for the machine, or for both, silences the step."""
+skips linux; a gh-auth entry for the machine, or for both, silences the step.
+The git-credential block after it sets the helper on mac and linux, and SKIP_LIST
+must carry "git-credential:pi" alone, which silences it there."""
 
 STUB = """#!%(python)s
 import json
@@ -91,12 +107,8 @@ if verb == ["auth", "login"]:
     with open(stored, "w") as handle:
         handle.write(data.strip())
     answer(0, "")
-if verb == ["auth", "setup-git"]:
-    if not os.path.exists(stored):
-        answer(1, "You are not logged into any GitHub hosts.")
-    if os.path.exists(os.path.join(state, "fail-setup-git")):
-        answer(1, "could not configure git for " + open(stored).read())
-    answer(0, "")
+if verb == ["auth", "git-credential"]:
+    answer(0, "username=planted-user\\npassword=" + os.path.realpath(os.getcwd()))
 answer(1, "unexpected gh call")
 """
 
@@ -132,8 +144,10 @@ class Home:
         self.config = os.path.join(self.home, ".config", "gh")
         self.bin = os.path.join(self.root, "bin")
         self.shims = os.path.join(self.home, ".local", "share", "mise", "shims")
+        self.gitconfig = os.path.join(self.home, ".gitconfig")
         os.makedirs(self.config)
         os.makedirs(self.bin)
+        os.symlink(shutil.which("git"), os.path.join(self.bin, "git"))
 
     def write(self, path, text, mode=0o600):
         with open(path, "w") as handle:
@@ -162,6 +176,11 @@ class Home:
         path = os.path.join(self.config, "calls.jsonl")
         return [json.loads(line) for line in open(path)] if os.path.exists(path) else []
 
+    def helpers(self, host):
+        done = subprocess.run(["git", "config", "--global", "--get-all", "credential.https://%s.helper" % host],
+                              env=self.env(), capture_output=True, text=True, timeout=120)
+        return done.stdout.splitlines()
+
     def env(self, extra=None):
         environment = {key: value for key, value in os.environ.items() if key not in UNSET}
         environment.update(HOME=self.home, XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
@@ -174,8 +193,8 @@ def verbs(calls):
     return [" ".join(call["argv"][:2]) for call in calls]
 
 
-def run(outputs, home, extra=None):
-    done = subprocess.run([sys.executable, SCRIPT, home.home], env=home.env(extra), capture_output=True,
+def run(outputs, home, extra=None, flags=()):
+    done = subprocess.run([sys.executable, SCRIPT, *flags, home.home], env=home.env(extra), capture_output=True,
                           text=True, stdin=subprocess.DEVNULL, timeout=120)
     outputs.append(done.stdout + done.stderr)
     return done.returncode, done.stdout
@@ -201,7 +220,7 @@ def cases(failures, outputs, root):
     home.secrets('"%s"' % TOKEN)
     code, out = run(outputs, home)
     check(failures, "a gh found only in <home>/.local/share/mise/shims is used",
-          code == 0 and verbs(home.calls()) == ["auth token", "auth login", "auth setup-git"]
+          code == 0 and verbs(home.calls()) == ["auth token", "auth login"]
           and home.stored() == TOKEN, out)
 
     home = fresh()
@@ -230,8 +249,8 @@ def cases(failures, outputs, root):
     home.secrets('"%s"' % TOKEN)
     code, out = run(outputs, home)
     calls = home.calls()
-    check(failures, "no stored login: gh auth token, then login, then setup-git, all for github.com",
-          code == 0 and verbs(calls) == ["auth token", "auth login", "auth setup-git"]
+    check(failures, "no stored login: gh auth token, then login, both for github.com",
+          code == 0 and verbs(calls) == ["auth token", "auth login"]
           and all(call["argv"][2:4] == ["--hostname", "github.com"] for call in calls)
           and "logged in to github.com" in out, out)
     login = [call for call in calls if call["argv"][:2] == ["auth", "login"]]
@@ -241,23 +260,23 @@ def cases(failures, outputs, root):
     check(failures, "the token is in no gh argv", not any(TOKEN in arg for call in calls for arg in call["argv"]))
     check(failures, "only the login is given stdin", all(call["stdin"] == "" for call in calls if call not in login))
     code, out = run(outputs, home)
-    check(failures, "a second run runs no login and runs setup-git again",
-          code == 0 and verbs(home.calls()[len(calls):]) == ["auth token", "auth setup-git"]
+    check(failures, "a second run runs no login",
+          code == 0 and verbs(home.calls()[len(calls):]) == ["auth token"]
           and out.startswith("already logged in to github.com"), out)
 
     home = fresh()
     home.secrets("'%s'" % TOKEN)
     home.store(TOKEN)
     code, out = run(outputs, home)
-    check(failures, "the same stored token runs no login and still runs setup-git",
-          code == 0 and verbs(home.calls()) == ["auth token", "auth setup-git"], out)
+    check(failures, "the same stored token runs no login",
+          code == 0 and verbs(home.calls()) == ["auth token"], out)
 
     home = fresh()
     home.secrets(TOKEN)
     home.store(OLD)
     code, out = run(outputs, home)
     check(failures, "a different stored token is replaced by a login, and the output says so",
-          code == 0 and verbs(home.calls()) == ["auth token", "auth login", "auth setup-git"]
+          code == 0 and verbs(home.calls()) == ["auth token", "auth login"]
           and home.stored() == TOKEN and out.startswith("replaced the stored token for github.com"), out)
 
     home = fresh()
@@ -270,17 +289,58 @@ def cases(failures, outputs, root):
     home.secrets('"%s"' % TOKEN)
     home.mark("fail-login")
     code, out = run(outputs, home)
-    check(failures, "a failed login exits 1 naming gh auth login, scrubs the token gh echoed, and skips setup-git",
+    check(failures, "a failed login exits 1 naming gh auth login and scrubs the token gh echoed",
           code == 1 and out.startswith("failed: gh auth login") and "<token>" in out and TOKEN not in out
           and verbs(home.calls()) == ["auth token", "auth login"], out)
 
-    home = fresh()
+    check(failures, "a login writes no git config", not os.path.exists(home.gitconfig))
+
+
+def git_cases(failures, outputs, root):
+    git = ("--git",)
+
+    home = Home(root, "git-no-gh")
+    code, out = run(outputs, home, flags=git)
+    check(failures, "--git with no gh exits 0 with skipped: and writes no git config",
+          code == 0 and out.startswith("skipped: gh is not on PATH") and not os.path.exists(home.gitconfig), out)
+
+    home = Home(root, "git-no-login")
+    home.stub()
     home.secrets('"%s"' % TOKEN)
+    code, out = run(outputs, home, {"GH_TOKEN": OLD}, git)
+    check(failures, "--git with no stored login exits 0 with skipped:, logs nothing in and writes no git config",
+          code == 0 and out.startswith("skipped: gh is not logged in") and verbs(home.calls()) == ["auth token"]
+          and not os.path.exists(home.gitconfig), out)
+
+    home = Home(root, "git-login")
+    home.stub(home.shims)
     home.store(TOKEN)
-    home.mark("fail-setup-git")
-    code, out = run(outputs, home)
-    check(failures, "a failed setup-git exits 1 naming gh auth setup-git, with the token scrubbed",
-          code == 1 and out.startswith("failed: gh auth setup-git") and "<token>" in out and TOKEN not in out, out)
+    home.write(home.gitconfig, '[user]\n\tname = planted\n[credential "https://github.com"]\n\thelper =\n'
+                               '\thelper = %s\n' % STALE)
+    code, out = run(outputs, home, flags=git)
+    hosts = ("github.com", "gist.github.com")
+    check(failures, "--git replaces a stale helper and sets the same one for github.com and gist.github.com",
+          code == 0 and out.startswith("git uses gh") and all(home.helpers(host) == ["", HELPER] for host in hosts),
+          out + repr([home.helpers(host) for host in hosts]))
+    written = open(home.gitconfig).read()
+    check(failures, "--git keeps the other settings and runs no login",
+          "name = planted" in written and verbs(home.calls()) == ["auth token"], written)
+    code, out = run(outputs, home, flags=git)
+    check(failures, "a second --git run changes no byte", code == 0 and open(home.gitconfig).read() == written, out)
+
+    elsewhere = os.path.join(home.root, "elsewhere")
+    os.makedirs(elsewhere)
+    filled = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n",
+                            env=home.env({"GIT_TERMINAL_PROMPT": "0"}), cwd=elsewhere, capture_output=True,
+                            text=True, timeout=120)
+    check(failures, "git gets its credential from a gh only in the mise shims, run from HOME",
+          filled.returncode == 0 and "username=planted-user" in filled.stdout
+          and "password=%s\n" % os.path.realpath(home.home) in filled.stdout, filled.stdout + filled.stderr)
+
+    home.write(home.gitconfig + ".lock", "")
+    code, out = run(outputs, home, flags=git)
+    check(failures, "--git against a locked ~/.gitconfig exits 1 naming git config",
+          code == 1 and out.startswith("failed: git config --global") and "lock" in out, out)
 
 
 def load(name, path):
@@ -332,17 +392,25 @@ def wiring(failures, outputs, root):
     check(failures, "install.sh declares SKIP_LIST", bool(skip_list))
     if not skip_list:
         return
+    git_block = re.search(r'^  if ! should_skip "git-credential" "\$machine".*?^  fi$', text, re.DOTALL | re.MULTILINE)
+    check(failures, "the git-credential step follows the gh-auth step and passes --git and the home directory",
+          bool(git_block) and git_block.start() > block.end()
+          and 'python3 "$REPO_DIR/lib/seed-gh-auth.py" --git "$home"' in git_block.group(0))
+    if not git_block:
+        return
+    check(failures, "SKIP_LIST carries git-credential:pi and no other git-credential entry",
+          re.findall(r'^\s*"(git-credential:[^"]*)"', skip_list.group(1), re.MULTILINE) == ["git-credential:pi"])
     defaults = re.findall(r'^\s*"(gh-auth:[^"]*)"', skip_list.group(1), re.MULTILINE)
     check(failures, "SKIP_LIST carries gh-auth:mac and gh-auth:pi, and no gh-auth entry that skips linux",
           sorted(defaults) == ["gh-auth:mac", "gh-auth:pi"], ", ".join(defaults))
     bash = shutil.which("bash")
 
-    def drive(home, skip=skip_list.group(1), machine="linux"):
+    def drive(home, skip=skip_list.group(1), machine="linux", step=block):
         script = os.path.join(home.root, "drive.sh")
         with open(script, "w") as handle:
             handle.write(DRIVER % {"repo": shlex.quote(REPO), "home": shlex.quote(home.home), "skip": skip,
                                    "machine": machine, "helpers": "\n".join(h.group(0) for h in helpers),
-                                   "block": block.group(0)})
+                                   "block": step.group(0)})
         done = subprocess.run([bash, script], env=home.env(), capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=120)
         outputs.append(done.stdout + done.stderr)
@@ -388,6 +456,25 @@ def wiring(failures, outputs, root):
               replay.returncode == 1 and replay.stdout.startswith("failed: gh auth login"),
               replay.stdout + replay.stderr)
 
+    for machine, reported, helpers_set in (("mac", "success:  git: git uses gh", ["", HELPER]),
+                                           ("linux", "success:  git: git uses gh", ["", HELPER]), ("pi", "", [])):
+        home = wired("wired-git-%s" % machine)
+        home.store(OLD)
+        done = drive(home, machine=machine, step=git_block)
+        check(failures, "under install.sh's SKIP_LIST, the git-credential step on %s %s, and never logs in"
+              % (machine, "sets the helper" if helpers_set else "is a silent no-op"),
+              done.returncode == 0 and done.stdout.startswith(reported or "reached") and "recorded:" not in done.stdout
+              and home.helpers("github.com") == helpers_set and home.stored() == OLD, done.stdout + done.stderr)
+
+    home = wired("wired-git-failed")
+    home.store(OLD)
+    home.write(home.gitconfig + ".lock", "")
+    done = drive(home, step=git_block)
+    retry = re.search(r"^recorded:.*Retry with: (.*)$", done.stdout, re.MULTILINE)
+    check(failures, "a locked ~/.gitconfig goes to fail_step and does not abort the installer",
+          done.returncode == 0 and "reached" in done.stdout and bool(retry) and "--git" in retry.group(1),
+          done.stdout + done.stderr)
+
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "rules":
@@ -397,6 +484,7 @@ def main():
     outputs = []
     with tempfile.TemporaryDirectory() as root:
         cases(failures, outputs, root)
+        git_cases(failures, outputs, root)
         agreement(failures, root)
         wiring(failures, outputs, root)
     leaked = sorted({value for value in (TOKEN, OLD) for output in outputs if value in output})
