@@ -12,8 +12,9 @@ check-tracked-ignored fails when git tracks a file that .gitignore names.
   `git add -f`, or added before its rule existed, stays tracked, and every
   later edit to it is committed.
 
-  the machine-wide ignore file is switched off for the read, so the result is
-  the same on every machine and in CI.
+  only .gitignore files are read. the machine-wide ignore file and
+  .git/info/exclude are not, so the result is the same on every machine and in
+  CI.
 
   exit 0 when no tracked file is ignored, 1 with each path otherwise.
 RULES
@@ -25,7 +26,7 @@ case "${1:-}" in
   *) echo "usage: tests/check-tracked-ignored.sh [rules]" >&2; exit 2 ;;
 esac
 
-tracked="$(git -C "$REPO_DIR" -c core.excludesFile=/dev/null ls-files -ci --exclude-standard)"
+tracked="$(git -C "$REPO_DIR" ls-files -ci --exclude-per-directory=.gitignore)"
 
 if [[ -n "$tracked" ]]; then
   echo "tracked, but named by .gitignore:" >&2

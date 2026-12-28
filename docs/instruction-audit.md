@@ -5,7 +5,7 @@ The first audit read every skill, `CLAUDE.md` and `AGENTS.md` file as #127 left 
 replaces it. Read the original, with its six appendices, in git:
 
 ```bash
-audit="$(git log -1 --format=%H --grep='(#128)$' origin/main)"
+audit="$(git log -1 --format=%H --grep='(#128)$')"
 git show "$audit:docs/instruction-audit.md"
 git show "$audit" --stat -- docs/instruction-audit
 ```
