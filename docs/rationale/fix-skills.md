@@ -4,7 +4,7 @@ Moved verbatim out of the three skills, `profiles/<profile>/.claude/skills/{fix-
 
 ## Why each step is in its own file
 
-Each skill was one file until 25 December 2026: 82,682 characters for `fix-linear` and 66,295 for `fix-freeform` in the home copies. Claude Code keeps the first 5,000 tokens of an invoked skill when it summarizes a session. The Important Rules were the last section of both files, so a long run went on without them and without most of its steps. `autopilot` had the same problem, and [its history](autopilot.md#why-each-step-is-in-its-own-file) has the measurement behind the 14,000-character budget.
+Each skill was one file until 25 December 2026: 82,682 characters for `fix-linear` and 66,295 for `fix-freeform` in the home copies. Claude Code keeps only the start of an invoked skill when it summarizes a session: the first 60,000 characters on the version of that day. The Important Rules were the last section of both files, so a long run went on without them and without its last steps. `autopilot` had the same problem, and [its history](autopilot.md#what-a-summary-keeps-of-a-skill) has the measured limits behind the 14,000-character budget.
 
 **The whole-run rules are at the top of `SKILL.md`.** Rules 1 to 3 are the old ones, and so is Rule 4 of `fix-freeform`, because other files cite them by number. The others are short forms of rules that a step file states in full, each with that step's exceptions. They are there because a run breaks them between steps, when no step file is open. A rule that only one step needs stays in that step's file.
 
@@ -18,7 +18,7 @@ Each skill was one file until 25 December 2026: 82,682 characters for `fix-linea
 
 The one copy is at the top of Step 11 in `autopilot/close.md`, because the closing ping names the open steps and goes out before the close-out. The permission question uses the hazards of Step 10c, so there is no second list. A check with no date is reported and not kept as a step: no session can stay open until the next release, and three of the nine sessions asked the user to keep them open for one.
 
-**A skill can also be dropped whole.** After a summary all invoked skills share 25,000 tokens, filled from the most recent one, so a fix skill invoked at the start of a run is the first to go. `autopilot/close.md` therefore ends by naming the fix skill's close-out step by path.
+**A skill can also be dropped whole.** After a summary all invoked skills share [one limit](autopilot.md#what-a-summary-keeps-of-a-skill), filled from the most recent one, so a fix skill invoked at the start of a run is the first to go. `autopilot/close.md` therefore ends by naming the fix skill's close-out step by path.
 
 The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. One rule changed too: the implementer makes no git write, so where the freshness test in `fix-linear/explore.md` needed a merge, it reported the path and the main session merged. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
 
