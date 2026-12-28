@@ -192,7 +192,8 @@ what it checks
 
   an unreadable queue is not an empty one
 
-    a remote that cannot be read exits 1 and says so. an empty queue exits 0 and
+    a remote that cannot be read exits 1 and opens with git's own error, inside
+    watch.sh's 200-character cut. an empty queue exits 0 and
     renders the empty state. a renderer that confused them would publish "nobody
     is queued" over a real queue it could not see.
 
@@ -759,6 +760,10 @@ def check_ladder(problems, base, merge_claim):
     elif "QUEUE ERROR" not in done.stderr:
         problems.append("unreadable: the refusal does not name itself QUEUE "
                         "ERROR: %s" % done.stderr.strip()[:160])
+    elif "could not read the queue: fatal: " not in done.stderr:
+        problems.append("unreadable: the refusal does not carry git's own error "
+                        "first, where watch.sh's 200-character cut keeps it: %s"
+                        % done.stderr.strip()[:160])
     else:
         checked += 1
 

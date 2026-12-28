@@ -245,6 +245,7 @@ SKIP_LIST=(
   "failure-ping:pi"
   "gh-auth:mac"
   "gh-auth:pi"
+  "git-credential:pi"
 )
 
 should_skip() {
@@ -1043,6 +1044,16 @@ main() {
       success "  gh: $gh_auth_out"
     else
       fail_step "gh not logged in to github.com: $gh_auth_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/seed-gh-auth.py" "$home")"
+    fi
+  fi
+
+  if ! should_skip "git-credential" "$machine" && command -v python3 >/dev/null 2>&1; then
+    bold "Setting gh as git's credential helper for github.com ..."
+    local git_credential_out=""
+    if git_credential_out="$(python3 "$REPO_DIR/lib/seed-gh-auth.py" --git "$home" 2>&1)"; then
+      success "  git: $git_credential_out"
+    else
+      fail_step "git does not use gh for github.com: $git_credential_out. Retry with: $(shell_command python3 "$REPO_DIR/lib/seed-gh-auth.py" --git "$home")"
     fi
   fi
 
