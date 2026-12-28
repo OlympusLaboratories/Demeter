@@ -53,6 +53,11 @@ RULES = """profile_discovery.py - the one owner of "which profiles are real".
   a file check-transform.py exempts, so nothing else compares it across
   profiles.
 
+  unreadable_skills(profile) returns {path: problem} for every file and folder
+  under that profile's .claude/skills that cannot be opened, and {} when there
+  is none. a checker reports each problem and reads none of those files, so an
+  unreadable file is a failed check that names it and not a traceback.
+
   `profile_discovery.py discover <capability>...` prints the same answer one
   name per line, which is how a SHELL checker reaches it. check-publish-artifact.sh
   carried its own inline copy of the guards and drifted the first time a guard
@@ -180,6 +185,23 @@ def merge_claim_label(profile):
                          'absent case cannot be expressed: %s'
                          % (profile, declared[0].strip()))
     return found.group(1).strip()
+
+
+def unreadable_skills(profile):
+    problems = {}
+
+    def note(error):
+        label = os.path.relpath(error.filename, REPO)
+        problems[label] = '%s: cannot read it (%s)' % (label, error.strerror)
+
+    for folder, _, files in os.walk(os.path.join(REPO, 'profiles', profile, '.claude', 'skills'),
+                                    onerror=note):
+        for name in files:
+            try:
+                open(os.path.join(folder, name), 'rb').close()
+            except OSError as error:
+                note(error)
+    return problems
 
 
 def vacuous(*capabilities):
