@@ -174,11 +174,12 @@ what it checks, and what each one is written against:
   once added no such label, and next-task lets a ticket without one start at
   any time. NOT caught: a run that reads the wrong number
 
-  six step files of autopilot keep their MAIN RULES: when a run may ask, how a
+  seven step files of autopilot keep their MAIN RULES: when a run may ask, how a
   deploy is verified and that a failed one is never repaired, the diagram that
   never holds the merge, the login gate, the checkout that is reclaimed only
-  after the merge landed, and the order of a stack. cutting one of them from
-  every copy used to fail nothing. NOT caught: text that contradicts a pinned
+  after the merge landed, the order of a stack, and the steps a run does itself
+  before its closing ping. cutting one of them from every copy used to fail
+  nothing. NOT caught: text that contradicts a pinned
   sentence elsewhere in the file
 
   next-task sets `triage` WHEN THE USER NAMED THE VIEW. the script holds every
@@ -482,7 +483,10 @@ PROSE = {
     'autopilot/merge.md': ('**Name each open `Before start` or `Before merge` human step in that line too**',
                            '**Read the human steps now, and again in the last call before the one that merges.**',
                            '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**'),
-    'autopilot/close.md': ('**Read its `## Human steps` section in the same call, and list every open step in the report**',
+    'autopilot/close.md': ('**Do what is left yourself, before items 4 and 5.**', '**It is a hazard that Step 10c names**',
+                           'This rule overrides none of these holds:',
+                           '**A run that ends `failed` or `blocked` sends its closing ping at once**',
+                           '**Read its `## Human steps` section in the same call, and list every open step in the report**',
                            '**It names every open human step**'),
     'autopilot/decisions.md': ('**The requirements block goes too**: put it back straight after the new text',),
     'autopilot/amend.md': ('| `--spec true` | before the plan is approved | Run the question round now',

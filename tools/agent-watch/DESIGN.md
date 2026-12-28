@@ -1197,8 +1197,8 @@ deletes a session's root transcript and strands its subagent tree forever.
 
 It reaches them. The evidence is a natural experiment in the existing data:
 
-- `cleanupPeriodDays: 3650` landed in Demeter on **2026-09-02** (commit `f4308ee`). Before
-  that date the 30-day default was active.
+- `cleanupPeriodDays: 3650` landed in Demeter on **2026-09-02**. Before that date the
+  30-day default was active.
 - The oldest surviving transcript anywhere is **2026-07-28** — the record starts abruptly,
   exactly as it would if a 30-day sweep had been running and then stopped.
 - A root-only sweep would therefore have left a large population of orphaned `subagents/`

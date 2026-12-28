@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from profile_discovery import REPO, discover, vacuous
+from profile_discovery import REPO, discover, unreadable_skills, vacuous
 
 BUDGET = 20_000
 BESIDE_BUDGET = 30_000
@@ -97,7 +97,8 @@ RULES = f"""tests/check-skill-size.py
   copy of a skill is the one an entry is judged against. a linked file has no
   budget here, since the file it points at is measured in its own profile. the
   paths it names are looked for in the profile that holds the link, because a
-  run reads it there. a link with no file behind it fails.
+  run reads it there. a link with no file behind it fails, and so does a file
+  that cannot be read, by name.
 """
 
 
@@ -123,13 +124,16 @@ def profile_files(root, base, patterns):
                   for path in glob.glob(os.path.join(root, base, pattern), recursive=True))
 
 
-def path_problems(root, base, ignored):
+def path_problems(root, base, ignored, unreadable):
     for label in profile_files(root, base, NAMING):
-        if not os.path.isfile(os.path.join(root, label)):
-            yield f'{label}: a link with no file behind it'
+        if label in unreadable:
             continue
-        with open(os.path.join(root, label), encoding='utf-8') as handle:
-            named = set(INSTALLED_PATH.findall(handle.read()))
+        try:
+            with open(os.path.join(root, label), encoding='utf-8') as handle:
+                named = set(INSTALLED_PATH.findall(handle.read()))
+        except OSError as error:
+            yield f'{label}: cannot read it ({error.strerror})'
+            continue
         for file in sorted(named):
             target = file if file.startswith('tools/') else f'{base}/{file}'
             entry = f'profiles/*/.claude/{file}'
@@ -162,8 +166,8 @@ def planted_problems():
             plant(root, f'base/{file}', text)
         os.symlink('nowhere.md', os.path.join(root, 'base/skills/one/dead.md'))
         os.symlink('../../../other/skills/one/SKILL.md', os.path.join(root, 'base/skills/one/linked.md'))
-        found = sorted(line.split(', ')[0] for line in path_problems(root, 'base', ignored))
-    want = sorted(['base/skills/one/dead.md: a link with no file behind it',
+        found = sorted(line.split(', ')[0] for line in path_problems(root, 'base', ignored, {}))
+    want = sorted(['base/skills/one/dead.md: cannot read it (No such file or directory)',
                    *(f'base/{label}: names ~/.claude/{file}' for label in (*read, 'skills/one/linked.md')
                      for file in gone)])
     if found != want:
@@ -187,8 +191,12 @@ def main(argv):
         problems.append(vacuous('skills'))
     for profile in profiles:
         base = f'profiles/{profile}/.claude'
-        problems.extend(path_problems(REPO, base, ignored))
+        unreadable = unreadable_skills(profile)
+        problems.extend(unreadable.values())
+        problems.extend(path_problems(REPO, base, ignored, unreadable))
         for label in profile_files(REPO, base, SIZED):
+            if label in unreadable:
+                continue
             path = os.path.join(REPO, label)
             skill, name = label.split('/')[-2:]
             if skill == 'skills' or os.path.islink(path):
