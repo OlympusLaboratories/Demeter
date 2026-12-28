@@ -68,20 +68,16 @@ git worktree remove <scratch>/diagram-<sha>
 
 ## Step 3: Build the graph JSON
 
-Write outputs to the session scratchpad, **one folder per branch**, so republishing the same branch reuses the same file path and updates the same page instead of creating a second one. Resolve this skill's directory once:
+Write outputs to the session scratchpad, **one folder per branch**, so republishing the same branch reuses the same file path and updates the same page instead of creating a second one.
 
-```bash
-echo "$HOME/.claude/skills/changes-diagram"
-```
-
-Below, `<skill>` is that path and `<out>` is `<scratchpad>/changes-diagram/<branch-name-with-slashes-replaced>`. Write both out in full in every command.
+Below, `<out>` is `<scratchpad>/changes-diagram/<branch-name-with-slashes-replaced>`. Write it out in full in every command.
 
 ```bash
 mkdir -p <out>
 ```
 
 ```bash
-python3 <skill>/scripts/build_changes_graph.py <repo> <base> <out>/graph.json --title "<title>"
+python3 ~/.claude/skills/changes-diagram/scripts/build_changes_graph.py <repo> <base> <out>/graph.json --title "<title>"
 ```
 
 **When the branch is gone** — the post-merge case in Step 2 — name the folder after the merge commit instead, `<scratchpad>/changes-diagram/<sha>`. Do not derive it from the checked-out branch there: that answers the default branch from the main checkout and `HEAD` from the detached one, and neither is unique to this change, so two post-merge diagrams would share one folder and the second would overwrite the first.
@@ -98,7 +94,7 @@ The JSON records what was used in `py_root` and `package`, so Step 5 can check t
 ## Step 4: Render the page
 
 ```bash
-python3 <skill>/scripts/render_page.py <out>/graph.json <skill>/assets/template.html <out>/<branch>.html --title "<title>"
+python3 ~/.claude/skills/changes-diagram/scripts/render_page.py <out>/graph.json ~/.claude/skills/changes-diagram/assets/template.html <out>/<branch>.html --title "<title>"
 ```
 
 A published page takes its name from the `<title>` tag in preference to any title passed at publish time, so always pass `--title`. The script writes it into the **rendered copy**, never the template, which every run shares. The same graph and title render the same page on every run.
