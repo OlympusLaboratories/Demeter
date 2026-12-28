@@ -89,7 +89,7 @@ than from the two list commands, and check its `state`.
 
 The shell is **zsh**, which does not word-split unquoted parameters — `for spec in "proj iid"; do set -- $spec` silently leaves the second positional empty and every call fails with `parameter null or not set`. Write the pairs to a file and `while read -r proj iid` instead.
 
-`mr-discussions` prints one JSON object per thread on its own line — it is NOT a single JSON array, so `json.load()` on the whole stream fails. Parse line-by-line, or just `grep -o '"author": "[^"]*"' | sort | uniq -c` to get a participant tally quickly. Filter out the bots when identifying human peers: a username that ends in `-bot`, `-releaser` or `-linear`, or that names a tool rather than a person.
+`mr-discussions` prints one JSON object per thread on its own line — it is NOT a single JSON array, so `json.load()` on the whole stream fails. Parse line-by-line, or just `grep -o '"author": "[^"]*"' | sort | uniq -c` to get a participant tally quickly. Filter out the bots when identifying human peers. A bot's username or name stands for an organization or a tool, not a person, and often ends in `-bot`, `-releaser` or `-linear`. Never drop an account on the ending alone.
 
 IMPORTANT: Never use curl with API tokens directly. Always use the helper script.
 
@@ -106,7 +106,7 @@ List all issues, with this filter, to find those assigned to the user that were 
 
 **`$within` leaves its second date out**, so pass the day after the end date. It filters on the completion, so a ticket that was only touched in the range does not come back.
 
-Select `identifier`, `title`, `description`, `url`, `priority`, `status`, `team` and `completedAt` by name, because a default read leaves out the description, the URL and the completion date. `identifier` is the ticket ID, such as `TEAM-123`, and `id` is a UUID. A page holds at most 50 issues, so read on while `hasMore` is true.
+Select `identifier`, `title`, `description`, `url`, `priority`, `status` and `completedAt` by name, because a default read leaves out the description, the URL and the completion date. `identifier` is the ticket ID, such as `TEAM-123`, and `id` is a UUID. A page holds at most 50 issues, so read on while `hasMore` is true.
 
 For each completed ticket, note the identifier (e.g., TEAM-123), title, and description. Use the description to write more precise and informative snippet bullets.
 
@@ -123,11 +123,12 @@ For each in-progress ticket, note the identifier, title, description, and curren
 
 ## Step 3.5: Fetch Quarterly OKRs from Notion
 
-Load the Notion tools via `ToolSearch` (query: `+notion search`) if not already available. Search Notion for the OKRs of the user's team for the current quarter. The `team` of the Step 3 tickets names the team:
+Load the Notion tools via `ToolSearch` (query: `+notion search`) if not already available. Search Notion for the OKRs of the user's own teams for the current quarter:
 
-1. Use `mcp__claude_ai_Notion__notion-search` to search for pages matching "OKR" or "Objectives" for the current quarter (e.g., "Q1 2026 OKRs", "2026 Q1").
-2. Read the matching page(s) using `mcp__claude_ai_Notion__notion-fetch` to extract the individual key results assigned to the user.
-3. Cache the OKRs in memory for use in Steps 4 and 5.
+1. Get the user's Linear teams. Load `GetCurrentUser` (query: `+Linear get current user`) and `RetrieveEntities` (query: `+Linear retrieve entities`) via `ToolSearch`. Pass the id that `GetCurrentUser` returns to `RetrieveEntities` as type `User`, and select `teams` by name.
+2. For each of those teams, use `mcp__claude_ai_Notion__notion-search` to search for pages matching "OKR" or "Objectives" for the current quarter (e.g., "Q1 2026 OKRs", "2026 Q1").
+3. Read the matching page(s) using `mcp__claude_ai_Notion__notion-fetch` to extract the individual key results assigned to the user.
+4. Cache the OKRs in memory for use in Steps 4 and 5.
 
 **Quarter calculation:** Q1 = Jan–Mar, Q2 = Apr–Jun, Q3 = Jul–Sep, Q4 = Oct–Dec. Derive from the current date.
 
