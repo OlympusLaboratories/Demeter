@@ -98,7 +98,7 @@ what it checks, and what each one is written against:
 
   the implementer spawn in fix-freeform, fix-linear and fix-feedback is
   pinned on effort "xhigh" and carries the `Advisor said:` rule with its
-  2-4 line limit and the instruction to carry the line in its report. 11 of
+  150-character limit and the instruction to carry the line in its report. 11 of
   38 past subagent transcripts that called the advisor restated it, though
   the rule reached them in the injected CLAUDE.md
 
@@ -380,7 +380,7 @@ FIX_RUN = {
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
-        '`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+        '`effort: "xhigh"` and `name: "implementer"`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
         '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
         'render-plan.py <plan>.json --requirements \\\n  > ' + SAVED % 'branch' + '\n',
         '**An answer that asks to spec it out turns `--spec` on.**',
@@ -441,7 +441,7 @@ PROSE = {
         '**When every box on a ticket is ticked, remove its `needs human` label**',
         'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
         '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**'),
-    'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, '2-4 lines', 'carries each such line verbatim'),
+    'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim'),
     'autopilot/human-steps.md': ('### A step only the user can take holds the landing',
                                  '**Read the section again right before each of those four actions**',
                                  '**A read that failed is not an empty section**',
@@ -504,14 +504,14 @@ PROSE = {
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',
                          "A fix skill's close-out has no file of its own, so read that step in the fix skill's `SKILL.md`."),
-    'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+    'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
                       '**The parent is a project or an initiative by default.**',
                       '**Never replace existing text unasked.**', 'A project gets no description change.',
                       '**A brief, its overview and the notes behind them are the input, never that document**',
                       '**Never use a tool for an "initiative update"**'),
-    'refine-brief/SKILL.md': ('section 3 of `~/.claude/skills/spec/questions.md`', ADVISOR, '2-4 lines', 'carries each such line verbatim',
+    'refine-brief/SKILL.md': ('section 3 of `~/.claude/skills/spec/questions.md`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
                               'writes nothing to Linear before the user approves the drafts',
                               "**Never delete, trash or replace the user's notes**",
                               '**Fill an empty initiative description, and never replace one that has text.**',
@@ -530,7 +530,7 @@ def node_available():
 
 
 def drive(artefact, skill, scenario, **changed):
-    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [ADVISOR, '2-4 lines'],
+    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [ADVISOR, 'at most 150 characters'],
                        'opens': OPENS})
     with tempfile.NamedTemporaryFile('w', suffix='.cjs', delete=False) as handle:
         handle.write(DRIVER)
