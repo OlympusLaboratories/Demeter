@@ -16,7 +16,7 @@ from types import SimpleNamespace
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from profile_discovery import discover, names, vacuous
+from profile_discovery import discover, names, unreadable_skills, vacuous
 from rc_discovery import rc_copies, resolve_shells, span
 
 RULES = """check-review-provider.py - a review-code swarm runs on the provider asked for,
@@ -221,7 +221,9 @@ each was true only because nothing had been built.
 
 the roster comes from profile_discovery.discover("skills", "scripts", "hooks").
 zero profiles is an error, and a missing artefact is reported against its
-profile. an absent node is a failure, because the driven half did not run.
+profile. a file in the skills folder of a profile that cannot be read is a failure
+that names it, and that profile is not driven. an absent node is a failure, because
+the driven half did not run.
 """
 
 SKILLS = os.path.join('.claude', 'skills')
@@ -1461,6 +1463,10 @@ def main():
     check_watcher(problems)
     node = node_path()
     for profile in found:
+        unreadable = unreadable_skills(profile)
+        if unreadable:
+            problems.extend(unreadable.values())
+            continue
         check_prose(problems, profile)
         check_commands(problems, profile, os.path.join(REPO, 'profiles', profile, SKILLS, 'review-code', 'SKILL.md'))
         check_waiting_label(problems, profile)

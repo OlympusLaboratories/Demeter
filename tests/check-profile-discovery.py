@@ -45,6 +45,8 @@ profile_discovery.discover and .names, driven against planted trees:
   merge_claim_label, no skill-env.sh         raises
   merge_claim_label, the real repo           every scripts profile answers,
                                             and at least one answers ''
+  unreadable_skills                         names a file in a skill that cannot
+                                            be opened, and no other file
   the real repo                             every discovered profile owns the
                                             capability it was discovered for
 
@@ -368,6 +370,26 @@ def check_label(suite):
              any(answers.values()), repr(answers))
 
 
+def check_unreadable(suite):
+    root = tree()
+    try:
+        using(root)
+        plant(root, "real", ["agents"])
+        skills = os.path.join("profiles", "real", ".claude", "skills")
+        suite.ok("a readable skills folder has no unreadable file",
+                 profile_discovery.unreadable_skills("real") == {},
+                 repr(profile_discovery.unreadable_skills("real")))
+        gone = os.path.join(skills, "one", "gone.md")
+        os.makedirs(os.path.join(root, skills, "one"))
+        os.symlink("nowhere.md", os.path.join(root, gone))
+        found = profile_discovery.unreadable_skills("real")
+        suite.ok("a file that cannot be opened is named, and no other",
+                 list(found) == [gone] and found[gone].startswith(gone + ": cannot read it ("),
+                 repr(found))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def check_real_repo(suite):
     using(REPO)
     every = profile_discovery.names()
@@ -401,6 +423,7 @@ def main():
         check_rejects(suite)
         check_names(suite)
         check_label(suite)
+        check_unreadable(suite)
         check_real_repo(suite)
     finally:
         profile_discovery.REPO = original

@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from profile_discovery import REPO, discover, vacuous
+from profile_discovery import REPO, discover, unreadable_skills, vacuous
 
 BUDGET = 20_000
 BESIDE_BUDGET = 30_000
@@ -86,7 +86,8 @@ RULES = f"""tests/check-skill-size.py
   copy of a skill is the one an entry is judged against. a linked file has no
   budget here, since the file it points at is measured in its own profile. the
   paths it names are looked for in the profile that holds the link, because a
-  run reads it there. a link with no file behind it fails.
+  run reads it there. a link with no file behind it fails, and so does a file
+  that cannot be read, by name.
 """
 
 
@@ -173,7 +174,11 @@ def main(argv):
         problems.append(vacuous('skills'))
     for profile in profiles:
         base = f'profiles/{profile}/.claude'
+        unreadable = unreadable_skills(profile)
+        problems.extend(unreadable.values())
         for label in skill_files(REPO, base):
+            if label in unreadable:
+                continue
             problems.extend(path_problems(REPO, base, label, ignored))
             path = os.path.join(REPO, label)
             skill, name = label.split('/')[-2:]
