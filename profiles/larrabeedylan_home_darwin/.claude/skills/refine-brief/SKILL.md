@@ -39,7 +39,7 @@ Spawn agents with the `Agent` tool, `subagent_type: "general-purpose"` and `mode
 - where to look: those repositories, and the web for each product, tool or device the items name. A search carries no name, address or other private detail from the notes;
 - it is read-only: it creates, edits and deletes nothing under those repositories, makes no git write but `git fetch`, and writes nothing to Linear. It gets a scratch directory under the session scratchpad and cleans it up;
 - it runs `git fetch origin` first, and reads a checkout that is behind through `git show origin/<default branch>:<path>`;
-- after any advisor call it writes a text message that begins exactly with `Advisor said:` and restates the advice in 2-4 lines, and its report carries each such line verbatim;
+- after any advisor call it writes one sentence of at most 150 characters that begins exactly with `Advisor said:` and restates the advice, before its next tool call, and its report carries each such line verbatim;
 - what to return: what exists today, what each item depends on, each risk that could stop an item, and each place where the source is wrong or out of date. Each fact comes with its file and line or its link.
 
 Ask for the facts that change the scope or the order, not for a design. **Where the `Agent` tool is unavailable, do the work inline** and say so in one line.

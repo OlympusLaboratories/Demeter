@@ -81,6 +81,15 @@ RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
   phrase in the middle of a line. only the newest advisor call is judged, and
   only an advisor_redacted_result is owed a restatement.
 
+  a note before a tool call that is longer than a sentence or two reaches the
+  transcript as another model's summary, in a thinking block directly before
+  the call and after any reasoning block. two thinking blocks in a row before
+  a tool call of the same message may therefore be a restatement that nobody
+  can read back, so that shape after the advice is skipped, at Stop too,
+  whatever the blocks hold. one thinking block alone still holds, and so do
+  two from different messages. the reason asks for at most 150
+  characters, because a line that short stays a text block.
+
   lag may delay a hold but never cause one on PostToolUse. the advisor call,
   its result and the tool_use land in one write, so a PostToolUse whose own
   tool_use_id is not on disk waits for it, for at most BARRIER_WAIT, and a
@@ -124,9 +133,9 @@ def load(profile, scratch):
     return module
 
 
-def line(block, sidechain=False, entrypoint="claude-vscode"):
+def line(block, sidechain=False, entrypoint="claude-vscode", message="msg_01"):
     record = {"type": "assistant", "isSidechain": sidechain,
-              "message": {"id": "msg_01", "role": "assistant", "content": [block]}}
+              "message": {"id": message, "role": "assistant", "content": [block]}}
     if entrypoint:
         record["entrypoint"] = entrypoint
     return record
@@ -140,6 +149,10 @@ def advice(result="advisor_redacted_result", call=CALL, **extra):
 
 def said(text, **extra):
     return [line({"type": "text", "text": text}, **extra)]
+
+
+def thought(text="Planning the edit.", **extra):
+    return [line({"type": "thinking", "thinking": text, "signature": "c2ln"}, **extra)]
 
 
 def tool(tool_id=TOOL, **extra):
@@ -255,8 +268,8 @@ def case_an_unrestated_call_holds_once(module):
     reason, outcome = module.judge(payload)
     if reason != module.REASON or not outcome.startswith("held: " + CALL):
         return "first judgement: %r" % outcome
-    if "`Advisor said:`" not in reason:
-        return "the reason does not name the line to write"
+    if "`Advisor said:`" not in reason or "at most 150 characters" not in reason:
+        return "the reason does not name the line to write and its limit"
     return verdict(module, payload, False, "already held")
 
 
@@ -353,6 +366,49 @@ def case_an_agent_transcript_path_is_used_as_given(module):
     payload = {"hook_event_name": "PostToolUse", "session_id": SESSION,
                "transcript_path": path, "agent_id": AGENT, "tool_use_id": TOOL}
     return verdict(module, payload, True, "(transcript_path)")
+
+
+def case_a_long_note_stored_as_thinking_never_holds(module):
+    for note in ("Advice folded in; running the tests next.", ""):
+        write(agent_path(module), advice(sidechain=True) + thought(sidechain=True)
+              + thought(note, sidechain=True) + tool(sidechain=True))
+        problem = verdict(module, dict(post(module, []), agent_id=AGENT), False, "stored as thinking")
+        if problem:
+            return problem
+    return no_marker(module)
+
+
+def case_a_long_note_before_a_server_tool_never_holds(module):
+    search = [line({"type": "server_tool_use", "id": "srvtoolu_03Search", "name": "web_search",
+                    "input": {}})]
+    records = advice() + thought() + thought() + search + tool()
+    return verdict(module, post(module, records), False, "stored as thinking")
+
+
+def case_a_long_note_never_holds_at_stop(module):
+    records = advice() + thought() + thought() + tool() + said("Done.")
+    return (verdict(module, stop(module, records, "Done."), False, "stored as thinking")
+            or no_marker(module))
+
+
+def case_two_thinking_blocks_from_different_messages_hold(module):
+    records = (advice() + thought() + [USER_LINE]
+               + thought(message="msg_02") + tool(message="msg_02"))
+    return verdict(module, post(module, records), True, "held: " + CALL)
+
+
+def case_a_short_remark_after_two_thinking_blocks_holds(module):
+    records = advice() + thought() + thought() + said("Running the tests.") + tool()
+    return verdict(module, post(module, records), True, "held: " + CALL)
+
+
+def case_one_thinking_block_before_the_tool_call_holds(module):
+    return verdict(module, post(module, advice() + thought() + tool()), True, "held: " + CALL)
+
+
+def case_a_long_note_before_the_advisor_call_still_holds(module):
+    records = thought() + thought() + advice() + tool()
+    return verdict(module, post(module, records), True, "held: " + CALL)
 
 
 def case_a_missing_subagent_transcript_skips(module):

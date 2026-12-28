@@ -203,7 +203,7 @@ While the question is open the plan item on the run checklist is `in-flight`, wa
 
 **Plan, but never in plan *mode*.** The approval is the step; plan mode is the wrong way to get it. Inside it, **`permissions.allow` cannot cover a shell construct**, so an unattended run stops on a `Yes`/`No` prompt for a command that only reads files. Leaving it with `ExitPlanMode` drops the session into `acceptEdits` wherever auto mode is unavailable, which **prompts for every `Bash` call** for the rest of the run. Widening the allowlist fixes neither.
 
-After any advisor call it writes a text message that begins exactly with `Advisor said:` and restates the advice in 2-4 lines. Only the agent that calls the advisor can read its reply, so that line is all the user ever sees of it. Its report to this session carries each such line verbatim.
+After any advisor call it writes one sentence of at most 150 characters that begins exactly with `Advisor said:` and restates the advice, before its next tool call. A longer note there is stored as a summary, and the line is lost. Only the agent that calls the advisor can read its reply, so that line is all the user ever sees of it. Its report to this session carries each such line verbatim.
 
 **Explore the codebase** — the implementer uses Glob, Grep, and Read to understand the relevant files, existing patterns, and architecture. Step 1b checked the statement's claims; this step is where you find what it never mentioned, which on a freeform request is most of it. The statement names what the user noticed; the plan has to cover what the change actually touches.
 
