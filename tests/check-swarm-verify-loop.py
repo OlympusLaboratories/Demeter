@@ -174,6 +174,13 @@ what it checks, and what each one is written against:
   once added no such label, and next-task lets a ticket without one start at
   any time. NOT caught: a run that reads the wrong number
 
+  six step files of autopilot keep their MAIN RULES: when a run may ask, how a
+  deploy is verified and that a failed one is never repaired, the diagram that
+  never holds the merge, the login gate, the checkout that is reclaimed only
+  after the merge landed, and the order of a stack. cutting one of them from
+  every copy used to fail nothing. NOT caught: text that contradicts a pinned
+  sentence elsewhere in the file
+
   next-task sets `triage` WHEN THE USER NAMED THE VIEW. the script holds every
   ticket in triage without it, so with that sentence gone a view of Triage
   gives "nothing can start" and no error
@@ -440,7 +447,25 @@ PROSE = {
                                  '**A read that failed is not an empty section**',
                                  'a default read can leave the field out, and a reply without it is a failed read, never a ticket with',
                                  'On a merge request, `--merge false` lands nothing, so there is nothing to hold and nothing to ask.'),
-    'autopilot/re-auth.md': ('1. **Print the steps in the chat**', REAUTH_ASK),
+    'autopilot/asking.md': ('- **Anything irreversible or chargeable.**',
+                            '**The budget is never one of them, and neither is a flag the user already set.**',
+                            '**Never ask and then proceed as though it had been answered.**'),
+    'autopilot/deploy.md': ('verify the new revision, not that something succeeded.**',
+                            '**Never report a deploy as successful because you could not watch it fail.**',
+                            '- **No rollback, no revert, no re-deploy.**',
+                            'If one is, and this session can reach the target, **run it.**'),
+    'autopilot/diagram.md': ('**pass it no base**',
+                             '**On a second visit, redraw the same page and append nothing.**',
+                             '**It never fails the run and never holds the merge.**'),
+    'autopilot/re-auth.md': ('**The trigger is naming the credential, not failing twice.**',
+                             '1. **Print the steps in the chat**', REAUTH_ASK,
+                             '**`No` does not continue past the gate.**'),
+    'autopilot/reclaim.md': ('**Runs only when `--merge` resolved true and the merge actually landed.**',
+                             'calling the `ExitWorktree` tool with `action: "keep"`',
+                             '**only after confirming the work actually landed**'),
+    'autopilot/stack.md': ('- Only the head of the stack is eligible to merge.',
+                           'whose predecessor has not merged.**',
+                           '**`--merge false` applies to the whole stack, not just its head.**'),
     'autopilot/setup.md': ('`fix_spec`', '`fix_approve_plan`'),
     'autopilot/implement.md': ('**The one exception is the plan approval under `--approve-plan true`**',),
     'autopilot/open.md': ('**Read the human steps before the push.**',
