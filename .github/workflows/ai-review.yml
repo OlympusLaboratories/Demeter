@@ -11,7 +11,7 @@ concurrency:
 env:
   GCP_PROJECT: olympus-build
   GCP_PROJECT_NUMBER: 921596518220
-  GCP_REGION: us-central1
+  GCP_REGION: global
   SERVICE_ACCOUNT: hephaestus-runner@olympus-build.iam.gserviceaccount.com
 
 jobs:
