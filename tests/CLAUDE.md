@@ -10,7 +10,7 @@ tests/
   run-all.sh            # the suite's only entry point; skips declared helpers; `rules`, `list`
   check-link-roots.sh   # every link_file dest is under a declared root; `rules` prints what it checks
   check_link_roots.py   # the static half of the above
-  linux_only.sh         # skip_if_not_linux, sourced by the checkers that skip off Linux; a declared HELPER
+  skip_unless_os.sh     # skip_unless_os <uname -s name> <what needs it>, sourced by the checkers that run on one OS only; a declared HELPER
   profile_discovery.py  # sole owner of "which profiles are real": discover(), names(), merge_claim_label(); a declared HELPER; `rules` prints it
   check-profile-discovery.py # drives discover() and names() against planted trees; `rules` prints it
   rc_discovery.py       # sole owner of rc copies, region spans and the shell roster; a declared HELPER; `rules`, `list`, `shells`

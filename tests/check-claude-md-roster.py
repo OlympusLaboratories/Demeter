@@ -38,13 +38,13 @@ what is checked
 
   the reverse direction is EQUIVALENT to "discovery union HELPERS union
   run-all.sh", which is the set a naive roster-line-to-discovered-checker
-  comparison gets wrong: five entries - check_link_roots.py, linux_only.sh,
-  profile_discovery.py, rc_discovery.py and run-all.sh itself - are legitimately
-  rostered and legitimately not discovered, four being declared HELPERS and the
-  fifth the entry point. run-all.sh's own discover() is every tests/*.py and
-  *.sh minus itself minus HELPERS, so that union is exactly "exists under
-  tests/". the existence form is used because it needs no second parse of
-  run-all.sh's internals and it is the property as stated.
+  comparison gets wrong: five entries - check_link_roots.py,
+  profile_discovery.py, rc_discovery.py, skip_unless_os.sh and run-all.sh
+  itself - are legitimately rostered and legitimately not discovered, four being
+  declared HELPERS and the fifth the entry point. run-all.sh's own discover()
+  is every tests/*.py and *.sh minus itself minus HELPERS, so that union is
+  exactly "exists under tests/". the existence form is used because it needs no
+  second parse of run-all.sh's internals and it is the property as stated.
 
 how the roster is found
 

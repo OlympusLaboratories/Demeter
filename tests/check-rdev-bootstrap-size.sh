@@ -33,8 +33,8 @@ case "${1:-}" in
   *) echo "usage: tests/check-rdev-bootstrap-size.sh [rules]" >&2; exit 2 ;;
 esac
 
-source "$REPO_DIR/tests/linux_only.sh"
-skip_if_not_linux "the rdev bootstrap"
+source "$REPO_DIR/tests/skip_unless_os.sh"
+skip_unless_os Linux "the rdev bootstrap"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
