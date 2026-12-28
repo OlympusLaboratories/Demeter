@@ -18,6 +18,10 @@ When the PR merges, when a `--branch default` run has pushed, or when you stop f
 
    **Once the change has landed, move each ticket it closes that is still open, however it got linked.** It closes a ticket named in the title, behind a closing word in the description, or in the commit of a `--branch default` run. Read that ticket's `statusType` again first, because the integration may move it a moment later. Where it is still not `completed`, move the ticket to its own team's completed state, by state type where the tool takes one, and read it back. Leave a `canceled` or `duplicate` ticket as it is. A ticket the change only contributes to keeps its state. **A change that has not landed moves no ticket.**
 
+   <!-- profile-only: home -->
+   **A ticket that this run filed or linked a blocker for keeps its state**, because it cannot be finished, or cannot run, until that problem is fixed. Name it in the report with its blocker. In the parent rule below, it counts as an open subtask, even when it reads `completed`.
+
+   <!-- end profile-only -->
    **Then close a parent ticket that has no open subtask left.** Do this once the change has landed, Step 10b did not report the deploy as failed, and every covered ticket is settled. Find the Linear tools by keyword, as `~/.claude/skills/fix-linear/ticket.md` and `~/.claude/skills/fix-linear/human-steps.md` do. For each covered ticket whose `statusType` reads `completed`, whoever moved it:
 
    - **Ask for its parent by name.** A default read can leave the field out, and a reply without it is a failed read, never a ticket with no parent. With no parent there is nothing to close.

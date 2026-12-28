@@ -323,7 +323,11 @@ The multi-ticket linking rule, over the same profiles:
                                               closes a parent with no open subtask left,
                                               only after the change has landed, never on
                                               a partial read, with canceled and duplicate
-                                              subtasks counted as closed
+                                              subtasks counted as closed. where the profile
+                                              ships autopilot/filing.md, a ticket the run
+                                              filed or linked a blocker for keeps its
+                                              state, is named in the report, and counts as
+                                              an open subtask
   fix-linear Step 1c                          says the branch cannot carry a second
                                               identifier, refuses to widen it, and hands
                                               the rest to Step 4b and Step 11
@@ -2010,6 +2014,7 @@ MULTI_CLOSE = ("**The user may land the change themselves while the run is still
 MULTI_FILE = "multi-ticket.md"
 OPEN_FILE = "open.md"
 CLOSE_FILE = "close.md"
+FILING_FILE = "filing.md"
 CHECKLIST_FILE = "checklist.md"
 
 STEP_11_OPEN = ("1. **Record it where the work lives — on every ticket the change "
@@ -2109,6 +2114,15 @@ STEP_11_CLAIMS = (
      "**A change that has not landed closes no parent.**"),
 )
 
+STEP_11_BLOCKER_CLAIMS = (
+    ("a ticket this run filed or linked a blocker for keeps its state",
+     "**A ticket that this run filed or linked a blocker for keeps its state**"),
+    ("the report names that ticket with its blocker",
+     "Name it in the report with its blocker."),
+    ("that ticket holds its parent open even when it reads completed",
+     "it counts as an open subtask, even when it reads `completed`"),
+)
+
 STEP_1C_CLAIMS = (
     ("the branch cannot carry a second identifier",
      "structurally cannot carry a second"),
@@ -2186,7 +2200,10 @@ def check_multi_ticket(suite, profile):
                                    encoding="utf-8").read(),
                               STEP_11_OPEN, STEP_11_CLOSE)
         if close:
-            for label, needle in STEP_11_CLAIMS:
+            claims = STEP_11_CLAIMS
+            if os.path.isfile(os.path.join(skills, "autopilot", FILING_FILE)):
+                claims += STEP_11_BLOCKER_CLAIMS
+            for label, needle in claims:
                 suite.ok("%s Step 11 says %s" % (tag, label), needle in close,
                          "found no %r in the item" % needle)
 
