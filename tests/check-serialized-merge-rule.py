@@ -201,6 +201,23 @@ what the base-check section owes, in every profile
   at it after the flag check and before "Merge it", and that order is asserted
   too, so a held run takes no claim and a merging run reads the claim first.
 
+what the merge section owes, in every profile
+
+  any forge can refuse to arm auto-merge, so these three are asserted whatever
+  merge_claim_label says. the mutex bullet in the same section is owed only by a
+  profile that takes claims.
+
+  it says a refused ARMING is not a refused merge. arming happens one call
+  earlier, and the section's only other failure clause is about the merge call.
+
+  it says the fallback is the direct merge, never a retry. the refusal is a
+  repository setting rather than a transient state, so a retry waits forever.
+
+  it says falling back relaxes no gate. the forge re-checks its own conditions
+  when auto-merge fires, a direct merge has no such re-check, and the late verdict
+  read is what substitutes for it. require_human_approval cannot carry that
+  assertion, being prose the section already holds for its own reason.
+
 what the claim section owes, in a profile that takes claims
 
   the auto-merge branch for a run holding the mutex is asserted in the MERGE
@@ -875,7 +892,7 @@ def check_claim_section(problems, label, lines, start):
                 f'no forge API, so this is a regression to the eventually-'
                 f'consistent design that let two runs merge at once')
     return 1
-def check_merge_bullet(problems, label, lines):
+def check_merge_section(problems, label, lines, claimed):
     start = find_one(problems, label, '"Merge it, once every gate is clear" '
                      'heading(s)', lines, MERGE_START)
     if start is None:
@@ -884,12 +901,27 @@ def check_merge_bullet(problems, label, lines):
     if section is None:
         return 0
     want(problems, label, 'merge', section,
-         r'[Ww]here the merge mutex was taken\*\*: merge \*\*directly\*\*',
-         'say the merge is direct where the mutex was taken, as its own bullet. '
-         'the infrastructure bullet above says "merge directly" for its own '
-         'unrelated reason, so a bare search for that phrase passes with this '
-         'bullet deleted. it sits in the merge section rather than the claim '
-         'section, which is where the auto-merge branches are')
+         r'A refused arming is not a refused merge',
+         'say a refused auto-merge arming is not a refused merge. they are separate '
+         'calls with different recoveries, and the other failure clause here is '
+         'about the merge call')
+    want(problems, label, 'merge', section,
+         r'the fallback is the direct merge, never a retry',
+         'say the fallback is the direct merge, never a retry. the refusal is a '
+         'repository setting, so a run that retries waits forever')
+    want(problems, label, 'merge', section,
+         r'Falling back to the direct merge does not relax any gate',
+         'say falling back to the direct merge does not relax any gate. a direct '
+         'merge has no re-check by the forge, so the late verdict read has to '
+         'stand in for it')
+    if claimed:
+        want(problems, label, 'merge', section,
+             r'[Ww]here the merge mutex was taken\*\*: merge \*\*directly\*\*',
+             'say the merge is direct where the mutex was taken, as its own bullet. '
+             'the infrastructure bullet above says "merge directly" for its own '
+             'unrelated reason, so a bare search for that phrase passes with this '
+             'bullet deleted. it sits in the merge section rather than the claim '
+             'section, which is where the auto-merge branches are')
     return 1
 
 
@@ -999,6 +1031,10 @@ def main():
                             f'derived')
             continue
         checked += check_seam(problems, profile, claimed)
+        label = f'{profile}/{MERGE}'
+        lines = read_lines(problems, label, os.path.join(base, MERGE))
+        if lines is not None:
+            checked += check_merge_section(problems, label, lines, claimed)
         if not claimed:
             for skill in SWEPT:
                 paths = sorted(glob.glob(os.path.join(base, 'skills', skill, '*.md')))
@@ -1012,9 +1048,7 @@ def main():
                         checked += check_no_claim(problems, kin, kin_lines)
             continue
         claiming.append(profile)
-        label = f'{profile}/{MERGE}'
         queue_label = f'{profile}/{QUEUE}'
-        lines = read_lines(problems, label, os.path.join(base, MERGE))
         queue = read_lines(problems, queue_label, os.path.join(base, QUEUE))
         if lines is None or queue is None:
             continue
@@ -1026,7 +1060,6 @@ def main():
             continue
         checked += check_base_section(problems, label, lines, base_at)
         checked += check_claim_section(problems, queue_label, queue, claim_at)
-        checked += check_merge_bullet(problems, label, lines)
         check_order(problems, label, lines, base_at)
 
     if not claiming:
