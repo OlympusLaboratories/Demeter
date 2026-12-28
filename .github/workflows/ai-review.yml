@@ -2,11 +2,7 @@ name: AI Reviewer
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, review_requested, ready_for_review]
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    types: [opened, synchronize, reopened, review_requested, ready_for_review, edited]
 
 env:
   GCP_PROJECT: olympus-build
@@ -19,7 +15,11 @@ jobs:
     if: >-
       !github.event.pull_request.draft &&
       (github.event.action != 'review_requested' ||
-      github.event.requested_reviewer.login == 'Hephaestux')
+      github.event.requested_reviewer.login == 'Hephaestux') &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read
