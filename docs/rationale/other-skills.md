@@ -127,7 +127,7 @@ Outside every repository, deliberately. In-repo state is the wrong place — `gi
 
 This section was written for the rule, not moved out of the skill. `autopilot`, `fix-linear` and `fix-freeform` were split into a main file and step files on 25 December 2026. The split changed the paths that `unpause` names to step files, and nothing told a resumed run to load the main file. A new session could then act on `merge.md` without the rules that hold for the whole run, such as the approval gate. This was read from the text, and no failed resume was observed.
 
-**It is a `Skill` call and not a `Read`.** Claude Code keeps the first 5,000 tokens of an invoked skill when it summarizes a session, and the 14,000-character budget of a main file is set to fit in them. A `Read` gets none of that. The call is made in the recorded session too, because all invoked skills share 25,000 tokens after a summary and an early one can be dropped whole.
+**It is a `Skill` call and not a `Read`.** Claude Code keeps the start of an invoked skill when it summarizes a session, and the 14,000-character budget of a main file is under [the measured limits](autopilot.md#what-a-summary-keeps-of-a-skill). A `Read` gets none of that. The call is made in the recorded session too, because all invoked skills share one limit after a summary and an early one can be dropped whole.
 
 **The text forbids a start because a load looks like one.** With no arguments, `fix-linear` says to ask for the ticket ID and stop, and none of `autopilot`'s three ways in is a resume. With flags, `autopilot` reads them as an amendment.
 
