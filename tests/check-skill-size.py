@@ -108,8 +108,8 @@ def has_footer(text):
 
 
 def skill_files(root, base):
-    return sorted(name for pattern in ('*.md', '*/*.md')
-                  for name in glob.glob(f'{base}/skills/{pattern}', root_dir=root))
+    return sorted(os.path.relpath(path, root) for pattern in ('*.md', '*/*.md')
+                  for path in glob.glob(os.path.join(root, base, 'skills', pattern)))
 
 
 def path_problems(root, base, label, ignored):
