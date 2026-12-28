@@ -76,13 +76,13 @@ RULES = f"""tests/check-skill-size.py
   other in the same profile. a file that the user writes is skipped: the root
   .gitignore has a line for it that reads
   profiles/*/.claude/skills/<skill>/<file>, or a line for its folder that ends
-  in /. any other line must equal the whole path. this half also runs over a
-  planted tree on every run, because no real file names a missing path, so
-  without that tree it could go and the suite stay green. NOT caught: a path
-  with a placeholder in it, such as ~/.claude/skills/<skill>/workflow.js, a path
-  that code builds in another way, such as from the script's own folder, and a
-  path in a .md file in a folder below a skill's own, where a skill keeps the
-  user's data.
+  in /. a * in a line stands for any text without a /, as in git. any other
+  line must match the whole path. this half also runs over a planted tree on
+  every run, because no real file names a missing path, so without that tree it
+  could go and the suite stay green. NOT caught: a path with a placeholder in
+  it, such as ~/.claude/skills/<skill>/workflow.js, a path that code builds in
+  another way, such as from the script's own folder, and a path in a .md file in
+  a folder below a skill's own, where a skill keeps the user's data.
 
   each file beside the SKILL.md of a skill in SMALLER ends with a "## Next"
   section that has text in it, and no heading comes after that one. a line in a
@@ -129,6 +129,11 @@ def profile_files(root, base, patterns):
                   for path in glob.glob(os.path.join(root, base, pattern), recursive=True))
 
 
+def ignores(line, entry):
+    pattern = re.escape(line).replace(r'\*', '[^/]*')
+    return re.fullmatch(f'{pattern}.*' if line.endswith('/') else pattern, entry)
+
+
 def path_problems(root, base, ignored, unreadable):
     for label in profile_files(root, base, NAMING):
         if label in unreadable:
@@ -143,7 +148,7 @@ def path_problems(root, base, ignored, unreadable):
         for file in sorted(named):
             target = file if file.startswith('tools/') else f'{base}/{file}'
             entry = f'profiles/*/.claude/{file}'
-            if any(entry == line or line.endswith('/') and entry.startswith(line) for line in ignored):
+            if any(ignores(line, entry) for line in ignored):
                 continue
             if not os.path.isfile(os.path.join(root, target)):
                 yield f'{label}: names ~/.claude/{file}, and {target} does not exist'
@@ -162,8 +167,11 @@ def planted_problems():
     forms = {'hooks/gone.py': '$HOME/.claude/hooks/gone.py', 'scripts/gone.sh': '${HOME}/.claude/scripts/gone.sh',
              'hooks/joined.py': '"hooks", "joined.py"', 'scripts/joined.sh': '"scripts", "joined.sh"'}
     text = '\n'.join(forms.get(file, f'~/.claude/{file}')
-                     for file in (*here, *gone, 'skills/one/mine.md', 'skills/one/mine/notes.md'))
-    ignored = [f'profiles/*/.claude/{line}' for line in ('scripts/gone', 'skills/one/mine.md', 'skills/one/mine/')]
+                     for file in (*here, *gone, 'skills/one/mine.md', 'skills/one/mine/notes.md',
+                                  'skills/one/any.md', 'skills/one/any/notes.md'))
+    ignored = [f'profiles/*/.claude/{line}'
+               for line in ('scripts/gone', 'skills/*/gone.html', 'skills/one/mine.md', 'skills/one/mine/',
+                            'skills/*/any.md', 'skills/*/any/')]
     read = ('settings.json', 'hooks/AGENTS.md', 'hooks/run.py', 'scripts/run.sh', 'skills/AGENTS.md',
             'skills/one/run.js', 'skills/one/run.sh', 'skills/one/scripts/run.py', 'skills/one/assets/page.html')
     with tempfile.TemporaryDirectory() as root:
