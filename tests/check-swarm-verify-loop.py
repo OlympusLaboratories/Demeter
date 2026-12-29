@@ -16,6 +16,8 @@ from profile_discovery import discover, names, vacuous
 SKILLS = os.path.join('.claude', 'skills')
 WORKFLOWS = ('review-code', 'changes-description', 'docs-humanize', 'review-kludge')
 ADVISOR = 'Advisor said:'
+RESTATE = '`Bash` with the command `true` and a `description` of up to 1,000 characters that begins exactly with `Advisor said:`'
+RELAY = "in a `Bash` call with the command `true` whose `description` begins with `%s advisor said:`"
 OPENS = ['BEFORE YOU ANSWER, open every file you judge, at its absolute path under /planted/root', 'You can read every file there.',
          'an answer given from the diff alone is a guess, and so is an empty one']
 
@@ -91,16 +93,20 @@ what it checks, and what each one is written against:
   multiplies across the 10-25 agents of one run, which the user declined.
   checked over every agent() call the driven runs make, in all four skills
 
-  every delivered swarm prompt carries the `Advisor said:` rule. a workflow
-  agent's recorded tool list carries the advisor, so it can call it, and
-  only the calling agent can read the reply, while tools/agent-watch looks
+  every delivered swarm prompt carries the `Advisor said:` rule: a Bash call
+  whose command is `true` and whose description restates the advice, because a
+  tool input is stored word for word and a long text line is summarized. a
+  workflow agent's recorded tool list carries the advisor, so it can call it,
+  and only the calling agent can read the reply, while tools/agent-watch looks
   for the restatement in that agent's own transcript
 
   the implementer spawn in fix-freeform, fix-linear and fix-feedback is
   pinned on effort "xhigh" and carries the `Advisor said:` rule with its
-  150-character limit and the instruction to carry the line in its report. 11 of
-  38 past subagent transcripts that called the advisor restated it, though
-  the rule reached them in the injected CLAUDE.md
+  1,000-character limit and the instruction to carry the line in its report.
+  the session relays that line in a Bash description too, in both fix skills,
+  fix-feedback and spec, because a long relay written as text is summarized.
+  11 of 38 past subagent transcripts that called the advisor restated it,
+  though the rule reached them in the injected CLAUDE.md
 
   a MESSAGE GOES TO THE AGENT ID, never to a name. in 43 sessions the spawn
   named no agent, and the send to `implementer` failed; in 2 more the name had
@@ -400,7 +406,7 @@ FIX_RUN = {
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
-        SPAWN, ADVISOR, 'at most 150 characters', 'carries each such line verbatim', KEEP_ID,
+        SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID,
         "'plan=in-flight:the plan from the implementer' --run implementer=<agent ID>\n", 'at the ID in `run.implementer` of the items file',
         '**When `plan` is already `done` or `skipped`, tick it in that state instead**',
         '**Spawn a fresh one only when there is no ID there, as on an older run, or when a send to it returns `"success":false`**', UNSENT,
@@ -464,7 +470,8 @@ PROSE = {
         '**When every box on a ticket is ticked, remove its `needs human` label**',
         'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
         '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**'),
-    'fix-feedback/SKILL.md': (SPAWN, ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
+    'fix-feedback/SKILL.md': (SPAWN, RESTATE, 'carries each such line verbatim',
+                              "repeat it word for word in the same `Bash` form, beginning `Implementer's advisor said:`",
                               "to its agent ID, never to a name: `run.implementer` in the checklist's items file",
                               'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT),
     'autopilot/review-loop.md': ('**A `CHECKS held` line means the checks you can read belong to an earlier commit.**',
@@ -542,7 +549,7 @@ PROSE = {
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',
                          "A fix skill's close-out has no file of its own, so read that step in the fix skill's `SKILL.md`."),
-    'spec/SKILL.md': ('`name: "designer"` only where the tool has a `name` field', KEEP_ID, '`~/.claude/skills/spec/questions.md`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
+    'spec/SKILL.md': ('`name: "designer"` only where the tool has a `name` field', KEEP_ID, '`~/.claude/skills/spec/questions.md`', RESTATE, 'carries each such line verbatim', RELAY % "Designer's",
                       'with the same prompt, that file, the current draft when there is one, and the message that failed to send.',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
@@ -550,7 +557,7 @@ PROSE = {
                       '**Never replace existing text unasked.**', 'A project gets no description change.',
                       '**A brief, its overview and the notes behind them are the input, never that document**',
                       '**Never use a tool for an "initiative update"**'),
-    'refine-brief/SKILL.md': ('section 3 of `~/.claude/skills/spec/questions.md`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
+    'refine-brief/SKILL.md': ('section 3 of `~/.claude/skills/spec/questions.md`', RESTATE, 'carries each such line verbatim',
                               'writes nothing to Linear before the user approves the drafts',
                               "**Never delete, trash or replace the user's notes**",
                               '**Fill an empty initiative description, and never replace one that has text.**',
@@ -569,7 +576,7 @@ def node_available():
 
 
 def drive(artefact, skill, scenario, **changed):
-    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [ADVISOR, 'at most 150 characters'],
+    plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [RESTATE.replace('`Bash`', 'Bash').replace('`description`', 'description')],
                        'opens': OPENS})
     with tempfile.NamedTemporaryFile('w', suffix='.cjs', delete=False) as handle:
         handle.write(DRIVER)

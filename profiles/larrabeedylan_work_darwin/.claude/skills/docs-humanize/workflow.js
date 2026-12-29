@@ -177,7 +177,7 @@ const writeRule = `THE SOURCE AND THE TREE AROUND IT ARE READ-ONLY:
 - Create, edit or delete NOTHING under ${docTree}. Your answer is the whole deliverable: the rewrite is returned to the caller as text, and it reaches a file only after the user has approved it and the original has been saved. A file you write yourself is a write nobody approved, and where the source is an untracked file it destroys the only copy of it there is.
 - Several other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your change and judges the document it landed in, and your restore races theirs. ${docTree} must be byte-identical when you finish, with a clean \`git status\`.
 - Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to try an edit against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.
-- If you call the advisor tool, write one sentence of at most 150 characters right after its reply that begins exactly with \`Advisor said:\` and restates its advice. Only you can read that reply.`
+- If you call the advisor tool, make your next tool call Bash with the command \`true\` and a description of up to 1,000 characters that begins exactly with \`Advisor said:\` and restates its advice and its reasons. Only you can read that reply.`
 
 const LEDGER_SCHEMA = {
   type: 'object',

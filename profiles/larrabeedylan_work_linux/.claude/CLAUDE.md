@@ -143,10 +143,12 @@ agents is itself the question.
 and mechanical edits, `opus` for judgement and implementation. Omit `effort`: `high` is
 already the default.
 
-**After each advisor call, restate its advice** in one sentence of at most 150 characters that
-begins exactly with `Advisor said:`, before the next tool call. A longer note there is stored
-as a summary, and the line is lost. The advisor's reply reaches the client encrypted, so the
-user cannot read it, and `tools/agent-watch/` displays that line.
+**After each advisor call, restate its advice in your next tool call**: `Bash` with the command
+`true` and a `description` of up to 1,000 characters that begins exactly with `Advisor said:`.
+Say what the advisor recommends, why, and what it warns about. Put that call first in the
+message; other calls can follow it there. The advisor's reply reaches the client encrypted, so
+a hook shows the user that description, and `tools/agent-watch/` displays it. A note written as
+text before a tool call is stored as a summary, and the words are lost.
 
 ## Never invoke a directory-scoped copy of a skill this repo ships
 

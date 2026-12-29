@@ -35,6 +35,7 @@ AGENT = "a0123456789abcdef"
 CALL = "srvtoolu_01Advice"
 LATER = "srvtoolu_02Later"
 TOOL = "toolu_01Next"
+RESTATED = "Advisor said: test first."
 WAIT = 0.3
 ENVIRONMENT = ("CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "NOTIFY_SUMMARIZING")
 USER_LINE = {"type": "user", "message": {"role": "user", "content": "Go."}}
@@ -65,30 +66,35 @@ NODE_DRIVER = (
 RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
 
   the advisor's reply reaches the client encrypted, so the user reads advice
-  only through a visible text block with a line that starts `Advisor said:`.
-  the hook reminds an agent that called the advisor and wrote no such line:
+  only through a restatement by the agent that called it. the agent writes it
+  as the description of a Bash call whose command is `true`, because a tool
+  input is stored word for word. on PostToolUse the hook prints a description
+  that starts `Advisor said:`, or a relayed `Implementer's advisor said:`, as
+  systemMessage, which the client shows. a subagent's is logged and not
+  printed, because Claude Code drops a subagent's systemMessage.
+
+  the hook reminds an agent that called the advisor and restated nothing:
   as a PostToolUse block in a main session or a subagent, registered on
   PostToolUse alone. at a main session's Stop, notify.py loads the hook from
   its own directory and runs judge() after its own gates, so one process
   decides between a hold and a push: a hold prints the block and sends
   nothing, and a missing hook leaves notify.py as it was.
 
-  credited: a line that starts `Advisor said:` after non-word characters, at
-  the start of a text block or in the middle of one, or in the Stop payload's
+  credited: a Bash description that starts `Advisor said:` after non-word
+  characters, and a line that starts so in a text block that no tool call
+  follows in the same message, or in the Stop payload's
   last_assistant_message. a line starts at the start of the text or after a
   newline, never after a carriage return, U+2028 or U+2029, so python and
-  javascript agree. never credited: "Implementer's advisor said:" or the
-  phrase in the middle of a line. only the newest advisor call is judged, and
-  only an advisor_redacted_result is owed a restatement.
+  javascript agree. never credited: "Implementer's advisor said:", the phrase
+  in the middle of a line, or another tool's description. only the newest
+  advisor call is judged, and only an advisor_redacted_result is owed a
+  restatement.
 
   a note before a tool call that is longer than a sentence or two reaches the
-  transcript as another model's summary, in a thinking block directly before
-  the call and after any reasoning block. two thinking blocks in a row before
-  a tool call of the same message may therefore be a restatement that nobody
-  can read back, so that shape after the advice is skipped, at Stop too,
-  whatever the blocks hold. one thinking block alone still holds, and so do
-  two from different messages. the reason asks for at most 150
-  characters, because a line that short stays a text block.
+  transcript as another model's summary, in a thinking block. a text line
+  before a tool call is therefore too short to help or lost, so it is owed a
+  reminder, and so are thinking blocks, whatever they hold. the reason asks
+  for up to 1,000 characters.
 
   lag may delay a hold but never cause one on PostToolUse. the advisor call,
   its result and the tool_use land in one write, so a PostToolUse whose own
@@ -155,8 +161,15 @@ def thought(text="Planning the edit.", **extra):
     return [line({"type": "thinking", "thinking": text, "signature": "c2ln"}, **extra)]
 
 
-def tool(tool_id=TOOL, **extra):
-    return [line({"type": "tool_use", "id": tool_id, "name": "Bash", "input": {}}, **extra)]
+def tool(tool_id=TOOL, name="Bash", description=None, **extra):
+    given = {"command": "true", "description": description} if description else {}
+    return [line({"type": "tool_use", "id": tool_id, "name": name, "input": given}, **extra)]
+
+
+def shown(module, description, name="Bash", records=(), **extra):
+    payload = dict(post(module, list(records)), tool_name=name,
+                   tool_input={"command": "true", "description": description}, **extra)
+    return drive_main(module, json.dumps(payload))
 
 
 def write(path, records):
@@ -268,25 +281,104 @@ def case_an_unrestated_call_holds_once(module):
     reason, outcome = module.judge(payload)
     if reason != module.REASON or not outcome.startswith("held: " + CALL):
         return "first judgement: %r" % outcome
-    if "`Advisor said:`" not in reason or "at most 150 characters" not in reason:
-        return "the reason does not name the line to write and its limit"
+    for needle in ("`Advisor said:`", "`true`", "`description`", "up to 1,000 characters"):
+        if needle not in reason:
+            return "the reason does not name %s" % needle
     return verdict(module, payload, False, "already held")
 
 
 def case_a_restatement_after_the_hold_is_credited(module):
     module.judge(post(module, advice() + tool()))
-    records = advice() + tool() + said("Advisor said: test first.") + tool("toolu_02")
+    records = advice() + tool() + tool("toolu_02", description=RESTATED)
     return verdict(module, post(module, records, "toolu_02"), False, "restated after hold")
 
 
-def case_a_restatement_at_block_start_is_credited(module):
-    records = advice() + said("Advisor said: test first.") + tool()
-    return verdict(module, post(module, records), False, CALL + " restated")
+def case_a_description_is_credited(module):
+    for text in (RESTATED, "**Advisor said:** test first.", RESTATED + "\n\nIt warns about lag."):
+        records = advice() + thought() + tool("toolu_00", description=text) + tool()
+        problem = verdict(module, post(module, records), False, CALL + " restated")
+        if problem:
+            return "%r: %s" % (text, problem)
+    return None
 
 
-def case_a_restatement_mid_block_is_credited(module):
+def case_a_subagent_description_is_credited(module):
+    write(agent_path(module), advice(sidechain=True)
+          + tool("toolu_00", description=RESTATED, sidechain=True) + tool(sidechain=True))
+    payload = dict(post(module, []), agent_id=AGENT)
+    return verdict(module, payload, False, CALL + " restated")
+
+
+def case_a_description_that_restates_nothing_still_holds(module):
+    for name, text in (("Bash", "Run the tests"), ("Bash", "Implementer's advisor said: test first."),
+                       ("Bash", "Run the tests.\nAdvisor said: test first."), ("Agent", RESTATED)):
+        module.MARKERS = os.path.join(module.scratch, "markers", hashlib.md5((name + text).encode()).hexdigest())
+        records = advice() + tool("toolu_00", name=name, description=text) + tool()
+        problem = verdict(module, post(module, records), True, "held: " + CALL)
+        if problem:
+            return "%s %r: %s" % (name, text, problem)
+    return None
+
+
+def case_a_description_before_the_advice_still_holds(module):
+    records = tool("toolu_00", description=RESTATED) + advice() + tool()
+    return verdict(module, post(module, records), True, "held: " + CALL)
+
+
+def case_a_text_line_before_a_tool_call_holds(module):
     records = advice() + said("Done.\n\nAdvisor said: test first.\n\nNext.") + tool()
+    return verdict(module, post(module, records), True, "held: " + CALL)
+
+
+def case_a_text_line_before_a_tool_call_leaves_a_description_credited(module):
+    records = (advice() + tool("toolu_00", description=RESTATED)
+               + said("Advisor said: test first.", message="msg_02") + tool(message="msg_02"))
     return verdict(module, post(module, records), False, CALL + " restated")
+
+
+def case_a_text_line_that_ended_a_turn_is_credited(module):
+    records = (advice() + said("Done.\n\nAdvisor said: test first.") + [USER_LINE]
+               + tool(message="msg_02"))
+    return verdict(module, post(module, records), False, CALL + " restated")
+
+
+def case_a_line_that_ended_a_turn_outlasts_a_repeat_before_a_tool_call(module):
+    records = (advice() + said(RESTATED) + [USER_LINE] + said(RESTATED, message="msg_02")
+               + tool("toolu_00", message="msg_02") + tool(message="msg_03"))
+    return verdict(module, post(module, records), False, CALL + " restated")
+
+
+def case_a_description_is_shown_word_for_word(module):
+    long = ("Advisor said: keep the user's \"quotes\", a `tick`, $HOME and \u00e9.\n\n- then git.\n" + "x" * 1000)[:1000]
+    for text in (long, "Implementer's advisor said: test first.", "Designer's advisor said: test first."):
+        status, printed = shown(module, text)
+        if status != 0 or not printed or json.loads(printed) != {"systemMessage": text}:
+            return "%r: returned %r and printed %r" % (text[:40], status, printed[:200])
+    return None if "PostToolUse main shown: 1000 characters" in read(module.LOG) else (
+        "the notice is not logged: %r" % read(module.LOG))
+
+
+def case_a_shown_description_is_not_judged(module):
+    status, printed = shown(module, RESTATED, records=advice() + tool())
+    if status != 0 or json.loads(printed) != {"systemMessage": RESTATED}:
+        return "returned %r and printed %r" % (status, printed)
+    return no_marker(module)
+
+
+def case_a_subagent_description_is_kept_and_not_printed(module):
+    status, printed = shown(module, RESTATED, agent_id=AGENT)
+    if status != 0 or printed:
+        return "returned %r and printed %r" % (status, printed)
+    return None if "%s kept: " % AGENT in read(module.LOG) else "not logged: %r" % read(module.LOG)
+
+
+def case_an_ordinary_description_prints_nothing(module):
+    for name, text in (("Bash", "Run the tests"), ("Bash", "Check that the advisor said yes"),
+                       ("Bash", None), ("Bash", 7), ("Agent", RESTATED)):
+        status, printed = shown(module, text, name)
+        if status != 0 or printed:
+            return "%s %r: returned %r and printed %r" % (name, text, status, printed)
+    return None
 
 
 def case_the_final_message_is_credited_without_waiting(module):
@@ -309,7 +401,7 @@ def case_a_readable_result_is_owed_nothing(module):
 
 
 def case_a_newer_call_is_judged_on_its_own(module):
-    records = advice() + said("Advisor said: test first.") + advice(call=LATER) + tool()
+    records = advice() + tool("toolu_00", description=RESTATED) + advice(call=LATER) + tool()
     return verdict(module, post(module, records), True, "held: " + LATER)
 
 
@@ -368,47 +460,13 @@ def case_an_agent_transcript_path_is_used_as_given(module):
     return verdict(module, payload, True, "(transcript_path)")
 
 
-def case_a_long_note_stored_as_thinking_never_holds(module):
-    for note in ("Advice folded in; running the tests next.", ""):
-        write(agent_path(module), advice(sidechain=True) + thought(sidechain=True)
-              + thought(note, sidechain=True) + tool(sidechain=True))
-        problem = verdict(module, dict(post(module, []), agent_id=AGENT), False, "stored as thinking")
+def case_thinking_before_the_tool_call_holds(module):
+    for index, notes in enumerate((thought(), thought() + thought("Advice folded in; running the tests next."))):
+        module.MARKERS = os.path.join(module.scratch, "markers-%d" % index)
+        problem = verdict(module, post(module, advice() + notes + tool()), True, "held: " + CALL)
         if problem:
-            return problem
-    return no_marker(module)
-
-
-def case_a_long_note_before_a_server_tool_never_holds(module):
-    search = [line({"type": "server_tool_use", "id": "srvtoolu_03Search", "name": "web_search",
-                    "input": {}})]
-    records = advice() + thought() + thought() + search + tool()
-    return verdict(module, post(module, records), False, "stored as thinking")
-
-
-def case_a_long_note_never_holds_at_stop(module):
-    records = advice() + thought() + thought() + tool() + said("Done.")
-    return (verdict(module, stop(module, records, "Done."), False, "stored as thinking")
-            or no_marker(module))
-
-
-def case_two_thinking_blocks_from_different_messages_hold(module):
-    records = (advice() + thought() + [USER_LINE]
-               + thought(message="msg_02") + tool(message="msg_02"))
-    return verdict(module, post(module, records), True, "held: " + CALL)
-
-
-def case_a_short_remark_after_two_thinking_blocks_holds(module):
-    records = advice() + thought() + thought() + said("Running the tests.") + tool()
-    return verdict(module, post(module, records), True, "held: " + CALL)
-
-
-def case_one_thinking_block_before_the_tool_call_holds(module):
-    return verdict(module, post(module, advice() + thought() + tool()), True, "held: " + CALL)
-
-
-def case_a_long_note_before_the_advisor_call_still_holds(module):
-    records = thought() + thought() + advice() + tool()
-    return verdict(module, post(module, records), True, "held: " + CALL)
+            return "%d blocks: %s" % (index + 1, problem)
+    return None
 
 
 def case_a_missing_subagent_transcript_skips(module):

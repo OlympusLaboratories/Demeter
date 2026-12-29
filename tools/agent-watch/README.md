@@ -77,7 +77,8 @@ before this was added has no record, and is not shown.
 it made. The child's second line counts the calls and the advisor's tokens in and out, and
 its kicker names the advisor model. Open it for one entry per consultation, with the time,
 the tokens and the advice. Advice from an advisor that encrypts it shows as encrypted,
-followed by the agent's own restatement: the paragraph that starts `Advisor said:` at the
+followed by the agent's own restatement: the whole description of a later `Bash` call that
+starts `Advisor said:`. Without one, it is the paragraph that starts `Advisor said:` at the
 start of any line of a later text block, and the paragraph after it when the label stands
 alone on its line. When the agent wrote none, the entry says so and
 shows the agent's summarized thinking from right after the advice instead. The

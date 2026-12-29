@@ -29,11 +29,11 @@ With no target, Step 3 asks. With two, ask which one.
    - It is read-only: it creates, edits and deletes nothing under those repositories, makes no git write, and writes nothing to Linear. Give it a scratch directory under the session scratchpad, and tell it to clean up.
    - It checks that each checkout is current before it trusts it: `git fetch origin`, then `git rev-list --count HEAD..origin/<default branch>`. On a checkout that is behind, it reads through `git show origin/<default branch>:<path>`.
    - It reads `~/.claude/skills/spec/questions.md` and follows sections 1 to 3, with a cap of **10**. It returns the facts it found, each with its file and line or its source, the options worth weighing with what each one costs, and its draft questions. It never asks the user.
-   - After any advisor call it writes one sentence of at most 150 characters that begins exactly with `Advisor said:` and restates the advice, before its next tool call. Its report carries each such line verbatim.
+   - After any advisor call, its next tool call is `Bash` with the command `true` and a `description` of up to 1,000 characters that begins exactly with `Advisor said:` and says what the advisor recommends, why, and what it warns about. A text note there is stored as a summary, and the words are lost. Its report carries each such line verbatim.
 
 **Keep the agent ID that the spawn returns, and send every message to that ID, never to a name.** Some sessions have no `name` field. Write the ID at the top of the answers file of Step 2, and never show it to the user. **Spawn a fresh one only when a send to that ID returns `"success":false`**, with the same prompt, that file, the current draft when there is one, and the message that failed to send.
 
-When its report carries an `Advisor said:` line, repeat it as a text message of your own that begins with `Designer's advisor said:`. **Where the `Agent` tool is unavailable, or this skill already runs inside a subagent, do its work inline** and say so in one line.
+When its report carries an `Advisor said:` line, repeat it, word for word, in a `Bash` call with the command `true` whose `description` begins with `Designer's advisor said:`. **Where the `Agent` tool is unavailable, or this skill already runs inside a subagent, do its work inline** and say so in one line.
 
 ## Step 2: Question the User
 
