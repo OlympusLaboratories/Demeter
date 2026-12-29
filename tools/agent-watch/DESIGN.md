@@ -114,7 +114,13 @@ first-children auto-expand in `store.ts`, so a finished agent stays collapsed af
 consultation. Every advisor seen on this machine returned encrypted advice. No real
 transcript here has caught a call in flight, so `running` is covered by tests only.
 
-A restatement is any line that starts `Advisor said:` in a later text block, because agents
+A restatement is the `description` of a later `Bash` call that starts `Advisor said:` and
+whose command is exactly `true`. The
+rules ask for that form, because the API summarizes a long text note before a tool call and
+stores a tool input word for word. The entry shows the whole description, and it wins over a
+text line on either side of it.
+
+A line that starts `Advisor said:` in a later text block counts too, because agents
 write it inside a paragraph or a final report as often as at the start of a block. A line
 starts after a newline only, never after `\r`, U+2028 or U+2029, which a JavaScript `m` flag
 would accept and Python's `re.M` would not, so the pattern is

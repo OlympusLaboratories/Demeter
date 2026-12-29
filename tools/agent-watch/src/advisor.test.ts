@@ -132,6 +132,58 @@ describe('buildAdvisorNode', () => {
     return buildAdvisorNode('session:s', lines, false)?.events[0]?.result;
   };
 
+  const describedAs = (description: unknown, name = 'Bash', command = 'true'): string | undefined => {
+    const lines = [
+      ...consultation('msg_1', 'srv_1'),
+      userResult('t-srv_1'),
+      turn('msg_2', [{ type: 'tool_use', id: 't1', name, input: { command, description } }]),
+    ];
+    return buildAdvisorNode('session:s', lines, false)?.events[0]?.result;
+  };
+
+  it('shows every paragraph of a restatement carried in a Bash description', () => {
+    const advice = `Advisor said: test the parser first.\n\n- keep the fix small\n\n${'It warns about lag. '.repeat(40)}`.trim();
+
+    expect(describedAs(advice)?.endsWith(`The agent's restatement:\n${advice}`)).toBe(true);
+  });
+
+  it('prefers the description to a text line on either side of it', () => {
+    const lines = [
+      ...consultation('msg_1', 'srv_1'),
+      userResult('t-srv_1'),
+      turn('msg_2', [{ type: 'text', text: 'Advisor said: the short line.' }]),
+      turn('msg_2', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'true', description: 'Advisor said: the full advice.' } }]),
+      userResult('t1'),
+      turn('msg_3', [{ type: 'text', text: 'Advisor said: the closing line.' }]),
+    ];
+
+    expect(buildAdvisorNode('session:s', lines, false)?.events[0]?.result).toContain(
+      "The agent's restatement:\nAdvisor said: the full advice.",
+    );
+  });
+
+  it('keeps the restatement when a later command has a description like one', () => {
+    const lines = [
+      ...consultation('msg_1', 'srv_1'),
+      userResult('t-srv_1'),
+      turn('msg_2', [{ type: 'text', text: 'Advisor said: the advice.' }]),
+      turn('msg_3', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test', description: 'Advisor said: run the suite' } }]),
+    ];
+
+    expect(buildAdvisorNode('session:s', lines, false)?.events[0]?.result).toContain(
+      "The agent's restatement:\nAdvisor said: the advice.",
+    );
+  });
+
+  it('credits no description that restates nothing', () => {
+    for (const description of ['Run the tests', "Implementer's advisor said: x", 'Run the tests.\nAdvisor said: x', 7, undefined]) {
+      expect(describedAs(description)).toContain('did not restate');
+    }
+    expect(describedAs('Advisor said: x', 'Agent')).toContain('did not restate');
+    expect(describedAs('Advisor said: x', 'Bash', 'true && npm test')).toContain('did not restate');
+    expect(describedAs('Advisor said: x', 'Bash', ' true\n')).toContain('Advisor said: x');
+  });
+
   it('credits a restatement that starts a line inside a text block', () => {
     expect(restatedBy('Done.\n\nAdvisor said: x\n\nNext I run the suite.')).toContain(
       "The agent's restatement:\nAdvisor said: x",

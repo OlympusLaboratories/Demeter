@@ -44,7 +44,7 @@ tests/
   check-claude-wrapper.sh # the editor wrapper takes the passed binary off argv, never as a prompt; `rules` prints it
   check-merge-claude-settings.py # the Pi's model-key merge into a settings.json Gaia owns, and one advisorModel in every shipped settings.json that the merge lands; `rules` prints it
   check-advisor-gate.py   # notify.py's advisor gate: the hold, systemMessage and push when a reply ran without the profile's advisor; `rules` prints it
-  check-advisor-restate.py # advisor-restate.py's once-per-call reminder, notify.py's Stop judgement through it, its pattern against agent-watch's, and its registration; `rules` prints it
+  check-advisor-restate.py # advisor-restate.py's notice for a restatement in a Bash description, its once-per-call reminder, notify.py's Stop judgement through it, its pattern against agent-watch's, and its registration; `rules` prints it
   check-seed-fable-consent.py # lib/seed-fable-consent.py on planted ~/.claude.json files, its agreement with notify.py and its installer wiring; `rules` prints it
   check-api-help-shape.py # each forge adapter's `help` output-shape column against an oracle table; `rules` prints it
   check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it

@@ -511,7 +511,7 @@ const writeRule = `THE TREE YOU ARE READING IS READ-ONLY:
 - Create, edit or delete NOTHING under ${descTree}. You are describing a change somebody has already made, so nothing in this task needs a write at all.
 - Several other agents are reading that same tree while you work, so an edit there is not yours to restore — a sibling reads your edit mid-draft and describes it as part of the change, and your restore races theirs. ${descTree} must be byte-identical when you finish, with a clean \`git status\`.
 - Mutation never happens in place. If you genuinely need to write something — a scratch note, a copy to run a command against — put it in a scratch directory of your own (\`mktemp -d\`) and work there.
-- If you call the advisor tool, write one sentence of at most 150 characters right after its reply that begins exactly with \`Advisor said:\` and restates its advice. Only you can read that reply.`
+- If you call the advisor tool, make your next tool call Bash with the command \`true\` and a description of up to 1,000 characters that begins exactly with \`Advisor said:\` and restates its advice and its reasons. Only you can read that reply.`
 
 const CONTEXT = `Default branch: ${A.defaultBranch}${scope}
 CONVERSATION DIGEST (what the author was doing and why — the diff cannot tell you this):

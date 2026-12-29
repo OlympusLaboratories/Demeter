@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentNode } from './model';
 import { formatCount } from './summarize';
-import { type TranscriptLine, type UsageIteration, blocksOf } from './transcript';
+import { type ContentBlock, type TranscriptLine, type UsageIteration, blocksOf } from './transcript';
 
 const RESTATEMENT_LINE = /(?<![^\n])[^\w\n]*Advisor said:/g;
 const LABEL_ONLY = /^[^\w\n]*Advisor said:[^\w\n]*$/;
@@ -29,6 +29,13 @@ function restatementIn(text: string): string | undefined {
   if (last?.index === undefined) return undefined;
   const [first = '', next] = text.slice(last.index).split(/\n\s*\n/);
   return LABEL_ONLY.test(first) && next ? `${first}\n\n${next}` : first;
+}
+
+function describedRestatement(block: ContentBlock): string | undefined {
+  const { command, description } = block.input ?? {};
+  if (block.name !== 'Bash' || String(command).trim() !== 'true') return undefined;
+  if (typeof description !== 'string' || description.search(RESTATEMENT_LINE) !== 0) return undefined;
+  return description.trim();
 }
 
 function tokensIn(usage: UsageIteration | undefined): number {
@@ -104,7 +111,9 @@ export function buildAdvisorNode(parentId: string, lines: TranscriptLine[], pare
           justAnswered = call;
         }
       } else if (block.type === 'text' && restating) {
-        const restatement = restatementIn(block.text ?? '');
+        restating.restatement ??= restatementIn(block.text ?? '');
+      } else if (block.type === 'tool_use' && restating) {
+        const restatement = describedRestatement(block);
         if (restatement) {
           restating.restatement = restatement;
           restating = undefined;

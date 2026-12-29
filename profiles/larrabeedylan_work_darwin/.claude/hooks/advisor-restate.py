@@ -17,13 +17,15 @@ MARKER_TTL = 86400
 DISABLERS = ("CLAUDE_CODE_DISABLE_ADVISOR_TOOL", "NOTIFY_SUMMARIZING")
 CALL_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 RESTATEMENT = re.compile(r"(?<![^\n])[^\w\n]*Advisor said:", re.ASCII)
+RELAYED = re.compile(r"[^\n:]{0,40}\b[Aa]dvisor said:")
 TOOL_CALLS = ("tool_use", "server_tool_use")
 REASON = (
-    "You called the advisor, and no visible text block starting `Advisor said:` follows it"
-    " in your transcript. The user can read encrypted advice only through that line. Start"
-    " your next message with one sentence of at most 150 characters that begins exactly"
-    " `Advisor said:` and restates the advice. A longer note before a tool call is stored as"
-    " a summary, and the line is lost. This reminder fires once per advisor call.")
+    "You called the advisor, and your transcript holds no restatement of its reply. The user"
+    " cannot read the encrypted reply. Make your next tool call `Bash` with the command `true`"
+    " and a `description` of up to 1,000 characters that begins exactly `Advisor said:`. Say"
+    " what the advisor recommends, why, and what it warns about. That text reaches the user"
+    " word for word. A note written as text before a tool call is stored as a summary, so it"
+    " does not count. This reminder fires once per advisor call.")
 
 
 def log(event, who, outcome):
@@ -67,16 +69,16 @@ def tail(path):
     return chunk.split("\n", 1)[-1] if start else chunk
 
 
-def replies(chunk, sidechain):
+def replies(chunk, sidechain, kind="assistant"):
     found = []
     for line in chunk.splitlines():
-        if '"assistant"' not in line:
+        if '"%s"' % kind not in line:
             continue
         try:
             record = json.loads(line)
         except ValueError:
             continue
-        if (isinstance(record, dict) and record.get("type") == "assistant"
+        if (isinstance(record, dict) and record.get("type") == kind
                 and bool(record.get("isSidechain")) == sidechain):
             found.append(record)
     return found
@@ -91,25 +93,41 @@ def blocks(records):
                 yield message.get("id"), block
 
 
-def newest_call(records, final=""):
+def failures(chunk, sidechain):
+    return {block.get("tool_use_id") for _, block in blocks(replies(chunk, sidechain, "user"))
+            if block.get("type") == "tool_result" and block.get("is_error")}
+
+
+def described(name, given):
+    if name != "Bash" or not isinstance(given, dict) or str(given.get("command")).strip() != "true":
+        return ""
+    text = given.get("description")
+    return text if isinstance(text, str) else ""
+
+
+def newest_call(records, final="", failed=()):
     call = None
-    previous = ()
     for message_id, block in blocks(records):
         kind = block.get("type")
-        if call and kind in TOOL_CALLS and previous == ((message_id, "thinking"),) * 2:
-            call["noted"] = True
-        previous = previous[-1:] + ((message_id, kind),)
+        if call and call["said_in"] and call["said_in"] != message_id:
+            call["restated"] = True
+        elif call and kind in TOOL_CALLS:
+            call["said_in"] = None
         if kind == "server_tool_use" and block.get("name") == "advisor":
             if not call or call["id"] != block.get("id"):
                 call = {"id": block.get("id") or "", "result": None, "restated": False,
-                        "noted": False}
+                        "said_in": None}
         elif call and kind == "advisor_tool_result" and block.get("tool_use_id") == call["id"]:
             result = block.get("content")
             call["result"] = result.get("type") if isinstance(result, dict) else None
         elif call and kind == "text" and RESTATEMENT.search(block.get("text") or ""):
+            call["said_in"] = message_id
+        elif (call and kind == "tool_use" and block.get("id") not in failed
+                and RESTATEMENT.match(described(block.get("name"), block.get("input")))):
             call["restated"] = True
-    if call and RESTATEMENT.search(final):
-        call["restated"] = True
+    if call:
+        call["restated"] = bool(
+            call["restated"] or call["said_in"] or RESTATEMENT.search(final))
     return call
 
 
@@ -204,7 +222,7 @@ def judge(payload):
         chunk = settled if settled is not None else chunk
 
     records = replies(chunk, sidechain)
-    call = newest_call(records, final)
+    call = newest_call(records, final, failures(chunk, sidechain))
     if not call:
         return None, "ok: no advisor call (%s)" % source
     if call["result"] != "advisor_redacted_result":
@@ -212,8 +230,6 @@ def judge(payload):
     if call["restated"]:
         after = " after hold" if held(call["id"]) else ""
         return None, "ok: %s restated%s" % (call["id"], after)
-    if call["noted"]:
-        return None, "skip: %s a long note is stored as thinking" % call["id"]
     if entrypoint(records).startswith("sdk"):
         return None, "skip: %s unrestated in an sdk session" % call["id"]
     outcome = claim(call["id"])
@@ -234,10 +250,19 @@ def main():
     if not isinstance(payload, dict):
         log("-", "-", "skip: stdin is not an object")
         return 0
+    event, agent = payload.get("hook_event_name") or "-", payload.get("agent_id") or ""
+    advice = described(payload.get("tool_name"), payload.get("tool_input"))
+    output = {}
+    if event == "PostToolUse" and RELAYED.match(advice):
+        log(event, agent or "main", "%s: %d characters" % ("kept" if agent else "shown", len(advice)))
+        if not agent:
+            output["systemMessage"] = advice
     reason, outcome = judge(payload)
-    log(payload.get("hook_event_name") or "-", payload.get("agent_id") or "main", outcome)
+    log(event, agent or "main", outcome)
     if reason:
-        print(json.dumps({"decision": "block", "reason": reason}))
+        output.update(decision="block", reason=reason)
+    if output:
+        print(json.dumps(output))
     return 0
 
 
