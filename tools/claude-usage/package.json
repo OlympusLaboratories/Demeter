@@ -2,7 +2,7 @@
   "name": "claude-usage",
   "displayName": "Claude Usage",
   "description": "Shows Claude session and weekly quota usage as bars in the status bar.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "publisher": "dylanlarrabee",
   "license": "MIT",
   "private": true,
@@ -49,6 +49,13 @@
       {
         "command": "claudeUsage.sessionHistory",
         "title": "Claude Usage: Open Claude Session History"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "claudeUsage.newChat",
+        "key": "cmd+.",
+        "when": "isMac"
       }
     ],
     "configuration": {

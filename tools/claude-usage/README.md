@@ -309,6 +309,12 @@ The button is hidden by `claudeUsage.newChatButton: false`, and by
 `claudeUsage.enabled: false` along with everything else. Without the Claude Code
 extension in the window there is nothing to open, and clicking says so.
 
+On a Mac, `Cmd+.` opens a new chat the same way from anywhere in the window, even
+when the button is hidden. It replaces VS Code's Quick Fix on that key; Quick Fix
+stays on the light bulb and in the command palette. To change the key, search for
+`claudeUsage.newChat` in **Preferences: Open Keyboard Shortcuts**. No key is bound
+on Linux or Windows.
+
 `claudeUsage.newChatIcon` takes any [codicon](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
 name — `comment-discussion` by default, `sparkle`, `add` and `robot` are the
 other obvious ones. Unlike the bars, this is a codicon rather than a text glyph,
@@ -369,7 +375,8 @@ an imperfect one.
 ## Commands
 
 - **Claude Usage: Refresh Now** — also what clicking a meter does.
-- **Claude Usage: New Claude Chat in a Locked Group** — what the speech bubble does.
+- **Claude Usage: New Claude Chat in a Locked Group** — what the speech bubble does,
+  and `Cmd+.` on a Mac.
 - **Claude Usage: Open Claude Session History** — what the archive box does.
 - **Claude Usage: Choose Bar Style** — live preview of each bar style.
 - **Claude Usage: Sign In With Browser**
