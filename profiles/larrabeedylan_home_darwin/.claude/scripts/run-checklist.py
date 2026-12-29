@@ -580,7 +580,9 @@ def extract(location):
     except ValueError as error:
         raise ValueError("%s: the %s block is not valid JSON: %s"
                          % (page_path, BLOCK_ID, error))
-    return canonical(parsed, page_path)
+    document = canonical(parsed, page_path)
+    document["run"]["implementer"] = ""
+    return document
 
 
 def escape(text):
@@ -1421,6 +1423,7 @@ def cmd_reconcile(args):
         except OSError:
             body = None
     local = observed_local(repo, owner.get("branch", ""), base, body, session_armed())
+    document = read_document(args.items)
     changed = reconcile(document, forge, local, args.stage)
     document = canonical(document, args.items)
     write(args.items, dump(document) + "\n")
@@ -1801,7 +1804,12 @@ what it guarantees, and what each one is written against:
   fixes to, because an agent has no name in some sessions and a summary can
   drop the ID. it stays in the items file: the page is public and Claude Code
   marks the ID as internal, so render blanks it, and `items <page>` returns it
-  empty. a resumed run puts it back from the pause state with --run
+  empty even from a page that carries one. a resumed run puts it back from the
+  pause state with --run
+
+  reconcile reads the items file again before it writes it, because git is slow
+  and a tick can land in between. the older copy would undo that tick, and an
+  implementer it recorded
 
   every item carries an obligation, the skill that discharges it, what it
   applies to, what it is waiting on, and one of exactly four states

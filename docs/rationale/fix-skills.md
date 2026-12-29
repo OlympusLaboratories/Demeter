@@ -30,9 +30,11 @@ Until 28 December 2026 the skills told a session to spawn its agent with `name: 
 - **A name can move.** In 2 sessions a second agent took the name, and the send was refused because the name "now resolves to a different agent than it did earlier in this conversation".
 - **The ID always worked**: 263 of 263 sends, 10 of them to an agent that also had a name.
 
-The old text also said to spawn a fresh agent "if none answers". A session that followed it after a failed send by name got a second implementer without the context of the first. So a fresh agent now needs a missing ID or a result of `"success":false`. A queued message is a success.
+The old text also said to spawn a fresh agent "if none answers". A session that followed it after a failed send by name got a second implementer without the context of the first. So a fresh agent now needs a missing ID or a result of `"success":false`. It also gets the message that could not be sent, because the plan and the diff do not hold it. A queued message is a success.
 
-**The ID is in the items file and not on the page.** The items file already goes through a summary, the hand-off to `autopilot` and a re-seed with `--carry`. The page is public, and the spawn result calls the ID internal and says never to show it to the user. So `run-checklist.py` blanks the field in `render`. A resumed run reads the page, so `pause` writes the ID in the state file and `unpause` puts it back.
+**The ID is in the items file and not on the page.** The items file already goes through a summary, the hand-off to `autopilot` and a re-seed with `--carry`. The page is public, and the spawn result calls the ID internal and says never to show it to the user. So `run-checklist.py` blanks the field in `render`, and again when it reads a page. A resumed run reads the page, so `pause` writes the ID in the state file and `unpause` puts it back. It does that before it restores a swarm or re-arms a watcher, because a condition that is already met can need the implementer at once.
+
+**A slow command must not undo a recorded ID.** `reconcile` read the items file, ran git, and then wrote its old copy. A `tick --run implementer=<agent ID>` that landed in between was lost. It now reads the file again just before it changes and writes it. There is no lock, so a tick between that read and the write is still lost.
 
 **`unpause` tries the ID before it spawns.** Both skills used to call every subagent stateless and to spawn it again from its prompt. In the transcripts a message to a stopped agent resumed it. No send to an agent known to belong to another session was found, so whether that works is not known, and the recorded prompt stays as the fallback.
 
