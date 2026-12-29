@@ -304,6 +304,13 @@ what the claim section owes, in a profile that takes claims
   already answered, which is how a run paid a fresh agent per queue re-entry,
   so that sentence is refused outright.
 
+  it says a green pipeline is not consent. step 3's push re-triggers the
+  reviewer, so a blocking verdict can arrive while every check is green.
+
+  it says not to name a destination for that verdict, and leaves the route to the
+  blocking-verdict section of merge.md. a verdict that assessed nothing has no
+  finding for fix-feedback to work, so a fixed route to Step 6 is wrong for it.
+
   it says the merge is DIRECT where the mutex was taken. the infrastructure
   bullet above says "merge directly" for its own unrelated reason, so that
   phrase is matched as the claim's own bullet rather than bare.
@@ -881,6 +888,16 @@ def check_claim_section(problems, label, lines, start):
          'say the verdict read is owed on every path through the sequence, a '
          'zero count included, since a reviewer can report whether or not '
          'anything was pushed')
+    want(problems, label, 'claim', section,
+         r'a green pipeline is not consent',
+         "say a green pipeline is not consent. step 3's push re-triggers the "
+         'reviewer, so a run that stops waiting at green can merge over a '
+         'blocking verdict')
+    want(problems, label, 'claim', section,
+         r'Do not name a destination here',
+         'say "Do not name a destination here" about a blocking verdict. one '
+         'that assessed nothing has no finding for Step 6 branch 1, so a fixed '
+         'route sends it to the wrong place')
 
 
     for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
