@@ -46,7 +46,7 @@ the user's two real cases are "I got the verbal go-ahead, merge it" (`/autopilot
 
 **A second run updates the briefs of the first, and never the notes.** Two briefs for one phase would leave `spec` to guess which one holds. The notes are the only record of what the user first said, so a rough brief the user wrote counts as notes.
 
-**A spec of one phase keeps the initiative's description.** `refine-brief` fills that description when it is empty, and `spec` runs once for each phase. Before this rule each of those runs would have offered to replace a text about the whole initiative with one about a single phase.
+**A spec of one phase keeps the initiative's description.** `refine-brief` fills that description when it is empty, and `spec` runs once for each phase. Before this rule each of those runs would have offered to replace a text about the whole initiative with one about a single phase. The limit in `refine-brief` was 200 words until 2026-12-29, when the user found it too small for a descriptive text. It is now 400, and `spec` keeps its own 200.
 
 **The skill searches for the tool that reads a document by its own name.** On 2026-12-27 `+Linear document` returned tools that create, delete and list documents, and none that reads or updates one.
 
