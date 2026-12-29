@@ -43,7 +43,7 @@ Check at **step boundaries**, and before a review starts. The script answers fro
 | The tightest window meter at **90% used or more** | Pause. Invoke the `pause` skill. |
 | The tightest window meter below 90% | Carry on. Nothing else in the reading is a pause trigger. |
 | **No window meter present at all** | Say so in one line, naming the ids that are, and carry on. There is no gate on this run. |
-| Below the floor, parked on a watcher | Do nothing. A parked run spends nothing; wall-clock is not the thing being budgeted. |
+| Below the floor, parked on a watcher | Do nothing, except to re-arm a watcher that expired. A parked run spends only those turns; wall-clock is not the thing being budgeted. |
 
 **90% is a floor, not a suggestion, and "I am nearly finished" does not raise it.** The pause itself costs tokens — stopping watchers, flushing state, writing the file, sending the ping — so the threshold exists to leave enough window to perform it. A run that pushes past the floor because the merge is two minutes away is the run that cannot pause cleanly when those two minutes turn out to be twenty. **The margin is sized to afford the pause, never to stay clear of the limit.** It was 15% of the window and is now 10%: with usage credits enabled an overrun is absorbed rather than fatal, so the only thing the floor still has to buy is the time to stop the watchers and write the state file. Move it deliberately if that stops being true, and never restore 85 as though it were a typo.
 

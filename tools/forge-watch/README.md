@@ -29,7 +29,7 @@ the whole protection, and it is cheaper than every alternative — see autopilot
 
 Every line is an event, and every line is emitted **once per commit**, except `THREADS`, which
 is emitted each time its count changes. A state that has not
-changed is not repeated, because a `persistent: true` monitor that reports the same thing
+changed is not repeated, because a monitor that reports the same thing
 every 60 seconds is stopped by the harness for producing too many events.
 
 | Line | When |

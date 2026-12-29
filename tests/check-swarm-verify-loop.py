@@ -174,13 +174,13 @@ what it checks, and what each one is written against:
   once added no such label, and next-task lets a ticket without one start at
   any time. NOT caught: a run that reads the wrong number
 
-  seven step files of autopilot keep their MAIN RULES: when a run may ask, how a
+  eight step files of autopilot keep their MAIN RULES: when a run may ask, how a
   deploy is verified and that a failed one is never repaired, the diagram that
   never holds the merge, the login gate, the checkout that is reclaimed only
-  after the merge landed, the order of a stack, and the steps a run does itself
-  before its closing ping. cutting one of them from every copy used to fail
-  nothing. NOT caught: text that contradicts a pinned
-  sentence elsewhere in the file
+  after the merge landed, the order of a stack, the watch that is re-armed when
+  it expires, and the steps a run does itself before its closing ping. cutting
+  one of them from every copy used to fail nothing. NOT caught: text that
+  contradicts a pinned sentence elsewhere in the file
 
   next-task sets `triage` WHEN THE USER NAMED THE VIEW. the script holds every
   ticket in triage without it, so with that sentence gone a view of Triage
@@ -483,6 +483,7 @@ PROSE = {
     'autopilot/merge.md': ('**Name each open `Before start` or `Before merge` human step in that line too**',
                            '**Read the human steps now, and again in the last call before the one that merges.**',
                            '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**'),
+    'autopilot/watch.md': ('**Set `timeout_ms` to 1800000, the maximum, and re-arm at each expiry.**',),
     'autopilot/close.md': ('**Do what is left yourself, before items 4 and 5.**', '**It is a hazard that Step 10c names**',
                            'This rule overrides none of these holds:',
                            '**A run that ends `failed` or `blocked` sends its closing ping at once**',

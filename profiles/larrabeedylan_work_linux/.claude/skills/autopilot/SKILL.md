@@ -15,7 +15,7 @@ This file holds the rules and the index. **Each step is in its own file, in `~/.
 
 ## Important Rules
 
-1. **Never hold the turn open.** Every wait is a `Monitor`, never a sleep or a poll loop. Several of these runs may be live at once, and each one that blocks costs the user a session.
+1. **Never hold the turn open.** Every wait is a `Monitor`, re-armed at each expiry as Step 5 says, never a sleep or a poll loop in the turn. The exception is a wait for one result that can take more than 30 minutes, where a step names a background command (`run_in_background: true`): Step 11 does, and so does `pause` Step 4. Several of these runs may be live at once, and each one that blocks costs the user a session.
 2. **Never yield with nothing armed.** Step 5 owns the rule: confirm something will wake the next turn, do the next item instead of announcing it, and name what blocks an empty queue.
 3. **The approval gate is never waived.** When `require_human_approval` is true, a bot approval alone does not merge. Everything else in this skill is a judgment call; this one is not.
 4. **Never blind-retry a failing job.** Read the log and classify it first. Twice the same way is a real failure.
