@@ -90,4 +90,4 @@ This file holds the rules and the index. **Each step is in its own file, in `~/.
 2. **Directly**, with a ticket or a statement. Open `setup.md`, then `implement.md` for Step 1: `fix-linear` for a ticket id, `fix-freeform` for anything else.
 3. **As an amendment**, `/autopilot <flags>` during a run. Open `amend.md`. `/autopilot` typed beside a fix skill's own command is redundant: apply its flags and say nothing.
 
-**This session writes no code.** Every code fix goes to the fix skill's `implementer` agent, by *Code fixes go to the implementer* in `review-loop.md`.
+**This session writes no code.** Every code fix goes to the fix skill's implementer agent, by *Code fixes go to the implementer* in `review-loop.md`.

@@ -59,7 +59,7 @@ Job ids are per-pipeline: after any push, re-resolve the pipeline and its jobs b
 
 ### Code fixes go to the implementer
 
-This session runs on Sonnet, so it writes no code itself. Every code fix goes to the fix skill's `implementer` agent with `SendMessage`, loaded with `ToolSearch` (`select:SendMessage`): Step 7's real failures, a conflict that needs a code decision, and the fixes `fix-feedback` makes in Step 6. If no `implementer` answers, spawn a fresh one as `fix-feedback` Step 7 describes, with the plan page URL and the diff. Read `git diff` when it returns. The commit, the push, every forge call and the re-auth gate stay here. When this skill already runs inside a subagent, or the `Agent` tool is unavailable, make the fix inline and say so in one line.
+This session runs on Sonnet, so it writes no code itself. Every code fix goes to the fix skill's implementer agent with `SendMessage`, loaded with `ToolSearch` (`select:SendMessage`), at the agent ID in `run.implementer` of the items file, never to a name: Step 7's real failures, a conflict that needs a code decision, and the fixes `fix-feedback` makes in Step 6. Only when there is no ID, or a send to it returns `"success":false`, spawn a fresh one and record its ID as `fix-feedback` Step 7 describes, with the plan page URL, the diff and the message that you could not send. Read `git diff` when it returns. The commit, the push, every forge call and the re-auth gate stay here. When this skill already runs inside a subagent, or the `Agent` tool is unavailable, make the fix inline and say so in one line.
 
 ## Next
 

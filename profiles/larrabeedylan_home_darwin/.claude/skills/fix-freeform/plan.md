@@ -4,7 +4,7 @@
 
 **Never call `EnterPlanMode` or `ExitPlanMode` in this skill**: both leave an unattended run stopped on permission prompts. Plan in the session's own mode, then gate on `AskUserQuestion`.
 
-**Steps 3 and 4 run in one implementer agent, because this session runs on Sonnet.** Spawn it once, before exploring: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "xhigh"` and `name: "implementer"`. Its prompt restates what a subagent does not inherit:
+**Steps 3 and 4 run in one implementer agent, because this session runs on Sonnet.** Spawn it once, before exploring: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"` and `effort: "xhigh"`, and `name: "implementer"` only where the tool has a `name` field. Its prompt restates what a subagent does not inherit:
 
 - The worktree's absolute path, and the problem statement with Step 1b's findings.
 - Until the approval message it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
@@ -17,7 +17,16 @@
 - It reports a credential failure, or a step that must leave the worktree such as the scratch-`HOME` installer run, with the exact command and output, and never works around either. When a command fails with `Config files in <path> are not trusted` and `<path>` is inside the worktree, it runs `mise trust <path>` without asking and reruns the command.
 - After any advisor call it writes one sentence of at most 150 characters that begins exactly with `Advisor said:` and restates the advice, before its next tool call. Its report carries each such line verbatim.
 
-This session keeps the checklist, the plan publish, the gate question, the task list, the re-auth gate, and every git, forge and CI step. Load `SendMessage` with `ToolSearch` (`select:SendMessage`), and send every revision, the approval, and each resume to `implementer`. If none answers, spawn a fresh one with the same prompt plus the checklist's `plan_page` URL and the current diff; never implement inline on that account. When it reports the work done, read `git diff` yourself, and repeat each `Advisor said:` line in its report as a message of your own that begins with `Implementer's advisor said:`. **Exception:** inside a subagent, or without the `Agent` tool, do Steps 3 and 4 inline and say so in one line. Read `explore.md` before you explore and `build.md` before you edit, as the implementer does.
+**Keep the agent ID that the spawn returns, and send every message to that ID, never to a name.** Some sessions have no `name` field, and a name can move to a newer agent. Record the ID in the same turn, because a summary can drop it:
+
+```bash
+~/.claude/scripts/run-checklist.py tick <items>.json \
+  'plan=in-flight:the plan from the implementer' --run implementer=<agent ID>
+```
+
+**When `plan` is already `done` or `skipped`, tick it in that state instead**, such as `plan=skipped`: `in-flight` would drop the user's waiver and close the gate again. The ID is internal, so never show it to the user. The script leaves it out of the published page.
+
+This session keeps the checklist, the plan publish, the gate question, the task list, the re-auth gate, and every git, forge and CI step. Load `SendMessage` with `ToolSearch` (`select:SendMessage`), and send every revision, the approval, and each resume to the implementer, at the ID in `run.implementer` of the items file. **Spawn a fresh one only when there is no ID there, as on an older run, or when a send to it returns `"success":false`**: a queued message is not a failure. Give it the same prompt plus the checklist's `plan_page` URL, the current diff and the message that you could not send, and record its ID the same way. Never implement inline on that account. When it reports the work done, read `git diff` yourself, and repeat each `Advisor said:` line in its report as a message of your own that begins with `Implementer's advisor said:`. **Exception:** inside a subagent, or without the `Agent` tool, do Steps 3 and 4 inline and say so in one line. Read `explore.md` before you explore and `build.md` before you edit, as the implementer does.
 
 **Nothing is created or modified before the plan is approved**: no Edit, no Write, no `git` command that changes state, no install, no network write.
 
@@ -26,7 +35,7 @@ This session keeps the checklist, the plan publish, the gate question, the task 
 1. The implementer explores, follows sections 1 to 3 of that file, and returns its findings with up to 5 draft questions and no plan. Where no gap earns a question, it says so and returns the plan.
 2. This session ticks `'plan=in-flight:your answers to the spec questions'` with `--publish`, then asks by section 4.
 3. Append each question and its answer to `~/.claude/pause-state/<repo>--<branch>.spec.md` as it arrives, each `/` in the branch written as `-`, and name that file in the pause state's `next_action`. The first answer replaces a file an earlier run left there.
-4. Send every answer to `implementer` in one message, with the questions it must settle itself. It returns the plan with its `requirements` field written by section 5, and lists each question it settled itself in `decisions`.
+4. Send every answer to the implementer in one message, with the questions it must settle itself. It returns the plan with its `requirements` field written by section 5, and lists each question it settled itself in `decisions`.
 
 **Items 1 and 2 of this step, explore and design, are in `~/.claude/skills/fix-freeform/explore.md`.** The implementer does them. Items 3 and 4 are yours:
 
@@ -34,7 +43,7 @@ This session keeps the checklist, the plan publish, the gate question, the task 
 4. **Ask clarifying questions** with `AskUserQuestion` when the statement is ambiguous or missing details, before finalizing the plan. Under `--spec true` the question round has done this.
 
 <!-- profile-only: home -->
-**Note a problem this change does not fix as soon as you see it**, by `~/.claude/skills/autopilot/filing.md`. Tell `implementer` to end its report with each one: the file, the line and what shows it.
+**Note a problem this change does not fix as soon as you see it**, by `~/.claude/skills/autopilot/filing.md`. Tell the implementer to end its report with each one: the file, the line and what shows it.
 
 <!-- end profile-only -->
 **Then gate on the plan, in this order and in one turn:**
@@ -65,9 +74,9 @@ This session keeps the checklist, the plan publish, the gate question, the task 
 
 **A revision replaces the plan page and never publishes a second one.** Read `run.plan_page` from the items file, never from context. Render the revised JSON, and run the same `publish-artifact.sh` command with `--update <the last path segment of run.plan_page>` added, or the first command when `run.plan_page` is empty. Then send the link and ask again, in the same turn. Where the Artifact tool published the page, a plain publish creates a new one, so use that tool's own update form on `run.plan_page`. With the `claude-artifacts` tools that is `get_artifact` on the link, then `publish_version` with its `slug`, its `version` as `base_version`, and the `shared_live` and `artifact_title` values the tool asks for.
 
-**An answer that asks to spec it out turns `--spec` on.** With the flag off, that is `spec`, `/spec`, `--spec` or "help me spec this" in reply to the approval question. Record `--spec` as `true`, run the question round against the plan already written, and have `implementer` revise it with `requirements`. Tick `plan=in-flight:approval of the plan` again, then republish and ask as for a revision. **Never invoke the `/spec` skill or write a Linear document for this**, unless the user asks for a design document.
+**An answer that asks to spec it out turns `--spec` on.** With the flag off, that is `spec`, `/spec`, `--spec` or "help me spec this" in reply to the approval question. Record `--spec` as `true`, run the question round against the plan already written, and have the implementer revise it with `requirements`. Tick `plan=in-flight:approval of the plan` again, then republish and ask as for a revision. **Never invoke the `/spec` skill or write a Linear document for this**, unless the user asks for a design document.
 
-**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty. Ask each open question first, one `AskUserQuestion` call for each, then get the plan back from `implementer` with the answers. Where `AskUserQuestion` is unavailable, stop and report the open questions. After **every** plan publish, a revision included, send the `Plan: <url>` message, then run this in the same turn instead of asking:
+**Under `--approve-plan true`, the flag is the approval, so ask nothing.** A plan is finished only when its `questions` field is empty. Ask each open question first, one `AskUserQuestion` call for each, then get the plan back from the implementer with the answers. Where `AskUserQuestion` is unavailable, stop and report the open questions. After **every** plan publish, a revision included, send the `Plan: <url>` message, then run this in the same turn instead of asking:
 
 ```bash
 ~/.claude/hooks/notify.py --gate-clear \
@@ -114,7 +123,7 @@ mv <items>.next.json <items>.json
 - **`--after` names what a step waits for, and `--blocks` names what waits for it.** A stack already seeds `merge@N` after `merge@N-1`; a member that waits on a deploy instead takes `--run merge@2:after=verify@1`.
 - **Take the next step from the page, not from memory.** A user step goes `in-flight` when you ask for it, with what they must do as what it waits on.
 
-Then send the approval to `implementer`.
+Then send the approval to the implementer.
 
 ## Next
 

@@ -20,7 +20,7 @@ tests/
   uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
   check-change-request.py # the ping's link resolution order, over every profile copy; `rules` prints it
   check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and args, under every shell; `rules` prints it
-  check-run-checklist.py  # the run checklist's schema, flag gating, rendering, record, the plan tick arming the gate, and autopilot Step 4b links; `rules` prints it
+  check-run-checklist.py  # the run checklist's schema, flag gating, rendering, the agent ID that stays off the page, record, the plan tick arming the gate, and autopilot Step 4b links; `rules` prints it
   check-plan-gate.py      # the plan gate's Stop-hook interlock, the question hook's link hold, its TTL and its url validation; `rules` prints it
   check-quota-gate-rule.py # the pause gate reads every provider through quota.py and derives its meter by `group`, across autopilot, pause and unpause; `rules` prints it
   check-quota-script.py   # quota.py on planted readings, a stub codex and a local server: the floor, the return, the request limits; `rules` prints it
@@ -69,7 +69,7 @@ tests/
   check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
   check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
   check-swarm-payload-rule.py # review-code never trims its diff, changes-description's payload sizing, and the collapse of identical copies; `rules` prints it
-  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, the --spec round, what /spec and /refine-brief may write, --approve-plan, the skill a resumed run loads, human steps, the phase label, the re-auth question, the main rules of eight autopilot step files and the move to In Progress; `rules` prints it
+  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, messages sent to the agent ID and never to a name, the --spec round, what /spec and /refine-brief may write, --approve-plan, the skill a resumed run loads, human steps, the phase label, the re-auth question, the main rules of eight autopilot step files and the move to In Progress; `rules` prints it
   check-slack-mention.py    # the Slack mention's position in the sent payload, on a thread's root only; `rules` prints it
   check-feedback-superset-rule.py # the superset rule across fix-feedback and autopilot branch 1; `rules` prints it
   check-review-code-git-shape.py # no $(git ...) in review-code's Step 0/1 fences, single quotes around branch names, whole diffs; `rules` prints it

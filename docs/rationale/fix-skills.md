@@ -22,6 +22,24 @@ The one copy is at the top of Step 11 in `autopilot/close.md`, because the closi
 
 The text was moved and not rewritten. Only the sentences that pointed to another place in the same file changed. One rule changed too: the implementer makes no git write, so where the freshness test in `fix-linear/explore.md` needed a merge, it reported the path and the main session merged. Rules 4 and 5 of the home `fix-linear` are now one paragraph under its Rule 1.
 
+## Why a message goes to the agent ID
+
+Until 28 December 2026 the skills told a session to spawn its agent with `name: "implementer"` and then to send every message to `implementer`. Three facts from the local transcripts of that day decided the change:
+
+- **Some sessions cannot name an agent.** In 43 sessions the spawn passed no name, and the send failed with `No agent named 'implementer' is reachable`. All 43 then reached the agent by its ID. In 89 sessions on the same version, 2.1.358, the spawn passed the name and the name worked. All of them ran in VS Code. Why only some sessions have the field is not known.
+- **A name can move.** In 2 sessions a second agent took the name, and the send was refused because the name "now resolves to a different agent than it did earlier in this conversation".
+- **The ID always worked**: 263 of 263 sends, 10 of them to an agent that also had a name.
+
+The old text also said to spawn a fresh agent "if none answers". A session that followed it after a failed send by name got a second implementer without the context of the first. So a fresh agent now needs a missing ID or a result of `"success":false`. It also gets the message that could not be sent, because the plan and the diff do not hold it. A queued message is a success.
+
+**The ID is in the items file and not on the page.** The items file already goes through a summary, the hand-off to `autopilot` and a re-seed with `--carry`. The page is public, and the spawn result calls the ID internal and says never to show it to the user. So `run-checklist.py` blanks the field in `render`, and again when it reads a page. A resumed run reads the page, so `pause` writes the ID in the state file and `unpause` puts it back. It does that before it restores a swarm or re-arms a watcher, because a condition that is already met can need the implementer at once.
+
+**A slow command must not undo a recorded ID.** `reconcile` read the items file, ran git, and then wrote its old copy. A `tick --run implementer=<agent ID>` that landed in between was lost. It now reads the file again just before it changes and writes it. There is no lock, so a tick between that read and the write is still lost.
+
+**`unpause` tries the ID before it spawns.** Both skills used to call every subagent stateless and to spawn it again from its prompt. In the transcripts a message to a stopped agent resumed it. No send to an agent known to belong to another session was found, so whether that works is not known, and the recorded prompt stays as the fallback.
+
+**The spawn still passes `name` where the tool has the field**, as a label only.
+
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 
 **The flag surface is identical to `fix-linear`'s, and so are the defaults on any given machine.** The two skills differ in where the work comes from — a ticket, or a sentence — and in nothing else. A flag that meant one thing in one and something else in the other would be a trap, because the user types them interchangeably.
