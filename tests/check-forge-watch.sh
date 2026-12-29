@@ -32,6 +32,18 @@ forge-watch's terminal-state classification
       THERE before QUEUE is refuted in it, a reworded filter the grep no longer
       finds leaving an empty string that any refutation passes over
   checks settling is reported, never terminal, while the request is still open
+  a check result counts only while the forge's head contains the local branch's
+      newest commit. an earlier head reports no green, no failure, no conflict and
+      no check, says CHECKS held naming both commits, and sends reconcile
+      --checks-total 0, which is what keeps pipeline in flight
+  the forge catching up reports the new head as usual, and a hold that ends on the
+      SAME head says its green again, a swallowed one leaving the run on "held"
+  an amended branch is held too: neither head contains the other, and that is how
+      a rebase looks before its push lands
+  a head that is ahead of the local branch, one this checkout has never seen, and a
+      branch that is not in this checkout are all reported as usual, or a commit
+      from a bot or a colleague would hold the watch forever
+  a merge ends the watch whether or not the head was held
   the same conclusion on a new head is reported again
   so is a re-run that settles the same way on an unchanged head
   a conflicting branch is reported, naming that no checks will arrive
@@ -52,7 +64,7 @@ forge-watch's terminal-state classification
       selections present, both stamps emitted ahead of the body in the order
       `read` consumes, the last comment's author selected and the thread line emitted
   and where jq is installed the JQ program is driven, pinning the whole
-      eleven-field layout, that `max` takes the NEWEST blocking review, and the line
+      twelve-field layout, that `max` takes the NEWEST blocking review, and the line
       each unresolved thread gets
   the two stamps are MEASURED ones: the stale pair is OLY-318's own incident, a
       blocking review submitted 00:59:55 against a head committed 01:03:03, and
@@ -106,7 +118,7 @@ and the two stamps emitted ahead of the body in the order `read` consumes -- whi
 is what catches a selection or a jq entry being deleted, the mutation that
 otherwise restores the pre-fix behaviour in silence. And where `jq` is installed
 the JQ program is EXTRACTED AND DRIVEN against a planted response, asserting the
-whole eleven-field layout and that `max` takes the newest blocking review rather
+whole twelve-field layout and that `max` takes the newest blocking review rather
 than an older one or an approval's stamp.
 
 That last one is skipped where `jq` is absent, which is deliberate and is the one
@@ -150,6 +162,13 @@ assertion here: `say_once` keys on the head, so the same conclusion on a new hea
 is reported again. Keyed on the text alone, a check that failed, was fixed and
 failed again would have been silent -- a live watch reporting nothing, which is
 the one failure this tool exists to prevent.
+
+Why an earlier head is held. OLY-639: a run started the watcher in the same batch
+as its push, the first poll was answered with the head before the push, and the
+watch reported that head's finished checks as green and ticked `pipeline`. The
+comparison is with the local branch and not with `origin/<branch>`, because git
+moves the second one only after the push lands, which is too late for a poll that
+runs before it.
 
 Why a conflict is reported and not terminal. OLY-280: the query asked nothing
 about mergeability, and on GitHub a conflicted pull request gets no checks at all
@@ -645,6 +664,102 @@ out="$(run "$PR_ONE_THREAD$REVIEWER_OPENED" 3)"
   || { printf '  fail — an unchanged thread count is said once\n'
        printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"; FAIL=$((FAIL + 1)); }
 
+PLANTED="$STUB_DIR/planted"
+plant() {
+  git -C "$PLANTED" -c user.name=t -c user.email=t@example.invalid commit-tree "$TREE" "$@"
+}
+git init -q "$PLANTED"
+TREE="$(git -C "$PLANTED" mktree </dev/null)"
+OLD_HEAD="$(plant -m old)"
+NEW_HEAD="$(plant -p "$OLD_HEAD" -m new)"
+AHEAD_HEAD="$(plant -p "$NEW_HEAD" -m ahead)"
+AMENDED_HEAD="$(plant -p "$OLD_HEAD" -m amended)"
+git -C "$PLANTED" update-ref refs/heads/topic "$NEW_HEAD"
+
+pr_at() {
+  printf 'PR\037%s\037%s\037NONE\0370\037%s\037%s\037%s\037\037\037\037%s\nCHECK\037build\037COMPLETED\037%s' \
+    "${5:-OPEN}" "${6:-false}" "$1" "${4:-MERGEABLE}" "${7:-CLEAN}" "$2" "${3:-SUCCESS}"
+}
+
+run_pushed() {
+  rm -f "$STUB_DIR/count"
+  STUB_OUT="$1" STUB_OUT2="${2:-$1}" STUB_OUT3="${3:-}" STUB_COUNT="$STUB_DIR/count" \
+    MAX_POLLS="${POLLS:-1}" SLEEP=0 RUN_CHECKLIST="$STUB_DIR/args-checklist" \
+    PATH="$STUB_DIR:$PATH" timeout 10 "${WATCH_SHELL:-bash}" "$WATCH" \
+    --checklist /dev/null --repo "$PLANTED" acme repo 7 2>&1
+}
+
+cat >"$STUB_DIR/args-checklist" <<'ARGSCL'
+#!/usr/bin/env bash
+args="$*"
+printf 'saw %s\n' "${args#*--state}"
+ARGSCL
+chmod +x "$STUB_DIR/args-checklist"
+
+HELD="CHECKS held: the forge answers for head ${OLD_HEAD:0:7} but the local branch is at ${NEW_HEAD:0:7}"
+
+out="$(POLLS=2 run_pushed "$(pr_at "$OLD_HEAD" topic)")"
+refute "a green that belongs to the head before the push is not reported" "$out" "complete and green"
+refute "nor is any check of that head" "$out" "CHECK build"
+check "the hold names both commits" "$out" "$HELD"
+check "and reconcile hears of no checks, so pipeline stays in flight" "$out" \
+  "--checks-pending 0 --checks-failed 0 --checks-total 0"
+check "a hold keeps the watch open" "$out" "poll budget reached after 2 poll(s)"
+if [[ "$(grep -c 'CHECKS held' <<<"$out")" == "1" ]]; then
+  printf '  ok   — a hold that has not changed is said once\n'
+  PASS=$((PASS + 1))
+else
+  printf '  fail — a hold that has not changed is said once\n'
+  printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"
+  FAIL=$((FAIL + 1))
+fi
+
+out="$(run_pushed "$(pr_at "$OLD_HEAD" topic FAILURE CONFLICTING OPEN false DIRTY)")"
+check "a failure of the head before the push is held" "$out" "$HELD"
+refute "and is not reported as a failure" "$out" "CHECKS finished with failures"
+refute "nor is that head's conflict" "$out" "MERGE "
+refute "and reconcile is not told of the conflict" "$out" "--mergeable"
+refute "nor of the merge state" "$out" "--merge-state"
+
+out="$(POLLS=2 run_pushed "$(pr_at "$OLD_HEAD" topic)" "$(pr_at "$NEW_HEAD" topic)")"
+check "the watch holds until the forge catches up" "$out" "$HELD"
+check "and then reports the pushed head" "$out" "head=${NEW_HEAD:0:7}"
+check "with its green" "$out" "CHECKS all 1 check(s) complete and green"
+check "and its check count" "$out" "--checks-total 1"
+
+out="$(POLLS=3 run_pushed "$(pr_at "$OLD_HEAD" "")" "$(pr_at "$OLD_HEAD" topic)" "$(pr_at "$OLD_HEAD" "")")"
+if [[ "$(grep -c 'complete and green' <<<"$out")" == "2" ]]; then
+  printf '  ok   — a hold that ends on the same head says its green again\n'
+  PASS=$((PASS + 1))
+else
+  printf '  fail — a hold that ends on the same head says its green again\n'
+  printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"
+  FAIL=$((FAIL + 1))
+fi
+
+out="$(run_pushed "$(pr_at "$AMENDED_HEAD" topic)")"
+check "an amended branch is held until its push lands" "$out" "CHECKS held"
+refute "and the head it replaces is not green" "$out" "complete and green"
+
+for ahead in "$AHEAD_HEAD:a head ahead of the local branch" \
+             "0123456789012345678901234567890123456789:a head this checkout has never seen"; do
+  out="$(run_pushed "$(pr_at "${ahead%%:*}" topic)")"
+  check "${ahead#*:} is reported as usual" "$out" "complete and green"
+  refute "${ahead#*:} is never held" "$out" "CHECKS held"
+done
+
+out="$(run_pushed "$(pr_at "$OLD_HEAD" elsewhere)")"
+check "a branch this checkout does not have is reported as usual" "$out" "complete and green"
+
+out="$(run_pushed "$(pr_at "$OLD_HEAD" topic SUCCESS UNKNOWN MERGED true UNKNOWN)")"
+check "a merge ends the watch on a head that would be held" "$out" "TERMINAL merged"
+refute "and says nothing about a hold" "$out" "CHECKS held"
+
+if [[ -x /bin/bash ]]; then
+  out="$(WATCH_SHELL=/bin/bash run_pushed "$(pr_at "$OLD_HEAD" topic)")"
+  check "the hold works under /bin/bash" "$out" "$HELD"
+fi
+
 cat >"$STUB_DIR/body-checklist" <<'BODYCL'
 #!/usr/bin/env bash
 while [[ $# -gt 0 ]]; do
@@ -758,6 +873,7 @@ QSRC="$(sed -n "/^QUERY='/p" "$WATCH")"
 check "the query asks for the head commit's own date" "$QSRC" "committedDate"
 check "and for the newest opinionated reviews" "$QSRC" "latestOpinionatedReviews"
 check "with the stamp that does not move" "$QSRC" "submittedAt"
+check "and for the branch the local tip is read from" "$QSRC" "headRefName"
 check "and for who wrote each thread's last comment" "$QSRC" \
   "comments(last:1){totalCount nodes{viewerDidAuthor}}"
 
@@ -772,13 +888,13 @@ JORDER="$(grep -oE 'committedDate|submittedAt|@base64' <<<"$JSRC" | tr '\n' ' ')
 check "and it emits a line for each unresolved thread" "$JSRC" '["THREAD", (.comments.totalCount'
 
 RORDER="$(grep -A1 'IFS=\$.\\037. read -r _ state' "$WATCH" | tr -s ' ' | tr '\n' ' ')"
-check "and read consumes them in that same order" "$RORDER" "head_at blocked_at body64"
+check "and read consumes them in that same order" "$RORDER" "head_at blocked_at body64 branch"
 
 if command -v jq >/dev/null 2>&1; then
   cat >"$STUB_DIR/response.json" <<'RESP'
 {"data":{"repository":{"pullRequest":{
   "state":"OPEN","merged":false,"mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED",
-  "reviewDecision":"CHANGES_REQUESTED","body":"ledger here",
+  "reviewDecision":"CHANGES_REQUESTED","body":"ledger here","headRefName":"topic",
   "latestOpinionatedReviews":{"nodes":[
     {"state":"CHANGES_REQUESTED","submittedAt":"2026-11-29T00:59:55Z"},
     {"state":"CHANGES_REQUESTED","submittedAt":"2026-11-29T01:20:00Z"},
@@ -795,7 +911,7 @@ RESP
   JALL="$(jq -r -f "$STUB_DIR/prog.jq" "$STUB_DIR/response.json" | tr '\037' '|')"
   JOUT="$(head -1 <<<"$JALL")"
   check "the jq program lays the line out exactly as the fixtures do" "$JOUT" \
-    "PR|OPEN|false|CHANGES_REQUESTED|2|abc1234|MERGEABLE|BLOCKED|2026-11-29T01:03:03Z|2026-11-29T01:20:00Z|bGVkZ2VyIGhlcmU="
+    "PR|OPEN|false|CHANGES_REQUESTED|2|abc1234def|MERGEABLE|BLOCKED|2026-11-29T01:03:03Z|2026-11-29T01:20:00Z|bGVkZ2VyIGhlcmU=|topic"
   refute "and never picks an older blocking review than the newest" "$JOUT" "00:59:55"
   refute "nor an approval's stamp" "$JOUT" "09:00:00"
   JTHREADS="$(grep '^THREAD|' <<<"$JALL" | tr '\n' ' ')"

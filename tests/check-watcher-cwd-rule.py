@@ -58,8 +58,9 @@ what was measured, from inside a worktree, and what each reading buys
   cd <main checkout> && git status            REFUSED
 
 so the isolation guard's cd refusal is scoped to a command that changes
-directory before running git, and watch.sh shells out to gh api graphql and
-names none. the two accepted cd targets come apart on exactly that clause,
+directory before running git, and the recipe names none. watch.sh reads git
+inside itself and still runs, because the guard reads the command and not the
+script. the two accepted cd targets come apart on exactly that clause,
 which is why the prescription is a path outside every repository rather than
 the main checkout: only one of them survives a watcher command that later
 grows a git call. the ticket comment suggested the main checkout was
@@ -118,8 +119,9 @@ by the Step 9 base-check agent, then measured three ways: from the worktree
 `(commit=done, implement=done)` again.
 
 so the fence assertion is conditional rather than absolute: --repo is required
-only when the recipe passes --checklist, because a watch syncing no checklist
-reads no repository and the flag would be noise. pinning it unconditionally is
+only when the recipe passes --checklist. a watch syncing no checklist uses it
+for one thing, comparing the forge's head with the local branch, and a watch on
+a branch that no checkout here holds has no path to give. pinning it unconditionally is
 how a defence ends up forbidding a correct recipe.
 
 zero discovered profiles is an error: that is the one state in which every
