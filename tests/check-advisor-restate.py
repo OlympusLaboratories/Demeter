@@ -71,7 +71,9 @@ RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
   input is stored word for word. on PostToolUse the hook prints a description
   that starts `Advisor said:`, or a relayed `Implementer's advisor said:`, as
   systemMessage, which the client shows. a subagent's is logged and not
-  printed, because Claude Code drops a subagent's systemMessage.
+  printed, because Claude Code drops a subagent's systemMessage. another
+  command's description is never shown or credited. the call is judged as
+  any other is, and a notice and a hold go out as one JSON object.
 
   the hook reminds an agent that called the advisor and restated nothing:
   as a PostToolUse block in a main session or a subagent, registered on
@@ -88,7 +90,8 @@ RULES = """advisor-restate.py, over every profile copy that ships its own hooks:
   javascript agree. never credited: "Implementer's advisor said:", the phrase
   in the middle of a line, or another tool's description. only the newest
   advisor call is judged, and only an advisor_redacted_result is owed a
-  restatement.
+  restatement. a restating call whose result is an error, denied or cancelled,
+  credits nothing, and one with no result yet does.
 
   a note before a tool call that is longer than a sentence or two reaches the
   transcript as another model's summary, in a thinking block. a text line
@@ -161,14 +164,19 @@ def thought(text="Planning the edit.", **extra):
     return [line({"type": "thinking", "thinking": text, "signature": "c2ln"}, **extra)]
 
 
-def tool(tool_id=TOOL, name="Bash", description=None, **extra):
-    given = {"command": "true", "description": description} if description else {}
+def tool(tool_id=TOOL, name="Bash", description=None, command="true", **extra):
+    given = {"command": command, "description": description} if description else {}
     return [line({"type": "tool_use", "id": tool_id, "name": name, "input": given}, **extra)]
 
 
-def shown(module, description, name="Bash", records=(), **extra):
+def result(tool_id, error, sidechain=False):
+    return [{"type": "user", "isSidechain": sidechain, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "is_error": error, "content": "x"}]}}]
+
+
+def shown(module, description, name="Bash", records=(), command="true", **extra):
     payload = dict(post(module, list(records)), tool_name=name,
-                   tool_input={"command": "true", "description": description}, **extra)
+                   tool_input={"command": command, "description": description}, **extra)
     return drive_main(module, json.dumps(payload))
 
 
@@ -320,6 +328,44 @@ def case_a_description_that_restates_nothing_still_holds(module):
     return None
 
 
+def case_another_command_credits_nothing(module):
+    for index, command in enumerate(("npm test", "true && npm test", "", None)):
+        module.MARKERS = os.path.join(module.scratch, "markers-%d" % index)
+        records = advice() + tool("toolu_00", description=RESTATED, command=command) + tool()
+        problem = verdict(module, post(module, records), True, "held: " + CALL)
+        if problem:
+            return "%r: %s" % (command, problem)
+    records = advice() + tool("toolu_00", description=RESTATED, command=" true\n") + tool()
+    return verdict(module, post(module, records), False, CALL + " restated")
+
+
+def case_a_failed_call_credits_nothing(module):
+    for sidechain in (False, True):
+        module.MARKERS = os.path.join(module.scratch, "markers-%s" % sidechain)
+        records = (advice(sidechain=sidechain)
+                   + tool("toolu_00", description=RESTATED, sidechain=sidechain)
+                   + result("toolu_00", True, sidechain) + tool(sidechain=sidechain))
+        payload = post(module, records)
+        if sidechain:
+            write(agent_path(module), records)
+            payload["agent_id"] = AGENT
+        problem = verdict(module, payload, True, "held: " + CALL)
+        if problem:
+            return "sidechain %s: %s" % (sidechain, problem)
+    return None
+
+
+def case_a_call_that_worked_or_still_runs_is_credited(module):
+    for after in ([], result("toolu_00", False), result("toolu_other", True)):
+        records = advice() + tool("toolu_00", description=RESTATED) + after + tool()
+        problem = verdict(module, post(module, records), False, CALL + " restated")
+        if problem:
+            return problem
+    records = (advice() + tool("toolu_00", description=RESTATED) + result("toolu_00", True)
+               + tool("toolu_01", description=RESTATED) + tool())
+    return verdict(module, post(module, records), False, CALL + " restated")
+
+
 def case_a_description_before_the_advice_still_holds(module):
     records = tool("toolu_00", description=RESTATED) + advice() + tool()
     return verdict(module, post(module, records), True, "held: " + CALL)
@@ -358,11 +404,33 @@ def case_a_description_is_shown_word_for_word(module):
         "the notice is not logged: %r" % read(module.LOG))
 
 
-def case_a_shown_description_is_not_judged(module):
-    status, printed = shown(module, RESTATED, records=advice() + tool())
+def case_a_relay_is_shown_and_still_judged(module):
+    relay = "Implementer's advisor said: test first."
+    records = advice() + tool(description=relay)
+    status, printed = shown(module, relay, records=records)
+    if status != 0 or json.loads(printed) != {"systemMessage": relay, "decision": "block",
+                                              "reason": module.REASON}:
+        return "returned %r and printed %r" % (status, printed)
+    status, printed = shown(module, relay, records=records)
+    if status != 0 or json.loads(printed) != {"systemMessage": relay}:
+        return "after the hold: returned %r and printed %r" % (status, printed)
+    return None
+
+
+def case_a_restatement_is_shown_and_credited(module):
+    status, printed = shown(module, RESTATED, records=advice() + tool(description=RESTATED))
     if status != 0 or json.loads(printed) != {"systemMessage": RESTATED}:
         return "returned %r and printed %r" % (status, printed)
     return no_marker(module)
+
+
+def case_a_subagent_that_relays_is_still_held(module):
+    relay = "Implementer's advisor said: test first."
+    write(agent_path(module), advice(sidechain=True) + tool(description=relay, sidechain=True))
+    status, printed = shown(module, relay, agent_id=AGENT)
+    if status != 0 or not printed or json.loads(printed) != {"decision": "block", "reason": module.REASON}:
+        return "returned %r and printed %r" % (status, printed)
+    return None
 
 
 def case_a_subagent_description_is_kept_and_not_printed(module):
@@ -378,7 +446,8 @@ def case_an_ordinary_description_prints_nothing(module):
         status, printed = shown(module, text, name)
         if status != 0 or printed:
             return "%s %r: returned %r and printed %r" % (name, text, status, printed)
-    return None
+    status, printed = shown(module, "Check what the advisor said: run it", command="npm test")
+    return "another command printed %r" % printed if status != 0 or printed else None
 
 
 def case_the_final_message_is_credited_without_waiting(module):

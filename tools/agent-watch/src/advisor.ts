@@ -32,7 +32,8 @@ function restatementIn(text: string): string | undefined {
 }
 
 function describedRestatement(block: ContentBlock): string | undefined {
-  const description = block.name === 'Bash' ? block.input?.['description'] : undefined;
+  const { command, description } = block.input ?? {};
+  if (block.name !== 'Bash' || String(command).trim() !== 'true') return undefined;
   if (typeof description !== 'string' || description.search(RESTATEMENT_LINE) !== 0) return undefined;
   return description.trim();
 }

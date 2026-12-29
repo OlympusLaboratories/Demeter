@@ -69,16 +69,16 @@ def tail(path):
     return chunk.split("\n", 1)[-1] if start else chunk
 
 
-def replies(chunk, sidechain):
+def replies(chunk, sidechain, kind="assistant"):
     found = []
     for line in chunk.splitlines():
-        if '"assistant"' not in line:
+        if '"%s"' % kind not in line:
             continue
         try:
             record = json.loads(line)
         except ValueError:
             continue
-        if (isinstance(record, dict) and record.get("type") == "assistant"
+        if (isinstance(record, dict) and record.get("type") == kind
                 and bool(record.get("isSidechain")) == sidechain):
             found.append(record)
     return found
@@ -93,12 +93,19 @@ def blocks(records):
                 yield message.get("id"), block
 
 
+def failures(chunk, sidechain):
+    return {block.get("tool_use_id") for _, block in blocks(replies(chunk, sidechain, "user"))
+            if block.get("type") == "tool_result" and block.get("is_error")}
+
+
 def described(name, given):
-    text = given.get("description") if name == "Bash" and isinstance(given, dict) else None
+    if name != "Bash" or not isinstance(given, dict) or str(given.get("command")).strip() != "true":
+        return ""
+    text = given.get("description")
     return text if isinstance(text, str) else ""
 
 
-def newest_call(records, final=""):
+def newest_call(records, final="", failed=()):
     call = None
     for message_id, block in blocks(records):
         kind = block.get("type")
@@ -115,7 +122,7 @@ def newest_call(records, final=""):
             call["result"] = result.get("type") if isinstance(result, dict) else None
         elif call and kind == "text" and RESTATEMENT.search(block.get("text") or ""):
             call["said_in"] = message_id
-        elif (call and kind == "tool_use"
+        elif (call and kind == "tool_use" and block.get("id") not in failed
                 and RESTATEMENT.match(described(block.get("name"), block.get("input")))):
             call["restated"] = True
     if call:
@@ -215,7 +222,7 @@ def judge(payload):
         chunk = settled if settled is not None else chunk
 
     records = replies(chunk, sidechain)
-    call = newest_call(records, final)
+    call = newest_call(records, final, failures(chunk, sidechain))
     if not call:
         return None, "ok: no advisor call (%s)" % source
     if call["result"] != "advisor_redacted_result":
@@ -245,15 +252,17 @@ def main():
         return 0
     event, agent = payload.get("hook_event_name") or "-", payload.get("agent_id") or ""
     advice = described(payload.get("tool_name"), payload.get("tool_input"))
+    output = {}
     if event == "PostToolUse" and RELAYED.match(advice):
         log(event, agent or "main", "%s: %d characters" % ("kept" if agent else "shown", len(advice)))
         if not agent:
-            print(json.dumps({"systemMessage": advice}))
-        return 0
+            output["systemMessage"] = advice
     reason, outcome = judge(payload)
     log(event, agent or "main", outcome)
     if reason:
-        print(json.dumps({"decision": "block", "reason": reason}))
+        output.update(decision="block", reason=reason)
+    if output:
+        print(json.dumps(output))
     return 0
 
 
