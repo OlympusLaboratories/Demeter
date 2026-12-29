@@ -871,31 +871,37 @@ for m in json.load(sys.stdin):
 "
     ;;
   merge-mr)
-    # Args: project_path (URL-encoded), mr_iid, [now]
+    # Args: project_path (URL-encoded), mr_iid, head_sha, [now]
     # Default sets auto-merge (merge_when_pipeline_succeeds), which is what adds
     # the MR to the merge train where merge_train_enforcement is on — a direct
     # merge is rejected there. Pass "now" to attempt an immediate merge instead.
     # Shape: json
-    PROJECT="${2:?Usage: gitlab-api.sh merge-mr <project_path_urlencoded> <mr_iid> [now]}"
-    MR_IID="${3:?}"
-    MERGE_ARGS=(--data-urlencode "merge_when_pipeline_succeeds=true")
-    [ "${4:-}" = "now" ] && MERGE_ARGS=()
+    MERGE_USAGE="Usage: gitlab-api.sh merge-mr <project_path_urlencoded> <mr_iid> <head_sha> [now]"
+    PROJECT="${2:?$MERGE_USAGE}"
+    MR_IID="${3:?$MERGE_USAGE}"
+    HEAD_SHA="${4:?$MERGE_USAGE}"
+    if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+      echo "Error: head_sha must be the full 40-character SHA of the commit you checked, got '$HEAD_SHA'" >&2
+      exit 1
+    fi
+    MERGE_ARGS=(--data-urlencode "sha=$HEAD_SHA")
+    [ "${5:-}" = "now" ] || MERGE_ARGS+=(--data-urlencode "merge_when_pipeline_succeeds=true")
     curl -s -X PUT -H "PRIVATE-TOKEN: $TOKEN" \
       "${MERGE_ARGS[@]}" \
       "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID/merge" | python3 -c "
 import sys, json
 r = json.load(sys.stdin)
-if 'message' in r:
-    print(json.dumps({'error': r['message']}))
-else:
-    print(json.dumps({
-        'iid': r.get('iid'),
-        'state': r.get('state'),
-        'merge_status': r.get('detailed_merge_status') or r.get('merge_status'),
-        'auto_merge_set': r.get('merge_when_pipeline_succeeds'),
-        'sha': r.get('sha'),
-        'web_url': r.get('web_url', ''),
-    }))
+if 'iid' not in r:
+    print(json.dumps({'error': r.get('message') or r.get('error') or r}))
+    sys.exit(1)
+print(json.dumps({
+    'iid': r.get('iid'),
+    'state': r.get('state'),
+    'merge_status': r.get('detailed_merge_status') or r.get('merge_status'),
+    'auto_merge_set': r.get('merge_when_pipeline_succeeds'),
+    'sha': r.get('sha'),
+    'web_url': r.get('web_url', ''),
+}))
 "
     ;;
   cancel-auto-merge)

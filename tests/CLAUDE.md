@@ -29,6 +29,7 @@ tests/
   check-notify-body.py    # when a notification body earns a change-request link or, on an unarmed or threshold ping, a checklist link; `rules` prints it
   check-ping-threshold.py # the ping threshold in handle() and in --ping, the pings that always send, and both fix skills passing it; `rules` prints it
   check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
+  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero; `rules` prints it
   check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
   check-merge-queue.py    # queue.py driven against planted bare repos and a stub store, and the page's prose gated on each profile's own label; `rules` prints it
   check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
@@ -64,7 +65,7 @@ tests/
   check-stdin-body-rule.py  # the stdin seam for skills that post prose through a helper; `rules` prints it
   check-worktree-home-rule.py # the scratch-HOME seam in both fix skills; `rules` prints it
   check-swarm-opt-in-rule.py # the swarm-budget seam: Workflow is offered, a flag authorises one run; `rules` prints it
-  check-serialized-merge-rule.py # autopilot Step 9's base check and the direct-merge fallback rules in every profile, and the merge-claim sections required or refused per profile by its own label; `rules` prints it
+  check-serialized-merge-rule.py # autopilot Step 9's base check, the direct-merge fallback rules and the commit that a merge call names in every profile, and the merge-claim sections required or refused per profile by its own label; `rules` prints it
   check-workflow-scripts.py # the prose/script seam for the Workflow skills' workflow.js; `rules` prints it
   check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
   check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it

@@ -81,6 +81,7 @@ message `cwd` fields, which is why the first two win.
 | `Worktree Sync: Toggle` | Enable/disable without touching settings by hand |
 | `Worktree Sync: Show Diagnostics` | Every tab and terminal, what it resolved to, and why not |
 | `Worktree Sync: Rebuild Session Index` | Force a rescan of the transcript corpus |
+| `Worktree Sync: Follow Active Tab` | `Cmd+Alt+T` on a Mac, `Ctrl+Alt+T` elsewhere. Show the terminal for the active Claude tab's worktree, even with sync disabled |
 
 Run diagnostics first whenever sync goes quiet — it names the reason.
 
