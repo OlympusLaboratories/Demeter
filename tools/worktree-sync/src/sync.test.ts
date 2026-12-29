@@ -209,13 +209,10 @@ beforeEach(async () => {
 });
 
 describe('activation', () => {
-  it('registers its commands and builds the index', () => {
-    expect([...state.registered.keys()].sort()).toEqual([
-      'worktreeSync.diagnostics',
-      'worktreeSync.followActiveTab',
-      'worktreeSync.rebuildIndex',
-      'worktreeSync.toggle',
-    ]);
+  it('registers its commands and builds the index', async () => {
+    const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    const contributed = manifest.contributes.commands.map((entry: { command: string }) => entry.command);
+    expect([...state.registered.keys()].sort()).toEqual(contributed.sort());
     expect(state.logLines.some((line) => line.includes('indexed'))).toBe(true);
   });
 
