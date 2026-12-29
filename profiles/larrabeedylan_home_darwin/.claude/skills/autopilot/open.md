@@ -31,7 +31,7 @@ Re-read the flags Step 0 resolved and assert, one at a time, that every flag whi
 | `--review true`, or a provider | a `review-code` run id for each provider, and its confirmed findings entering the Step 6 loop | Step 5b — or **already**, on `--branch default` |
 | `--diagram true` | a published page url appended to this pull request's description | Step 8b — or **already**, on `--branch default` |
 | `--spec true` | the collapsed `Requirements (N)` block of the approved plan, in the description | The fix skill's description step |
-| `--approve-plan true` | the plan's published page, its url in `run.plan_page` | The fix skill's planning step |
+| `--approve-plan true` | the plan's published page, its url in `run.plan_page` | The planning step in the fix skill's `plan.md` |
 
 **Two of those fall due after this step, and that is what the third column is for rather than a hole in it.** `review-code` runs at Step 5b because `fix-feedback` needs a pull request to anchor each finding to, and `changes-diagram` runs at Step 8b because the code has to have stopped moving first. So what is **asserted** here is every artefact already due — the description, on every run — and what is **recorded** here is every artefact still owed, against the step that owes it.
 
