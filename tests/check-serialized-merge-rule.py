@@ -223,6 +223,19 @@ what the merge section owes, in every profile
   read is what substitutes for it. require_human_approval cannot carry that
   assertion, being prose the section already holds for its own reason.
 
+  it says to name the commit in every merge call, an arming included.
+  tests/check-merge-head.py proves that the helpers send the SHA, and cannot see
+  which SHA a run is told to give. so the command that reads it is asserted here,
+  `git rev-parse HEAD`, and so is the sentence that forbids the head the forge
+  reports: that one would pass the forge's own comparison every time.
+
+  it sends another head back to Step 5, from a refused call and from the last
+  status read alike, and says what the new head owes: a review by the run itself
+  of every adopted commit, and a new apply where an apply ran.
+
+  it keeps STATUS lines in the watch while auto-merge is armed, because the forge
+  compares the SHA only at the arming and that line is what names a later head.
+
 what the claim section owes, in a profile that takes claims
 
   the auto-merge branch for a run holding the mutex is asserted in the MERGE
@@ -308,6 +321,11 @@ what the claim section owes, in a profile that takes claims
   the sentence it replaced said to re-do the check even if the early read
   already answered, which is how a run paid a fresh agent per queue re-entry,
   so that sentence is refused outright.
+
+  it releases the queue for a head that moved only while no infrastructure apply
+  has run, and keeps the mutex and the entry after one. both halves are asserted:
+  the first alone stops the queue behind an unchecked commit, and the second alone
+  lets another run land between this run's apply and its merge.
 
   it says a green pipeline is not consent. step 3's push re-triggers the
   reviewer, so a blocking verdict can arrive while every check is green.
@@ -904,6 +922,16 @@ def check_claim_section(problems, label, lines, start):
          'say "Do not name a destination here" about a blocking verdict. one '
          'that assessed nothing has no finding for Step 6 branch 1, so a fixed '
          'route sends it to the wrong place')
+    want(problems, label, 'claim', section,
+         r'A head that moved is such a route only while no infrastructure apply has run',
+         'release the queue for a head that moved only while no infrastructure apply '
+         'has run. before an apply, holding the mutex through a new pipeline stops '
+         'every ready change request behind it')
+    want(problems, label, 'claim', section,
+         r'After an apply, keep the mutex and the queue entry',
+         'say to keep the mutex and the queue entry after an apply. the '
+         'infrastructure has moved and the code has not, so a release lets another '
+         'run apply or merge in between')
 
 
     for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
@@ -937,6 +965,36 @@ def check_merge_section(problems, label, lines, claimed):
          'say falling back to the direct merge does not relax any gate. a direct '
          'merge has no re-check by the forge, so the late verdict read has to '
          'stand in for it')
+    want(problems, label, 'merge', section,
+         r'Name the commit in every merge call, an arming included',
+         'say to name the commit in every merge call, an arming included. a call '
+         'with no expected head merges whatever the forge holds when it arrives')
+    want(problems, label, 'merge', section,
+         r'Read the SHA in its own call.{0,60}```bash git rev-parse HEAD ```',
+         'give `git rev-parse HEAD` as the command that reads the SHA to name. the '
+         'local branch tip is the commit that the run pushed and watched')
+    want(problems, label, 'merge', section,
+         r'Never name a head because the forge reports it',
+         'forbid naming the head that the forge reports. the forge would compare it '
+         'with its own answer, so an unchecked commit passes every time')
+    want(problems, label, 'merge', section,
+         r'Another head goes back to Step 5\*\*, whether the forge refused the call for '
+         r'it or the last status read already shows it',
+         'send another head back to Step 5, from a refused call and from the last '
+         "status read alike. a retry with the forge's own SHA merges the commit that "
+         'nobody checked')
+    want(problems, label, 'merge', section,
+         r'Review every adopted commit yourself',
+         'say to review every adopted commit yourself. the one swarm ran before it, '
+         'and a reviewer that declines a change for its size never reads it')
+    want(problems, label, 'merge', section,
+         r'An apply noted before does not count for the new head',
+         'say an apply noted before does not count for the new head, whose plan can '
+         'differ from the one that was applied')
+    want(problems, label, 'merge', section,
+         r'arm the watch again with `STATUS` in the `Monitor` filter',
+         'keep STATUS lines in the watch while auto-merge is armed. that line names '
+         'the head, and the suggested filter drops it')
     if claimed:
         want(problems, label, 'merge', section,
              r'[Ww]here the merge mutex was taken\*\*: merge \*\*directly\*\*',
