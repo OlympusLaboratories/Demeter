@@ -388,16 +388,9 @@ describe('activate', () => {
     activate(context as never);
     await settle();
 
-    expect([...stub.state.commands.keys()].sort()).toEqual([
-      'claudeUsage.logoutClaudeCode',
-      'claudeUsage.newChat',
-      'claudeUsage.pickBarStyle',
-      'claudeUsage.refresh',
-      'claudeUsage.sessionHistory',
-      'claudeUsage.showDetails',
-      'claudeUsage.signIn',
-      'claudeUsage.signOut',
-    ]);
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    const contributed = manifest.contributes.commands.map((entry: { command: string }) => entry.command);
+    expect([...stub.state.commands.keys()].sort()).toEqual(contributed.sort());
   });
 
   it('binds Cmd+. to the new-chat command on a Mac while the extension is enabled', async () => {
