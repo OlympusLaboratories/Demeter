@@ -43,6 +43,9 @@ do not include the other profile. It then compares the rest exactly as before. E
 outside a section stays enforced. A whole-file allowlist entry gives that up for the
 whole file.
 
+The checker does not read a link for markers. It checks them in the copy the link points to,
+because a work profile links the home `changes-explain`, whose sections are tagged `home`.
+
 **Prefer a section to an allowlist entry** wherever the difference is a few separate
 passages. `skill-env.sh`, `changes-explain`, `stage1_recon.md` and the `reflect-week`
 work pair moved from the allowlist to sections for this reason. The close-out step in

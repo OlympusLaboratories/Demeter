@@ -10,6 +10,8 @@ Take the current branch or a GitLab merge request and help someone who **did not
 A question about one command or one small edit gets a plain answer, not these steps.
 
 <!-- profile-only: work -->
+**For a GitHub change this copy is the wrong one**, because its commands are GitLab's. A `github.com` URL is a GitHub change, whatever repository you are in. With no URL, run `~/.claude/scripts/skill-env.sh get forge`: `github` means a GitHub change. For one, read `~/.claude/skills/changes-explain/github.md` with the `Read` tool and follow it instead of this file, with the same arguments.
+
 **Parameter:** `$ARGUMENTS` — optional, the full URL of a GitLab merge request (e.g., `https://gitlab.com/group/project/-/merge_requests/123`). Without it, explain the current branch.
 <!-- end profile-only -->
 

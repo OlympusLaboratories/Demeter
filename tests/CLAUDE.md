@@ -54,7 +54,7 @@ tests/
   check-migrate-credentials.py # migrate-credentials.sh against planted HOMEs: dry run, apply, skip, no value printed; `rules` prints it
   check-merge-staged-secrets.py # lib/merge-staged-secrets.py against planted HOMEs, its agreement with forge-token.py and its installer wiring; `rules` prints it
   check-seed-gh-auth.py   # lib/seed-gh-auth.py against a planted HOME and a stub gh: the login, git's credential helper, its agreement with forge-token.py and its installer wiring; `rules` prints it
-  check-forge-by-host.py  # skill-env.sh applies by_host only where the origin host matches; a non-GitHub profile ships the GitHub adapter and fix-feedback's hand-over; `rules` prints it
+  check-forge-by-host.py  # skill-env.sh applies by_host only where the origin host matches; a non-GitHub profile ships the GitHub adapter and the hand-over of fix-feedback and changes-explain; `rules` prints it
   check-diagram-template.py # the diagram page's viewport and view maths; copies byte-identical; `rules` prints it
   check-py-root.py        # changes-diagram's py_root derivation, driven end to end; `rules` prints it
   check-transform-derive.py # the derive guard's refusal, --force report and allowlist liveness; `rules` prints it

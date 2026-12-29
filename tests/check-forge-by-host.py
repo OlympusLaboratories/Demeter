@@ -34,10 +34,10 @@ RULES = """tests/check-forge-by-host.py
       as $(skill-env.sh get api_script).
 
   a profile whose own default forge is not github must still be able to work
-  a GitHub repository: its scripts/ ships an executable github-api.sh, and its
-  fix-feedback SKILL.md names fix-feedback/github.md, which must resolve - the
-  drift check skips a dangling link without a word - and must name
-  github-api.sh.
+  a GitHub repository: its scripts/ ships an executable github-api.sh, and the
+  SKILL.md of fix-feedback and of changes-explain each names the github.md
+  beside it, which must resolve - the drift check skips a dangling link without
+  a word - and must name github-api.sh.
 
   zero discovered profiles is an error, since every assertion would pass
   vacuously.
@@ -51,7 +51,7 @@ ORIGINS = {
 GITHUB = ('github over ssh', 'github over https')
 FLAT = {'forge': 'gitlab', 'review_job': 'flat-job'}
 BLOCK = {'forge': 'github', 'review_job': '', 'api_script': '~/.claude/scripts/github-api.sh'}
-HANDOVER = os.path.join('fix-feedback', 'github.md')
+HANDOVERS = ('fix-feedback', 'changes-explain')
 FIX_KEYS = ('fix_quick_description', 'fix_review', 'fix_merge', 'fix_autopilot',
             'fix_branch', 'fix_diagram', 'fix_ping', 'fix_spec', 'fix_approve_plan', 'fix_max_rounds')
 
@@ -184,24 +184,29 @@ def check_handover(profile, sandbox, problems):
         problems.append(f'{profile}: its default forge is {forge}, so a github.com '
                         f'clone routes to scripts/github-api.sh, which it does not ship '
                         f'as an executable')
-    skills = os.path.join(claude, 'skills')
+    for name in HANDOVERS:
+        check_handover_skill(profile, forge, os.path.join(claude, 'skills', name), problems)
+
+
+def check_handover_skill(profile, forge, folder, problems):
+    name = os.path.basename(folder)
     try:
-        with open(os.path.join(skills, 'fix-feedback', 'SKILL.md'), encoding='utf-8') as handle:
+        with open(os.path.join(folder, 'SKILL.md'), encoding='utf-8') as handle:
             skill = handle.read()
     except OSError as error:
-        problems.append(f'{profile}: cannot read fix-feedback/SKILL.md ({error.strerror})')
+        problems.append(f'{profile}: cannot read {name}/SKILL.md ({error.strerror})')
         return
-    if 'fix-feedback/github.md' not in skill:
-        problems.append(f'{profile}: its default forge is {forge} and fix-feedback/SKILL.md '
-                        f'does not hand a GitHub repository over to fix-feedback/github.md')
+    if f'{name}/github.md' not in skill:
+        problems.append(f'{profile}: its default forge is {forge} and {name}/SKILL.md '
+                        f'does not hand a GitHub repository over to {name}/github.md')
     try:
-        with open(os.path.join(skills, HANDOVER), encoding='utf-8') as handle:
+        with open(os.path.join(folder, 'github.md'), encoding='utf-8') as handle:
             target = handle.read()
     except OSError as error:
-        problems.append(f'{profile}: skills/{HANDOVER} cannot be read ({error.strerror})')
+        problems.append(f'{profile}: skills/{name}/github.md cannot be read ({error.strerror})')
         return
     if 'github-api.sh' not in target:
-        problems.append(f'{profile}: skills/{HANDOVER} does not name github-api.sh')
+        problems.append(f'{profile}: skills/{name}/github.md does not name github-api.sh')
 
 
 def main(argv):
@@ -224,7 +229,7 @@ def main(argv):
             check_handover(profile, sandbox, problems)
             if len(problems) == before:
                 print(f'ok  {profile}: by_host applies only on its host, and a GitHub '
-                      f'repository has an adapter and a fix-feedback')
+                      f'repository has an adapter, a fix-feedback and a changes-explain')
     for problem in problems:
         print(f'FAIL  {problem}', file=sys.stderr)
     return 1 if problems else 0

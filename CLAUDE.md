@@ -41,8 +41,6 @@ Demeter/
       ai-review.yml       # Hephaestus AI review on every PR
       check-transform.yml # profile drift check, on any PR touching profiles/
       shell-checks.yml    # shellcheck + tests/run-all.sh + make check in tools/, on every PR
-  _starter/               # Template for new contributors — copy to get started
-    .bash_profile
   _vendor/skills.txt      # third-party skills the installer fetches into _vendor/.cache/
   lib/                    # Shell libraries sourced by the installer and its siblings
     paths.sh              # git_excludes_path + demeter_link_roots
@@ -93,7 +91,7 @@ Demeter/
             workflow.js   # the four Workflow skills only: the swarm script, passed by path
             run-codex.js  # review-code only: runs its workflow.js with `codex exec` as the agents
             fallback.md   # fix-freeform, fix-linear, review-kludge: the rare-path steps, read on demand
-            github.md     # fix-feedback, work profiles only: a link to the home copy, read in a GitHub repository
+            github.md     # fix-feedback and changes-explain, work profiles only: a link to the home copy, read for a GitHub change
             <step>.md     # autopilot, fix-linear and fix-freeform only: one file for each step, named by the table in its SKILL.md; autopilot's merge-queue.md and filing.md are home only
             questions.md  # spec only: the question rules /spec, /refine-brief and both fix skills' --spec read
             templates.md  # refine-brief only: the shape of a brief and of the phase overview

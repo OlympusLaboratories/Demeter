@@ -52,7 +52,7 @@ Set `WORKTREE_PATH` to `.claude/worktrees/<BRANCH_NAME>` (relative to the repo r
 
 Then confirm to the user which worktree and branch they are now in. Every later step runs inside it.
 
-> **Cleanup is manual**: once the branch is merged or abandoned, the user runs `git worktree remove <WORKTREE_PATH>`. See `WORKTREES.md` in the Demeter repo.
+> **`autopilot` removes this worktree after it merges**, at Step 10d in `~/.claude/skills/autopilot/reclaim.md`. When the run did not merge, the user runs `git worktree remove <WORKTREE_PATH>` once the branch is merged or abandoned. See `WORKTREES.md` in the Demeter repo.
 
 ### 2f. Install dependencies
 
