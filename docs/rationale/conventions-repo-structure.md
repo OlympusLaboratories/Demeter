@@ -226,7 +226,7 @@ Demeter/
                               # license an offer rather than a launch and 5b carries the old grant
                               # sentence nowhere; profiles are discovered, not listed; `rules`
                               # prints it
-    check-serialized-merge-rule.py # autopilot Step 9's two halves, per profile: the base-check
+    check-serialized-merge-rule.py # autopilot Step 9's two halves: in every profile, the base-check
                               # section gives its trigger in a fenced recipe, tabulates the two
                               # outcomes merge-tree reports CLEAN, bounds the reader to one agent
                               # and routes a finding through the review path, and sits ahead of
@@ -238,13 +238,14 @@ Demeter/
                               # figures, says a run joins the queue only once it is ready to merge
                               # and that leaving the gate releases both and re-joins at the back
                               # against head-of-line blocking, names the zero case with the
-                              # verdict read owed on every path through it, keeps the ttl with its
-                              # never-on-age-alone and merged-or-closed rules and the liveness
-                              # residual, and names no forge-label subcommand, that being a
-                              # regression to the design this replaced. the merge section, in
-                              # every profile, distinguishes a refused auto-merge arming from a
-                              # refused merge with the direct merge as the fallback rather than a
-                              # retry and no gate relaxed by it.
+                              # verdict read owed on every path through it, says a green pipeline
+                              # is not consent and names no destination for a blocking verdict,
+                              # keeps the ttl with its never-on-age-alone and merged-or-closed
+                              # rules and the liveness residual, and names no forge-label
+                              # subcommand, that being a regression to the design this replaced.
+                              # the merge section, in every profile, distinguishes a refused
+                              # auto-merge arming from a refused merge with the direct merge as
+                              # the fallback rather than a retry and no gate relaxed by it.
                               # the base-check section also gates its agent on a prose allowlist
                               # with every other path code, a green suite on the merged tree and
                               # an empty intersection never sufficient alone, records the base
