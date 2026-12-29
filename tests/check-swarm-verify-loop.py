@@ -102,6 +102,15 @@ what it checks, and what each one is written against:
   38 past subagent transcripts that called the advisor restated it, though
   the rule reached them in the injected CLAUDE.md
 
+  a MESSAGE GOES TO THE AGENT ID, never to a name. in 43 sessions the spawn
+  named no agent, and the send to `implementer` failed; in 2 more the name had
+  moved to a newer agent. both fix skills, fix-feedback, autopilot, pause,
+  unpause and spec carry the rule, `name` is passed only where the tool has the
+  field, and a fresh agent starts only with no ID or on a failed send. no .md
+  file of any skill has `implementer` or `designer` alone in backticks, which is
+  how the name was written as an address. NOT caught: a name used as an address
+  in other words, and a session that does not obey the text
+
   fix-freeform and fix-linear plan steps are tagged `mechanical` or
   `judgement` and end on a `Done when:` line, and the executor brief bans
   git writes, code comments and paths outside the brief, and the
@@ -374,14 +383,21 @@ GATE_CLEAR = '~/.claude/hooks/notify.py --gate-clear \\\n  && ~/.claude/scripts/
 IN_ADVANCE = "    'plan=done:approved in advance by --approve-plan'"
 REAUTH_ASK = '`Have you reauthenticated? <what expired>. The steps are in the chat.`'
 PLAN_URL = ' \\\n    --run plan_page=<the published plan url> --publish\n'
+SPAWN = '`effort: "xhigh"`, and `name: "implementer"` only where the tool has a `name` field'
+KEEP_ID = '**Keep the agent ID that the spawn returns, and send every message to that ID, never to a name.**'
+NAMED_ADDRESS = re.compile(r'`(?:implementer|designer)`')
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
-                 '**No step goes in a question dialog.**'),
+                 '**No step goes in a question dialog.**',
+                 "at the agent ID in `run.implementer` of the checklist's items file, never to a name"),
     're-auth.md': ('1. **Print the steps in the chat**', REAUTH_ASK),
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
-        '`effort: "xhigh"` and `name: "implementer"`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
+        SPAWN, ADVISOR, 'at most 150 characters', 'carries each such line verbatim', KEEP_ID,
+        "'plan=in-flight:the plan from the implementer' --run implementer=<agent ID>\n", 'at the ID in `run.implementer` of the items file',
+        '**When `plan` is already `done` or `skipped`, tick it in that state instead**',
+        '**Spawn a fresh one only when a send to that ID returns `"success":false`**',
         '`~/.claude/skills/spec/questions.md`', 'the cap here is 5',
         'render-plan.py <plan>.json --requirements \\\n  > ' + SAVED % 'branch' + '\n',
         '**An answer that asks to spec it out turns `--spec` on.**',
@@ -442,7 +458,12 @@ PROSE = {
         '**When every box on a ticket is ticked, remove its `needs human` label**',
         'changes nothing, reads only the state the step names, prints no secret value and sends no local data anywhere',
         '**On `--autopilot false` nothing leaves this machine, so tick no box and change no label.**'),
-    'fix-feedback/SKILL.md': ('`effort: "xhigh"` and `name: "implementer"`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim'),
+    'fix-feedback/SKILL.md': (SPAWN, ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
+                              "to its agent ID, never to a name: `run.implementer` in the checklist's items file",
+                              'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>'),
+    'autopilot/review-loop.md': ('at the agent ID in `run.implementer` of the items file, never to a name',
+                                 'Only when there is no ID, or a send to it returns `"success":false`, spawn a fresh one'),
+    'autopilot/checklist.md': ('`run.implementer`, the agent ID that every code fix is sent to, which the published page leaves blank',),
     'autopilot/human-steps.md': ('### A step only the user can take holds the landing',
                                  '**Read the section again right before each of those four actions**',
                                  '**A read that failed is not an empty section**',
@@ -496,20 +517,22 @@ PROSE = {
                            '| `--spec false` | after the plan is approved | A no-op.',
                            'then put back the requirements block of a `--spec` run',
                            'and the saved `--spec` file (its "escalating after work has already started" step',
-                           '| `--approve-plan true` | before the plan is approved | Send the change to `implementer` first',
+                           '| `--approve-plan true` | before the plan is approved | Send the change to the implementer first',
                            'It returns the plan with every step that cannot be undone or that costs money in `questions`',
                            '| `--approve-plan true` | after the plan is approved | A no-op.',
                            '| `--approve-plan false` | before the plan is approved | The plan gets its approval question.',
                            '| `--approve-plan false` | after the plan is approved | Too late for this plan.',
                            "with the plan's link when `run.plan_page` holds one",
                            "When the user approves it, tick `'plan=done:approved by the user'`"),
-    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,'),
+    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,',
+                       "**Record the implementer's agent ID too**, from `run.implementer` in the items file"),
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
                          LOAD, 'For any other recorded skill, such as a swarm, load nothing here',
+                         'put its recorded agent ID back on the items file', 'Send its next message to that ID, never to a name.',
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',
                          "A fix skill's close-out has no file of its own, so read that step in the fix skill's `SKILL.md`."),
-    'spec/SKILL.md': ('`~/.claude/skills/spec/questions.md`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
+    'spec/SKILL.md': ('`name: "designer"` only where the tool has a `name` field', KEEP_ID, '`~/.claude/skills/spec/questions.md`', ADVISOR, 'at most 150 characters', 'carries each such line verbatim',
                       'writes nothing to Linear before the user approves the draft',
                       '`parent: {type: "Project", id: <uuid>}`', '`parent: {type: "Initiative", id: <uuid>}`',
                       '**The parent is a project or an initiative by default.**',
@@ -718,6 +741,19 @@ def check_prose(problems, profile):
             problems.append(f'{profile}: {name} names the saved requirements file {named} time(s) and says how to write `/` in the branch {ruled} time(s)')
 
 
+def check_named_address(problems, profile):
+    skills = os.path.join(REPO, 'profiles', profile, SKILLS)
+    for folder, _, files in os.walk(skills):
+        for name in sorted(files):
+            if not name.endswith('.md'):
+                continue
+            path = os.path.join(folder, name)
+            for number, line in enumerate(open(path, encoding='utf-8'), 1):
+                if NAMED_ADDRESS.search(line):
+                    problems.append(f'{profile}: {os.path.relpath(path, skills)} line {number} uses an agent name as an address; '
+                                    f'a message goes to the agent ID')
+
+
 def check_default_off(problems, profile):
     script = os.path.join(REPO, 'profiles', profile, '.claude', 'scripts', 'skill-env.sh')
     with tempfile.TemporaryDirectory() as home:
@@ -762,6 +798,7 @@ def main():
         check_example_off(problems, profile)
     for profile in found:
         check_prose(problems, profile)
+        check_named_address(problems, profile)
         for skill in WORKFLOWS:
             artefact = os.path.join(REPO, 'profiles', profile, SKILLS, skill, 'workflow.js')
             if not os.path.isfile(artefact):

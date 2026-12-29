@@ -129,7 +129,8 @@ Recompute the resumable prefix; do not trust any figure the state file carries.
 ## Step 7: Re-arm and Re-spawn
 
 - **Watchers**: re-arm from the recorded re-arm instructions, recomputing the condition. The thing each was waiting for may already have happened, in which case handle it instead of watching for it. **Re-arm one watcher per recorded line**, each with its own forge slug, `--stage` and `--repo`, because a sequence spanning several repositories watches each member in its own repository.
-- **Free-standing subagents**: re-spawn from their recorded prompts. They are stateless; the prompt is the whole state.
+- **The implementer**: put its recorded agent ID back on the items file, because the published page leaves it blank: `~/.claude/scripts/run-checklist.py tick <items>.json plan=<its present state> --run implementer=<agent ID>`. Send its next message to that ID, never to a name. With no recorded ID, or when that send returns `"success":false`, spawn a fresh one from its recorded prompt, with the `plan_page` URL and the current diff, and record the new ID.
+- **Other free-standing subagents**: re-spawn from their recorded prompts.
 - **Flags**: take them from the file as values. Do not re-read machine defaults — that silently reverts an amendment the user made mid-run.
 
 ## Step 8: Carry On

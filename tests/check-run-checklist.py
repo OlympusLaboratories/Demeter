@@ -166,6 +166,9 @@ run-checklist.py, checked over every profile copy:
                                               duplicated by a shared helper
   tick --run plan_page=<url>                  sets it, and it survives the page
   tick --run queue_page=<url>                 sets it, and it survives the page
+  tick --run implementer=<agent ID>           sets it, and a later one replaces it and
+                                              keeps the plan item's state and note
+  implementer, on the rendered page           is blank, so the ID is never published
   a claim item, queue_page recorded           links to the merge queue page
   a claim item, hostile queue_page            is not a link at all
   every render                                carries the updated-at stamp
@@ -1172,6 +1175,7 @@ def check_sequence(suite, tag, script, work):
     suite.ok("%s it reads git from the stage's path" % tag,
              sequence_items(path)["commit@1"]["state"] == "done", synced.stdout)
 
+    run(script, "tick", path, "plan=done", "--run", "implementer=a0carried")
     reseed = run(script, "template", "--branch", "dylan/seq", "--merge", "--iac",
                  "--stack", "add the api|use the api", "--carry", path)
     suite.exits("%s template --carry" % tag, 0, reseed)
@@ -1182,6 +1186,8 @@ def check_sequence(suite, tag, script, work):
         suite.ok("%s --carry keeps ticks" % tag,
                  by_id["plan"]["state"] == "done" and by_id["merge@1"]["state"] == "done",
                  by_id["plan"])
+        suite.ok("%s --carry keeps the implementer" % tag,
+                 carried["run"]["implementer"] == "a0carried", carried["run"])
         suite.ok("%s --carry keeps the new flags' items" % tag, "apply@2" in by_id, order)
         suite.ok("%s --carry keeps an added step where it stood" % tag,
                  order.index("grant") == order.index("merge@2") - 1
@@ -1642,6 +1648,29 @@ def check_tick(suite, tag, script, work, seed_text):
     suite.ok("%s queue_page survives the page" % tag,
              json.loads(carried.stdout)["run"]["queue_page"] == queue_url,
              carried.stdout[:200])
+
+    run(script, "tick", path, "plan=done:approved by the user", "--run", "implementer=a0first")
+    suite.exits("%s tick --run implementer" % tag, 0,
+                run(script, "tick", path, "plan=done", "--run", "implementer=a0second"))
+    suite.ok("%s a second implementer replaces the first" % tag,
+             json.loads(open(path).read())["run"]["implementer"] == "a0second")
+    suite.ok("%s recording it keeps the plan item's state and note" % tag,
+             (load()["plan"]["state"], load()["plan"]["note"]) == ("done", "approved by the user"),
+             load()["plan"])
+    run(script, "tick", path, "plan=skipped:waived by the user")
+    run(script, "tick", path, "plan=skipped", "--run", "implementer=a0second")
+    suite.ok("%s recording it keeps a waived plan waived" % tag,
+             (load()["plan"]["state"], load()["plan"]["note"]) == ("skipped", "waived by the user"),
+             load()["plan"])
+    private = os.path.join(work, "tick-implementer.html")
+    suite.exits("%s render with an implementer" % tag, 0,
+                run(script, "render", path, private, "--stamp", "S"))
+    suite.ok("%s the page does not carry the agent ID" % tag,
+             "a0second" not in open(private).read())
+    blank = run(script, "items", private)
+    suite.ok("%s items returns the implementer blank" % tag,
+             blank.returncode == 0 and json.loads(blank.stdout)["run"]["implementer"] == "",
+             blank.stdout[:200])
 
     log = os.path.join(work, "tick-publisher-args.txt")
     fake = write(os.path.join(work, "tick-publisher.sh"),

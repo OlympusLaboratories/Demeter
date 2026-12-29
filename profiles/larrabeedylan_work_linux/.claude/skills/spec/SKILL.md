@@ -24,12 +24,14 @@ With no target, Step 3 asks. With two, ask which one.
 
 1. **Restate the decision in one sentence** and show it to the user. The topic is usually a solution ("move the queue to Redis"); the decision is what it is meant to solve.
 2. **Look for a document that already covers it**, in Linear with the tools **Step 4** describes and in the repository's own docs. **A brief, its overview and the notes behind them are the input, never that document**, so leave them as they are. A brief has a `Goal` and a `Done when` and no `Requirements`. Do not ask what it marks **Decided**, treat **Assumed** as open, and start from its questions. Name what you find, with its link. Decisions it settled are not asked again, and Step 3 offers to update a Linear document instead of adding a second one.
-3. **Spawn one agent to investigate and draft**: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"` and `name: "designer"`. Its prompt restates what a subagent does not inherit:
+3. **Spawn one agent to investigate and draft**: the `Agent` tool with `subagent_type: "general-purpose"`, `model: "opus"`, and `name: "designer"` only where the tool has a `name` field. Its prompt restates what a subagent does not inherit:
    - The topic, your one-sentence decision, the absolute path of every repository involved, and what item 2 found.
    - It is read-only: it creates, edits and deletes nothing under those repositories, makes no git write, and writes nothing to Linear. Give it a scratch directory under the session scratchpad, and tell it to clean up.
    - It checks that each checkout is current before it trusts it: `git fetch origin`, then `git rev-list --count HEAD..origin/<default branch>`. On a checkout that is behind, it reads through `git show origin/<default branch>:<path>`.
    - It reads `~/.claude/skills/spec/questions.md` and follows sections 1 to 3, with a cap of **10**. It returns the facts it found, each with its file and line or its source, the options worth weighing with what each one costs, and its draft questions. It never asks the user.
    - After any advisor call it writes one sentence of at most 150 characters that begins exactly with `Advisor said:` and restates the advice, before its next tool call. Its report carries each such line verbatim.
+
+**Keep the agent ID that the spawn returns, and send every message to that ID, never to a name.** Some sessions have no `name` field. Write the ID at the top of the answers file of Step 2, and never show it to the user. **Spawn a fresh one only when a send to that ID returns `"success":false`**, with the same prompt and that file.
 
 When its report carries an `Advisor said:` line, repeat it as a text message of your own that begins with `Designer's advisor said:`. **Where the `Agent` tool is unavailable, or this skill already runs inside a subagent, do its work inline** and say so in one line.
 
@@ -41,7 +43,7 @@ Tell the user what the investigation found, in a few lines, before the first que
 
 Append each question and its answer to one file in the session scratchpad as it arrives, because a long round can outlive the context it started in.
 
-Then send every answer to `designer` with `SendMessage`, in one message, together with the questions it must settle itself. Load that tool with `ToolSearch` (`select:SendMessage`) first. It returns the draft.
+Then send every answer to the designer's agent ID with `SendMessage`, in one message, together with the questions it must settle itself. Load that tool with `ToolSearch` (`select:SendMessage`) first. It returns the draft.
 
 **With nobody to ask, ask nothing**, carry each draft question into the document's open questions with its recommended answer, show the draft, and stop. Nobody can approve it, so Step 4 never runs.
 
@@ -82,7 +84,7 @@ The option chosen, why it won, what is given up, and what would reopen the quest
 
 Then show the whole draft in your reply. When the document's parent is an initiative, show the initiative's description below it, by the rules that follow. A project gets no description change.
 
-Then ask for the approval in a question of its own that names the document title, the destination and, where there is one, the initiative's description. Its options are `Approve` and `Change something`, and the one answer covers both texts. Anything but a clear approval is a revision: send a change to the document to `designer`, make a change to the initiative's description yourself, show the new draft, and ask again. Whenever the document changed, write the description again.
+Then ask for the approval in a question of its own that names the document title, the destination and, where there is one, the initiative's description. Its options are `Approve` and `Change something`, and the one answer covers both texts. Anything but a clear approval is a revision: send a change to the document to the designer's agent ID, make a change to the initiative's description yourself, show the new draft, and ask again. Whenever the document changed, write the description again.
 
 ### The Initiative's Description
 

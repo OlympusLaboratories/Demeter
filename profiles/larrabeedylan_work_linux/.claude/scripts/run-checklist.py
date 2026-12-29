@@ -40,7 +40,7 @@ BLOCKER_MERGEABILITY = ("the forge to finish computing mergeability; it cannot y
                         " say whether this conflicts")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after", "slug", "path")
 RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "queue_page",
-              "change_request", "url", "hash")
+              "change_request", "implementer", "url", "hash")
 
 BLOCK_ID = "checklist"
 BLOCK_OPEN = '<script type="application/json" id="%s">' % BLOCK_ID
@@ -775,7 +775,7 @@ def render(document, stamp=None, at=None):
         "keeps your place on the page.</footer>",
     ])
     return pagekit.page("tasks", run["title"] or "Run checklist", body,
-                        [(BLOCK_ID, dump(document))])
+                        [(BLOCK_ID, dump({**document, "run": {**run, "implementer": ""}}))])
 
 
 VERDICT_LABEL = {"armed": "Armed", "stalled": "Nothing armed", "complete": "Complete"}
@@ -1796,6 +1796,12 @@ what it guarantees, and what each one is written against:
   so it is recorded here only once this run is actually in the queue: an item
   linking to a page the run has no place on sends the reader somewhere its own
   change request does not appear
+
+  implementer carries the agent ID that the run sends its plan changes and code
+  fixes to, because an agent has no name in some sessions and a summary can
+  drop the ID. it stays in the items file: the page is public and Claude Code
+  marks the ID as internal, so render blanks it, and `items <page>` returns it
+  empty. a resumed run puts it back from the pause state with --run
 
   every item carries an obligation, the skill that discharges it, what it
   applies to, what it is waiting on, and one of exactly four states
