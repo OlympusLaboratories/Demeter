@@ -67,6 +67,8 @@ PRESENCE_EXEMPT = {
         'the GitLab adapter; github-api.sh is a separate implementation, not its transform',
     'skills/fix-feedback/github.md':
         'a link to the home copy, which the work copy hands over to in a GitHub repository',
+    'skills/changes-explain/github.md':
+        'a link to the home copy, which the work copy hands over to for a GitHub change',
     'skills/autopilot/filing.md':
         'files tickets in the Linear workspace only the home machines use; home-only by design',
     'skills/autopilot/merge-queue.md':
@@ -173,7 +175,7 @@ def marker_errors():
     found = []
     for profile, prefix in PROFILES.items():
         for rel, path in sorted(tracked(prefix).items()):
-            text = read(path)
+            text = None if os.path.islink(path) else read(path)
             if text is None:
                 continue
             _sections, errors = parse_sections(text, profile)
@@ -457,7 +459,8 @@ def cmd_rules(args):
     print('  comparing profile A with B removes, on each side, every section whose tags')
     print('  do not include the other profile, then compares the rest as usual.')
     print('  a section that is unclosed, nested, has an unknown tag, or sits in a copy')
-    print('  its tags do not include is drift. derive --apply refuses a home copy that')
+    print('  its tags do not include is drift. a link is not read for markers: they are')
+    print('  checked in the copy it points to. derive --apply refuses a home copy that')
     print('  carries home-only sections, since the derived text drops them; --force')
     print('  overrides.')
     return 0
