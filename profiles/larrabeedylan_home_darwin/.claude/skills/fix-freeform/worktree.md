@@ -39,7 +39,7 @@ This path works in its own **git worktree**, so several fixes can run in paralle
 
 Then confirm to the user which worktree and branch they are now in. Every later step runs inside it.
 
-> **Cleanup is manual**: once the branch is merged or abandoned, the user runs `git worktree remove <WORKTREE_PATH>`. See `WORKTREES.md` in the Demeter repo.
+> **`autopilot` removes this worktree after it merges**, at Step 10d in `~/.claude/skills/autopilot/reclaim.md`. When the run did not merge, the user runs `git worktree remove <WORKTREE_PATH>` once the branch is merged or abandoned. See `WORKTREES.md` in the Demeter repo.
 
 **Install dependencies without asking.** A fresh worktree has none, and lint, tests and type-check all need them. Detect the project's package manager from files present in the worktree and run its install command now, on any run, with autopilot on or off.
 
