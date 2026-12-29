@@ -400,6 +400,18 @@ describe('activate', () => {
     ]);
   });
 
+  it('binds Cmd+. to the new-chat command on a Mac while the extension is enabled', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
+    activate(context as never);
+    await settle();
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    expect(manifest.contributes.keybindings).toEqual([
+      { command: 'claudeUsage.newChat', key: 'cmd+.', when: 'isMac && config.claudeUsage.enabled' },
+    ]);
+    expect(stub.state.commands.has('claudeUsage.newChat')).toBe(true);
+  });
+
   it('puts the new-chat button to the left of every meter', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(payload()))));
     activate(context as never);

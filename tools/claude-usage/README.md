@@ -309,11 +309,12 @@ The button is hidden by `claudeUsage.newChatButton: false`, and by
 `claudeUsage.enabled: false` along with everything else. Without the Claude Code
 extension in the window there is nothing to open, and clicking says so.
 
-On a Mac, `Cmd+.` opens a new chat the same way from anywhere in the window, even
-when the button is hidden. It replaces VS Code's Quick Fix on that key; Quick Fix
-stays on the light bulb and in the command palette. To change the key, search for
-`claudeUsage.newChat` in **Preferences: Open Keyboard Shortcuts**. No key is bound
-on Linux or Windows.
+On a Mac, `Cmd+.` opens a new chat the same way from anywhere in the window. It
+replaces VS Code's Quick Fix on that key; Quick Fix stays on the light bulb and in
+the command palette. The key still works with `claudeUsage.newChatButton: false`,
+and `claudeUsage.enabled: false` gives it back to VS Code. To change the key, search
+for `claudeUsage.newChat` in **Preferences: Open Keyboard Shortcuts**. No key is
+bound on Linux or Windows.
 
 `claudeUsage.newChatIcon` takes any [codicon](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
 name — `comment-discussion` by default, `sparkle`, `add` and `robot` are the

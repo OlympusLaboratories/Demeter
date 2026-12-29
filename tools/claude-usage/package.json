@@ -55,7 +55,7 @@
       {
         "command": "claudeUsage.newChat",
         "key": "cmd+.",
-        "when": "isMac"
+        "when": "isMac && config.claudeUsage.enabled"
       }
     ],
     "configuration": {
