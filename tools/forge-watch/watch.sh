@@ -123,7 +123,7 @@ if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] && forge_token="$("$FORGE_TOKEN" GI
   export GH_TOKEN="$forge_token"
 fi
 
-QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body headRefName latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved comments(last:1){totalCount nodes{viewerDidAuthor}}}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
+QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body headRefName isCrossRepository latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved comments(last:1){totalCount nodes{viewerDidAuthor}}}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
 
 JQ='.data.repository.pullRequest as $pr
 | (["PR", ($pr.state // ""), ($pr.merged | tostring), ($pr.reviewDecision // "NONE"),
@@ -133,7 +133,8 @@ JQ='.data.repository.pullRequest as $pr
     ($pr.commits.nodes[0].commit.committedDate // ""),
     (([($pr.latestOpinionatedReviews.nodes // [])[]
        | select(.state == "CHANGES_REQUESTED") | .submittedAt // empty] | max) // ""),
-    (($pr.body // "") | @base64), ($pr.headRefName // "")] | join("\u001f")),
+    (($pr.body // "") | @base64), ($pr.headRefName // ""),
+    ($pr.isCrossRepository // false | tostring)] | join("\u001f")),
   ($pr.reviewThreads.nodes[] | select(.isResolved == false)
    | ["THREAD", (.comments.totalCount // 0 | tostring),
       (.comments.nodes[0].viewerDidAuthor // false | tostring)] | join("\u001f")),
@@ -150,6 +151,7 @@ JQ='.data.repository.pullRequest as $pr
 SAID=$'\n'
 HEAD_KEY=""
 SETTLED=""
+HOLDING=""
 LAST_THREADS=""
 ROUND=0
 polls=0
@@ -239,10 +241,10 @@ verdict_predates_head() {
 }
 
 local_tip_past() {
-  local repo="${CHECKLIST_REPO:-.}" tip
+  local repo="${CHECKLIST_REPO:-.}" tip base
   tip="$(git -C "$repo" rev-parse --verify --quiet "refs/heads/$2" 2>/dev/null)" || return 1
-  git -C "$repo" merge-base --is-ancestor "$tip" "$1" 2>/dev/null
-  [[ $? -eq 1 ]] && printf '%s' "${tip:0:7}"
+  base="$(GIT_NO_LAZY_FETCH=1 git -C "$repo" merge-base "$tip" "$1" 2>/dev/null)" || return 1
+  [[ "$base" != "$tip" ]] && printf '%s' "${tip:0:7}"
 }
 
 poll() {
@@ -265,22 +267,24 @@ poll() {
   fi
 
   local pending=0 failed=() checks=0
-  local state merged decision unresolved head mergeable merge_state head_at blocked_at body64 branch
+  local state merged decision unresolved head mergeable merge_state head_at blocked_at body64 branch fork
   IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state \
-    head_at blocked_at body64 branch <<<"$(head -1 <<<"$raw")"
+    head_at blocked_at body64 branch fork <<<"$(head -1 <<<"$raw")"
 
   if [[ -z "$state" || -z "$merged" ]]; then
     say "POLL ERROR the response carried no pull-request state, so $OWNER/$REPO#$PR may not exist"
     return 1
   fi
 
-  local restarted=0 held
-  if held="$(local_tip_past "$head" "$branch")"; then
-    restarted=1
+  local restarted=0 held=""
+  if [[ "$fork" != "true" ]] && held="$(local_tip_past "$head" "$branch")"; then
     mergeable=""
     merge_state=""
     raw="$(grep -v '^CHECK' <<<"$raw")"
+  elif [[ -n "$HOLDING" ]]; then
+    ROUND=$((ROUND + 1))
   fi
+  HOLDING="$held"
   while IFS=$'\037' read -r kind _ phase _; do
     [[ "$kind" == "CHECK" ]] || continue
     still_running "$phase" && restarted=1

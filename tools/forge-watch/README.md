@@ -118,9 +118,9 @@ The generation is why the head alone is not enough. A job can be **re-run on an 
 commit** — a retried flake, or a re-requested review — and if it settles the same way, every
 line about it is already in the map. So the watch tracks the head it last reported settled
 for, and when that head has a pending check again it starts a new generation: a backward
-transition is the only honest signal that new information is coming. It is also monotonic,
-where keying on a fingerprint of the check set would return to a value already said and go
-quiet a second time.
+transition is the honest signal that new information is coming. The end of a hold, in the next
+section, is the only other trigger. The generation is also monotonic, where keying on a
+fingerprint of the check set would return to a value already said and go quiet a second time.
 
 One consequence belongs to whoever reads the checklist rather than this tool. A watch that
 lives until the merge calls `run-checklist.py reconcile` every poll, and a poll that changes
@@ -141,16 +141,23 @@ commit, the poll reports no check, no failure and no `MERGE` line, because all t
 the earlier head. It says `CHECKS held` and sends `reconcile` a count of zero checks, which keeps
 `pipeline` in flight.
 
-`git merge-base --is-ancestor <local tip> <forge head>` has three answers:
+`git merge-base <local tip> <forge head>` has four answers:
 
-| Exit | Meaning | The watcher |
+| Answer | Meaning | The watcher |
 | -- | -- | -- |
-| `0` | the head is the local tip, or is ahead of it | reports as usual |
-| `1` | the head is behind the local tip, or the two diverged | holds |
-| `128` | this checkout has never seen the head | reports as usual |
+| the local tip | the head is the local tip, or is ahead of it | reports as usual |
+| another commit | the head is behind the local tip, or the two diverged | holds |
+| nothing, exit `1` | the two share no commit here, as after `git fetch --depth 1` | reports as usual |
+| nothing, exit `128` | this checkout has never seen the head | reports as usual |
 
 - **An unknown head is newer, not older.** A commit from a bot, a colleague or the forge's
-  update button was never in this checkout. Holding on it would hold forever.
+  update button was never in this checkout. Holding on it would hold forever. In a partial clone
+  git would fetch that head to answer, so `GIT_NO_LAZY_FETCH=1` stops it. A git too old to know
+  the variable still fetches.
+- **A shallow clone is why the test is not `--is-ancestor`.** After `git fetch --depth 1` a newer
+  head has no parents here, and `--is-ancestor` gives it the same exit `1` as an older head.
+- **A fork's branch is never held.** Only the name would match: a fork's `main` is not the local
+  `main`. `isCrossRepository` tells them apart. A run that pushes to its own fork gets no hold.
 - **A diverged branch is held**, because that is what an amend or a rebase looks like before its
   push lands. A branch that somebody rewrote on the forge looks the same once it is fetched, and
   stays held until the local branch is updated. The line names both commits for that reader.
@@ -160,7 +167,9 @@ the earlier head. It says `CHECKS held` and sends `reconcile` a count of zero ch
   given once, when the watch starts, would be wrong after the next push.
 - **Nothing is held when the comparison cannot be made**: no checkout, no such branch in it, or
   no `git`. The watcher then trusts the forge and says nothing about it.
-- **A hold starts a new generation**, so a hold that ends on the same head says its result again.
+- **The end of a hold starts a new generation**, so the current state is said again. The forge can
+  answer with an earlier head after the watch has already reported the new one. Without this, every
+  line about the new head is already in the map, and the stream ends on `CHECKS held`.
 
 ## `--repo` exists because the watcher may not run in the checkout it watches
 
@@ -431,7 +440,7 @@ script's own source and pinned — both selections present, both stamps emitted 
 in the order `read` consumes — which is what catches a selection or a jq entry being **deleted**,
 the mutation that otherwise restores the pre-fix behaviour in silence while the suite stays
 green. And where `jq` is installed the `JQ` program is extracted and **driven** against a
-planted response, pinning the whole twelve-field layout and that `max` takes the newest blocking
+planted response, pinning the whole thirteen-field layout and that `max` takes the newest blocking
 review rather than an older one or an approval's stamp.
 
 That last check is skipped where `jq` is absent, which is the one place the checker reports
