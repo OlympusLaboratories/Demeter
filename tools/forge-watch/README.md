@@ -43,6 +43,7 @@ every 60 seconds is stopped by the harness for producing too many events.
 | `CHECK <name> <conclusion>` | a check reaches a terminal conclusion |
 | `WAITING n of m check(s) still running` | checks exist and some are pending |
 | `CHECKS none reported yet` | the head commit has no checks attached yet |
+| `CHECKS held: the forge answers for head … but the local branch is at …` | the forge's head lacks the newest local commit, so no check result is reported |
 | `CHECKS all n check(s) complete and green` | every check on this commit passed |
 | `CHECKS finished with failures: …` | every check finished and at least one did not pass |
 | `QUEUE <url>` | `--queue` is set and this poll rewrote the merge queue page |
@@ -117,15 +118,58 @@ The generation is why the head alone is not enough. A job can be **re-run on an 
 commit** — a retried flake, or a re-requested review — and if it settles the same way, every
 line about it is already in the map. So the watch tracks the head it last reported settled
 for, and when that head has a pending check again it starts a new generation: a backward
-transition is the only honest signal that new information is coming. It is also monotonic,
-where keying on a fingerprint of the check set would return to a value already said and go
-quiet a second time.
+transition is the honest signal that new information is coming. The end of a hold, in the next
+section, is the only other trigger. The generation is also monotonic, where keying on a
+fingerprint of the check set would return to a value already said and go quiet a second time.
 
 One consequence belongs to whoever reads the checklist rather than this tool. A watch that
 lives until the merge calls `run-checklist.py reconcile` every poll, and a poll that changes
 nothing must not count as a write — otherwise the checklist's three-turn-end staleness gate
 can never accumulate for the rest of the run. `mark_outstanding()` owns that, and preserves
 the stop count and the spent hold together when nothing changed.
+
+## A check result counts only for the commit that was pushed
+
+A poll can run before a push lands, or before the forge shows it. The forge then answers with
+the previous head, whose checks finished long ago. OLY-639 is what that cost: a run started the
+watcher in the same batch as its push, and the first poll said `CHECKS all 3 check(s) complete
+and green` and ticked `pipeline` while the pushed commit's checks were still queued.
+
+So every poll reads the branch's name from the forge and compares two commits: the forge's head,
+and the tip of that branch in the `--repo` checkout. While the head lacks the newest local
+commit, the poll reports no check, no failure and no `MERGE` line, because all three belong to
+the earlier head. It says `CHECKS held` and sends `reconcile` a count of zero checks, which keeps
+`pipeline` in flight.
+
+`git merge-base <local tip> <forge head>` has four answers:
+
+| Answer | Meaning | The watcher |
+| -- | -- | -- |
+| the local tip | the head is the local tip, or is ahead of it | reports as usual |
+| another commit | the head is behind the local tip, or the two diverged | holds |
+| nothing, exit `1` | the two share no commit here, as after `git fetch --depth 1` | reports as usual |
+| nothing, exit `128` | this checkout has never seen the head | reports as usual |
+
+- **An unknown head is newer, not older.** A commit from a bot, a colleague or the forge's
+  update button was never in this checkout. Holding on it would hold forever. In a partial clone
+  git would fetch that head to answer, so `GIT_NO_LAZY_FETCH=1` stops it. A git too old to know
+  the variable still fetches.
+- **A shallow clone is why the test is not `--is-ancestor`.** After `git fetch --depth 1` a newer
+  head has no parents here, and `--is-ancestor` gives it the same exit `1` as an older head.
+- **A fork's branch is never held.** Only the name would match: a fork's `main` is not the local
+  `main`. `isCrossRepository` tells them apart. A run that pushes to its own fork gets no hold.
+- **A diverged branch is held**, because that is what an amend or a rebase looks like before its
+  push lands. A branch that somebody rewrote on the forge looks the same once it is fetched, and
+  stays held until the local branch is updated. The line names both commits for that reader.
+- **The local branch, not `origin/<branch>`.** Git moves `origin/<branch>` only after the push
+  lands, so a poll that runs before the push would find the two equal and report green.
+- **It is read again on every poll**, so one watch stays right across later pushes. A commit
+  given once, when the watch starts, would be wrong after the next push.
+- **Nothing is held when the comparison cannot be made**: no checkout, no such branch in it, or
+  no `git`. The watcher then trusts the forge and says nothing about it.
+- **The end of a hold starts a new generation**, so the current state is said again. The forge can
+  answer with an earlier head after the watch has already reported the new one. Without this, every
+  line about the new head is already in the map, and the stream ends on `CHECKS held`.
 
 ## `--repo` exists because the watcher may not run in the checkout it watches
 
@@ -153,9 +197,10 @@ question could not be asked at all. Absence is not evidence, and this is the sha
 failure arriving as a side effect of a fix for a different one.
 
 So pass `--repo <the checkout>` whenever `--checklist` is passed and the watcher is not
-running inside that checkout. Where no checklist is synced the flag is noise, because no
-repository is read; `tests/check-watcher-cwd-rule.py` pins the recipe that way round rather
-than requiring the flag unconditionally.
+running inside that checkout. Pass it without a checklist too when the pull request's branch is
+in a local checkout, because the comparison above reads the same path.
+`tests/check-watcher-cwd-rule.py` requires the flag only beside `--checklist`: a watch on a
+branch that no checkout here holds has no path to give.
 
 ## A conflict is reported, because otherwise it is an absence
 
@@ -233,10 +278,10 @@ says nothing at all, which is what keeps every caller that passes no mergeabilit
 name the conflicting file, which the forge's field does not. It is still the wrong signal
 *here*, for two reasons.
 
-**This tool has no repository to run it in.** It takes `<owner> <repo> <pr-number>` and no
-path, and the section below requires a working directory the run cannot delete — explicitly
-not the worktree, since autopilot Step 10d reclaims that. A local git command would add a
-repository dependency to the one tool deliberately built without one.
+**This tool must work with no repository.** It takes `<owner> <repo> <pr-number>`, and `--repo` is
+optional. The comparison of heads above can fall back to the forge's answer when there is no
+checkout. A conflict that only a local read could see would go unreported there, which is the
+silence this line exists to remove.
 
 **The local check already runs where it is actionable.** autopilot Step 9 takes exactly that
 `merge-tree` reading under the merge claim, which is why the second sighting of this bug was
@@ -395,7 +440,7 @@ script's own source and pinned — both selections present, both stamps emitted 
 in the order `read` consumes — which is what catches a selection or a jq entry being **deleted**,
 the mutation that otherwise restores the pre-fix behaviour in silence while the suite stays
 green. And where `jq` is installed the `JQ` program is extracted and **driven** against a
-planted response, pinning the whole eleven-field layout and that `max` takes the newest blocking
+planted response, pinning the whole thirteen-field layout and that `max` takes the newest blocking
 review rather than an older one or an approval's stamp.
 
 That last check is skipped where `jq` is absent, which is the one place the checker reports
@@ -439,7 +484,8 @@ thread reads as answered, and the count is the raw one.
 
 ## Why it uses only `gh`
 
-One `gh api graphql` call per poll, with `--jq`, and nothing else.
+One `gh api graphql` call per poll, with `--jq`, is all it asks of the forge. Its two `git` reads
+are local, and it works without them.
 
 - **No external `jq`.** It is not installed on `piserver`, where phone sessions run the
   same skills a laptop runs. A loop built from the external binary fails on every poll

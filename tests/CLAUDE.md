@@ -49,7 +49,7 @@ tests/
   check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it
   check-worktree-rcs.py   # the worktree regions in every profile rc stay byte-identical; `rules` prints it
   check-wtclean-counts.py # wtclean driven under bash and zsh over planted repos; `rules` prints it
-  check-forge-watch.sh    # the watcher's terminal-state classification, stale-verdict ageing, which review threads count as open, its GH_TOKEN hand-off and a run under /bin/bash; `rules` prints it
+  check-forge-watch.sh    # the watcher's terminal-state classification, the hold on a head that lacks the newest local commit, stale-verdict ageing, which review threads count as open, its GH_TOKEN hand-off and a run under /bin/bash; `rules` prints it
   check-forge-token.py    # forge-token.py and both forge helpers read ~/.secrets from a planted HOME and never run a line; `rules` prints it
   check-migrate-credentials.py # migrate-credentials.sh against planted HOMEs: dry run, apply, skip, no value printed; `rules` prints it
   check-merge-staged-secrets.py # lib/merge-staged-secrets.py against planted HOMEs, its agreement with forge-token.py and its installer wiring; `rules` prints it

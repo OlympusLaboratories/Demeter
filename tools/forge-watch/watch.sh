@@ -29,10 +29,13 @@ Usage: watch.sh <owner> <repo> <pr-number>
   STAGE        which stack member on that page these facts belong to; one
                watcher runs per change request, so a stacked run needs it or
                every member writes onto the same items
-  CHECKLIST_REPO  the repository reconcile reads commit and implement from;
-               defaults to its own working directory, which is wrong whenever
-               this watcher is run from outside the checkout it is watching —
-               the two items then stay pending and reconcile still exits 0
+  CHECKLIST_REPO  the checkout of the repository being watched (--repo). every
+               poll compares the forge's head with the branch there, and holds
+               the check results while the forge lacks the newest local commit;
+               reconcile reads commit and implement from it too. defaults to the
+               working directory, which is wrong whenever this watcher is run
+               from outside the checkout it is watching — nothing is then held,
+               the two items stay pending and reconcile still exits 0
   RUN_CHECKLIST  path to run-checklist.py (default ~/.claude/scripts/run-checklist.py)
   QUEUE        the merge queue page's url; every poll rewrites that page from
                the claim refs, so the order stays current while several runs
@@ -120,17 +123,18 @@ if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] && forge_token="$("$FORGE_TOKEN" GI
   export GH_TOKEN="$forge_token"
 fi
 
-QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved comments(last:1){totalCount nodes{viewerDidAuthor}}}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
+QUERY='query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){state merged mergeable mergeStateStatus reviewDecision body headRefName isCrossRepository latestOpinionatedReviews(first:20){nodes{state submittedAt}} reviewThreads(first:100){nodes{isResolved comments(last:1){totalCount nodes{viewerDidAuthor}}}} commits(last:1){nodes{commit{oid committedDate statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}}}}'
 
 JQ='.data.repository.pullRequest as $pr
 | (["PR", ($pr.state // ""), ($pr.merged | tostring), ($pr.reviewDecision // "NONE"),
     ([$pr.reviewThreads.nodes[] | select(.isResolved == false)] | length | tostring),
-    ($pr.commits.nodes[0].commit.oid[0:7] // "unknown"),
+    ($pr.commits.nodes[0].commit.oid // "unknown"),
     ($pr.mergeable // ""), ($pr.mergeStateStatus // ""),
     ($pr.commits.nodes[0].commit.committedDate // ""),
     (([($pr.latestOpinionatedReviews.nodes // [])[]
        | select(.state == "CHANGES_REQUESTED") | .submittedAt // empty] | max) // ""),
-    (($pr.body // "") | @base64)] | join("\u001f")),
+    (($pr.body // "") | @base64), ($pr.headRefName // ""),
+    ($pr.isCrossRepository // false | tostring)] | join("\u001f")),
   ($pr.reviewThreads.nodes[] | select(.isResolved == false)
    | ["THREAD", (.comments.totalCount // 0 | tostring),
       (.comments.nodes[0].viewerDidAuthor // false | tostring)] | join("\u001f")),
@@ -147,6 +151,7 @@ JQ='.data.repository.pullRequest as $pr
 SAID=$'\n'
 HEAD_KEY=""
 SETTLED=""
+HOLDING=""
 LAST_THREADS=""
 ROUND=0
 polls=0
@@ -235,6 +240,13 @@ verdict_predates_head() {
   [[ "$blocked_at" -lt "$head_at" ]]
 }
 
+local_tip_past() {
+  local repo="${CHECKLIST_REPO:-.}" tip base
+  tip="$(git -C "$repo" rev-parse --verify --quiet "refs/heads/$2" 2>/dev/null)" || return 1
+  base="$(GIT_NO_LAZY_FETCH=1 git -C "$repo" merge-base "$tip" "$1" 2>/dev/null)" || return 1
+  [[ "$base" != "$tip" ]] && printf '%s' "${tip:0:7}"
+}
+
 poll() {
   local raw stderr_file status
   stderr_file="$(mktemp)"
@@ -255,16 +267,24 @@ poll() {
   fi
 
   local pending=0 failed=() checks=0
-  local state merged decision unresolved head mergeable merge_state head_at blocked_at body64
+  local state merged decision unresolved head mergeable merge_state head_at blocked_at body64 branch fork
   IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state \
-    head_at blocked_at body64 <<<"$(head -1 <<<"$raw")"
+    head_at blocked_at body64 branch fork <<<"$(head -1 <<<"$raw")"
 
   if [[ -z "$state" || -z "$merged" ]]; then
     say "POLL ERROR the response carried no pull-request state, so $OWNER/$REPO#$PR may not exist"
     return 1
   fi
 
-  local restarted=0
+  local restarted=0 held=""
+  if [[ "$fork" != "true" ]] && held="$(local_tip_past "$head" "$branch")"; then
+    mergeable=""
+    merge_state=""
+    raw="$(grep -v '^CHECK' <<<"$raw")"
+  elif [[ -n "$HOLDING" ]]; then
+    ROUND=$((ROUND + 1))
+  fi
+  HOLDING="$held"
   while IFS=$'\037' read -r kind _ phase _; do
     [[ "$kind" == "CHECK" ]] || continue
     still_running "$phase" && restarted=1
@@ -275,7 +295,7 @@ poll() {
   fi
   HEAD_KEY="$head#$ROUND"
 
-  say_once "STATUS state=$state merged=$merged review=$decision head=$head"
+  say_once "STATUS state=$state merged=$merged review=$decision head=${head:0:7}"
   case "$mergeable" in
     CONFLICTING)
       say_once "MERGE conflicting with the base, so no checks will arrive on this head until the base is merged in or the branch is rebased" ;;
@@ -320,7 +340,11 @@ poll() {
   fi
   if [[ $checks -eq 0 ]]; then
     sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
-    say_once "CHECKS none reported yet"
+    if [[ -n "$held" ]]; then
+      say_once "CHECKS held: the forge answers for head ${head:0:7} but the local branch is at $held, so no check result counts for that commit yet"
+    else
+      say_once "CHECKS none reported yet"
+    fi
     return 2
   fi
   if [[ $pending -gt 0 ]]; then
