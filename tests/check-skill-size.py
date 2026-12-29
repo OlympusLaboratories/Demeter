@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from profile_discovery import REPO, discover, unreadable_skills, vacuous
+from profile_discovery import REPO, discover, names, unreadable_skills, vacuous
 
 BUDGET = 20_000
 BESIDE_BUDGET = 30_000
@@ -32,7 +32,7 @@ JOINED_PATH = re.compile(r"""["'](scripts|hooks)["'],\s*["']([\w-]+\.(?:md|py|js
 SIZED = ('skills/*.md', 'skills/*/*.md')
 KINDS = ('py', 'js', 'sh', 'html')
 SCRIPT_PATTERNS = [f'{folder}/**/*.{kind}' for folder in ('skills', 'hooks', 'scripts') for kind in KINDS]
-NAMING = (*SIZED, 'hooks/AGENTS.md', 'settings.json', *SCRIPT_PATTERNS)
+NAMING = (*SIZED, 'hooks/AGENTS.md', 'settings.json', 'environment.json.example', *SCRIPT_PATTERNS)
 
 RULES = f"""tests/check-skill-size.py
 
@@ -66,9 +66,9 @@ RULES = f"""tests/check-skill-size.py
   skill in SMALLER that no profile ships fails too.
 
   a .md, .py, .js, .sh or .html file of any skill, a .py, .js, .sh or .html
-  file in hooks/ or scripts/, settings.json, skills/AGENTS.md and
-  hooks/AGENTS.md name a file of one of those types by its path under
-  ~/.claude/skills/<skill>/, ~/.claude/scripts/, ~/.claude/hooks/ or
+  file in hooks/ or scripts/, settings.json, environment.json.example,
+  skills/AGENTS.md and hooks/AGENTS.md name a file of one of those types by its
+  path under ~/.claude/skills/<skill>/, ~/.claude/scripts/, ~/.claude/hooks/ or
   ~/.claude/tools/<tool>/, with ~, $HOME or ${{HOME}} in front. code also names
   one in scripts/ or hooks/ as two quoted parts, "scripts", "<file>", the way
   os.path.join takes them. each one exists, because a run opens or runs the file
@@ -102,8 +102,11 @@ RULES = f"""tests/check-skill-size.py
   copy of a skill is the one an entry is judged against. a linked file has no
   budget here, since the file it points at is measured in its own profile. the
   paths it names are looked for in the profile that holds the link, because a
-  run reads it there. a link with no file behind it fails, and so does a file
-  that cannot be read, by name.
+  run reads it there. the path half covers every profile names() finds, because
+  a profile that links its skills still ships its own environment.json.example.
+  so a dead path in a linked file is reported once for each profile that reaches
+  it. a link with no file behind it fails, and so does a file that cannot be
+  read, by name.
 """
 
 
@@ -172,8 +175,9 @@ def planted_problems():
     ignored = [f'profiles/*/.claude/{line}'
                for line in ('scripts/gone', 'skills/*/gone.html', 'skills/one/mine.md', 'skills/one/mine/',
                             'skills/*/any.md', 'skills/*/any/')]
-    read = ('settings.json', 'hooks/AGENTS.md', 'hooks/run.py', 'scripts/run.sh', 'skills/AGENTS.md',
-            'skills/one/run.js', 'skills/one/run.sh', 'skills/one/scripts/run.py', 'skills/one/assets/page.html')
+    read = ('settings.json', 'environment.json.example', 'hooks/AGENTS.md', 'hooks/run.py', 'scripts/run.sh',
+            'skills/AGENTS.md', 'skills/one/run.js', 'skills/one/run.sh', 'skills/one/scripts/run.py',
+            'skills/one/assets/page.html')
     with tempfile.TemporaryDirectory() as root:
         for file in here:
             plant(root, file if file.startswith('tools/') else f'base/{file}')
@@ -203,6 +207,8 @@ def main(argv):
     unfooted = set()
     with open(os.path.join(REPO, '.gitignore'), encoding='utf-8') as handle:
         ignored = set(handle.read().splitlines())
+    for profile in names():
+        problems.extend(path_problems(REPO, f'profiles/{profile}/.claude', ignored, unreadable_skills(profile)))
     profiles = discover('skills')
     if not profiles:
         problems.append(vacuous('skills'))
@@ -210,7 +216,6 @@ def main(argv):
         base = f'profiles/{profile}/.claude'
         unreadable = unreadable_skills(profile)
         problems.extend(unreadable.values())
-        problems.extend(path_problems(REPO, base, ignored, unreadable))
         for label in profile_files(REPO, base, SIZED):
             if label in unreadable:
                 continue
