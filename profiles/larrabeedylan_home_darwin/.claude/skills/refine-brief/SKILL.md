@@ -100,7 +100,7 @@ Then ask one question that names the titles, the destination and each document a
 3. **A create that fails or times out may still have landed.** Look for the document before you try again.
 4. Read each one back and compare the title, the parent and every section with its draft. Linear rewrites bullets, table rules, escapes and link addresses, and none of that is a difference. Correct a real one once, and report one that remains.
 5. **Never delete, trash or replace the user's notes**, a rough brief they wrote themselves included. They are the only record of what the user first said.
-6. **Fill an empty initiative description, and never replace one that has text.** Read the content and the short description by name, because a default read leaves them out, and read them again right before the write. Write `## Why`, `## Done when` and a link to the overview or the brief, at most 200 words, and one sentence of at most 255 characters for the short field. Show both in Step 6, so that the one approval covers them.
+6. **Fill an empty initiative description, and never replace one that has text.** Read the content and the short description by name, because a default read leaves them out, and read them again right before the write. Write `## Why`, `## Done when` and a link to the overview or the brief, at most 400 words, and one sentence of at most 255 characters for the short field. Show both in Step 6, so that the one approval covers them.
 
 ## Step 8: Hand Over
 
