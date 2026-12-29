@@ -226,7 +226,7 @@ Demeter/
                               # license an offer rather than a launch and 5b carries the old grant
                               # sentence nowhere; profiles are discovered, not listed; `rules`
                               # prints it
-    check-serialized-merge-rule.py # autopilot Step 9's two halves, per profile: the base-check
+    check-serialized-merge-rule.py # autopilot Step 9's two halves: in every profile, the base-check
                               # section gives its trigger in a fenced recipe, tabulates the two
                               # outcomes merge-tree reports CLEAN, bounds the reader to one agent
                               # and routes a finding through the review path, and sits ahead of
