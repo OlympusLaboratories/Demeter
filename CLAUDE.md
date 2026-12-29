@@ -41,8 +41,6 @@ Demeter/
       ai-review.yml       # Hephaestus AI review on every PR
       check-transform.yml # profile drift check, on any PR touching profiles/
       shell-checks.yml    # shellcheck + tests/run-all.sh + make check in tools/, on every PR
-  _starter/               # Template for new contributors — copy to get started
-    .bash_profile
   _vendor/skills.txt      # third-party skills the installer fetches into _vendor/.cache/
   lib/                    # Shell libraries sourced by the installer and its siblings
     paths.sh              # git_excludes_path + demeter_link_roots
