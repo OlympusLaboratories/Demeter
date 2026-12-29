@@ -529,6 +529,13 @@ def _merge_method(args, index):
     return method
 
 
+def _head_sha(args, index):
+    head_sha = args[index]
+    if not re.fullmatch(r'[0-9a-f]{40}', head_sha):
+        sys.exit(f'Error: head_sha must be the full 40-character SHA of the commit you checked, got {head_sha!r}')
+    return head_sha
+
+
 def cmd_create_pr(token, args):
     if len(args) < 5:
         sys.exit('Usage: github_api.py create-pr <owner> <repo> <head_branch> <base_branch> <title> [body_file]\n'
@@ -607,13 +614,14 @@ def cmd_pr_checks(token, args):
 
 
 def cmd_pr_merge(token, args):
-    if len(args) < 3:
-        sys.exit('Usage: github_api.py pr-merge <owner> <repo> <pr_number> [squash|merge|rebase]')
+    if len(args) < 4:
+        sys.exit('Usage: github_api.py pr-merge <owner> <repo> <pr_number> <head_sha> [squash|merge|rebase]')
     owner, repo, number = args[0], args[1], args[2]
-    merge_method = _merge_method(args, 3)
+    head_sha = _head_sha(args, 3)
+    merge_method = _merge_method(args, 4)
     try:
         result = api_post(token, f'/repos/{owner}/{repo}/pulls/{number}/merge',
-                          {'merge_method': merge_method}, method='PUT')
+                          {'sha': head_sha, 'merge_method': merge_method}, method='PUT')
     except urllib.error.HTTPError as err:
         emit({'error': http_error_message(err)})
         sys.exit(1)
@@ -625,8 +633,8 @@ def cmd_pr_merge(token, args):
 
 
 _ENABLE_AUTO_MERGE_MUTATION = """
-mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!) {
-  enablePullRequestAutoMerge(input: {pullRequestId: $pullRequestId, mergeMethod: $mergeMethod}) {
+mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!, $mergeMethod: PullRequestMergeMethod!) {
+  enablePullRequestAutoMerge(input: {pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid, mergeMethod: $mergeMethod}) {
     pullRequest {
       number
       autoMergeRequest { enabledAt mergeMethod }
@@ -669,15 +677,17 @@ def _graphql_mutation(token, query, variables):
 
 
 def cmd_pr_auto_merge(token, args):
-    if len(args) < 3:
-        sys.exit('Usage: github_api.py pr-auto-merge <owner> <repo> <pr_number> [squash|merge|rebase]\n'
+    if len(args) < 4:
+        sys.exit('Usage: github_api.py pr-auto-merge <owner> <repo> <pr_number> <head_sha> [squash|merge|rebase]\n'
                  '       Requires auto-merge enabled on the repository and at least one\n'
                  '       required check or review on the base branch.')
     owner, repo, number = args[0], args[1], args[2]
-    merge_method = _merge_method(args, 3)
+    head_sha = _head_sha(args, 3)
+    merge_method = _merge_method(args, 4)
     node_id = _pr_node_id(token, owner, repo, number)
     data = _graphql_mutation(token, _ENABLE_AUTO_MERGE_MUTATION, {
         'pullRequestId': node_id,
+        'expectedHeadOid': head_sha,
         'mergeMethod': merge_method.upper(),
     })
     pr = (data.get('enablePullRequestAutoMerge') or {}).get('pullRequest') or {}

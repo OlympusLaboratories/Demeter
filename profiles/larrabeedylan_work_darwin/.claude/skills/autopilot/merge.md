@@ -158,16 +158,24 @@ Check `require_human_approval` first. When it is true, a review bot's approval *
 
 **When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**, whatever the list below says: merge directly, right after the last read of that section. Auto-merge fires later on the forge's own schedule, and a box can be added or opened in between.
 
+**Name the commit in every merge call, an arming included.** The helper requires the full SHA, and the forge refuses the call when its head is another commit. Read the SHA in its own call, and paste it as a literal:
+
+```bash
+git rev-parse HEAD
+```
+
+That is the commit you pushed and watched, and the last status read must show it too. Never name a head because the forge reports it: nobody may have checked it. **A call refused for its head goes back to Step 5**, never to a second call with the forge's SHA and never to the direct merge. Fetch the branch, read what changed, rebase yours onto that head, and watch it like your own push.
+
 - **Infrastructure repos** (the Step 8 gate applied): merge **directly**. Never enable auto-merge here — auto-merge fires the instant the pipeline is green and can beat the apply, merging a plan that was never applied.
 - **Everywhere else**: enable auto-merge (squash). This is what "as soon as possible but only as soon as appropriate" means in practice — the forge merges the moment its own conditions are met, with no polling and no race. Note what it needs before relying on it: the helper's own usage text requires auto-merge enabled on the repository **and** at least one required check or review on the base branch, so where either is absent this is not a path and the direct merge is.
 
-Then keep watching until the state is actually `merged`. Auto-merge can be cancelled by a failing pipeline or a new push, so arming it is not the same as it having happened.
+Then keep watching until the state is actually `merged`. Auto-merge can be cancelled by a failing pipeline or a new push, so arming it is not the same as it having happened. A forge can also keep it armed after a push, because it compares the SHA only when you arm. When the head moves, cancel the auto-merge and go back to Step 5.
 
-**A refused arming is not a refused merge**, and the two have different recoveries one call apart. Conflating them is what left this case uncovered: the clause below is about the merge call, and nothing covered the arming call in front of it. Where the forge answers that auto-merge is not allowed on this repository, the third bullet is not a path here at all — and **the fallback is the direct merge, never a retry**, because the answer is a repository setting rather than a transient state, so the same call refuses identically every time however long you wait. Take the direct merge and say in one line that auto-merge was unavailable, rather than reporting a failure.
+**A refused arming is not a refused merge**, and the two have different recoveries one call apart. Where the forge answers that auto-merge is not allowed on this repository, the third bullet is not a path here at all — and **the fallback is the direct merge, never a retry**, because the answer is a repository setting rather than a transient state, so the same call refuses identically every time however long you wait. Take the direct merge and say in one line that auto-merge was unavailable, rather than reporting a failure.
 
 **Falling back to the direct merge does not relax any gate.** Auto-merge is partly safe because the forge re-checks its own conditions at the moment it fires; a direct merge has no such re-check, and the late verdict read in this step is what substitutes for it. So re-read the verdict and the open threads in the last call before merging directly, exactly as *Re-read the verdict here, as late as possible* requires, and `require_human_approval` outranks all of it unchanged. The third branch is another route to the same gate, never licence to merge eagerly.
 
-If the merge is refused, report the exact blocker. Rebase if the forge says the branch is behind; surface anything else.
+If the merge is refused for another reason, report the exact blocker. Rebase if the forge says the branch is behind; surface anything else.
 
 ### 9a. Delete the source branch
 

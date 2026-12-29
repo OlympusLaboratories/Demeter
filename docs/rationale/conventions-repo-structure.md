@@ -245,7 +245,10 @@ Demeter/
                               # subcommand, that being a regression to the design this replaced.
                               # the merge section, in every profile, distinguishes a refused
                               # auto-merge arming from a refused merge with the direct merge as
-                              # the fallback rather than a retry and no gate relaxed by it.
+                              # the fallback rather than a retry and no gate relaxed by it. it
+                              # also names the commit in every merge call, sends a call refused
+                              # for its head back to Step 5, and the claim section releases the
+                              # queue on that route.
                               # the base-check section also gates its agent on a prose allowlist
                               # with every other path code, a green suite on the merged tree and
                               # an empty intersection never sufficient alone, records the base

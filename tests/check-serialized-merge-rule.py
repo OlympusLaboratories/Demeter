@@ -223,6 +223,11 @@ what the merge section owes, in every profile
   read is what substitutes for it. require_human_approval cannot carry that
   assertion, being prose the section already holds for its own reason.
 
+  it says to name the commit in every merge call, an arming included, and sends a
+  call refused for its head back to Step 5. tests/check-merge-head.py proves that
+  the helpers send the SHA, and cannot see which SHA a run is told to give: a head
+  read from the forge would pass the forge's own comparison every time.
+
 what the claim section owes, in a profile that takes claims
 
   the auto-merge branch for a run holding the mutex is asserted in the MERGE
@@ -308,6 +313,9 @@ what the claim section owes, in a profile that takes claims
   the sentence it replaced said to re-do the check even if the early read
   already answered, which is how a run paid a fresh agent per queue re-entry,
   so that sentence is refused outright.
+
+  it names a merge refused for its head at step 5 among the routes that release
+  the queue, because the commit that caused the refusal is not checked yet.
 
   it says a green pipeline is not consent. step 3's push re-triggers the
   reviewer, so a blocking verdict can arrive while every check is green.
@@ -904,6 +912,11 @@ def check_claim_section(problems, label, lines, start):
          'say "Do not name a destination here" about a blocking verdict. one '
          'that assessed nothing has no finding for Step 6 branch 1, so a fixed '
          'route sends it to the wrong place')
+    want(problems, label, 'claim', section,
+         r'a merge refused for its head at step 5',
+         'name a merge refused for its head at step 5 among the routes that release '
+         'the queue. the new commit is unchecked, so holding the mutex while its '
+         'pipeline runs stops every ready change request behind it')
 
 
     for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
@@ -937,6 +950,14 @@ def check_merge_section(problems, label, lines, claimed):
          'say falling back to the direct merge does not relax any gate. a direct '
          'merge has no re-check by the forge, so the late verdict read has to '
          'stand in for it')
+    want(problems, label, 'merge', section,
+         r'Name the commit in every merge call, an arming included',
+         'say to name the commit in every merge call, an arming included. a call '
+         'with no expected head merges whatever the forge holds when it arrives')
+    want(problems, label, 'merge', section,
+         r'A call refused for its head goes back to Step 5',
+         'say a call refused for its head goes back to Step 5. a retry with the '
+         "forge's own SHA merges the commit that nobody checked")
     if claimed:
         want(problems, label, 'merge', section,
              r'[Ww]here the merge mutex was taken\*\*: merge \*\*directly\*\*',
