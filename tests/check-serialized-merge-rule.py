@@ -145,6 +145,10 @@ what the base-check section owes, in every profile
   it routes a finding through the review path rather than straight to a fix,
   because a change made at the merge boundary is a change nobody reviewed.
 
+  one sentence of the section is owed only by a profile that takes claims: a
+  merging run reads again under the claim. a profile that takes none has no
+  claim to read under.
+
   and it places the merge, pushes it before routing, and bounds where the
   finding may point - the three halves of the reason that routed finding could
   not anchor. the poster anchors to the change request's PUSHED head and is
@@ -194,7 +198,8 @@ what the base-check section owes, in every profile
   a base-check section placed after it would be unreachable on exactly the
   profile whose default is --merge false - while the gate still refuses the
   ready hand-over. the section must therefore come BEFORE the flag check, and
-  that ordering is asserted by line number rather than by prose.
+  that ordering is asserted by line number rather than by prose, and in every
+  profile.
 
   the base check and the merge bullets are in merge.md. the claim section is in
   merge-queue.md, which only a profile that takes claims ships. merge.md points
@@ -489,13 +494,13 @@ why a separate checker at all
 
   zero LABELLED profiles is an error for the same reason, and it is the state a
   broken seam actually produces: the profile list stays full, so the count above
-  is not zero, every profile takes the absence branch, and the whole presence
-  half - the base-check section, the claim section, the merge bullet, the order
-  check - is simply never reached. on this tree it fails anyway, because the home
-  copy's own prose then trips the absence sweep, but that is the sweep catching
-  it rather than this checker noticing it ran half of itself, and the indirect
-  signal names the wrong property. check-merge-queue.py already carries this
-  guard; the asymmetry was the defect.
+  is not zero, every profile takes the absence branch, and the claim half - the
+  claim section, the mutex bullet, the order of the pointer - is simply never
+  reached. on this tree it fails anyway, because the home copy's own prose then
+  trips the absence sweep, but that is the sweep catching it rather than this
+  checker noticing it ran half of itself, and the indirect signal names the
+  wrong property. check-merge-queue.py already carries this guard; the asymmetry
+  was the defect.
 """
 
 
@@ -551,7 +556,7 @@ def want(problems, label, what, text, pattern, why):
         problems.append(f'{label}: the {what} section does not {why}')
 
 
-def check_base_section(problems, label, lines, start):
+def check_base_section(problems, label, lines, start, claimed):
     section = slice_from(problems, label, 'base-check', lines, start, (HEADING,))
     if section is None:
         return 0
@@ -611,10 +616,11 @@ def check_base_section(problems, label, lines, start):
          'say outright that the item is not derived. the first draft derived it from '
          'a local commit count, which reads zero on every freshly cut branch, so the '
          'watcher first poll recorded a permanent waiver and the gate was inert')
-    want(problems, label, 'base-check', section,
-         r'reads again underneath it|reads again under the claim',
-         'say that a merging run reads again under the claim, since this early read '
-         'runs before the claim is held and can be overtaken')
+    if claimed:
+        want(problems, label, 'base-check', section,
+             r'reads again underneath it|reads again under the claim',
+             'say that a merging run reads again under the claim, since this early read '
+             'runs before the claim is held and can be overtaken')
     for row, what in ((r'^\|\s*Same file, 33 lines apart\s*\|', 'same-file-distant-lines'),
                       (r'^\|\s*Different files\b[^|]*\|', 'cross-file')):
         found = [line for line in section.split('\n') if re.match(row, line, re.I)]
@@ -969,12 +975,7 @@ def check_no_claim(problems, label, lines):
     return 1
 
 
-def check_order(problems, label, lines, base_at):
-    pointer_at = find_one(problems, label, 'pointer(s) to merge-queue.md', lines, POINTER)
-    merge_at = find_one(problems, label, '"Merge it, once every gate is clear" heading(s)',
-                        lines, MERGE_START)
-    if pointer_at is None or merge_at is None:
-        return
+def check_order(problems, label, lines, base_at, claimed):
     flag = [i for i, line in enumerate(lines)
             if line.startswith('**Check `--merge` before anything else')]
     if len(flag) != 1:
@@ -986,6 +987,13 @@ def check_order(problems, label, lines, base_at):
             f'{label}: the base-check section sits after the --merge false exit, '
             f'so a held run never reads it - while tick still refuses the ready '
             f'hand-over until basecheck is discharged')
+    if not claimed:
+        return
+    pointer_at = find_one(problems, label, 'pointer(s) to merge-queue.md', lines, POINTER)
+    merge_at = find_one(problems, label, '"Merge it, once every gate is clear" heading(s)',
+                        lines, MERGE_START)
+    if pointer_at is None or merge_at is None:
+        return
     if pointer_at < flag[0]:
         problems.append(
             f'{label}: the pointer to merge-queue.md sits before the --merge false '
@@ -1052,6 +1060,11 @@ def main():
         lines = read_lines(problems, label, os.path.join(base, MERGE))
         if lines is not None:
             checked += check_merge_section(problems, label, lines, claimed)
+            base_at = find_one(problems, label, '"Account for what landed on the base" '
+                               'heading(s)', lines, BASE_START)
+            if base_at is not None:
+                checked += check_base_section(problems, label, lines, base_at, claimed)
+                check_order(problems, label, lines, base_at, claimed)
         if not claimed:
             for skill in SWEPT:
                 paths = sorted(glob.glob(os.path.join(base, 'skills', skill, '*.md')))
@@ -1067,23 +1080,18 @@ def main():
         claiming.append(profile)
         queue_label = f'{profile}/{QUEUE}'
         queue = read_lines(problems, queue_label, os.path.join(base, QUEUE))
-        if lines is None or queue is None:
+        if queue is None:
             continue
-        base_at = find_one(problems, label, '"Account for what landed on the base" '
-                           'heading(s)', lines, BASE_START)
         claim_at = find_one(problems, queue_label, '"Serialize the merge" heading(s)',
                             queue, CLAIM_START)
-        if base_at is None or claim_at is None:
+        if claim_at is None:
             continue
-        checked += check_base_section(problems, label, lines, base_at)
         checked += check_claim_section(problems, queue_label, queue, claim_at)
-        check_order(problems, label, lines, base_at)
 
     if not claiming:
         problems.append('no discovered profile carries a non-empty '
-                        'merge_claim_label, so every assertion about the '
-                        'base-check and claim sections is the empty case and '
-                        'only the absence half ran')
+                        'merge_claim_label, so no assertion about the claim '
+                        'section ran and every profile took the absence half')
 
     if problems:
         print(f'{len(problems)} problem(s):')
