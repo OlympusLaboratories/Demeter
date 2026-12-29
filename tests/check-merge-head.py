@@ -45,8 +45,8 @@ What is asserted, for each command as each profile ships it:
 
   the request holds the head it was given, in that field
       on pr-auto-merge the mutation must pass a declared variable as
-      expectedHeadOid inside its input. a variable that the query never uses
-      satisfies a stub and does nothing on the forge
+      expectedHeadOid inside its input. a variable that the query never uses,
+      or uses only in a comment, satisfies a stub and does nothing on the forge
   the argument after the head still sets the merge method, or `now`
   no head, an empty one, a short one, one with a trailing newline and the old
   argument order all exit non-zero, and no request is sent
@@ -139,7 +139,8 @@ def rest_problems(body, method):
 
 
 def graphql_problems(body, method):
-    query, variables = body['query'], body['variables']
+    query = re.sub(r'#.*', '', body['query'])
+    variables = body['variables']
     out = []
     call = re.search(r'enablePullRequestAutoMerge\(\s*input:\s*\{([^}]*)\}', query)
     passed = re.search(r'\bexpectedHeadOid:\s*\$(\w+)', call.group(1) if call else '')

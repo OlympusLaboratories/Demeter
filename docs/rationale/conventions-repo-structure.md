@@ -246,9 +246,11 @@ Demeter/
                               # the merge section, in every profile, distinguishes a refused
                               # auto-merge arming from a refused merge with the direct merge as
                               # the fallback rather than a retry and no gate relaxed by it. it
-                              # also names the commit in every merge call, sends a call refused
-                              # for its head back to Step 5, and the claim section releases the
-                              # queue on that route.
+                              # also names the commit in every merge call, read from the local
+                              # branch and never from the forge, and sends another head back to
+                              # Step 5 with a review of the adopted commits and a new apply. the
+                              # claim section releases the queue on that route only while no
+                              # apply has run.
                               # the base-check section also gates its agent on a prose allowlist
                               # with every other path code, a green suite on the merged tree and
                               # an empty intersection never sufficient alone, records the base
