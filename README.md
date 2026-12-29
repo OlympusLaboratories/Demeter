@@ -9,8 +9,6 @@ Demeter/
 ├── install.sh          # interactive symlink installer
 ├── uninstall.sh        # removes symlinks / restores a clean state
 ├── migrate-credentials.sh  # moves both forge tokens from ~/.claude/.mcp.json to ~/.secrets
-├── _starter/           # copy this to get started
-│   └── .bash_profile
 ├── _vendor/skills.txt  # third-party skills install.sh fetches at their latest version
 ├── lib/                # shell libraries sourced by the installer and its siblings
 │   └── paths.sh        # git_excludes_path + demeter_link_roots
@@ -148,7 +146,7 @@ the sweep never sees it.
 ## Adding Your Dotfiles
 
 ```bash
-cp -r _starter profiles/<your-profile>
+mkdir profiles/<your-profile>
 cd profiles/<your-profile>
 # add your .zshrc, .bash_profile, .claude/skills, etc.
 ```
