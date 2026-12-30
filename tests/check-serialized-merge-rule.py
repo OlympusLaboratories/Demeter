@@ -45,12 +45,47 @@ KEPT = (
      r'After an apply, keep the mutex and the queue entry',
      'keep the mutex and the queue entry after an apply'),
     ('skills/pause/SKILL.md', 'pause',
-     r'Record in the state file that the run \*\*kept\*\* the mutex',
-     'record that the run kept the mutex, which is what /unpause branches on'),
+     r"The marked holder is this run's entry.{0,60}record in the state file that the "
+     r'run \*\*kept\*\* the mutex, and that `epoch`',
+     'record that the run kept the mutex only where the queue shows its own entry as '
+     'the holder, with the epoch that /unpause compares'),
+    ('skills/pause/SKILL.md', 'pause',
+     r'no row of this change request is `holding`\*\*: the run never took the mutex\. '
+     r'Release its place',
+     'release the place of a run that never took the mutex. a parked entry reaches '
+     'the head and stops every later merge'),
+    ('skills/pause/SKILL.md', 'pause',
+     r'Anything else\*\*: record that the run \*\*lost\*\* the mutex after an apply, '
+     r'and say so in the ping',
+     'record that the run lost the mutex, rather than claim a hold it does not have'),
+    ('skills/autopilot/apply.md', 'apply',
+     r'comes back here after an apply, \*Leaving the merge gate\* in that file replaces '
+     r'step 1',
+     'send a run that comes back after an apply past step 1, which would take a new '
+     'place without a word'),
+    ('skills/autopilot/apply.md', 'apply',
+     r'read `merge-claim\.sh queue` again immediately before you post any apply, the '
+     r'first one and each later one\.\*\* Post only where this change request is the '
+     r'marked holder.{0,120}Otherwise post nothing, and stop and report',
+     'read the holder again as the last step before each apply comment, and stop and '
+     'report when it is lost. the base check and the CI wait can outlast the entry'),
     ('skills/unpause/SKILL.md', 'unpause',
      r'kept the mutex after an apply, the queue must still mark this change request '
-     r'as the holder',
-     'check that a run which kept the mutex still holds it before it goes on'),
+     r'as the holder, with the recorded `epoch`\.\*\* When it does not, or when the '
+     r'file says that the run lost the mutex, stop and report',
+     'check that a run which kept the mutex still holds the same entry before it goes '
+     'on, and stop and report when it does not'),
+    ('skills/unpause/SKILL.md', 'unpause',
+     r'The change request merged\*\*: run `merge-claim\.sh release`',
+     'release a kept mutex when the change merged during the pause, before the state '
+     'file that records it is archived'),
+    ('skills/unpause/SKILL.md', 'unpause',
+     r'closed without a merge\*\*: do the same\. Then report each applied directory',
+     'release a kept mutex when the change was closed during the pause, and report '
+     'the infrastructure that no merged code describes'),
+    ('skills/unpause/SKILL.md', 'unpause',
+     r'still open\*\*: release nothing',
+     'keep the mutex of a superseded run whose change request is still open'),
     ('skills/unpause/SKILL.md', 'unpause',
      r'A run that kept the mutex after an apply re-joins nothing',
      'say that a run which kept the mutex does not join the queue again'),
@@ -337,7 +372,9 @@ what the claim section owes, in a profile that takes claims
 
   it says the release is safe to call twice, and is called on the way out of a
   failure as well as on success, or the next run waits on a mutex nobody holds.
-  the failure half holds only while no apply has run.
+  the failure half holds only while no apply has run. a change that has merged
+  always releases, an apply and a failed branch delete included: the failure
+  rule alone read as a reason to keep the mutex after the merge.
 
   it says step 2 redoes the READ and pays the agent only for commits no
   earlier round covered, and that a zero count leaves a done basecheck done.
@@ -353,7 +390,16 @@ what the claim section owes, in a profile that takes claims
   blocking verdict, a base-check finding and a pause each gave the mutex up with
   the infrastructure already moved. the release is also told to a run by the
   base-check section of merge.md, by budget.md, by pause and by unpause, so each
-  of those owes the exception in its own words.
+  of those owes the exception in its own words. the hold ends when the change
+  merges or is closed, and unpause owes that for a change that did either while
+  the run was parked.
+
+  it identifies the hold by the epoch of the queue entry, recorded on the claim
+  item. measured: an entry taken after a prune can carry the same change request
+  number and the same sha, so neither shows that the mutex was lost in between.
+  the way back, the read before each apply comment, pause and unpause all compare
+  that epoch, and each stops and reports when it does not match. a run whose
+  claim is not done never took the mutex, so the way back takes step 1 for it.
 
   it says a green pipeline is not consent. step 3's push re-triggers the
   reviewer, so a blocking verdict can arrive while every check is green.
@@ -903,6 +949,21 @@ def check_claim_section(problems, label, lines, start):
          r'release on the way out of a failure too while no apply has run',
          'release on the way out of a failure too while no apply has run, in those '
          'words. a failed apply can leave part of the infrastructure moved')
+    want(problems, label, 'claim', section,
+         r'Once the change has merged, always release\*\*: after an apply, after a '
+         r'branch delete that failed',
+         'release a merged change always, after an apply and after a failed branch '
+         'delete too. the failure rule stops at the merge, and nothing else frees it')
+    want(problems, label, 'claim', section,
+         r'Tick `claim=done:entry <epoch>`, with the `epoch` that `enqueue` printed',
+         'record the epoch of the queue entry on the claim item. it is the only field '
+         'that tells this entry from one taken after a prune')
+    want(problems, label, 'claim', section,
+         r"`epoch` in the `claim` note is the identity of the entry.{0,200}The marked "
+         r"holder\*\*.{0,60}is the row.{0,60}`holding` true, this change request's "
+         r"number and that `epoch`",
+         'define the marked holder by the holding flag, the number and the epoch. a '
+         'replacement entry passes a check on the number alone')
 
     want(problems, label, 'claim', section,
          r'the claim is a label none of its four sources reports|'
@@ -968,7 +1029,7 @@ def check_claim_section(problems, label, lines, start):
          'in between and undo it')
     want(problems, label, 'claim', section,
          r'Keep the mutex and the queue entry on every route above, and on a stop or a '
-         r'failure too',
+         r'failure too, until the change merges or is closed',
          'keep the mutex and the queue entry on every route, a stop and a failure '
          'included. an exception for one named route is how the other three released')
     want(problems, label, 'claim', section,
@@ -976,11 +1037,21 @@ def check_claim_section(problems, label, lines, start):
          'say that its own apply has run from the moment its comment is posted. a run '
          'that leaves while the apply is running would release under it otherwise')
     want(problems, label, 'claim', section,
-         r'On the way back, do not repeat step 1.{0,120}only where this change request '
-         r'is still the marked holder',
+         r'On the way back, do not repeat step 1 where `claim` is `done`.{0,120}only '
+         r'where this change request is still the marked holder\. Otherwise stop and '
+         r'report',
          'say that a run which kept the mutex reads the queue on the way back and does '
          'not repeat step 1. after a prune, enqueue and acquire both succeed and hide '
          'that another run could apply in between')
+    want(problems, label, 'claim', section,
+         r'Where `claim` is not `done` and no row of this change request is `holding`, '
+         r'this run never took the mutex.{0,200}works step 1 on the way back',
+         'send a run that never took the mutex through step 1. the rule above strands '
+         'it, because it can never read as the holder')
+    want(problems, label, 'claim', section,
+         r'closed without a merge ends the hold\*\*: release, and report',
+         'end the hold when the change request is closed without a merge, and report '
+         'the infrastructure that no merged code describes')
 
 
     for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
