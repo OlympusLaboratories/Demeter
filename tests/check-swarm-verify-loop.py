@@ -121,6 +121,14 @@ what it checks, and what each one is written against:
   NOT caught: a name used as an address in other words, and a session that does
   not obey the text
 
+  NO KILL BY NAME OR PATTERN. several runs share one machine, and three past
+  subagents ran `pkill -f` on tests/run-all.sh, which matches the suite of every
+  worktree. two review-code agents ran a pattern kill too. so the implementer
+  and executor briefs of fix-freeform and fix-linear, the fix-feedback brief and
+  review-code's prompts allow only the ID that the agent got when it started the
+  process. an ID that `pgrep` finds is the same mistake, so the rule covers it.
+  NOT caught: an agent that does not obey the text
+
   fix-freeform and fix-linear plan steps are tagged `mechanical` or
   `judgement` and end on a `Done when:` line, and the executor brief bans
   git writes, code comments and paths outside the brief, and the
@@ -397,6 +405,7 @@ SPAWN = '`effort: "xhigh"`, and `name: "implementer"` only where the tool has a 
 KEEP_ID = '**Keep the agent ID that the spawn returns, and send every message to that ID, never to a name.**'
 NAMED_ADDRESS = re.compile(r'`(?:implementer|designer)`|\bto:? ["\']?(?:implementer|designer)\b')
 UNSENT = 'the message that you could not send'
+PATTERN_KILL = '`pkill`, `killall` or an ID found by name or pattern'
 RESTORE_ID = "**Then put the implementer's recorded agent ID back on the items file**"
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
@@ -406,7 +415,7 @@ FIX_RUN = {
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
-        SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID,
+        SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID, PATTERN_KILL,
         "'plan=in-flight:the plan from the implementer' --run implementer=<agent ID>\n", 'at the ID in `run.implementer` of the items file',
         '**When `plan` is already `done` or `skipped`, tick it in that state instead**',
         '**Spawn a fresh one only when there is no ID there, as on an older run, or when a send to it returns `"success":false`**', UNSENT,
@@ -422,7 +431,7 @@ FIX_RUN = {
         '**On a run already seeded as a stack, tick `implement@1` instead of `implement`**',
         GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL),
     'explore.md': ('`mechanical` or `judgement`', '`Done when:` line'),
-    'build.md': ('forbids touching any other', 'forbids every git write', 'restates the no-comments rule', 'never starts a second round',
+    'build.md': ('forbids touching any other', 'forbids every git write', 'restates the no-comments rule', 'on stopping a process', 'never starts a second round',
                  'every path the executor changed'),
     'deliver.md': ('**Then append the requirements block', '`--ping`, `--spec`, `--approve-plan` — as'),
 }
@@ -473,7 +482,8 @@ PROSE = {
     'fix-feedback/SKILL.md': (SPAWN, RESTATE, 'carries each such line verbatim',
                               "repeat it word for word in the same `Bash` form, beginning `Implementer's advisor said:`",
                               "to its agent ID, never to a name: `run.implementer` in the checklist's items file",
-                              'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT),
+                              'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT, PATTERN_KILL),
+    'review-code/workflow.js': (PATTERN_KILL.replace('`', '\\`'),),
     'autopilot/review-loop.md': ('**A `CHECKS held` line means the checks you can read belong to an earlier commit.**',
                                  '**Compare the head yourself on every gather**',
                                  'at the agent ID in `run.implementer` of the items file, never to a name',
