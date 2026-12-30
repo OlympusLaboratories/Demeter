@@ -87,6 +87,15 @@ wtclean --days 30 -y     # stricter staleness cutoff
 wtclean --keep-branches  # remove the worktrees, keep every local branch
 ```
 
+**It keeps a worktree that something still works in.** Before it removes one, it reads the
+working directory of every process your user runs. A process in the worktree, or in a folder
+inside it, keeps the worktree and its branch, and the skip line names it: `skip  dylan/ENG-1 — in use
+by claude, pid 123`. That covers a Claude session, which moves its process into the worktree it
+enters, and also a Codex session started there, an open terminal and a server. The first sweep
+after the process ends removes the worktree. If the list of processes cannot be read, the
+worktree stays. A session that works on the worktree from another folder is not seen, such as
+`codex -C <worktree>` started from the main checkout.
+
 A worktree it removes takes its branch with it, on the same test described below, and the
 **dry run says so and counts it** — `would delete  branch <name>`, with the branch count in
 the preview's summary matching the one the apply reports. That matters because the two used
@@ -129,8 +138,9 @@ thing in the chain and completes before the pull can refuse, so the refs the swe
 are current even on the run where the pull failed — which is what makes decoupling safe
 rather than merely convenient. If the fetch itself fails, the sweep reads stale refs and
 `_wt_upstream_state` reports *not gone*, so it skips the worktree: it under-cleans, which
-is the harmless direction. It also skips the worktree you are standing in, so running `f`
-inside a worktree never pulls the ground out from under your own shell.
+is the harmless direction. It also skips the worktree you are standing in, and one that
+another process works in, so running `f` never pulls the ground out from under your own shell
+or another session.
 
 ## Cleanup is yours
 

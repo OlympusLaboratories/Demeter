@@ -100,6 +100,35 @@ _wt_upstream_state() {
   esac
 }
 
+_wt_cwds() {
+  local listed
+  if [ -e /proc/self/cwd ]; then
+    find /proc -maxdepth 2 -name cwd -printf '%h\t%l\n' 2>/dev/null | sed 's@^/proc/@@'
+  else
+    listed=$(PATH="$PATH:/usr/sbin" LC_ALL=en_US.UTF-8 lsof -w -d cwd -Fn 2>/dev/null) || return
+    printf '%s\n' "$listed" \
+      | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }'
+  fi
+}
+
+_wt_occupant() {
+  local top cwds pid cwd
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)
+  case "$top" in *\\*|*[[:cntrl:]]*) top="" ;; esac
+  cwds=$(_wt_cwds)
+  if [ -z "$top" ] || [ -z "$cwds" ]; then
+    echo "an unknown process (could not check the working directories)"
+    return
+  fi
+  while IFS=$'\t' read -r pid cwd; do
+    case "$cwd/" in
+      "$top"/*)
+        echo "$(ps -o comm= -p "$pid" 2>/dev/null | sed 's@.*/@@'), pid $pid"
+        return ;;
+    esac
+  done <<< "$cwds"
+}
+
 # wt [<branch>] — cd to the worktree for a branch.
 #   no argument         → the main working tree
 #   exact branch/dir    → that worktree
@@ -211,7 +240,8 @@ wtl() {
 #   Then sweeps local branches that no worktree holds -- merged, or gone from
 #   the remote and merged -- since the worktree pass can never see those.
 #   Dry run unless -y. Never touches the main working tree, the worktree you are
-#   standing in, a detached-HEAD worktree, or one with uncommitted changes.
+#   standing in, a detached-HEAD worktree, one with uncommitted changes, or one
+#   that holds the working directory of a running process.
 wtclean() {
   _wt_in_repo wtclean || return 1
   local apply=0 days="$WT_STALE_DAYS" fetch=1 keep_branches=0
@@ -230,7 +260,7 @@ wtclean() {
   done
   case "$days" in ''|*[!0-9]*) echo "wtclean: --days needs a number" >&2; return 2 ;; esac
 
-  local root here list wp branch kind reason last cutoff def fate freason removed=0 skipped=0 branches=0
+  local root here list wp branch kind reason last cutoff def occupant fate freason removed=0 skipped=0 branches=0
   root=$(_wt_main_root)
   here=$(git rev-parse --show-toplevel 2>/dev/null)
 
@@ -285,6 +315,13 @@ wtclean() {
       fate="delete"; freason="already merged into $def"
     else
       freason="NOT in $def — 'git branch -D $branch' to drop it"
+    fi
+
+    occupant=$(_wt_occupant "$wp")
+    if [ -n "$occupant" ]; then
+      echo "  skip     $branch — in use by $occupant ($reason)"
+      skipped=$((skipped + 1))
+      continue
     fi
 
     if [ "$apply" -eq 0 ]; then
