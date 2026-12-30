@@ -10,8 +10,9 @@ Serializes merges across machines with git refs. Two refs, one job each:
   refs/claims/<ns>/q/<epoch>-<pr>   one per run that is ready to merge. Orders
                                     the queue, so a run that asked first goes
                                     first and its wait is bounded. Its VALUE is
-                                    the run's head at enqueue, written once and
-                                    never moved.
+                                    a tag object made from the change request
+                                    number and the run's head at enqueue, written
+                                    once and never moved.
   refs/claims/<ns>/holder           one fixed name, so creating it is an atomic
                                     compare-and-swap. This is the mutex. Its
                                     value is the holder's QUEUE ENTRY sha, not
@@ -20,6 +21,15 @@ Serializes merges across machines with git refs. Two refs, one job each:
 A ref push with an empty --force-with-lease means "this ref must not exist",
 which the server answers atomically. A plain push is NOT a mutex: a contender
 whose sha descends from the holder's takes the ref by fast-forward.
+
+A queue entry is a tag object rather than the bare head because two change
+requests can have one head commit. With the head as the value, the second
+acquire pushed the value the holder ref already had, git answered "Everything
+up-to-date" without reading the lease, and both runs held the mutex. The tag
+names the change request, so two change requests never share a value. It leaves
+the epoch out on purpose: when two runs enqueue one change request at one head,
+the later entry is deleted as the duplicate, and the entry that stays must still
+match a holder made from the other. queue prints the head under the tag as sha.
 
 The holder ref carries the queue entry's sha rather than the run's head, and
 acquire and release take no sha at all - they derive it. A run's head MOVES
@@ -125,15 +135,25 @@ read_queue() {
             $2 ~ "^" pfx {
                 ref = $2
                 sub("^" pfx, "", ref)
+                peeled = (substr(ref, length(ref) - 2) == "^{}")
+                if (peeled) ref = substr(ref, 1, length(ref) - 3)
                 n = index(ref, "-")
                 if (n < 2) next
                 epoch = substr(ref, 1, n - 1)
                 pr = substr(ref, n + 1)
                 if (epoch !~ /^[0-9]+$/ || pr !~ /^[0-9]+$/) next
-                print epoch " " pr " " $1
-            }' \
+                head[epoch " " pr] = $1
+                if (!peeled) entry[epoch " " pr] = $1
+            }
+            END { for (k in entry) print k " " entry[k] " " head[k] }' \
         | sort -k1,1n -k2,2n)
     return 0
+}
+
+make_entry() {
+    local sha=$1 pr=$2
+    printf 'object %s\ntype commit\ntag %s\ntagger merge-claim <merge-claim@invalid> 0 +0000\n\n' \
+        "$(git rev-parse "$sha^{commit}")" "$pr" | git mktag
 }
 
 queue_unreadable() {
@@ -178,22 +198,26 @@ reread_if_unlisted() {
 read_holder() {
     local remote=$1 ref out status
     ref=$(holder_ref "$2")
-    out=$(git ls-remote "$remote" "$ref")
+    out=$(git ls-remote "$remote" "$ref" "$ref^{}")
     status=$?
     [ $status -ne 0 ] && return 1
-    printf '%s' "$out" | awk -v ref="$ref" '$2 == ref { print $1; exit }'
+    printf '%s' "$out" | awk -v ref="$ref" '
+        $2 == ref { holder = head = $1 }
+        $2 == ref "^{}" { head = $1 }
+        END { if (holder != "") print holder " " head }'
     return 0
 }
 
 cmd_enqueue() {
-    local remote=$1 ns=$2 pr=$3 sha=$4 epoch ref pos depth extra
+    local remote=$1 ns=$2 pr=$3 sha=$4 epoch ref entry pos depth extra
     check_ns "$ns"; check_pr "$pr"; check_sha "$sha"
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     epoch=$(entry_epoch_for "$QUEUE" "$pr")
     if [ -z "$epoch" ]; then
         epoch=$(date +%s)
         ref="$(q_prefix "$ns")/${epoch}-${pr}"
-        if ! git push "$remote" "$sha:$ref" --force-with-lease="$ref:" \
+        if ! entry=$(make_entry "$sha" "$pr" 2>/dev/null) \
+                || ! git push "$remote" "$entry:$ref" --force-with-lease="$ref:" \
                 >/dev/null 2>&1; then
             emit "{\"pr\":$pr,\"enqueued\":false,\"error\":\"could not create this run's queue entry\"}"
             return 1
@@ -221,25 +245,27 @@ cmd_enqueue() {
 }
 
 cmd_queue() {
-    local remote=$1 ns=$2 holder n=0 epoch pr sha
+    local remote=$1 ns=$2 holder holder_head n=0 epoch pr entry head
     check_ns "$ns"
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     holder=$(read_holder "$remote" "$ns") || { queue_unreadable; return 1; }
+    holder_head=${holder#* }
+    holder=${holder% *}
     reread_if_unlisted "$remote" "$ns" "$holder" || { queue_unreadable; return 1; }
-    while read -r epoch pr sha; do
+    while read -r epoch pr entry head; do
         [ -z "$epoch" ] && continue
         n=$((n + 1))
-        emit "{\"position\":$n,\"pr\":$pr,\"epoch\":$epoch,\"sha\":\"$sha\",\"holding\":$([ -n "$holder" ] && [ "$sha" = "$holder" ] && echo true || echo false)}"
+        emit "{\"position\":$n,\"pr\":$pr,\"epoch\":$epoch,\"sha\":\"$head\",\"holding\":$([ -n "$holder" ] && [ "$entry" = "$holder" ] && echo true || echo false)}"
     done <<EOF
 $QUEUE
 EOF
     if [ -n "$holder" ] && [ -z "$(holder_listed "$holder")" ]; then
-        emit "{\"position\":0,\"pr\":null,\"epoch\":null,\"sha\":\"$holder\",\"holding\":true,\"abandoned\":true}"
+        emit "{\"position\":0,\"pr\":null,\"epoch\":null,\"sha\":\"$holder_head\",\"holding\":true,\"abandoned\":true}"
     fi
 }
 
 cmd_acquire() {
-    local remote=$1 ns=$2 pr=$3 first ref entry holder push_output
+    local remote=$1 ns=$2 pr=$3 first ref entry holder fetch_output push_output
     check_ns "$ns"; check_pr "$pr"
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     entry=$(entry_sha_for "$QUEUE" "$pr")
@@ -252,10 +278,17 @@ cmd_acquire() {
         emit "{\"pr\":$pr,\"acquired\":false,\"first\":$first,\"error\":\"another change request is ahead in the queue\"}"
         return 1
     fi
+    if ! git cat-file -e "$entry" 2>/dev/null \
+            && ! fetch_output=$(git fetch -q --no-write-fetch-head "$remote" \
+                "$(q_prefix "$ns")/$(entry_epoch_for "$QUEUE" "$pr")-$pr" 2>&1); then
+        emit "{\"pr\":$pr,\"acquired\":false,\"error\":\"could not create the holder ref, because this run's queue entry could not be fetched: $(json_text "$fetch_output")\"}"
+        return 1
+    fi
     ref=$(holder_ref "$ns")
     if ! push_output=$(git push "$remote" "$entry:$ref" \
             --force-with-lease="$ref:" 2>&1 >/dev/null); then
         holder=$(read_holder "$remote" "$ns")
+        holder=${holder% *}
         if [ -n "$holder" ] && [ "$holder" != "$entry" ]; then
             emit "{\"pr\":$pr,\"acquired\":false,\"error\":\"another run holds the mutex\"}"
         else
@@ -271,6 +304,7 @@ cmd_release() {
     check_ns "$ns"; check_pr "$pr"
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     holder=$(read_holder "$remote" "$ns") || { queue_unreadable; return 1; }
+    holder=${holder% *}
     entry=$(entry_sha_for "$QUEUE" "$pr")
     epoch=$(entry_epoch_for "$QUEUE" "$pr")
     ref=$(holder_ref "$ns")
@@ -293,17 +327,19 @@ cmd_release() {
 }
 
 cmd_prune() {
-    local remote=$1 ns=$2 ttl=$3 now holder epoch pr sha age ref
+    local remote=$1 ns=$2 ttl=$3 now holder holder_head epoch pr entry age ref
     check_ns "$ns"; check_ttl "$ttl"
     now=$(date +%s)
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     holder=$(read_holder "$remote" "$ns") || { queue_unreadable; return 1; }
+    holder_head=${holder#* }
+    holder=${holder% *}
     reread_if_unlisted "$remote" "$ns" "$holder" || { queue_unreadable; return 1; }
-    while read -r epoch pr sha; do
+    while read -r epoch pr entry _; do
         [ -z "$epoch" ] && continue
         age=$((now - epoch))
         [ "$age" -gt "$ttl" ] || continue
-        if [ -n "$holder" ] && [ "$sha" = "$holder" ]; then
+        if [ -n "$holder" ] && [ "$entry" = "$holder" ]; then
             ref=$(holder_ref "$ns")
             if git push "$remote" --delete "$ref" \
                     --force-with-lease="$ref:$holder" >/dev/null 2>&1; then
@@ -328,9 +364,9 @@ EOF
         ref=$(holder_ref "$ns")
         if git push "$remote" --delete "$ref" \
                 --force-with-lease="$ref:$holder" >/dev/null 2>&1; then
-            emit "{\"pr\":null,\"sha\":\"$holder\",\"abandoned_holder\":true,\"pruned\":true}"
+            emit "{\"pr\":null,\"sha\":\"$holder_head\",\"abandoned_holder\":true,\"pruned\":true}"
         else
-            emit "{\"pr\":null,\"sha\":\"$holder\",\"abandoned_holder\":true,\"pruned\":false}"
+            emit "{\"pr\":null,\"sha\":\"$holder_head\",\"abandoned_holder\":true,\"pruned\":false}"
         fi
     fi
 }
