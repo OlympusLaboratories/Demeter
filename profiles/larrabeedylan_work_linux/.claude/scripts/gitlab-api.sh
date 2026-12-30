@@ -974,6 +974,7 @@ print(json.dumps({
     'blocking_discussions_resolved': r.get('blocking_discussions_resolved'),
     'head_pipeline_status': (r.get('head_pipeline') or {}).get('status'),
     'sha': r.get('sha'),
+    'labels': r.get('labels', []),
 }))
 "
     ;;

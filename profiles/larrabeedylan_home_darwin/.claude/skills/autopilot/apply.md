@@ -29,7 +29,7 @@ On a held run go to **Step 8b** with the plan unapplied, and then to Step 9, whi
 In a stack, each member clears its own gate. A predecessor's review says nothing about this change.
 <!-- profile-only: home -->
 
-**Where `merge_claim_label` is set, on a merging run, join the merge queue and take the mutex before the apply rather than before the merge.** The apply is the landing of an infrastructure change, so a second run applying between this apply and this merge is the defect Step 9's mutex exists against, one layer down. Step 9's *Serialize the merge* subsection owns the sequence and the release. **Open `~/.claude/skills/autopilot/merge-queue.md` now and work steps 1 to 4 of its sequence, then come back here to post the apply.** Its step 2 is the base check that the next section asks for, so take that check once, under the mutex. After the apply, Step 9 takes its step 4 again and then its step 5, the merge.
+**Where `merge_claim_label` is set, on a merging run, join the merge queue and take the mutex before the apply rather than before the merge.** The apply is the landing of an infrastructure change, so a second run applying between this apply and this merge is the defect Step 9's mutex exists against, one layer down. Step 9's *Serialize the merge* subsection owns the sequence and the release. **Open `~/.claude/skills/autopilot/merge-queue.md` now and work steps 1 to 4 of its sequence, then come back here to post the apply.** Its step 2 is the base check that the next section asks for, so take that check once, under the mutex. After the apply, Step 9 takes its step 4 again and then its step 5, the merge. **Where a run comes back here after an apply, *Leaving the merge gate* in that file replaces step 1.**
 <!-- end profile-only -->
 
 ### Running the apply
@@ -37,6 +37,10 @@ In a stack, each member clears its own gate. A predecessor's review says nothing
 **Only on `--merge true`.** A held run never reaches this sub-step — it has already gone to Step 8b.
 
 **Clear the base check before you post the apply.** Open `~/.claude/skills/autopilot/merge.md` now and work *Account for what landed on the base*. Post only when `basecheck` is `done` or `skipped`: `tick` refuses `apply` while it is `pending`, but nothing refuses the comment itself. A finding from that check sends the run back to Step 6. After any push it made, check the conditions above again before you post.
+<!-- profile-only: home -->
+
+**Where `merge_claim_label` is set, read `merge-claim.sh queue` again immediately before you post any apply, the first one and each later one.** Post only where this change request is the marked holder, as step 1 of `~/.claude/skills/autopilot/merge-queue.md` defines it. Otherwise post nothing, and stop and report what holds the mutex. The base check and the wait for CI can outlast the queue entry, and a prune then lets another run take the mutex.
+<!-- end profile-only -->
 
 Collect every directory the bot reported a plan for using `iac_plan_marker`. Run the apply by posting the comment the bot expects, once and idempotently, with the forge helper's `create-comment`. It reads the body from stdin, and its `help` row gives the arguments:
 
