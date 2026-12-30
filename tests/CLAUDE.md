@@ -57,7 +57,7 @@ tests/
   check-seed-gh-auth.py   # lib/seed-gh-auth.py against a planted HOME and a stub gh: the login, git's credential helper, its agreement with forge-token.py and its installer wiring; `rules` prints it
   check-forge-by-host.py  # skill-env.sh applies by_host only where the origin host matches; a non-GitHub profile ships the GitHub adapter and the hand-over of fix-feedback and changes-explain; `rules` prints it
   check-diagram-template.py # the diagram page's viewport and view maths; copies byte-identical; `rules` prints it
-  check-py-root.py        # changes-diagram's py_root derivation, driven end to end; `rules` prints it
+  check-py-root.py        # changes-diagram's py_root derivation, driven end to end, and its type hints left unevaluated so Python 3.9 loads it; `rules` prints it
   check-transform-derive.py # the derive guard's refusal, --force report and allowlist liveness; `rules` prints it
   check-profile-transform.sh # runs profiles/check-transform.py check inside the suite; `rules` prints it
   check-tracked-ignored.sh # no tracked file is named by .gitignore; `rules` prints it
@@ -70,7 +70,7 @@ tests/
   check-kludge-synthesis.py # review-kludge's Stage 2 executed under node with stubs; `rules` prints it
   check-review-mutation-rule.py # the write prohibition in every swarm skill's delivered agent prompts; `rules` prints it
   check-swarm-payload-rule.py # review-code never trims its diff, changes-description's payload sizing, and the collapse of identical copies; `rules` prints it
-  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, messages sent to the agent ID and never to a name, the --spec round, what /spec and /refine-brief may write, --approve-plan, the skill a resumed run loads, human steps, the phase label, the re-auth question, the main rules of eight autopilot step files and the move to In Progress; `rules` prints it
+  check-swarm-verify-loop.py # review-code's per-file panels, scale floor, whole-diff refusal and repeated asks, the bounded fix re-check, model pins, the advisor rule, messages sent to the agent ID and never to a name, the ban on a kill by name or pattern, the --spec round, what /spec and /refine-brief may write, --approve-plan, the skill a resumed run loads, human steps, the phase label, the re-auth question, the main rules of eight autopilot step files and the move to In Progress; `rules` prints it
   check-slack-mention.py    # the Slack mention's position in the sent payload, on a thread's root only; `rules` prints it
   check-feedback-superset-rule.py # the superset rule across fix-feedback and autopilot branch 1; `rules` prints it
   check-review-code-git-shape.py # no $(git ...) in review-code's Step 0/1 fences, single quotes around branch names, whole diffs; `rules` prints it

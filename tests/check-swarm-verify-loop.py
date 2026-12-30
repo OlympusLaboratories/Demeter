@@ -121,6 +121,17 @@ what it checks, and what each one is written against:
   NOT caught: a name used as an address in other words, and a session that does
   not obey the text
 
+  NO KILL BY NAME OR PATTERN. several runs share one machine, and three past
+  subagents ran `pkill -f` on tests/run-all.sh, which matches the suite of every
+  worktree. two review-code agents ran a pattern kill too. so the implementer
+  and executor briefs of fix-freeform and fix-linear, the fix-feedback brief and
+  review-code's prompts allow only the ID that the agent got when it started the
+  process. an ID that `pgrep` finds is the same mistake, so the rule covers it.
+  in review-code it is read from every reviewer and skeptic prompt that the
+  driven runs deliver, an asked-again one included, because the sentence can stay
+  in workflow.js and reach no agent. NOT caught: an agent that does not obey the
+  text
+
   fix-freeform and fix-linear plan steps are tagged `mechanical` or
   `judgement` and end on a `Done when:` line, and the executor brief bans
   git writes, code comments and paths outside the brief, and the
@@ -289,7 +300,7 @@ function responder(skill, scenario) {
 const respond = responder(plan.skill, plan.scenario)
 const calls = []
 const agent = async (prompt, opts) => {
-  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), opens: plan.opens.every((needle) => prompt.lastIndexOf(needle) > prompt.lastIndexOf(plan.args.diff)), leftOut: (prompt.match(/gave no verdict for claim\(s\) ([\d, ]+)\./) || [])[1], locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
+  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), opens: plan.opens.every((needle) => prompt.lastIndexOf(needle) > prompt.lastIndexOf(plan.args.diff)), stops: prompt.includes(plan.stops), leftOut: (prompt.match(/gave no verdict for claim\(s\) ([\d, ]+)\./) || [])[1], locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
   return respond(prompt, opts)
 }
 
@@ -397,6 +408,7 @@ SPAWN = '`effort: "xhigh"`, and `name: "implementer"` only where the tool has a 
 KEEP_ID = '**Keep the agent ID that the spawn returns, and send every message to that ID, never to a name.**'
 NAMED_ADDRESS = re.compile(r'`(?:implementer|designer)`|\bto:? ["\']?(?:implementer|designer)\b')
 UNSENT = 'the message that you could not send'
+PATTERN_KILL = '`pkill`, `killall` or an ID found by name or pattern'
 RESTORE_ID = "**Then put the implementer's recorded agent ID back on the items file**"
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
@@ -406,7 +418,7 @@ FIX_RUN = {
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
-        SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID,
+        SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID, PATTERN_KILL,
         "'plan=in-flight:the plan from the implementer' --run implementer=<agent ID>\n", 'at the ID in `run.implementer` of the items file',
         '**When `plan` is already `done` or `skipped`, tick it in that state instead**',
         '**Spawn a fresh one only when there is no ID there, as on an older run, or when a send to it returns `"success":false`**', UNSENT,
@@ -422,7 +434,7 @@ FIX_RUN = {
         '**On a run already seeded as a stack, tick `implement@1` instead of `implement`**',
         GATE_CLEAR + IN_ADVANCE + " 'implement=in-flight:the approved plan'" + PLAN_URL),
     'explore.md': ('`mechanical` or `judgement`', '`Done when:` line'),
-    'build.md': ('forbids touching any other', 'forbids every git write', 'restates the no-comments rule', 'never starts a second round',
+    'build.md': ('forbids touching any other', 'forbids every git write', 'restates the no-comments rule', 'on stopping a process', 'never starts a second round',
                  'every path the executor changed'),
     'deliver.md': ('**Then append the requirements block', '`--ping`, `--spec`, `--approve-plan` — as'),
 }
@@ -438,14 +450,16 @@ LOAD = ('**Then load the rules of the skill the run is in, before you open any o
         '`autopilot`, `fix-linear` or `fix-freeform`, invoke that one skill with the `Skill` tool and no arguments.')
 
 PROSE = {
-    'plan-tasks/SKILL.md': HUMAN_STEPS + (
+    'plan-tasks/SKILL.md': HUMAN_STEPS[1:] + (
         '\n## Human steps\n', '**Every ticket with a human step gets the label `needs human`**',
         '**Never repeat a step in Notes or How to build it.**', '4. **Every human step in full**',
         '**For a spec of one phase, `Phase › Phase <n>`**', 'use the number of the `Phase <n>: <name>` brief that covers the same work',
         'With no brief of that form, there is no phase label, unless the text says that the spec itself is a phase. Then ask',
         '**A `--label` from the `Phase` group, or named `Phase <n>`, is the phase label.**',
-        '**On a run with a phase label, print `Next: /next-task <initiative or project>` instead**',
-        '**Every ticket also gets each scope label from Step 2e: every simple task, every parent and every subtask.**'),
+        '**Every ticket also gets each scope label from Step 2e: every simple task, every parent and every subtask.**',
+        '**Once the user has approved the plan, and never before, read `~/.claude/skills/plan-tasks/create.md` and follow it.**'),
+    'plan-tasks/create.md': HUMAN_STEPS[:2] + (
+        '**On a run with a phase label, print `Next: /next-task <initiative or project>` instead**',),
     'next-task/SKILL.md': ('`phase` is the number in the ticket\'s phase label, such as 1 for `Phase 1` in a label group named `Phase`.',
                            '**Set `triage` to true beside `tickets` when the user named the view itself.**'),
     'refine-brief/templates.md': ('A phase brief is titled `Phase <n>: <name>`',),
@@ -473,7 +487,7 @@ PROSE = {
     'fix-feedback/SKILL.md': (SPAWN, RESTATE, 'carries each such line verbatim',
                               "repeat it word for word in the same `Bash` form, beginning `Implementer's advisor said:`",
                               "to its agent ID, never to a name: `run.implementer` in the checklist's items file",
-                              'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT),
+                              'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT, PATTERN_KILL),
     'autopilot/review-loop.md': ('**A `CHECKS held` line means the checks you can read belong to an earlier commit.**',
                                  '**Compare the head yourself on every gather**',
                                  'at the agent ID in `run.implementer` of the items file, never to a name',
@@ -577,7 +591,7 @@ def node_available():
 
 def drive(artefact, skill, scenario, **changed):
     plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [RESTATE.replace('`Bash`', 'Bash').replace('`description`', 'description')],
-                       'opens': OPENS})
+                       'opens': OPENS, 'stops': PATTERN_KILL})
     with tempfile.NamedTemporaryFile('w', suffix='.cjs', delete=False) as handle:
         handle.write(DRIVER)
         driver = handle.name
@@ -679,6 +693,8 @@ def check_asks(problems, where, artefact):
         for call in run['calls']:
             if not call['opens']:
                 problems.append(f'{where} review-code/{scenario}: agent {call["label"]!r} is not told, after the diff, to open the files first')
+            if not call['stops']:
+                problems.append(f'{where} review-code/{scenario}: agent {call["label"]!r} is not told never to use {PATTERN_KILL}')
 
 
 def check_whole_change(problems, where, artefact):

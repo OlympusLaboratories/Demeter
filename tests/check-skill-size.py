@@ -15,7 +15,7 @@ DESCRIPTION_LIMIT = 1_536
 LARGER = {
     'fix-feedback': 51_500,
     'review-code': 49_500,
-    'plan-tasks': 35_000,
+    'plan-tasks': 34_000,
     'changes-description': 26_000,
     'reflect-week': 24_000,
 }
