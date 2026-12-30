@@ -29,13 +29,14 @@ tests/
   check-notify-body.py    # when a notification body earns a change-request link or, on an unarmed or threshold ping, a checklist link; `rules` prints it
   check-ping-threshold.py # the ping threshold in handle() and in --ping, the pings that always send, and both fix skills passing it; `rules` prints it
   check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
-  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero. also `pr-checks` on a planted repo: it refuses a head that lacks the newest local commit; `rules` prints it
+  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero, also from GitLab's auto-merge cancel and rebase. also `pr-checks` on a planted repo: it refuses a head that lacks the newest local commit; `rules` prints it
   check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
   check-merge-queue.py    # queue.py driven against planted bare repos and a stub store, and the page's prose gated on each profile's own label; `rules` prints it
   check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
   check-org-repos.sh      # step 20 against planted repos, on the Mac and the Pi path; `rules` prints it
   check-installer-mise.sh # the mise step under `set -e` must not abort the installer, every `npm:` tool has `node` declared, no tool is in both mise files, and no tool may prompt under `-y`; `rules` prints it
   check-installer-failures.sh # failed steps are recorded, repeated at the end, and exit 1 only after the last step; the failure push and record; `rules` prints it
+  check-install-tools.sh  # shell/install-tools.sh run whole on stub commands: no brew, sudo or apt-get under another HOME, both under the account's own, and the exit status of each; `rules` prints it
   check-installer-profiles.sh # install.sh's help, menu and single-profile choice leave out profiles/__pycache__; `rules` prints it
   check-dead-skill-links.py # a session start removes dead skill links into this repo, and nothing else; `rules` prints it
   check-stale-installs.sh # lib/stale.sh and the stale-install step against planted fake installs; `rules` prints it
