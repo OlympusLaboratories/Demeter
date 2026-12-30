@@ -119,9 +119,10 @@ what each github-api.sh copy owes
 what each gitlab-api.sh copy owes
 
   merge-status, run under bash with a stub curl first on PATH and a planted
-  ~/.secrets, prints the same label in labels. GitLab sends each label as a
-  plain string and GitHub sends an object. a profile that ships no
-  gitlab-api.sh owes nothing here, and no copy in any profile is an error.
+  ~/.secrets, prints the same label in labels. the stub answers only for the
+  merge request that was asked for. GitLab sends each label as a plain string
+  and GitHub sends an object. a profile that ships no gitlab-api.sh owes
+  nothing here, and no copy in any profile is an error.
 
 what each review-code copy owes
 
@@ -280,7 +281,8 @@ def check_gitlab_adapter(problems, profile, path):
             handle.write('export GITLAB_PERSONAL_ACCESS_TOKEN="stub-token"\n')
         stub = os.path.join(scratch, 'curl')
         with open(stub, 'w') as handle:
-            handle.write("#!/bin/sh\nprintf '%s' '" + json.dumps({'labels': [SKIP_LABEL]}) + "'\n")
+            handle.write('#!/bin/sh\nfor arg; do\n  case "$arg" in\n    */merge_requests/7) printf %s \''
+                         + json.dumps({'labels': [SKIP_LABEL]}) + "'; exit 0 ;;\n  esac\ndone\nexit 22\n")
         os.chmod(stub, 0o755)
         environment = {**os.environ, 'HOME': scratch,
                        'PATH': scratch + os.pathsep + os.environ.get('PATH', '')}
