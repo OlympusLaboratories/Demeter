@@ -58,7 +58,9 @@ output shape:
 
 Judge a call by its exit status. acquire exits 0 only when the mutex is held by
 this change request, and release exits non-zero when it could not drop a mutex
-this change request holds - the state that wedges every later merge.
+this change request holds - the state that wedges every later merge. When the
+holder push fails, acquire reads the holder ref: it names another run only when
+that read shows one, and gives git's own message otherwise.
 
 enqueue and acquire are separate on purpose. A run joins the queue when it is
 ready to merge, and it acquires only once it is first. Leaving the merge gate
@@ -68,6 +70,10 @@ USAGE
 }
 
 emit() { printf '%s\n' "$1"; }
+
+json_text() {
+    printf '%s' "$1" | LC_ALL=C tr '[:cntrl:]' ' ' | sed 's/[\\"]/\\&/g'
+}
 
 q_prefix() { printf 'refs/claims/%s/q' "$1"; }
 
@@ -230,7 +236,7 @@ EOF
 }
 
 cmd_acquire() {
-    local remote=$1 ns=$2 pr=$3 first ref entry
+    local remote=$1 ns=$2 pr=$3 first ref entry holder push_output
     check_ns "$ns"; check_pr "$pr"
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     entry=$(entry_sha_for "$QUEUE" "$pr")
@@ -244,9 +250,14 @@ cmd_acquire() {
         return 1
     fi
     ref=$(holder_ref "$ns")
-    if ! git push "$remote" "$entry:$ref" --force-with-lease="$ref:" \
-            >/dev/null 2>&1; then
-        emit "{\"pr\":$pr,\"acquired\":false,\"error\":\"another run holds the mutex\"}"
+    if ! push_output=$(git push "$remote" "$entry:$ref" \
+            --force-with-lease="$ref:" 2>&1 >/dev/null); then
+        holder=$(read_holder "$remote" "$ns")
+        if [ -n "$holder" ] && [ "$holder" != "$entry" ]; then
+            emit "{\"pr\":$pr,\"acquired\":false,\"error\":\"another run holds the mutex\"}"
+        else
+            emit "{\"pr\":$pr,\"acquired\":false,\"error\":\"could not create the holder ref: $(json_text "$push_output")\"}"
+        fi
         return 1
     fi
     emit "{\"pr\":$pr,\"acquired\":true,\"sha\":\"$entry\"}"

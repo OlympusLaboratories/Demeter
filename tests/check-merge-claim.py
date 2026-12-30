@@ -46,6 +46,20 @@ fi
 exec "$REAL_GIT" "$@"
 """
 
+PUSH_FAIL_SHIM = """#!/bin/sh
+case "$1 $3" in
+    "push "*:refs/claims/*/holder)
+        [ "$PUSH_MODE" = landed ] && "$REAL_GIT" "$@" >/dev/null 2>&1
+        echo 'fatal: planted push failure' >&2
+        exit 128
+        ;;
+    "ls-remote "refs/claims/*/holder)
+        [ "$PUSH_MODE" = offline ] && exit 128
+        ;;
+esac
+exec "$REAL_GIT" "$@"
+"""
+
 RULES = """check-merge-claim.py - the merge queue is ordered, and the mutex is atomic.
 
 what it checks:
@@ -81,8 +95,8 @@ what it checks:
     an argument is validated          a non-numeric pr and a non-hex sha are
                                       refused with exit 2 and a JSON error,
                                       rather than interpolated into the output.
-                                      that is what removes the need to escape
-                                      arbitrary text into JSON at all
+                                      so the only arbitrary text that needs an
+                                      escape into JSON is git's own message
     an entry is created once          a second enqueue for the same change
                                       request returns the place already held
                                       and does not deepen the queue. the two
@@ -116,7 +130,24 @@ what it checks:
                                       assertion here and is not a mutex at all.
                                       measured against a real forge before this
                                       was written - the plain push returned 0
-                                      and stole the ref
+                                      and stole the ref. the refusal must also
+                                      say that another run holds the mutex, or
+                                      an acquire that always reports the push
+                                      error would pass
+    a refused push is not a holder    with no holder ref and a remote whose
+                                      pre-receive hook refuses the push, acquire
+                                      must give the hook's text, quotes and
+                                      backslash included, and must not say that
+                                      another run holds the mutex. it said so
+                                      for every failed push, so a run waited for
+                                      a holder that did not exist
+    nor is a push with no rival       a git shim on PATH fails the push in two
+                                      ways. offline fails the holder read too,
+                                      and the push error is still what acquire
+                                      reports. landed creates the ref and then
+                                      fails, so the holder is this run itself:
+                                      acquire must not call it another run, and
+                                      a second acquire must exit 0
     the holder reads as holding       queue's `holding` flag is asserted true
                                       for the real holder AFTER ITS HEAD MOVED,
                                       which is the case the old keying got
@@ -508,9 +539,76 @@ def check_lease(problems, label, script, base):
             f'ref by fast-forward - the mutex is not atomic and two runs can '
             f'merge at once. --force-with-lease with an empty expected value '
             f'is what refuses this')
+    elif 'another run holds the mutex' not in str(rows):
+        problems.append(f'{label}: PR 60 was refused while PR 50 held the mutex '
+                        f'and the error does not say so: {rows}')
     if holder_of(origin) != held:
         problems.append(f'{label}: the holder ref moved off the holding run\'s '
                         f'entry sha while it still held the mutex')
+
+
+def blames_push(problems, label, case, code, rows, unparsed, want):
+    if not parsed(problems, label, case, code, rows, unparsed):
+        return
+    if code == 0 or rows[0].get('acquired') is not False:
+        problems.append(f'{label}: {case}: acquire reported exit {code} with '
+                        f'{rows[0]} although its push failed')
+    error = rows[0].get('error', '')
+    if want not in error or 'another run holds' in error:
+        problems.append(f'{label}: {case}: the error is {error!r}, expected '
+                        f'{want!r} and no claim that another run holds the '
+                        f'mutex. a run told that waits for a holder that does '
+                        f'not exist')
+
+
+def check_acquire_push_refused(problems, label, script, base):
+    origin, clones = plant(base)
+    sha = commit(clones['a'], 'a')
+    run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+    said = 'planted "refusal" a\\b'
+    hook = os.path.join(origin, 'hooks', 'pre-receive')
+    os.makedirs(os.path.dirname(hook), exist_ok=True)
+    with open(hook, 'w', encoding='utf-8') as handle:
+        handle.write(f"#!/bin/sh\nprintf '%s\\n' '{said}' >&2\nexit 1\n")
+    os.chmod(hook, 0o755)
+    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '10',
+                                  cwd=clones['a'])
+    if holder_of(origin):
+        problems.append(f'{label}: the remote was made to refuse every push and '
+                        f'a holder ref exists anyway, so this case proved nothing')
+        return
+    blames_push(problems, label, 'a refused push with no holder', code, rows,
+                unparsed, said)
+
+
+def check_acquire_push_fails_without_a_rival(problems, label, script, base):
+    shim = os.path.join(base, 'shim')
+    os.makedirs(shim)
+    with open(os.path.join(shim, 'git'), 'w', encoding='utf-8') as handle:
+        handle.write(PUSH_FAIL_SHIM)
+    os.chmod(os.path.join(shim, 'git'), 0o755)
+    for mode in ('offline', 'landed'):
+        where = os.path.join(base, mode)
+        os.makedirs(where)
+        origin, clones = plant(where)
+        sha = commit(clones['a'], mode)
+        run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+        env = dict(os.environ, PATH=shim + os.pathsep + os.environ.get('PATH', ''),
+                   REAL_GIT=shutil.which('git'), PUSH_MODE=mode)
+        code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '10',
+                                      cwd=clones['a'], env=env)
+        blames_push(problems, label, f'a failed push, {mode}', code, rows,
+                    unparsed, 'fatal: planted push failure')
+        if holder_of(origin) != (sha if mode == 'landed' else None):
+            problems.append(f'{label}: the {mode} push left the holder ref at '
+                            f'{holder_of(origin)}, so this case proved nothing')
+            continue
+        code, rows, _, _ = run(script, 'acquire', origin, NS, '10',
+                               cwd=clones['a'])
+        if code != 0:
+            problems.append(f'{label}: a second acquire after the {mode} push '
+                            f'exited {code}, so the retry the merge steps '
+                            f'prescribe cannot work: {rows}')
 
 
 def check_moved_head(problems, label, script, base):
@@ -862,6 +960,8 @@ CASES = (
     check_equal_epoch,
     check_no_entry,
     check_lease,
+    check_acquire_push_refused,
+    check_acquire_push_fails_without_a_rival,
     check_moved_head,
     check_release_scope,
     check_release_cannot_drop,
