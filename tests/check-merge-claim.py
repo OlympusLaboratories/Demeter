@@ -219,9 +219,11 @@ what it checks:
                                       fails the fetch, acquire must give git's
                                       message and push nothing: the push would
                                       only say bad object
-    an abandoned holder shows a head  queue prints the head under a holder that
-                                      has no entry, not the tag's own id, which
-                                      the queue page would show as a commit
+    an abandoned holder shows a head  queue and prune print the head under a
+                                      holder that has no entry, not the tag's own
+                                      id, which the queue page would show as a
+                                      commit. prune still deletes the holder,
+                                      whose lease needs the tag's id
     the holder reads as holding       queue's `holding` flag is asserted true
                                       for the real holder AFTER ITS HEAD MOVED,
                                       which is the case the old keying got
@@ -825,6 +827,11 @@ def check_abandoned_holder_head(problems, label, script, base):
     if [(r.get('abandoned'), r.get('sha')) for r in rows] != [(True, sha)]:
         problems.append(f'{label}: queue must list one abandoned holder with the '
                         f'head {sha} it was made from: {rows}')
+    _, rows, _, _ = run(script, 'prune', origin, NS, TTL, cwd=clones['b'])
+    if [(r.get('pruned'), r.get('sha')) for r in rows] != [(True, sha)] \
+            or holder_of(origin):
+        problems.append(f'{label}: prune must drop the abandoned holder and '
+                        f'report the head {sha} it was made from: {rows}')
 
 
 def check_moved_head(problems, label, script, base):

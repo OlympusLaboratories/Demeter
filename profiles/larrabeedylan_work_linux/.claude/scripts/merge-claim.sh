@@ -325,11 +325,12 @@ cmd_release() {
 }
 
 cmd_prune() {
-    local remote=$1 ns=$2 ttl=$3 now holder epoch pr entry age ref
+    local remote=$1 ns=$2 ttl=$3 now holder holder_head epoch pr entry age ref
     check_ns "$ns"; check_ttl "$ttl"
     now=$(date +%s)
     read_queue "$remote" "$ns" || { queue_unreadable; return 1; }
     holder=$(read_holder "$remote" "$ns") || { queue_unreadable; return 1; }
+    holder_head=${holder#* }
     holder=${holder% *}
     reread_if_unlisted "$remote" "$ns" "$holder" || { queue_unreadable; return 1; }
     while read -r epoch pr entry _; do
@@ -361,9 +362,9 @@ EOF
         ref=$(holder_ref "$ns")
         if git push "$remote" --delete "$ref" \
                 --force-with-lease="$ref:$holder" >/dev/null 2>&1; then
-            emit "{\"pr\":null,\"sha\":\"$holder\",\"abandoned_holder\":true,\"pruned\":true}"
+            emit "{\"pr\":null,\"sha\":\"$holder_head\",\"abandoned_holder\":true,\"pruned\":true}"
         else
-            emit "{\"pr\":null,\"sha\":\"$holder\",\"abandoned_holder\":true,\"pruned\":false}"
+            emit "{\"pr\":null,\"sha\":\"$holder_head\",\"abandoned_holder\":true,\"pruned\":false}"
         fi
     fi
 }
