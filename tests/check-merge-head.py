@@ -29,9 +29,13 @@ BAD_HEADS = (
     ('a head with a trailing newline', [HEAD + '\n']),
 )
 
-OTHER_WRITES = (
-    ('cancel-auto-merge', {'status': 'success'}),
-    ('rebase-mr', {'rebase_in_progress': False}),
+OTHER_WRITES = ('cancel-auto-merge', 'rebase-mr')
+
+SUCCESSES = (
+    ('cancel-auto-merge', {'status': 'success'},
+     {'iid': None, 'state': None, 'merge_when_pipeline_succeeds': None}),
+    ('rebase-mr', {'rebase_in_progress': False}, {'rebase_in_progress': False}),
+    ('rebase-mr', {'rebase_in_progress': True}, {'rebase_in_progress': True}),
 )
 
 REFUSALS = (
@@ -73,8 +77,9 @@ gitlab-api.sh cancel-auto-merge and rebase-mr take no head. They are here for th
 last rule, because they had the same fault and an auto-merge could stay armed:
 
   each exits 0 on the answer that GitLab documents as its success, and on nothing
-  else. for a cancel that is a status of success, with no merge request in it. for
-  a rebase it is the rebase_in_progress key, whose value can be false
+  else, and prints its own fields. for a cancel that answer is a status of success
+  with no merge request in it, so every field is null. for a rebase it is the
+  rebase_in_progress key, true or false, and the value is printed as it came
   a refusal exits non-zero and prints an object with an error key
       GitLab refuses with the key message, or with the key error for an expired
       token. it answers a cancel with nothing armed as HTTP 201 and a status of
@@ -151,6 +156,22 @@ def expect_refused(label, status, printed):
         out.append('%s: the forge refused and the command printed no error key: %r'
                    % (label, printed[:160]))
     return out
+
+
+def expect_success(label, done, sent, expected):
+    if done.returncode or sent is None:
+        return ['%s: exited %d and sent %s on a success: %s'
+                % (label, done.returncode,
+                   'no request' if sent is None else 'a request',
+                   done.stderr.strip()[:160])]
+    try:
+        printed = json.loads(done.stdout)
+    except ValueError:
+        printed = None
+    if printed != expected:
+        return ['%s: printed %r on a success, not %s'
+                % (label, done.stdout[:160], json.dumps(expected))]
+    return []
 
 
 def rest_problems(body, method):
@@ -283,14 +304,13 @@ def check_bash(path):
             failures += expect_refused('%s merge-mr, refused with the key %s' % (shell, key),
                                        done.returncode, done.stdout)
 
-        for command, success in OTHER_WRITES:
+        for command, answer, expected in SUCCESSES:
+            done, sent = drive_bash(shell, path, command, [], json.dumps(answer))
+            failures += expect_success('%s %s, answered %s' % (shell, command, answer),
+                                       done, sent, expected)
+
+        for command in OTHER_WRITES:
             label = '%s %s' % (shell, command)
-            done, sent = drive_bash(shell, path, command, [], json.dumps(success))
-            if done.returncode or sent is None:
-                failures.append('%s: exited %d and sent %s on a success: %s'
-                                % (label, done.returncode,
-                                   'no request' if sent is None else 'a request',
-                                   done.stderr.strip()[:160]))
             for refusal in REFUSALS:
                 done, _ = drive_bash(shell, path, command, [], json.dumps(refusal))
                 failures += expect_refused('%s, answered %s' % (label, refusal),
