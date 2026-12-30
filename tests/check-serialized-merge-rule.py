@@ -392,7 +392,8 @@ what the claim section owes, in a profile that takes claims
   base-check section of merge.md, by budget.md, by pause and by unpause, so each
   of those owes the exception in its own words. the hold ends when the change
   merges or is closed, and unpause owes that for a change that did either while
-  the run was parked.
+  the run was parked. an apply from before the last push still holds the mutex:
+  apply.md says that it does not count, which is about the merge and not the hold.
 
   it identifies the hold by the epoch of the queue entry, recorded on the claim
   item. measured: an entry taken after a prune can carry the same change request
@@ -1036,6 +1037,10 @@ def check_claim_section(problems, label, lines, start):
          r"This change request's own apply has run from the moment its comment is posted",
          'say that its own apply has run from the moment its comment is posted. a run '
          'that leaves while the apply is running would release under it otherwise')
+    want(problems, label, 'claim', section,
+         r'So does one from before the last push, which Step 8 no longer accepts',
+         'say that an apply from before the last push still holds the mutex. apply.md '
+         'says that such an apply does not count, which reads as leave to release')
     want(problems, label, 'claim', section,
          r'On the way back, do not repeat step 1 where `claim` is `done`.{0,120}only '
          r'where this change request is still the marked holder\. Otherwise stop and '

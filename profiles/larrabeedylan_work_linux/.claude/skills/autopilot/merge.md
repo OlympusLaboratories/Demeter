@@ -169,7 +169,7 @@ That is the commit you pushed and watched. Never name a head because the forge r
 **Another head goes back to Step 5**, whether the forge refused the call for it or the last status read already shows it. Never make a second call with the forge's SHA, and never fall back to the direct merge. Fetch the branch, rebase yours onto that head, and watch it like your own push. Two things are owed again before the merge:
 
 - **Review every adopted commit yourself.** Somebody else wrote it, the one swarm ran before it, and a reviewer can decline a change for its size.
-- **Apply again where an apply ran.** An apply noted before does not count for the new head. Take Step 8 again, and count only the apply notes posted after that head.
+- **Apply again where an apply ran.** An apply noted before does not count for the new head. Take Step 8 again.
 
 
 - **Infrastructure repos** (the Step 8 gate applied): merge **directly**. Never enable auto-merge here — auto-merge fires the instant the pipeline is green and can beat the apply, merging a plan that was never applied.
@@ -181,7 +181,7 @@ Then keep watching until the state is actually `merged`. Auto-merge can be cance
 
 **Falling back to the direct merge does not relax any gate.** Auto-merge is partly safe because the forge re-checks its own conditions at the moment it fires; a direct merge has no such re-check, and the late verdict read in this step is what substitutes for it. So re-read the verdict and the open threads in the last call before merging directly, exactly as *Re-read the verdict here, as late as possible* requires, and `require_human_approval` outranks all of it unchanged. The third branch is another route to the same gate, never licence to merge eagerly.
 
-If the merge is refused for another reason, report the exact blocker. Rebase if the forge says the branch is behind; surface anything else.
+If the merge is refused for another reason, report the exact blocker. Where the forge says the branch is behind, work *Account for what landed on the base* again. With no finding, merge the base, push, go to Step 5. Surface anything else.
 
 ### 9a. Delete the source branch
 
