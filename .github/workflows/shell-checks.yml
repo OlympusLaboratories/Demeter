@@ -67,6 +67,10 @@ jobs:
       - name: install zsh, which checkers in the suite below fail rather than skip without
         run: command -v zsh || (sudo apt-get update && sudo apt-get install -y zsh)
 
+      - name: link /usr/bin/python3 to Python 3.9, for checkers that run a script with a bare PATH
+        if: matrix.python-version == '3.9'
+        run: sudo ln -sf "$(command -v python3)" /usr/bin/python3 && env -i /usr/bin/python3 --version
+
       - name: tests/
         run: tests/run-all.sh
 
