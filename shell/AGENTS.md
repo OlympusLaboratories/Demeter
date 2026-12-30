@@ -63,8 +63,18 @@ prompt, no fzf means the builtin `^R`. That is deliberate but it also means a mi
 looks like nothing happened, so `install.sh` runs `install-tools.sh --check` and offers to
 install what is missing. The script is idempotent, skips anything already present, and exits
 immediately on an rdev box because the image ships all of it. It exits 1 when anything is still
-missing at the end, and `install.sh` records that as a failed step instead of aborting. Its
-`apt-get` calls go through `apt_get`, a plain `sudo apt-get` unless `install.sh --yes` set
+missing at the end, and `install.sh` records that as a failed step instead of aborting.
+
+**`brew` and `apt-get` run only when `HOME` is the account's own home folder.** Both install for
+the whole machine whatever `HOME` is, so an installer test under a scratch `HOME` could install
+real packages. `packages_allowed` compares `HOME` with `stale_account_home` from `lib/stale.sh`
+before either call. Under another `HOME` it names the packages it skipped, and only those do not
+make the script exit 1: a plugin or a starship or fzf download that failed still does. Both still
+run there, because they write only under `HOME`. `packages_allowed` then adds that `HOME`'s
+`.local/bin` to `PATH`, or a good download would count as missing. Put any new machine-wide
+install behind `packages_allowed`.
+
+The `apt-get` calls go through `apt_get`, a plain `sudo apt-get` unless `install.sh --yes` set
 `DEMETER_ASSUME_YES`. Then it passes `-A`, with `SUDO_ASKPASS` set to a program that fails,
 because `sudo` reads the terminal even when stdin is closed, and the run would wait for a
 password nobody types. It also sets `DEBIAN_FRONTEND=noninteractive`. Never key either on
