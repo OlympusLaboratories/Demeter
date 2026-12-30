@@ -758,7 +758,7 @@ lists what's absent before offering to install it:
 When `HOME` is not your account's home folder, as in a test run of the installer, the script calls
 neither `brew` nor `apt-get`, because both install for the whole machine. It names the packages it
 skipped and does not exit 1 for them. The plugins, and the direct downloads of starship and fzf,
-still go into that `HOME`.
+still go into that `HOME`, and one that fails still exits 1.
 
 Plugins are cloned to `~/.local/share/zsh/<name>` — the same paths rdev uses, so one code path
 serves both kinds of machine. On an rdev box the script exits immediately: the image ships

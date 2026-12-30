@@ -68,10 +68,11 @@ missing at the end, and `install.sh` records that as a failed step instead of ab
 **`brew` and `apt-get` run only when `HOME` is the account's own home folder.** Both install for
 the whole machine whatever `HOME` is, so an installer test under a scratch `HOME` could install
 real packages. `packages_allowed` compares `HOME` with `stale_account_home` from `lib/stale.sh`
-before either call. Under another `HOME` it names the packages it skipped, and those do not make
-the script exit 1, but a plugin that is still missing does. The plugins, and the starship and fzf
-downloads on an apt machine, still run, because they write only under `HOME`. Put any new
-machine-wide install behind `packages_allowed`.
+before either call. Under another `HOME` it names the packages it skipped, and only those do not
+make the script exit 1: a plugin or a starship or fzf download that failed still does. Both still
+run there, because they write only under `HOME`. `packages_allowed` then adds that `HOME`'s
+`.local/bin` to `PATH`, or a good download would count as missing. Put any new machine-wide
+install behind `packages_allowed`.
 
 The `apt-get` calls go through `apt_get`, a plain `sudo apt-get` unless `install.sh --yes` set
 `DEMETER_ASSUME_YES`. Then it passes `-A`, with `SUDO_ASKPASS` set to a program that fails,

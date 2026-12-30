@@ -2,11 +2,11 @@
 
 set -uo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_DIR="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/stale.sh
 source "$REPO_DIR/lib/stale.sh"
 
-PACKAGES_SKIPPED=false
+SKIPPED_TOOLS=""
 PLUGIN_DIR="${DEMETER_ZSH_PLUGINS:-$HOME/.local/share/zsh}"
 LOCAL_BIN="$HOME/.local/bin"
 
@@ -102,7 +102,10 @@ install_fzf_standalone() {
 packages_allowed() {
   [[ "$HOME" -ef "$(stale_account_home)" ]] && return 0
   warn "HOME is $HOME, not this account's home folder, so these packages were not installed: $*"
-  PACKAGES_SKIPPED=true
+  SKIPPED_TOOLS=" $* "
+  SKIPPED_TOOLS="${SKIPPED_TOOLS/ fd-find / fd }"
+  SKIPPED_TOOLS="${SKIPPED_TOOLS/ ripgrep / rg }"
+  PATH="$PATH:$LOCAL_BIN"
   return 1
 }
 
@@ -204,9 +207,9 @@ echo ""
 remaining="$( { missing_tools; missing_plugins; } | tr '\n' ' ')"
 if [[ -n "${remaining// /}" ]]; then
   warn "Still missing: $remaining"
-  if [[ "$PACKAGES_SKIPPED" == false || -n "$(missing_plugins)" ]]; then
-    exit 1
-  fi
+  for item in $remaining; do
+    [[ "$SKIPPED_TOOLS" == *" $item "* ]] || exit 1
+  done
 else
   success "Everything terminal.zsh uses is installed."
 fi
