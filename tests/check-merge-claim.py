@@ -140,7 +140,13 @@ what it checks:
                                       backslash included, and must not say that
                                       another run holds the mutex. it said so
                                       for every failed push, so a run waited for
-                                      a holder that did not exist
+                                      a holder that did not exist. the hook also
+                                      prints a Latin-1 byte, and the output must
+                                      still decode as UTF-8
+    a decoy branch is not a holder    ls-remote matches the end of a ref name, so
+                                      a branch whose name ends in the holder ref
+                                      is listed for it. queue must not report
+                                      that branch as a holder
     nor is a push with no rival       a git shim on PATH fails the push in two
                                       ways. offline fails the holder read too,
                                       and the push error is still what acquire
@@ -565,14 +571,26 @@ def check_acquire_push_refused(problems, label, script, base):
     origin, clones = plant(base)
     sha = commit(clones['a'], 'a')
     run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+    decoy = commit(clones['a'], 'decoy')
+    git('push', '-q', origin,
+        f'{decoy}:refs/heads/z/refs/claims/{NS}/holder', cwd=clones['a'])
+    _, rows, _, _ = run(script, 'queue', origin, NS, cwd=clones['a'])
+    if len(rows) != 1 or rows[0].get('holding') is not False:
+        problems.append(f'{label}: a branch whose name ends in the holder ref '
+                        f'was read as the holder: {rows}')
     said = 'planted "refusal" a\\b'
     hook = os.path.join(origin, 'hooks', 'pre-receive')
     os.makedirs(os.path.dirname(hook), exist_ok=True)
-    with open(hook, 'w', encoding='utf-8') as handle:
-        handle.write(f"#!/bin/sh\nprintf '%s\\n' '{said}' >&2\nexit 1\n")
+    with open(hook, 'w', encoding='latin-1') as handle:
+        handle.write(f"#!/bin/sh\nprintf '%s\\n' '{said} \xe9' >&2\nexit 1\n")
     os.chmod(hook, 0o755)
-    code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '10',
-                                  cwd=clones['a'])
+    try:
+        code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '10',
+                                      cwd=clones['a'])
+    except UnicodeDecodeError as error:
+        problems.append(f'{label}: a byte that is not UTF-8 in the remote\'s '
+                        f'message reached the output: {error}')
+        return
     if holder_of(origin):
         problems.append(f'{label}: the remote was made to refuse every push and '
                         f'a holder ref exists anyway, so this case proved nothing')

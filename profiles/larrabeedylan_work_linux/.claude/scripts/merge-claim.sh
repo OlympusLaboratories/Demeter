@@ -72,7 +72,7 @@ USAGE
 emit() { printf '%s\n' "$1"; }
 
 json_text() {
-    printf '%s' "$1" | LC_ALL=C tr '[:cntrl:]' ' ' | sed 's/[\\"]/\\&/g'
+    printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' ' ' | sed 's/[\\"]/\\&/g'
 }
 
 q_prefix() { printf 'refs/claims/%s/q' "$1"; }
@@ -174,11 +174,12 @@ reread_if_unlisted() {
 }
 
 read_holder() {
-    local remote=$1 ns=$2 out status
-    out=$(git ls-remote "$remote" "$(holder_ref "$ns")")
+    local remote=$1 ref out status
+    ref=$(holder_ref "$2")
+    out=$(git ls-remote "$remote" "$ref")
     status=$?
     [ $status -ne 0 ] && return 1
-    printf '%s' "$out" | awk '{ print $1; exit }'
+    printf '%s' "$out" | awk -v ref="$ref" '$2 == ref { print $1; exit }'
     return 0
 }
 
