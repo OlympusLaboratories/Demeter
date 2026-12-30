@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
 import argparse
+import contextlib
+import fcntl
 import glob
 import json
 import os
@@ -785,8 +787,21 @@ STATE_TONE = {"pending": "idle", "in-flight": "flight", "done": "ok", "skipped":
 
 
 def write(path, text):
-    with open(path, "w", encoding="utf-8") as handle:
+    scratch = "%s.%d" % (path, os.getpid())
+    with open(scratch, "w", encoding="utf-8") as handle:
         handle.write(text)
+    os.replace(scratch, path)
+
+
+@contextlib.contextmanager
+def editing(path):
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        document = read_document(path)
+        yield document
+        document.update(canonical(document, path))
+        write(path, dump(document) + "\n")
+        mark_outstanding(document)
 
 
 def seedable_ids():
@@ -962,7 +977,9 @@ def publish(document, items_path, update, out, stamp, at=None):
         run["url"] = url
         run["hash"] = digest
         if items_path and items_path != "-":
-            write(items_path, dump(document) + "\n")
+            with editing(items_path) as latest:
+                latest["run"].update(url=url, hash=digest)
+            document.update(latest)
             print("recorded the page identity in %s" % items_path)
         status, url = send(document, page, digest, stamp, at)
         if status != 0:
@@ -989,20 +1006,18 @@ def cmd_record(args):
     url = args.url.strip()
     if not re.match(r"^https?://\S+$", url):
         raise ValueError("%r is not an http(s) url" % url)
-    document = read_document(args.items)
-    run = document["run"]
-    if run["url"] and run["url"] != url:
-        raise ValueError("%s already records %s; every later write goes to that url"
-                         % (args.items, run["url"]))
-    first = not run["url"]
-    run["url"] = url
-    run["hash"] = url.rstrip("/").rsplit("/", 1)[-1]
-    write(args.items, dump(document) + "\n")
-    mark_outstanding(document)
+    digest = url.rstrip("/").rsplit("/", 1)[-1]
+    with editing(args.items) as document:
+        run = document["run"]
+        if run["url"] and run["url"] != url:
+            raise ValueError("%s already records %s; every later write goes to that url"
+                             % (args.items, run["url"]))
+        first = not run["url"]
+        run.update(url=url, hash=digest)
     if first:
         open_in_browser(url)
     print("url=%s" % url)
-    print("hash=%s" % run["hash"])
+    print("hash=%s" % digest)
     if first:
         print(ARM_NEXT % url)
     return 0
@@ -1423,11 +1438,8 @@ def cmd_reconcile(args):
         except OSError:
             body = None
     local = observed_local(repo, owner.get("branch", ""), base, body, session_armed())
-    document = read_document(args.items)
-    changed = reconcile(document, forge, local, args.stage)
-    document = canonical(document, args.items)
-    write(args.items, dump(document) + "\n")
-    mark_outstanding(document)
+    with editing(args.items) as document:
+        changed = reconcile(document, forge, local, args.stage)
     verdict, sentence, _ = standing(document["items"])
     if not changed:
         print("unchanged: %s" % sentence)
@@ -1488,14 +1500,11 @@ def arm_plan_gate(document, before):
 
 
 def cmd_tick(args):
-    document = read_document(args.items)
-    before = document["run"]["plan_page"]
-    apply_run_fields(document, args.run)
-    apply_ticks(document, args.tick)
-    document = canonical(document, args.items)
-    write(args.items, dump(document) + "\n")
+    with editing(args.items) as document:
+        before = document["run"]["plan_page"]
+        apply_run_fields(document, args.run)
+        apply_ticks(document, args.tick)
     verdict, sentence, _ = standing(document["items"])
-    mark_outstanding(document)
     arm_plan_gate(document, before)
     print("%s: %s" % (verdict, sentence))
     print(next_line(document["items"]))
@@ -1507,8 +1516,7 @@ def cmd_tick(args):
 ADD_REFUSED_ID = re.compile(r"[\s:=,]")
 
 
-def cmd_add(args):
-    document = read_document(args.items)
+def add_item(document, args):
     items = document["items"]
     ident = args.id.strip()
     known = [entry["id"] for entry in items]
@@ -1543,10 +1551,12 @@ def cmd_add(args):
     for entry in items:
         if entry["id"] in blocks:
             entry["after"] = ",".join(after_ids(entry) + [ident])
-    document = canonical(document, args.items)
-    write(args.items, dump(document) + "\n")
+
+
+def cmd_add(args):
+    with editing(args.items) as document:
+        add_item(document, args)
     verdict, sentence, _ = standing(document["items"])
-    mark_outstanding(document)
     print("%s: %s" % (verdict, sentence))
     print(next_line(document["items"]))
     if not args.publish:
@@ -1810,6 +1820,13 @@ what it guarantees, and what each one is written against:
   reconcile reads the items file again before it writes it, because git is slow
   and a tick can land in between. the older copy would undo that tick, and an
   implementer it recorded
+
+  every change to the items file holds <items>.lock from its read to its write,
+  because the watcher and the session both write that file and the later write
+  undid the earlier one. the file is replaced whole, so a reader needs no lock
+  and never sees half of it. the lock is never held while git, the publisher or
+  a browser runs: an upload has no time limit, and a hung one would stop every
+  later tick
 
   every item carries an obligation, the skill that discharges it, what it
   applies to, what it is waiting on, and one of exactly four states

@@ -20,7 +20,7 @@ tests/
   uninstall-roundtrip.sh # plant a link under every root, sweep, assert none survive
   check-change-request.py # the ping's link resolution order, over every profile copy; `rules` prints it
   check-publish-artifact.sh # the artifact publish seam's exit codes, visibility and args, under every shell; `rules` prints it
-  check-run-checklist.py  # the run checklist's schema, flag gating, rendering, the agent ID that stays off the page, record, the plan tick arming the gate, and autopilot Step 4b links; `rules` prints it
+  check-run-checklist.py  # the run checklist's schema, flag gating, rendering, the agent ID that stays off the page, record, concurrent ticks and a tick during a publish, the plan tick arming the gate, and autopilot Step 4b links; `rules` prints it
   check-plan-gate.py      # the plan gate's Stop-hook interlock, the question hook's link hold, its TTL and its url validation; `rules` prints it
   check-quota-gate-rule.py # the pause gate reads every provider through quota.py and derives its meter by `group`, across autopilot, pause and unpause; `rules` prints it
   check-quota-script.py   # quota.py on planted readings, a stub codex and a local server: the floor, the return, the request limits; `rules` prints it

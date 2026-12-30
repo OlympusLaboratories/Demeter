@@ -129,6 +129,10 @@ run-checklist.py, checked over every profile copy:
   tick --publish                              publishes as an update
   publish, tick, add and reconcile --at       each passes --at to the page it publishes
   publish                                     records url and hash into the items file
+  24 ticks of one file at once                each exits 0 and is kept, and a reader never
+                                              sees invalid JSON
+  a tick while publish, tick --publish or     exits 0 and is kept beside the new identity,
+    reconcile --publish mints the page        so none of them holds the lock as it uploads
   render then items                           round-trips byte for byte
   an unknown state                            exits non-zero
   a skipped item with no reason               exits non-zero
@@ -1030,6 +1034,7 @@ def check_profile(suite, profile, work):
     check_basecheck_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_claim(suite, tag, script, work)
     check_tick(suite, tag, script, work, full.stdout)
+    check_concurrent(suite, tag, script, work)
     check_at_passthrough(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
@@ -1726,6 +1731,58 @@ def check_tick(suite, tag, script, work, seed_text):
     sent = open(log, encoding="utf-8").read().splitlines()
     suite.ok("%s the recorded hash becomes --update without being passed" % tag,
              "--update" in sent and "tick99" in sent, "got %s" % sent)
+
+
+def check_concurrent(suite, tag, script, work):
+    count = 24
+    names = ["step%d" % index for index in range(count)]
+    path = write(os.path.join(work, "concurrent.json"),
+                 document([{"id": name, "obligation": "o", "state": "pending"}
+                           for name in names]))
+    ticks = [subprocess.Popen([sys.executable, script, "tick", path, "%s=done" % name],
+                              env=sandboxed(None), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True)
+             for name in names]
+    unreadable = 0
+    while any(tick.poll() is None for tick in ticks):
+        try:
+            json.loads(open(path, encoding="utf-8").read())
+        except ValueError:
+            unreadable += 1
+    errors = [tick.communicate()[1] for tick in ticks]
+    suite.ok("%s every one of %d ticks at once exits 0" % (tag, count),
+             not any(tick.returncode for tick in ticks), "".join(errors))
+    suite.ok("%s a reader never sees half a file while they run" % tag, unreadable == 0,
+             "%d unreadable reads" % unreadable)
+    final = {e["id"]: e["state"] for e in json.loads(open(path).read())["items"]}
+    lost = [name for name in names if final[name] != "done"]
+    suite.ok("%s and every one of them is kept" % tag, not lost, "lost %s" % lost)
+
+    for verb, extra in (
+            ("publish", []),
+            ("tick", ["pipeline=done", "--publish"]),
+            ("reconcile", ["--url", "https://forge.invalid/pull/1", "--state", "open",
+                           "--checks-total", "3", "--repo", work,
+                           "--default-branch", "main", "--publish"])):
+        raced = write(os.path.join(work, "concurrent-%s.json" % verb), document(
+            [{"id": name, "obligation": "o", "state": "pending"}
+             for name in ("step0", "pipeline")]))
+        page = os.path.join(work, "concurrent-%s.html" % verb)
+        store = write(os.path.join(work, "concurrent-%s.sh" % verb),
+                      '#!/bin/sh\ncase "$*" in *--update*) ;; *) "%s" "%s" tick "%s" step0=done '
+                      '>/dev/null ;; esac\necho https://store.invalid/raced1\n'
+                      % (sys.executable, script, raced))
+        os.chmod(store, 0o755)
+        suite.exits("%s %s mints a page beside a concurrent tick" % (tag, verb), 0,
+                    run(script, verb, raced, *extra, "--out", page, "--stamp", "S",
+                        timeout=60, env=dict(os.environ, PUBLISH_ARTIFACT=store)))
+        after = json.loads(open(raced).read())
+        suite.ok("%s %s keeps a tick made while it published" % (tag, verb),
+                 (after["items"][0]["state"], after["run"]["hash"]) == ("done", "raced1"),
+                 after)
+        shown = json.loads(run(script, "items", page).stdout)
+        suite.ok("%s %s then sends a page that carries that tick" % (tag, verb),
+                 shown["items"][0]["state"] == "done", shown["items"])
 
 
 def check_at_passthrough(suite, tag, script, work, seed_text):
