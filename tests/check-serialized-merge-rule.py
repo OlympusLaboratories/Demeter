@@ -323,7 +323,8 @@ what the claim section owes, in a profile that takes claims
   so that sentence is refused outright.
 
   it releases the queue for a head that moved only while no infrastructure apply
-  has run, and keeps the mutex and the entry after one. both halves are asserted:
+  has run, and keeps the mutex and the entry after one. a merge refused because
+  the branch is behind counts as such a head. both halves are asserted:
   the first alone stops the queue behind an unchecked commit, and the second alone
   lets another run land between this run's apply and its merge.
 
@@ -927,6 +928,10 @@ def check_claim_section(problems, label, lines, start):
          'release the queue for a head that moved only while no infrastructure apply '
          'has run. before an apply, holding the mutex through a new pipeline stops '
          'every ready change request behind it')
+    want(problems, label, 'claim', section,
+         r'refuses the merge for its head or because the branch is behind',
+         'count a merge refused because the branch is behind as a head that moved. '
+         'the general rule would release the mutex even after an apply')
     want(problems, label, 'claim', section,
          r'After an apply, keep the mutex and the queue entry',
          'say to keep the mutex and the queue entry after an apply. the '

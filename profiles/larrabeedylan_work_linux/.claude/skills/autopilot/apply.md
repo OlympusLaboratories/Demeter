@@ -37,16 +37,20 @@ In a stack, each member clears its own gate. A predecessor's review says nothing
 **An apply note from before the last push does not count.** `iac_apply_marker` names no commit, and any push makes the apply owed again, a rebase or a base merge included. Read the time of the last push, each command in its own call:
 
 ```bash
-git fetch "$DEFAULT_REMOTE" "$BRANCH_NAME" --quiet
+git fetch "$DEFAULT_REMOTE" "+refs/heads/${BRANCH_NAME}:refs/remotes/$DEFAULT_REMOTE/$BRANCH_NAME" --quiet
 ```
 
 ```bash
 TZ=UTC git log -g -1 --date=iso-strict-local --format=%gd "$DEFAULT_REMOTE/$BRANCH_NAME"
 ```
 
-That is when this clone's ref moved, so for somebody else's push it is the time of the fetch. Compare it with `created_at` in the raw notes, never with a commit's date, which can be much older than its push. **No output means that no note counts**: post nothing and escalate.
+That is when this clone's ref moved, so for somebody else's push it is the time of the fetch. Compare it with `created_at` in the raw notes, never with a commit's date, which can be much older than its push. **A failed fetch or no output means that no note counts**: post nothing and escalate.
 
-Collect every directory from the `iac_plan_marker` notes newer than that push. Where every plan note is older, wait for the new plan, and escalate when the watch expires without one. Run the apply by posting the comment the bot expects, once after the last push. When one newer than that push is already there, do not post another. Use the forge helper's `create-comment`. It reads the body from stdin, and its `help` row gives the arguments:
+Collect every directory the bot reported a plan for, from every `iac_plan_marker` note, older ones included.
+
+**Never post the apply comment while an earlier one still waits for its result on a directory planned before it.** That apply can report after the new comment and pass for it. Wait for those results first, and escalate when the watch expires a second time without them.
+
+Run the apply by posting the comment the bot expects, once after the last push. When one newer than that push is already there, do not post another. Use the forge helper's `create-comment`. It reads the body from stdin, and its `help` row gives the arguments:
 
 ```bash
 $(~/.claude/scripts/skill-env.sh get api_script) create-comment <arguments> << 'ENDOFBODY'
@@ -60,7 +64,7 @@ Then wait — via the watcher, not a sleep loop — until **every** one of those
 
 - Every one of them has such a note → tick `apply=done` and go to Step 8b.
 - An apply reported an error → **stop, do not merge, and escalate.** A failed infrastructure apply can leave partial state, and that needs a person. Re-tick the item with the failure as its blocker rather than leaving it claiming to be in flight behind a wait that has ended.
-- Nothing yet → keep waiting.
+- A directory has no such note yet → keep waiting. When the watch expires a second time after that comment with one still missing, escalate instead of re-arming it. The first expiry can come a minute after the comment, so it proves nothing. A later push can also have removed that directory from the change, and then no result comes.
 
 **The `apply` item is ticked in the same batch as the comment that posts the apply**, `in-flight` with the planned directories as what it waits on, because it is the one item on the page whose step mutates real resources and the only evidence a reader has that it happened:
 

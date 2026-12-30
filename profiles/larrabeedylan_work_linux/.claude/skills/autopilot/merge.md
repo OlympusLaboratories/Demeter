@@ -181,7 +181,7 @@ Then keep watching until the state is actually `merged`. Auto-merge can be cance
 
 **Falling back to the direct merge does not relax any gate.** Auto-merge is partly safe because the forge re-checks its own conditions at the moment it fires; a direct merge has no such re-check, and the late verdict read in this step is what substitutes for it. So re-read the verdict and the open threads in the last call before merging directly, exactly as *Re-read the verdict here, as late as possible* requires, and `require_human_approval` outranks all of it unchanged. The third branch is another route to the same gate, never licence to merge eagerly.
 
-If the merge is refused for another reason, report the exact blocker. Rebase if the forge says the branch is behind, and go back to Step 5; surface anything else.
+If the merge is refused for another reason, report the exact blocker. Where the forge says the branch is behind, work *Account for what landed on the base* again, push the merge it makes, and go back to Step 5. Surface anything else.
 
 ### 9a. Delete the source branch
 

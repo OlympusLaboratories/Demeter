@@ -215,11 +215,18 @@ what it checks, and what each one is written against:
   an APPLY COUNTS ONLY AFTER THE LAST PUSH. apply.md once matched the bot's
   notes by directory alone, so a note for an older commit let the merge
   through. it now reads when the remote branch's ref moved, counts no note when
-  git prints no time, takes directories only from newer plan notes, and counts
-  an apply note only when it is newer than the apply comment. unpause points at
-  that rule and stack.md reads the member's own repository. merge.md sends a
-  rebase back to Step 5, which leads to the apply again. NOT caught: a clock
-  that is minutes wrong
+  the fetch fails or git prints no time, and counts an apply note only when it
+  is newer than the apply comment. no comment goes up while an earlier one
+  still waits for a result, because that result would pass for the new one.
+  directories come from every plan note, and one with no result ends in an
+  escalation, at the second expiry because the first can come a minute after the
+  comment. the fetch names both refs, because a single-branch clone updates
+  no tracking ref without them, and it braces the branch name, because zsh
+  reads `$BRANCH_NAME:r` as a modifier. unpause points at that rule and
+  stack.md reads the member's own repository. merge.md takes the base check
+  again for a branch that is behind, before the push that would make its count
+  zero, and goes back to Step 5, which leads to the apply again. NOT caught: a
+  clock that is minutes wrong
 
   next-task sets `triage` WHEN THE USER NAMED THE VIEW. the script holds every
   ticket in triage without it, so with that sentence gone a view of Triage
@@ -541,16 +548,19 @@ PROSE = {
                           GATE_CLEAR + '    plan=done --run plan_page=<the published plan url> --publish\n'),
     'autopilot/apply.md': ('5. **No `Before merge` human step is open.**',
                            '**An apply note from before the last push does not count.**',
-                           'git fetch "$DEFAULT_REMOTE" "$BRANCH_NAME" --quiet\n',
+                           'git fetch "$DEFAULT_REMOTE" "+refs/heads/${BRANCH_NAME}:refs/remotes/$DEFAULT_REMOTE/$BRANCH_NAME" --quiet\n',
                            'TZ=UTC git log -g -1 --date=iso-strict-local --format=%gd "$DEFAULT_REMOTE/$BRANCH_NAME"\n',
-                           '**No output means that no note counts**: post nothing and escalate.',
-                           'Collect every directory from the `iac_plan_marker` notes newer than that push.',
+                           '**A failed fetch or no output means that no note counts**: post nothing and escalate.',
+                           'Collect every directory the bot reported a plan for, from every `iac_plan_marker` note, older ones included.',
+                           '**Never post the apply comment while an earlier one still waits for its result on a directory planned before it.**',
+                           'Wait for those results first, and escalate when the watch expires a second time without them.',
                            'When one newer than that push is already there, do not post another.',
-                           'until **every** one of those directories has an `iac_apply_marker` note newer than that comment.'),
+                           'until **every** one of those directories has an `iac_apply_marker` note newer than that comment.',
+                           'When the watch expires a second time after that comment with one still missing, escalate instead of re-arming it'),
     'autopilot/merge.md': ('**Name each open `Before start` or `Before merge` human step in that line too**',
                            '**Read the human steps now, and again in the last call before the one that merges.**',
                            '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**',
-                           'Rebase if the forge says the branch is behind, and go back to Step 5;'),
+                           'Where the forge says the branch is behind, work *Account for what landed on the base* again, push the merge it makes, and go back to Step 5.'),
     'autopilot/watch.md': ('**Set `timeout_ms` to 1800000, the maximum, and re-arm at each expiry.**',
                            '**A check result counts only for the commit you pushed.**',
                            '**A watcher you write yourself makes the same comparison**'),
