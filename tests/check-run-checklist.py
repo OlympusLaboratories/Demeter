@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 
+import fcntl
 import glob
 import http.server
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -129,6 +132,18 @@ run-checklist.py, checked over every profile copy:
   tick --publish                              publishes as an update
   publish, tick, add and reconcile --at       each passes --at to the page it publishes
   publish                                     records url and hash into the items file
+  24 ticks of one file at once                each exits 0 and is kept, and a reader never
+                                              sees invalid JSON
+  a tick while publish, tick --publish or     exits 0 and is kept beside the new identity,
+    reconcile --publish mints the page        so none of them holds the lock as it uploads
+  tick, add, record and reconcile while       each waits, and keeps both its own change and
+    another writer holds the lock             that writer's
+  tick through a symlink                      waits on the lock of the link's target, and the
+                                              link stays a link
+  a write                                     keeps the mode of the file it replaces, gives a
+                                              new file the umask's mode, leaves the lock file's
+                                              content alone, and leaves no temporary file, not
+                                              even when the replace fails
   render then items                           round-trips byte for byte
   an unknown state                            exits non-zero
   a skipped item with no reason               exits non-zero
@@ -1030,6 +1045,8 @@ def check_profile(suite, profile, work):
     check_basecheck_first(suite, tag, script, work, full.stdout, stacked.stdout)
     check_claim(suite, tag, script, work)
     check_tick(suite, tag, script, work, full.stdout)
+    check_concurrent(suite, tag, script, work)
+    check_locked_writers(suite, tag, script, work)
     check_at_passthrough(suite, tag, script, work, full.stdout)
     check_finished_handle(suite, tag, script, work)
     check_publish(suite, tag, script, work, seed)
@@ -1726,6 +1743,120 @@ def check_tick(suite, tag, script, work, seed_text):
     sent = open(log, encoding="utf-8").read().splitlines()
     suite.ok("%s the recorded hash becomes --update without being passed" % tag,
              "--update" in sent and "tick99" in sent, "got %s" % sent)
+
+
+def check_concurrent(suite, tag, script, work):
+    count = 24
+    names = ["step%d" % index for index in range(count)]
+    path = write(os.path.join(work, "concurrent.json"),
+                 document([{"id": name, "obligation": "o", "state": "pending"}
+                           for name in names]))
+    ticks = [subprocess.Popen([sys.executable, script, "tick", path, "%s=done" % name],
+                              env=sandboxed(None), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True)
+             for name in names]
+    unreadable = 0
+    while any(tick.poll() is None for tick in ticks):
+        try:
+            json.loads(open(path, encoding="utf-8").read())
+        except ValueError:
+            unreadable += 1
+    errors = [tick.communicate()[1] for tick in ticks]
+    suite.ok("%s every one of %d ticks at once exits 0" % (tag, count),
+             not any(tick.returncode for tick in ticks), "".join(errors))
+    suite.ok("%s a reader never sees half a file while they run" % tag, unreadable == 0,
+             "%d unreadable reads" % unreadable)
+    final = {e["id"]: e["state"] for e in json.loads(open(path).read())["items"]}
+    lost = [name for name in names if final[name] != "done"]
+    suite.ok("%s and every one of them is kept" % tag, not lost, "lost %s" % lost)
+
+    for verb, extra in (
+            ("publish", []),
+            ("tick", ["pipeline=done", "--publish"]),
+            ("reconcile", ["--url", "https://forge.invalid/pull/1", "--state", "open",
+                           "--checks-total", "3", "--repo", work,
+                           "--default-branch", "main", "--publish"])):
+        raced = write(os.path.join(work, "concurrent-%s.json" % verb), document(
+            [{"id": name, "obligation": "o", "state": "pending"}
+             for name in ("step0", "pipeline")]))
+        page = os.path.join(work, "concurrent-%s.html" % verb)
+        store = write(os.path.join(work, "concurrent-%s.sh" % verb),
+                      '#!/bin/sh\ncase "$*" in *--update*) ;; *) "%s" "%s" tick "%s" step0=done '
+                      '>/dev/null ;; esac\necho https://store.invalid/raced1\n'
+                      % (sys.executable, script, raced))
+        os.chmod(store, 0o755)
+        suite.exits("%s %s mints a page beside a concurrent tick" % (tag, verb), 0,
+                    run(script, verb, raced, *extra, "--out", page, "--stamp", "S",
+                        timeout=60, env=dict(os.environ, PUBLISH_ARTIFACT=store)))
+        after = json.loads(open(raced).read())
+        suite.ok("%s %s keeps a tick made while it published" % (tag, verb),
+                 (after["items"][0]["state"], after["run"]["hash"]) == ("done", "raced1"),
+                 after)
+        shown = json.loads(run(script, "items", page).stdout)
+        suite.ok("%s %s then sends a page that carries that tick" % (tag, verb),
+                 shown["items"][0]["state"] == "done", shown["items"])
+
+
+def mode_of(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+def check_locked_writers(suite, tag, script, work):
+    folder = os.path.join(work, "locked")
+    os.makedirs(folder)
+    path = write(os.path.join(folder, "items.json"), document(
+        [{"id": name, "obligation": "o", "state": "pending"}
+         for name in ("held", "ticked", "pipeline")]))
+    os.chmod(path, 0o640)
+    lock_path = write(path + ".lock", "kept")
+    link = os.path.join(work, "locked-link.json")
+    os.symlink(path, link)
+    with open(lock_path) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        held = json.loads(open(path).read())
+        writers = [subprocess.Popen([sys.executable, script] + args, env=sandboxed(None),
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                    text=True)
+                   for args in (
+                       ["tick", link, "ticked=done"],
+                       ["add", path, "added", "o"],
+                       ["record", path, "https://store.invalid/held1"],
+                       ["reconcile", path, "--url", "https://forge.invalid/pull/1",
+                        "--state", "open", "--checks-total", "3", "--repo", work,
+                        "--default-branch", "main"])]
+        time.sleep(2)
+        held["items"][0]["state"] = "done"
+        write(path, json.dumps(held))
+    errors = [writer.communicate(timeout=60)[1] for writer in writers]
+    suite.ok("%s every writer that met a held lock exits 0" % tag,
+             not any(writer.returncode for writer in writers), "".join(errors))
+    after = json.loads(open(path).read())
+    states = {e["id"]: e["state"] for e in after["items"]}
+    for label, kept in (("the lock's holder", states["held"] == "done"),
+                        ("tick through a symlink", states["ticked"] == "done"),
+                        ("add", "added" in states),
+                        ("record", after["run"]["hash"] == "held1"),
+                        ("reconcile", states["pipeline"] == "done")):
+        suite.ok("%s %s keeps its change beside the other writers" % (tag, label), kept,
+                 after)
+    suite.ok("%s a write through a symlink leaves it a symlink" % tag, os.path.islink(link))
+    suite.ok("%s a write keeps the mode of the file it replaces" % tag,
+             mode_of(path) == 0o640, oct(mode_of(path)))
+    suite.ok("%s taking the lock leaves the lock file's content alone" % tag,
+             open(lock_path).read() == "kept")
+
+    page = os.path.join(folder, "page.html")
+    suite.exits("%s render to a new file" % tag, 0,
+                run(script, "render", path, page, "--stamp", "S", umask=0o002))
+    suite.ok("%s a new file gets the umask's mode" % tag, mode_of(page) == 0o664,
+             oct(mode_of(page)))
+    os.makedirs(os.path.join(folder, "blocked"))
+    suite.exits("%s render onto a directory" % tag, 1,
+                run(script, "render", path, os.path.join(folder, "blocked"), "--stamp", "S"))
+    suite.ok("%s no write leaves a temporary file, a failed one included" % tag,
+             sorted(os.listdir(folder))
+             == ["blocked", "items.json", "items.json.lock", "page.html"],
+             sorted(os.listdir(folder)))
 
 
 def check_at_passthrough(suite, tag, script, work, seed_text):
