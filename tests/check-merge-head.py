@@ -86,6 +86,21 @@ last rule, because they had the same fault and an auto-merge could stay armed:
       error, so the HTTP status is no evidence
   an answer that is not a JSON object exits non-zero
 
+pr-checks is held to the same commit, because the run reads green from it before
+the merge. Just after a push the forge can still answer with the head before it:
+
+  a head that lacks the newest commit of the local branch, an amended one
+  included, exits non-zero with an error that names both commits, and the checks
+  of that head are never asked for
+  the pushed head, a newer one, one this checkout has never seen, a branch that is
+  not here, and a fork's branch, a deleted fork included, are listed as usual
+  so is every head when the checkout's origin is another repository, a fork of this
+  one included, or when git is not installed. an origin counts as this repository
+  in its https and its ssh form, whatever the case of its letters, and with a slash
+  after .git
+  a partial clone does not fetch an unknown head to compare it. where git cannot
+  switch off lazy fetching, that case is not driven
+
 The adapters are driven, never read. github-api.sh is imported and urlopen is
 stubbed, so the body is the one that would leave the machine. gitlab-api.sh runs
 with a stub curl first on PATH and a planted ~/.secrets, under the bash on PATH
@@ -114,6 +129,18 @@ def load_module(path):
     return module
 
 
+def run_command(module, urlopen, command, args):
+    printed = io.StringIO()
+    status = 0
+    with mock.patch.object(module.urllib.request, 'urlopen', urlopen), \
+            contextlib.redirect_stdout(printed):
+        try:
+            module.COMMANDS[command]('stub-token', ['o', 'r', '7'] + args)
+        except SystemExit as stop:
+            status = stop.code
+    return status, printed.getvalue()
+
+
 def drive_python(module, command, args, refuse=False):
     requests = []
 
@@ -132,16 +159,9 @@ def drive_python(module, command, args, refuse=False):
                                          io.BytesIO(b'{"message": "head moved"}'))
         return io.BytesIO(b'{"merged": true, "sha": "f00d"}')
 
-    printed = io.StringIO()
-    status = 0
-    with mock.patch.object(module.urllib.request, 'urlopen', urlopen), \
-            contextlib.redirect_stdout(printed):
-        try:
-            module.COMMANDS[command]('stub-token', ['o', 'r', '7'] + args)
-        except SystemExit as stop:
-            status = stop.code
+    status, printed = run_command(module, urlopen, command, args)
     writes = [entry for entry in requests if entry[0] != 'GET']
-    return status, printed.getvalue(), writes, requests
+    return status, printed, writes, requests
 
 
 def expect_refused(label, status, printed):
@@ -206,6 +226,106 @@ def graphql_problems(body, method):
     return out
 
 
+def git(where, *args):
+    return subprocess.run(['git', '-C', where, '-c', 'user.name=t',
+                           '-c', 'user.email=t@example.invalid', *args],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def drive_pr_checks(module, checkout, sha, branch, head_repo):
+    urls = []
+    pull = {'head': {'sha': sha, 'ref': branch, 'repo': head_repo},
+            'base': {'repo': {'id': 1}}}
+
+    def urlopen(request):
+        urls.append(request.full_url)
+        if '/pulls/' in request.full_url:
+            return io.BytesIO(json.dumps(pull).encode())
+        if '/check-runs' in request.full_url:
+            return io.BytesIO(b'{"check_runs": [{"id": 1, "name": "build"}]}')
+        return io.BytesIO(b'{"statuses": []}')
+
+    started = os.getcwd()
+    os.chdir(checkout)
+    try:
+        status, printed = run_command(module, urlopen, 'pr-checks', [])
+    finally:
+        os.chdir(started)
+    return status, printed, urls
+
+
+def pr_checks_problems(module):
+    out = []
+    ours, fork = {'id': 1}, {'id': 2}
+    with tempfile.TemporaryDirectory() as scratch:
+        full = os.path.join(scratch, 'full')
+        os.mkdir(full)
+        git(full, 'init', '-q')
+        tree = git(full, 'mktree')
+        old = git(full, 'commit-tree', tree, '-m', 'old')
+        tip = git(full, 'commit-tree', tree, '-p', old, '-m', 'tip')
+        newer = git(full, 'commit-tree', tree, '-p', tip, '-m', 'newer')
+        amended = git(full, 'commit-tree', tree, '-p', old, '-m', 'amended')
+        git(full, 'update-ref', 'refs/heads/topic', tip)
+        git(full, 'remote', 'add', 'origin', 'https://github.com/o/r.git')
+        by_ssh = os.path.join(scratch, 'by_ssh')
+        git(scratch, 'clone', '-q', '--branch', 'topic', full, by_ssh)
+        git(by_ssh, 'remote', 'set-url', 'origin', 'git@github.com:O/R.git')
+        slashed = os.path.join(scratch, 'slashed')
+        git(scratch, 'clone', '-q', '--branch', 'topic', full, slashed)
+        git(slashed, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git/')
+        elsewhere = os.path.join(scratch, 'elsewhere')
+        git(scratch, 'clone', '-q', '--branch', 'topic', full, elsewhere)
+        git(elsewhere, 'remote', 'set-url', 'origin', 'https://github.com/someone/r.git')
+        no_origin = os.path.join(scratch, 'no_origin')
+        git(scratch, 'clone', '-q', '-o', 'source', '--branch', 'topic', full, no_origin)
+        cases = [
+            ('the pushed head', full, tip, 'topic', ours, True),
+            ('the head before the push', full, old, 'topic', ours, False),
+            ('the head that an amend replaces', full, amended, 'topic', ours, False),
+            ('a newer head', full, newer, 'topic', ours, True),
+            ('a head this checkout has never seen', full, HEAD, 'topic', ours, True),
+            ('a branch this checkout does not have', full, old, 'elsewhere', ours, True),
+            ('a fork', full, old, 'topic', fork, True),
+            ('a fork that was deleted', full, old, 'topic', None, True),
+            ('an old head and an ssh origin', by_ssh, old, 'topic', ours, False),
+            ('an old head and a slash after .git', slashed, old, 'topic', ours, False),
+            ('a checkout of a fork', elsewhere, old, 'topic', ours, True),
+            ('a checkout with no origin', no_origin, old, 'topic', ours, True),
+        ]
+        if subprocess.run(['git', '--no-lazy-fetch', 'version'],
+                          capture_output=True).returncode == 0:
+            partial = os.path.join(scratch, 'partial')
+            git(full, 'config', 'uploadpack.allowFilter', 'true')
+            git(full, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
+            git(scratch, 'clone', '-q', '-o', 'source', '--filter=blob:none',
+                '--branch', 'topic', 'file://' + full, partial)
+            git(partial, 'remote', 'add', 'origin', 'https://github.com/o/r.git')
+            cases.append(('a head a partial clone could fetch', partial, amended,
+                          'topic', ours, True))
+        for what, checkout, sha, branch, head_repo, listed in cases:
+            status, printed, urls = drive_pr_checks(module, checkout, sha, branch, head_repo)
+            label = 'pr-checks with %s' % what
+            if listed:
+                if status or '"name": "build"' not in printed:
+                    out.append('%s: exited %r and printed %r, expected the checks'
+                               % (label, status, printed[:160]))
+                continue
+            out += expect_refused(label, status, printed)
+            if sha[:7] not in printed or tip[:7] not in printed:
+                out.append('%s: the error does not name both commits: %r'
+                           % (label, printed[:160]))
+            if len(urls) != 1:
+                out.append('%s: asked for the checks of that head' % label)
+        with mock.patch.dict(os.environ, {'PATH': scratch}):
+            status, printed, _ = drive_pr_checks(module, full, old, 'topic', ours)
+        if status or '"name": "build"' not in printed:
+            out.append('pr-checks with no git on PATH: exited %r and printed %r, expected '
+                       'the checks' % (status, printed[:160]))
+    return out
+
+
 def check_python(path):
     module = load_module(path)
     failures = []
@@ -230,7 +350,7 @@ def check_python(path):
 
         status, printed, _, _ = drive_python(module, command, [HEAD], refuse=True)
         failures += expect_refused(command, status, printed)
-    return failures
+    return failures + pr_checks_problems(module)
 
 
 def drive_bash(shell, path, command, args, response):
@@ -335,7 +455,8 @@ def main():
         print(vacuous('scripts'))
         return 1
 
-    print('every merge call names the head commit that the run checked')
+    print('every merge call names the head commit that the run checked, and pr-checks '
+          'refuses an older one')
     print()
     broken = 0
     checked = 0

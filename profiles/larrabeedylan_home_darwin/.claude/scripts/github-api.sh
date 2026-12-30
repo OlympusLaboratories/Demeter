@@ -11,6 +11,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -377,14 +378,26 @@ def cmd_reply_to_thread(token, args):
 
 
 def _git(*args):
-    return subprocess.run(['git', *args], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['git', *args], capture_output=True, text=True,
+                          env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'}).stdout.strip()
 
 
-def _repo_from_remote():
-    url = _git('remote', 'get-url', 'origin')
-    if not url:
-        sys.exit('Error: no origin remote to derive owner/repo from')
-    path = url
+def _local_tip_past(owner, repo, pr):
+    head = pr['head']
+    if (head.get('repo') or {}).get('id') != pr['base']['repo']['id']:
+        return ''
+    if not shutil.which('git'):
+        return ''
+    origin = '/'.join(_slug_of(_git('remote', 'get-url', 'origin')))
+    if origin.lower() != f'{owner}/{repo}'.lower():
+        return ''
+    tip = _git('rev-parse', '--verify', '--quiet', f"refs/heads/{head['ref']}")
+    base = tip and _git('merge-base', tip, head['sha'])
+    return tip if base and base != tip else ''
+
+
+def _slug_of(url):
+    path = url.rstrip('/')
     for scheme in ('https://', 'http://', 'ssh://'):
         if path.startswith(scheme):
             path = path[len(scheme):]
@@ -394,10 +407,17 @@ def _repo_from_remote():
         path = path.split(':', 1)[1] if ':' in path else path
     if path.endswith('.git'):
         path = path[:-4]
-    parts = path.strip('/').split('/')
-    if len(parts) < 2:
+    return path.strip('/').split('/')[-2:]
+
+
+def _repo_from_remote():
+    url = _git('remote', 'get-url', 'origin')
+    if not url:
+        sys.exit('Error: no origin remote to derive owner/repo from')
+    slug = _slug_of(url)
+    if len(slug) < 2:
         sys.exit(f'Error: cannot parse owner/repo out of {url}')
-    return parts[-2], parts[-1]
+    return slug[0], slug[1]
 
 
 def cmd_pr_for_branch(token, args):
@@ -586,6 +606,11 @@ def cmd_pr_checks(token, args):
     head_sha = pr.get('head', {}).get('sha', '')
     if not head_sha:
         sys.exit('Error: the PR has no head sha to resolve checks against')
+    tip = _local_tip_past(owner, repo, pr)
+    if tip:
+        emit({'error': f'the forge answers for head {head_sha[:7]} but the local branch is at '
+                       f'{tip[:7]}, so no check result counts for that commit yet'})
+        sys.exit(1)
 
     for run in api_get_all(token, f'/repos/{owner}/{repo}/commits/{head_sha}/check-runs',
                            key='check_runs'):
