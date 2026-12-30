@@ -60,6 +60,37 @@ esac
 exec "$REAL_GIT" "$@"
 """
 
+STALL_SHIM = """#!/bin/sh
+case "$1 $3" in
+    "push "*:refs/claims/*/q/*)
+        if [ -f "$STALL_TRIGGER" ]; then
+            rm -f "$STALL_TRIGGER"
+            export PATH="$REAL_PATH"
+            "$CLAIM" enqueue "$2" "$CLAIM_NS" 10 "$STALL_HEAD" >/dev/null
+            "$CLAIM" acquire "$2" "$CLAIM_NS" 10 >/dev/null
+        fi
+        ;;
+esac
+exec "$REAL_GIT" "$@"
+"""
+
+FETCH_FAIL_SHIM = """#!/bin/sh
+case "$1" in
+    fetch)
+        echo 'fatal: planted fetch failure' >&2
+        exit 128
+        ;;
+    push)
+        touch "$PUSHED"
+        ;;
+esac
+exec "$REAL_GIT" "$@"
+"""
+
+DATE_SHIM = """#!/bin/sh
+echo "$FAKE_NOW"
+"""
+
 RULES = """check-merge-claim.py - the merge queue is ordered, and the mutex is atomic.
 
 what it checks:
@@ -168,12 +199,29 @@ what it checks:
                                       mark PR 10 alone and still print the shared
                                       head as sha for both, and pruning or
                                       releasing PR 20 must leave the mutex. a
-                                      `date` shim on PATH gives PR 20 the earlier
-                                      epoch
+                                      `date` shim on PATH sets the time of every
+                                      call, so no real delay changes the order or
+                                      the ages
+    a slow enqueue keeps the holder   two runs of one change request enqueue at
+                                      one head, and a git shim on PATH makes the
+                                      first stall before its push while the
+                                      second enqueues and acquires. the first
+                                      then deletes the second's entry as the
+                                      duplicate, so its own entry must carry the
+                                      same value or prune drops a live holder as
+                                      abandoned. a value that named the epoch
+                                      failed this
     another clone can acquire         the entry's object exists only where
                                       enqueue ran, so a run that continues in
                                       another clone has nothing to push. acquire
-                                      fetches it first
+                                      fetches it first, and the holder must be
+                                      that entry's value. when a git shim on PATH
+                                      fails the fetch, acquire must give git's
+                                      message and push nothing: the push would
+                                      only say bad object
+    an abandoned holder shows a head  queue prints the head under a holder that
+                                      has no entry, not the tag's own id, which
+                                      the queue page would show as a commit
     the holder reads as holding       queue's `holding` flag is asserted true
                                       for the real holder AFTER ITS HEAD MOVED,
                                       which is the case the old keying got
@@ -658,20 +706,27 @@ def check_acquire_push_fails_without_a_rival(problems, label, script, base):
                             f'prescribe cannot work: {rows}')
 
 
+def shimmed(base, shims, **extra):
+    shim = os.path.join(base, 'shim')
+    os.makedirs(shim, exist_ok=True)
+    for name, text in shims.items():
+        path = os.path.join(shim, name)
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+        os.chmod(path, 0o755)
+    return dict(os.environ, PATH=shim + os.pathsep + os.environ.get('PATH', ''),
+                REAL_GIT=shutil.which('git'), **extra)
+
+
 def check_shared_head(problems, label, script, base):
     origin, clones = plant(base)
     sha = commit(clones['a'], 'shared')
     git('fetch', '-q', clones['a'], 'HEAD', cwd=clones['b'])
-    shim = os.path.join(base, 'shim')
-    os.makedirs(shim)
-    with open(os.path.join(shim, 'date'), 'w', encoding='utf-8') as handle:
-        handle.write(f'#!/bin/sh\necho {int(time.time()) - 60}\n')
-    os.chmod(os.path.join(shim, 'date'), 0o755)
-    earlier = dict(os.environ,
-                   PATH=shim + os.pathsep + os.environ.get('PATH', ''))
-    run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+    early, late, now = (shimmed(base, {'date': DATE_SHIM}, FAKE_NOW=stamp)
+                        for stamp in ('1000', '2000', '2010'))
+    run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'], env=late)
     code, rows, _, _ = run(script, 'acquire', origin, NS, '10', cwd=clones['a'])
-    run(script, 'enqueue', origin, NS, '20', sha, cwd=clones['b'], env=earlier)
+    run(script, 'enqueue', origin, NS, '20', sha, cwd=clones['b'], env=early)
     holding = holder_of(origin)
     _, rows, _, _ = run(script, 'queue', origin, NS, cwd=clones['a'])
     if code != 0 or [r.get('pr') for r in rows] != [20, 10]:
@@ -696,12 +751,13 @@ def check_shared_head(problems, label, script, base):
     elif 'another run holds the mutex' not in str(rows):
         problems.append(f'{label}: PR 20 was refused while PR 10 held the mutex '
                         f'and the error does not say so: {rows}')
-    _, rows, _, _ = run(script, 'prune', origin, NS, '30', cwd=clones['b'])
+    _, rows, _, _ = run(script, 'prune', origin, NS, '500', cwd=clones['b'],
+                        env=now)
     if [(r.get('pr'), r.get('was_holder')) for r in rows] != [(20, False)] \
             or holder_of(origin) != holding:
         problems.append(f'{label}: pruning PR 20, which shares its commit with '
                         f'the holder, took the holder for it: {rows}')
-    run(script, 'enqueue', origin, NS, '20', sha, cwd=clones['b'], env=earlier)
+    run(script, 'enqueue', origin, NS, '20', sha, cwd=clones['b'], env=early)
     code, rows, _, _ = run(script, 'release', origin, NS, '20', cwd=clones['b'])
     if code != 0 or not rows or rows[0].get('held_mutex') is not False \
             or holder_of(origin) != holding:
@@ -709,17 +765,66 @@ def check_shared_head(problems, label, script, base):
                         f'the holder, dropped the mutex PR 10 holds: {rows}')
 
 
+def check_stalled_enqueue(problems, label, script, base):
+    origin, clones = plant(base)
+    sha = commit(clones['a'], 'a')
+    trigger = os.path.join(base, 'trigger')
+    open(trigger, 'w', encoding='utf-8').close()
+    stalled = shimmed(base, {'git': STALL_SHIM, 'date': DATE_SHIM},
+                      STALL_TRIGGER=trigger, STALL_HEAD=sha, CLAIM=script,
+                      CLAIM_NS=NS, REAL_PATH=os.environ.get('PATH', ''),
+                      FAKE_NOW=str(int(time.time()) - 60))
+    run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'], env=stalled)
+    holding = holder_of(origin)
+    if os.path.exists(trigger) or not holding \
+            or len(refs(origin, f'refs/claims/{NS}/q/*')) != 1:
+        problems.append(f'{label}: could not set up the stalled enqueue - the '
+                        f'second run must hold the mutex and one entry must be '
+                        f'left: {refs(origin, "refs/claims/*")}')
+        return
+    _, rows, _, _ = run(script, 'prune', origin, NS, TTL, cwd=clones['a'])
+    if rows or holder_of(origin) != holding:
+        problems.append(f'{label}: prune dropped a live holder. two runs enqueued '
+                        f'PR 10 at one head, the slower one removed the other\'s '
+                        f'entry as the duplicate, and the entry it left has '
+                        f'another value than the holder: {rows}')
+
+
 def check_acquire_from_another_clone(problems, label, script, base):
     origin, clones = plant(base)
     sha = commit(clones['a'], 'a')
     run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+    pushed = os.path.join(base, 'pushed')
+    code, rows, unparsed, _ = run(
+        script, 'acquire', origin, NS, '10', cwd=clones['b'],
+        env=shimmed(base, {'git': FETCH_FAIL_SHIM}, PUSHED=pushed))
+    blames_push(problems, label, 'a failed fetch of the entry', code, rows,
+                unparsed, 'fatal: planted fetch failure')
+    if os.path.exists(pushed):
+        problems.append(f'{label}: acquire pushed after it could not fetch the '
+                        f'queue entry, so git can only answer bad object: {rows}')
     code, rows, unparsed, _ = run(script, 'acquire', origin, NS, '10',
                                   cwd=clones['b'])
     parsed(problems, label, 'acquire from another clone', code, rows, unparsed)
-    if code != 0 or not holder_of(origin):
+    entry = entry_of(origin, 10)
+    if code != 0 or not entry or holder_of(origin) != entry:
         problems.append(f'{label}: a clone that did not make the queue entry '
-                        f'could not acquire with it, so a run resumed on another '
+                        f'{entry} could not acquire with it and left the holder '
+                        f'at {holder_of(origin)}, so a run resumed on another '
                         f'machine is stuck: {rows}')
+
+
+def check_abandoned_holder_head(problems, label, script, base):
+    origin, clones = plant(base)
+    sha = commit(clones['a'], 'a')
+    run(script, 'enqueue', origin, NS, '10', sha, cwd=clones['a'])
+    run(script, 'acquire', origin, NS, '10', cwd=clones['a'])
+    for ref in refs(origin, f'refs/claims/{NS}/q/*'):
+        git('push', '-q', origin, '--delete', ref, cwd=clones['a'])
+    _, rows, _, _ = run(script, 'queue', origin, NS, cwd=clones['b'])
+    if [(r.get('abandoned'), r.get('sha')) for r in rows] != [(True, sha)]:
+        problems.append(f'{label}: queue must list one abandoned holder with the '
+                        f'head {sha} it was made from: {rows}')
 
 
 def check_moved_head(problems, label, script, base):
@@ -1077,7 +1182,9 @@ CASES = (
     check_acquire_push_refused,
     check_acquire_push_fails_without_a_rival,
     check_shared_head,
+    check_stalled_enqueue,
     check_acquire_from_another_clone,
+    check_abandoned_holder_head,
     check_moved_head,
     check_release_scope,
     check_release_cannot_drop,
