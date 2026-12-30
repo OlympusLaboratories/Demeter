@@ -8,8 +8,10 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -787,15 +789,27 @@ STATE_TONE = {"pending": "idle", "in-flight": "flight", "done": "ok", "skipped":
 
 
 def write(path, text):
-    scratch = "%s.%d" % (path, os.getpid())
-    with open(scratch, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    os.replace(scratch, path)
+    target = os.path.realpath(path)
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+    except FileNotFoundError:
+        umask = os.umask(0o077)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    descriptor, scratch = tempfile.mkstemp(dir=os.path.dirname(target))
+    try:
+        with open(descriptor, "w", encoding="utf-8") as handle:
+            os.fchmod(descriptor, mode)
+            handle.write(text)
+        os.replace(scratch, target)
+    except BaseException:
+        os.unlink(scratch)
+        raise
 
 
 @contextlib.contextmanager
 def editing(path):
-    with open(path + ".lock", "w") as lock:
+    with open(os.path.realpath(path) + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         document = read_document(path)
         yield document
@@ -1823,10 +1837,11 @@ what it guarantees, and what each one is written against:
 
   every change to the items file holds <items>.lock from its read to its write,
   because the watcher and the session both write that file and the later write
-  undid the earlier one. the file is replaced whole, so a reader needs no lock
-  and never sees half of it. the lock is never held while git, the publisher or
-  a browser runs: an upload has no time limit, and a hung one would stop every
-  later tick
+  undid the earlier one. a link to the file takes the lock beside its target, so
+  both names share one lock. the file is replaced whole, so a reader needs no
+  lock and never sees half of it. the lock is never held while git, the
+  publisher or a browser runs: an upload has no time limit, and a hung one would
+  stop every later tick
 
   every item carries an obligation, the skill that discharges it, what it
   applies to, what it is waiting on, and one of exactly four states
