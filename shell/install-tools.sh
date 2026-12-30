@@ -2,6 +2,11 @@
 
 set -uo pipefail
 
+REPO_DIR="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/stale.sh
+source "$REPO_DIR/lib/stale.sh"
+
+SKIPPED_TOOLS=""
 PLUGIN_DIR="${DEMETER_ZSH_PLUGINS:-$HOME/.local/share/zsh}"
 LOCAL_BIN="$HOME/.local/bin"
 
@@ -94,6 +99,16 @@ install_fzf_standalone() {
   fi
 }
 
+packages_allowed() {
+  [[ "$HOME" -ef "$(stale_account_home)" ]] && return 0
+  warn "HOME is $HOME, not this account's home folder, so these packages were not installed: $*"
+  SKIPPED_TOOLS=" $* "
+  SKIPPED_TOOLS="${SKIPPED_TOOLS/ fd-find / fd }"
+  SKIPPED_TOOLS="${SKIPPED_TOOLS/ ripgrep / rg }"
+  PATH="$PATH:$LOCAL_BIN"
+  return 1
+}
+
 install_with_brew() {
   local pkg wanted=()
   for pkg in "${BREW_PKGS[@]}"; do
@@ -108,6 +123,7 @@ install_with_brew() {
     success "All Homebrew tools already installed"
     return 0
   fi
+  packages_allowed "${wanted[@]}" || return 0
   info "brew install ${wanted[*]}"
   brew install "${wanted[@]}" || warn "brew install reported an error"
 }
@@ -131,7 +147,7 @@ install_with_apt() {
     esac
     wanted+=("$pkg")
   done
-  if [[ "${#wanted[@]}" -gt 0 ]]; then
+  if [[ "${#wanted[@]}" -gt 0 ]] && packages_allowed "${wanted[@]}"; then
     info "sudo apt-get install ${wanted[*]}"
     apt_get update -qq && apt_get install -y --no-install-recommends "${wanted[@]}" \
       || warn "apt-get install reported an error"
@@ -159,7 +175,9 @@ Usage: ${0##*/} [--check]
   Installs what shell/terminal.zsh needs and nothing it already has:
   starship, fzf, fd, bat, direnv, tmux, ripgrep, jq, and the three zsh
   plugins under \$DEMETER_ZSH_PLUGINS (default ~/.local/share/zsh).
-  Exits 1 when anything is still missing afterwards.
+  Exits 1 when anything is still missing afterwards. When HOME is not the
+  account's home folder it calls neither brew nor apt-get, and the packages
+  it skipped do not make it exit 1.
 
   --check   Print what is missing, one per line, and exit. Prints nothing
             on an rdev box, which ships all of it.
@@ -189,7 +207,9 @@ echo ""
 remaining="$( { missing_tools; missing_plugins; } | tr '\n' ' ')"
 if [[ -n "${remaining// /}" ]]; then
   warn "Still missing: $remaining"
-  exit 1
+  for item in $remaining; do
+    [[ "$SKIPPED_TOOLS" == *" $item "* ]] || exit 1
+  done
 else
   success "Everything terminal.zsh uses is installed."
 fi

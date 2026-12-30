@@ -193,6 +193,7 @@ Rules for any change here:
   The guard is at the top of `check_stale_installs`, before the search. It compares `HOME`
   with `stale_account_home` by `-ef`, which accepts a symlink and is false for a missing
   folder, so an unknown home folder skips too. A skip is listed and never fails the run.
+  `shell/install-tools.sh` makes the same comparison before `brew` and `apt-get`.
 - **Removal has one budget.** `STALE_STEP_BUDGET` (180 s) covers every removal command in
   a run, and each command gets what is left through `run_with_timeout`. rdev kills the whole
   installer at 1200 s, so a limit per command would not hold. Where neither `timeout` nor

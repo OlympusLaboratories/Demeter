@@ -104,7 +104,7 @@ The script will:
 - Fetch the latest version of each skill in `_vendor/skills.txt` and symlink it into `~/.claude/skills/`
 - Symlink shared tools from `tools/` into `~/.claude/tools/`
 - Offer to build and install any shared tool that has an `install` target (prompted, skippable)
-- Symlink the shared shell config from `shell/` and offer to install the terminal tools it needs (see [Terminal](#terminal))
+- Symlink the shared shell config from `shell/` and offer to install the terminal tools it needs (see [Terminal](#terminal)). Homebrew and apt packages are skipped, and named in a warning, when `HOME` is not your account's home folder
 - Symlink `vscode/settings.json` over VS Code's user settings (see [Editor Settings](#editor-settings))
 - Install any extensions in `vscode/extensions.txt` that are missing (prompts first)
 - Update every extension in `vscode/extensions-keep-updated.txt` to its latest version (prompts first)
@@ -754,6 +754,11 @@ lists what's absent before offering to install it:
 ./shell/install-tools.sh --check   # print what's missing, one per line
 ./shell/install-tools.sh           # install it (brew, else apt, else direct download); exits 1 if anything is still missing
 ```
+
+When `HOME` is not your account's home folder, as in a test run of the installer, the script calls
+neither `brew` nor `apt-get`, because both install for the whole machine. It names the packages it
+skipped and does not exit 1 for them. The plugins, and the direct downloads of starship and fzf,
+still go into that `HOME`, and one that fails still exits 1.
 
 Plugins are cloned to `~/.local/share/zsh/<name>` — the same paths rdev uses, so one code path
 serves both kinds of machine. On an rdev box the script exits immediately: the image ships
