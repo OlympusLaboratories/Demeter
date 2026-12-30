@@ -377,7 +377,17 @@ def cmd_reply_to_thread(token, args):
 
 
 def _git(*args):
-    return subprocess.run(['git', *args], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['git', *args], capture_output=True, text=True,
+                          env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'}).stdout.strip()
+
+
+def _local_tip_past(pr):
+    head = pr['head']
+    if (head.get('repo') or {}).get('id') != pr['base']['repo']['id']:
+        return ''
+    tip = _git('rev-parse', '--verify', '--quiet', f"refs/heads/{head['ref']}")
+    base = tip and _git('merge-base', tip, head['sha'])
+    return tip if base and base != tip else ''
 
 
 def _repo_from_remote():
@@ -586,6 +596,11 @@ def cmd_pr_checks(token, args):
     head_sha = pr.get('head', {}).get('sha', '')
     if not head_sha:
         sys.exit('Error: the PR has no head sha to resolve checks against')
+    tip = _local_tip_past(pr)
+    if tip:
+        emit({'error': f'the forge answers for head {head_sha[:7]} but the local branch is at '
+                       f'{tip[:7]}, so no check result counts for that commit yet'})
+        sys.exit(1)
 
     for run in api_get_all(token, f'/repos/{owner}/{repo}/commits/{head_sha}/check-runs',
                            key='check_runs'):

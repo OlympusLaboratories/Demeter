@@ -44,7 +44,8 @@ every 60 seconds is stopped by the harness for producing too many events.
 | `WAITING n of m check(s) still running` | checks exist and some are pending |
 | `CHECKS none reported yet` | the head commit has no checks attached yet |
 | `CHECKS held: the forge answers for head … but the local branch is at …` | the forge's head lacks the newest local commit, so no check result is reported |
-| `CHECKS all n check(s) complete and green` | every check on this commit passed |
+| `WAITING all n registered check(s) are green …` | the first poll that finds every check green; the next one confirms it or not |
+| `CHECKS all n check(s) complete and green` | every check on this commit passed, in two polls in a row |
 | `CHECKS finished with failures: …` | every check finished and at least one did not pass |
 | `QUEUE <url>` | `--queue` is set and this poll rewrote the merge queue page |
 | `QUEUE no artifact store …` | `--queue` is set and this machine has no store; said once |
@@ -123,10 +124,11 @@ section, is the only other trigger. The generation is also monotonic, where keyi
 fingerprint of the check set would return to a value already said and go quiet a second time.
 
 One consequence belongs to whoever reads the checklist rather than this tool. A watch that
-lives until the merge calls `run-checklist.py reconcile` every poll, and a poll that changes
-nothing must not count as a write — otherwise the checklist's three-turn-end staleness gate
-can never accumulate for the rest of the run. `mark_outstanding()` owns that, and preserves
-the stop count and the spent hold together when nothing changed.
+lives until the merge calls `run-checklist.py reconcile` on every poll except a first green one
+(*Green needs a second poll*, below), and a poll that changes nothing must not count as a
+write — otherwise the checklist's three-turn-end staleness gate can never accumulate for the
+rest of the run. `mark_outstanding()` owns that, and preserves the stop count and the spent
+hold together when nothing changed.
 
 ## A check result counts only for the commit that was pushed
 
@@ -170,6 +172,41 @@ the earlier head. It says `CHECKS held` and sends `reconcile` a count of zero ch
 - **The end of a hold starts a new generation**, so the current state is said again. The forge can
   answer with an earlier head after the watch has already reported the new one. Without this, every
   line about the new head is already in the map, and the stream ends on `CHECKS held`.
+
+**`github-api.sh pr-checks` makes the same comparison**, because a run also reads the check list by
+hand. It runs in the working directory. When the forge's head lacks the newest local commit, it
+prints one `error` object that names both commits, lists no check and exits `1`. In every case
+that this section reports as usual, it lists the checks as before.
+
+## Green needs a second poll
+
+The forge lists only the checks that are registered. A job with `needs:` registers after the last
+job it waits for has ended, 0 to 1 second later in the two builds that were measured. A poll in
+that second finds every check green and one check missing. So the watcher could say `complete and
+green`, and tick `pipeline`, before the last check existed (OLY-716).
+
+Green is therefore said only when two polls in a row find every check green, with the same head,
+the same generation and the same number of checks. The first of them says `WAITING all n
+registered check(s) are green …`, which the suggested filter does not carry.
+
+| Between two green polls | The count of green polls |
+| -- | -- |
+| a new head, or the end of a hold | starts again |
+| a check that runs or failed, no check at all, or a hold | starts again |
+| another number of checks | starts again |
+| a poll that failed | stays, because it saw nothing |
+
+- **The number of checks alone is not enough.** With one check running, one poll counts two
+  checks. The running one ends, a third registers a second later, and a poll between the two
+  counts two again. Both polls have to be green.
+- **A failure is reported on the first poll that sees it.** A check that registers later cannot
+  make it untrue.
+- **The page is not written on the first green poll.** A finished count would tick `pipeline` too
+  early. An unfinished one would reopen a finished `pipeline` at each re-arm of the 30-minute
+  `Monitor`, and each such write clears the stale-page count. The next poll writes the page.
+- **It costs one `SLEEP`**, 60 seconds, on each green result.
+- **The limit is one poll.** A check that registers later than that, after all the others are
+  green, still gets an early green. Nothing in the forge's answer says that it will come.
 
 ## `--repo` exists because the watcher may not run in the checkout it watches
 

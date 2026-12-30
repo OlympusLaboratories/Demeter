@@ -23,8 +23,8 @@ Usage: watch.sh <owner> <repo> <pr-number>
   SLEEP        seconds between polls (default 60)
   MAX_POLLS    stop after this many polls; 0 means until a terminal state (default 0)
   MAX_ERRORS   consecutive failed polls before giving up (default 3)
-  CHECKLIST    an items.json; every poll syncs its forge-observable items
-               (open, pipeline, threads, merge) from what this poll saw, so the
+  CHECKLIST    an items.json; every poll except a first green one syncs its
+               forge-observable items (open, pipeline, threads, merge), so the
                published page tracks the change request with nobody ticking it
   STAGE        which stack member on that page these facts belong to; one
                watcher runs per change request, so a stacked run needs it or
@@ -151,6 +151,7 @@ JQ='.data.repository.pullRequest as $pr
 SAID=$'\n'
 HEAD_KEY=""
 SETTLED=""
+GREEN_SEEN=""
 HOLDING=""
 LAST_THREADS=""
 ROUND=0
@@ -276,7 +277,8 @@ poll() {
     return 1
   fi
 
-  local restarted=0 held=""
+  local restarted=0 held="" green_before="$GREEN_SEEN"
+  GREEN_SEEN=""
   if [[ "$fork" != "true" ]] && held="$(local_tip_past "$head" "$branch")"; then
     mergeable=""
     merge_state=""
@@ -351,6 +353,13 @@ poll() {
     sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
     say_once "WAITING $pending of $checks check(s) still running"
     return 2
+  fi
+  if [[ ${#failed[@]} -eq 0 ]]; then
+    GREEN_SEEN="$HEAD_KEY|$checks"
+    if [[ "$green_before" != "$GREEN_SEEN" ]]; then
+      say_once "WAITING all $checks registered check(s) are green, so one more poll must find no new check"
+      return 2
+    fi
   fi
   sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
 

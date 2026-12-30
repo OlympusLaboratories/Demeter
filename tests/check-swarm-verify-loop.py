@@ -208,7 +208,7 @@ what it checks, and what each one is written against:
   deploy is verified and that a failed one is never repaired, the diagram that
   never holds the merge, the login gate, the checkout that is reclaimed only
   after the merge landed, the order of a stack, the watch that is re-armed when
-  it expires, the check result that counts only for the pushed commit, and the steps a run does itself before its closing ping. cutting
+  it expires, the check result that counts only for the pushed commit, the second poll that green needs, and the steps a run does itself before its closing ping. cutting
   one of them from every copy used to fail nothing. NOT caught: text that
   contradicts a pinned sentence elsewhere in the file
 
@@ -490,6 +490,7 @@ PROSE = {
                               'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT, PATTERN_KILL),
     'autopilot/review-loop.md': ('**A `CHECKS held` line means the checks you can read belong to an earlier commit.**',
                                  '**Compare the head yourself on every gather**',
+                                 '**One check listing never proves green**',
                                  'at the agent ID in `run.implementer` of the items file, never to a name',
                                  'Only when there is no ID, or a send to it returns `"success":false`, spawn a fresh one', UNSENT),
     'autopilot/checklist.md': ('`run.implementer`, the agent ID that every code fix is sent to, which the published page leaves blank',),
@@ -535,7 +536,9 @@ PROSE = {
                            '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**'),
     'autopilot/watch.md': ('**Set `timeout_ms` to 1800000, the maximum, and re-arm at each expiry.**',
                            '**A check result counts only for the commit you pushed.**',
-                           '**A watcher you write yourself makes the same comparison**'),
+                           '**A watcher you write yourself makes the same comparison**',
+                           '**One green poll never proves that the checks are green.**',
+                           '**A watcher you write yourself needs the same two polls.**'),
     'autopilot/close.md': ('**Do what is left yourself, before items 4 and 5.**', '**It is a hazard that Step 10c names**',
                            'This rule overrides none of these holds:',
                            '**A run that ends `failed` or `blocked` sends its closing ping at once**',
