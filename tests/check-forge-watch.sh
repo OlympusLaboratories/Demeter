@@ -32,6 +32,18 @@ forge-watch's terminal-state classification
       THERE before QUEUE is refuted in it, a reworded filter the grep no longer
       finds leaving an empty string that any refutation passes over
   checks settling is reported, never terminal, while the request is still open
+  green needs two polls in a row that find every check green, on the same head and
+      with the same check names, in any order. the count is not enough, because one
+      check can go as another comes. a check that has not registered is not in the
+      answer, so one poll proves nothing about it. driven with a check that starts
+      after the first green poll, one that starts when the last running one ends, one
+      that registers already green, a different set with the same count, a re-run
+      between two green polls and a new head
+  the first green poll says WAITING once and sends reconcile every fact but the
+      check counts, so the page is current and pipeline is never told that it
+      finished. the whole call is compared. a failed poll between the two green ones
+      does not start the wait again
+  a failure is reported on the first poll that finds every check finished
   a check result counts only while the forge's head contains the local branch's
       newest commit. an earlier head reports no green, no failure, no conflict and
       no check, says CHECKS held naming both commits, and sends reconcile
@@ -170,6 +182,12 @@ is reported again. Keyed on the text alone, a check that failed, was fixed and
 failed again would have been silent -- a live watch reporting nothing, which is
 the one failure this tool exists to prevent.
 
+Why green needs a second poll. A job that waits for another one registers only when
+that one ends, measured 0 and 1 second later, so the check list is complete and
+green for a moment while a job is still to come. The count of the poll before is no
+help: it is unchanged at exactly that moment. Only a second green poll shows that
+nothing followed.
+
 Why an earlier head is held. OLY-639: a run started the watcher in the same batch
 as its push, the first poll was answered with the head before the push, and the
 watch reported that head's finished checks as green and ticked `pipeline`. The
@@ -221,7 +239,8 @@ carries no field at all.
 The stub replaces `gh` on PATH and prints the unit-separated lines the real
 `gh api graphql --jq` would produce, so the classification is tested without a
 network call or a token. With `STUB_OUT2` it answers differently from the second
-poll on, which is how a push mid-watch is simulated.
+poll on, which is how a push mid-watch is simulated. `STUB_EACH` gives each answer
+to that many polls in a row.
 EOF
   exit 0
 fi
@@ -254,6 +273,7 @@ if [[ -n "${STUB_OUT2:-}" && -n "${STUB_COUNT:-}" ]]; then
   [[ -f "$STUB_COUNT" ]] && n="$(cat "$STUB_COUNT")"
   n=$((n + 1))
   printf '%s' "$n" > "$STUB_COUNT"
+  n=$(((n - 1) / ${STUB_EACH:-1} + 1))
   if [[ $n -ge 3 && -n "${STUB_OUT3:-}" ]]; then
     printf '%s\n' "$STUB_OUT3"
     exit 0
@@ -366,10 +386,10 @@ out="$(run "$PR_OPEN"$'\nCHECK\037build\037COMPLETED\037SOME_FUTURE_STATE')"
 check "an unknown conclusion is settled and failed" "$out" "CHECKS finished with failures"
 refute "an unknown conclusion never reads as green" "$out" "complete and green"
 
-out="$(run "$PR_OPEN"$'\nCHECK\037a\037COMPLETED\037SUCCESS\nCHECK\037b\037COMPLETED\037NEUTRAL\nCHECK\037c\037COMPLETED\037SKIPPED')"
+out="$(run "$PR_OPEN"$'\nCHECK\037a\037COMPLETED\037SUCCESS\nCHECK\037b\037COMPLETED\037NEUTRAL\nCHECK\037c\037COMPLETED\037SKIPPED' 2)"
 check "SUCCESS, NEUTRAL and SKIPPED are green" "$out" "CHECKS all 3 check(s) complete and green"
 refute "green on an open request is not terminal" "$out" "TERMINAL all"
-check "green keeps the watch open to the poll budget" "$out" "poll budget reached after 1 poll(s)"
+check "green keeps the watch open to the poll budget" "$out" "poll budget reached after 2 poll(s)"
 
 out="$(run "$PR_OPEN"$'\nCHECK\037a\037COMPLETED\037SUCCESS' 3)"
 check "green is still polled after it is reported" "$out" "poll budget reached after 3 poll(s)"
@@ -600,7 +620,7 @@ refute "an absent mergeability sends no flag" "$out" "--mergeable"
 refute "nor an empty merge state" "$out" "--merge-state"
 check "and the sync still happens without them" "$out" "--state OPEN"
 
-out="$(STUB_OUT="$PR_BEHIND"$'\nCHECK\037build\037COMPLETED\037SUCCESS' MAX_POLLS=1 SLEEP=0 \
+out="$(STUB_OUT="$PR_BEHIND"$'\nCHECK\037build\037COMPLETED\037SUCCESS' MAX_POLLS=2 SLEEP=0 \
   RUN_CHECKLIST="$STUB_DIR/echo-checklist" \
   PATH="$STUB_DIR:$PATH" timeout 10 "$WATCH" --checklist /dev/null acme repo 7 2>&1)"
 check "the settled-and-green call site forwards them too" "$out" "--merge-state BEHIND"
@@ -728,13 +748,13 @@ refute "nor is that head's conflict" "$out" "MERGE "
 refute "and reconcile is not told of the conflict" "$out" "--mergeable"
 refute "nor of the merge state" "$out" "--merge-state"
 
-out="$(POLLS=2 run_pushed "$(pr_at "$OLD_HEAD" topic)" "$(pr_at "$NEW_HEAD" topic)")"
+out="$(POLLS=3 run_pushed "$(pr_at "$OLD_HEAD" topic)" "$(pr_at "$NEW_HEAD" topic)")"
 check "the watch holds until the forge catches up" "$out" "$HELD"
 check "and then reports the pushed head" "$out" "head=${NEW_HEAD:0:7}"
 check "with its green" "$out" "CHECKS all 1 check(s) complete and green"
 check "and its check count" "$out" "--checks-total 1"
 
-out="$(POLLS=3 run_pushed "$(pr_at "$OLD_HEAD" "")" "$(pr_at "$OLD_HEAD" topic)" "$(pr_at "$OLD_HEAD" "")")"
+out="$(STUB_EACH=2 POLLS=6 run_pushed "$(pr_at "$OLD_HEAD" "")" "$(pr_at "$OLD_HEAD" topic)" "$(pr_at "$OLD_HEAD" "")")"
 if [[ "$(grep -c 'complete and green' <<<"$out")" == "2" ]]; then
   printf '  ok   — a hold that ends on the same head says its green again\n'
   PASS=$((PASS + 1))
@@ -750,12 +770,12 @@ refute "and the head it replaces is not green" "$out" "complete and green"
 
 for ahead in "$AHEAD_HEAD:a head ahead of the local branch" \
              "0123456789012345678901234567890123456789:a head this checkout has never seen"; do
-  out="$(run_pushed "$(pr_at "${ahead%%:*}" topic)")"
+  out="$(POLLS=2 run_pushed "$(pr_at "${ahead%%:*}" topic)")"
   check "${ahead#*:} is reported as usual" "$out" "complete and green"
   refute "${ahead#*:} is never held" "$out" "CHECKS held"
 done
 
-out="$(run_pushed "$(pr_at "$OLD_HEAD" elsewhere)")"
+out="$(POLLS=2 run_pushed "$(pr_at "$OLD_HEAD" elsewhere)")"
 check "a branch this checkout does not have is reported as usual" "$out" "complete and green"
 
 out="$(run_pushed "$(pr_at "$OLD_HEAD" topic SUCCESS UNKNOWN MERGED true UNKNOWN)")"
@@ -765,13 +785,78 @@ refute "and says nothing about a hold" "$out" "CHECKS held"
 if [[ -x /bin/bash ]]; then
   out="$(WATCH_SHELL=/bin/bash run_pushed "$(pr_at "$OLD_HEAD" topic)")"
   check "the hold works under /bin/bash" "$out" "$HELD"
+  out="$(WATCH_SHELL=/bin/bash POLLS=2 run_pushed "$(pr_at "$NEW_HEAD" topic)")"
+  check "and so does the second green poll" "$out" "complete and green"
+fi
+
+A_GREEN="$PR_OPEN"$'\nCHECK\037a\037COMPLETED\037SUCCESS'
+A_RUNNING="$PR_OPEN"$'\nCHECK\037a\037IN_PROGRESS\037'
+B_STARTED="$A_GREEN"$'\nCHECK\037b\037IN_PROGRESS\037'
+AB_GREEN="$A_GREEN"$'\nCHECK\037b\037COMPLETED\037SUCCESS'
+BA_GREEN="$PR_OPEN"$'\nCHECK\037b\037COMPLETED\037SUCCESS\nCHECK\037a\037COMPLETED\037SUCCESS'
+C_GREEN="$PR_OPEN"$'\nCHECK\037c\037COMPLETED\037SUCCESS'
+FINISHED="--checks-pending 0 --checks-failed 0"
+
+out="$(run_pushed "$A_GREEN" | grep CHECKLIST)"
+WANTED="CHECKLIST saw  OPEN --merged false --review NONE --unresolved 0 --mergeable MERGEABLE --merge-state CLEAN --publish"
+if [[ "$out" == "$WANTED" ]]; then
+  printf '  ok   — the first green poll sends reconcile every fact but the check counts\n'
+  PASS=$((PASS + 1))
+else
+  printf '  fail — the first green poll sends reconcile every fact but the check counts\n'
+  printf '         wanted: %s\n' "$WANTED"
+  printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"
+  FAIL=$((FAIL + 1))
+fi
+
+out="$(POLLS=2 run_pushed "$A_GREEN" "$B_STARTED")"
+refute "one green check is not green while a second one can still register" "$out" "complete and green"
+refute "and reconcile is never told of a finished pipeline" "$out" "$FINISHED"
+check "the first green poll says what it waits for" "$out" "WAITING all 1 registered check(s) are green"
+check "and the late check is seen running" "$out" "WAITING 1 of 2 check(s) still running"
+check "and reaches reconcile" "$out" "--checks-pending 1 --checks-failed 0 --checks-total 2"
+
+out="$(POLLS=3 run_pushed "$A_RUNNING" "$A_GREEN" "$B_STARTED")"
+refute "a job that registers when the last running one ends holds the green back" "$out" "complete and green"
+refute "although the count did not change until then" "$out" "$FINISHED"
+
+out="$(POLLS=2 run_pushed "$A_GREEN" "$AB_GREEN")"
+refute "a check that registered already green starts the wait again" "$out" "complete and green"
+out="$(POLLS=3 run_pushed "$A_GREEN" "$AB_GREEN" "$AB_GREEN")"
+check "and the next poll reports both" "$out" "CHECKS all 2 check(s) complete and green"
+refute "and never the first one alone" "$out" "CHECKS all 1 check(s)"
+
+out="$(POLLS=2 run_pushed "$A_GREEN" "$C_GREEN")"
+refute "another set of green checks with the same count starts the wait again" "$out" "complete and green"
+out="$(POLLS=3 run_pushed "$A_GREEN" "$C_GREEN" "$C_GREEN")"
+check "and is green when the next poll finds the same set" "$out" "CHECKS all 1 check(s) complete and green"
+out="$(POLLS=2 run_pushed "$AB_GREEN" "$BA_GREEN")"
+check "the same checks in another order are the same set" "$out" "CHECKS all 2 check(s) complete and green"
+
+out="$(POLLS=3 run_pushed "$A_GREEN" "$A_RUNNING" "$A_GREEN")"
+refute "two green polls with a running check between them are not two in a row" "$out" "complete and green"
+
+out="$(run_twice "$A_GREEN" "$PR_PUSHED"$'\nCHECK\037a\037COMPLETED\037SUCCESS')"
+refute "a green poll of the head before does not count for a new head" "$out" "complete and green"
+
+out="$(run_thrice "$A_GREEN" $'PR\037\037\037NONE\0370\037' "$A_GREEN")"
+check "a failed poll between two green ones does not start the wait again" "$out" "complete and green"
+
+out="$(run "$A_GREEN" 3)"
+if [[ "$(grep -c 'WAITING all' <<<"$out")" == "1" ]]; then
+  printf '  ok   — the wait for the second green poll is said once\n'
+  PASS=$((PASS + 1))
+else
+  printf '  fail — the wait for the second green poll is said once\n'
+  printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"
+  FAIL=$((FAIL + 1))
 fi
 
 GREEN="$(pr_at "$NEW_HEAD" topic)"
 CONFLICTED="$(pr_at "$NEW_HEAD" topic SUCCESS CONFLICTING)"
 for state in "complete and green:$GREEN" "CHECKS none reported yet:${GREEN%%$'\n'*}" \
              "MERGE conflicting:${CONFLICTED%%$'\n'*}"; do
-  out="$(POLLS=3 run_pushed "${state#*:}" "$(pr_at "$OLD_HEAD" topic)" "${state#*:}")"
+  out="$(STUB_EACH=2 POLLS=6 run_pushed "${state#*:}" "$(pr_at "$OLD_HEAD" topic)" "${state#*:}")"
   if [[ "$(grep -c "${state%%:*}" <<<"$out")" == "2" ]]; then
     printf '  ok   — a late answer with an earlier head does not swallow "%s"\n' "${state%%:*}"
     PASS=$((PASS + 1))
@@ -790,7 +875,7 @@ git -C "$PLANTED" config uploadpack.allowFilter true
 git -C "$PLANTED" config uploadpack.allowAnySHA1InWant true
 if git --no-lazy-fetch version >/dev/null 2>&1; then
   git clone -q --filter=blob:none --branch topic "file://$PLANTED" "$STUB_DIR/partial"
-  out="$(CHECKOUT="$STUB_DIR/partial" run_pushed "$(pr_at "$AMENDED_HEAD" topic)")"
+  out="$(CHECKOUT="$STUB_DIR/partial" POLLS=2 run_pushed "$(pr_at "$AMENDED_HEAD" topic)")"
   check "a head a partial clone has never seen is reported as usual" "$out" "complete and green"
   if GIT_NO_LAZY_FETCH=1 git -C "$STUB_DIR/partial" cat-file -e "$AMENDED_HEAD" 2>/dev/null; then
     printf '  fail — and the comparison does not fetch it\n'
@@ -805,7 +890,7 @@ fi
 
 git clone -q --depth 1 --branch topic "file://$PLANTED" "$STUB_DIR/shallow"
 git -C "$STUB_DIR/shallow" fetch -q --depth 1 origin "$AHEAD_HEAD"
-out="$(CHECKOUT="$STUB_DIR/shallow" run_pushed "$(pr_at "$AHEAD_HEAD" topic)")"
+out="$(CHECKOUT="$STUB_DIR/shallow" POLLS=2 run_pushed "$(pr_at "$AHEAD_HEAD" topic)")"
 check "a newer head that a shallow fetch cut from its parents is reported as usual" "$out" "complete and green"
 UNPUSHED="$(git -C "$STUB_DIR/shallow" -c user.name=t -c user.email=t@example.invalid \
   commit-tree "$TREE" -p "$NEW_HEAD" -m unpushed)"
@@ -925,6 +1010,7 @@ refute "no --queue means no page is written" "$out" "QUEUE"
 FILTER_LINE="$(grep -F 'grep -E --line-buffered' "$REPO/tools/forge-watch/README.md" | head -1)"
 check "the README still carries a suggested filter line" "$FILTER_LINE" "grep -E --line-buffered"
 refute "QUEUE is deliberately outside the suggested filter" "$FILTER_LINE" "QUEUE"
+refute "and so is WAITING, so the first green poll wakes nobody" "$FILTER_LINE" "WAITING"
 
 QSRC="$(sed -n "/^QUERY='/p" "$WATCH")"
 check "the query asks for the head commit's own date" "$QSRC" "committedDate"

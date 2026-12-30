@@ -151,6 +151,7 @@ JQ='.data.repository.pullRequest as $pr
 SAID=$'\n'
 HEAD_KEY=""
 SETTLED=""
+GREEN_SEEN=""
 HOLDING=""
 LAST_THREADS=""
 ROUND=0
@@ -173,7 +174,7 @@ sync_checklist() {
       ${STAGE:+--stage "$STAGE"} \
       ${CHECKLIST_REPO:+--repo "$CHECKLIST_REPO"} \
       --state "$1" --merged "$2" --review "$3" --unresolved "$4" \
-      --checks-pending "$5" --checks-failed "$6" --checks-total "$7" \
+      ${7:+--checks-pending "$5" --checks-failed "$6" --checks-total "$7"} \
       ${can_merge:+--mergeable "$can_merge"} \
       ${merge_status:+--merge-state "$merge_status"} \
       ${body_file:+--body-file "$body_file"} \
@@ -266,7 +267,7 @@ poll() {
     return 1
   fi
 
-  local pending=0 failed=() checks=0
+  local pending=0 failed=() checks=0 names=""
   local state merged decision unresolved head mergeable merge_state head_at blocked_at body64 branch fork
   IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state \
     head_at blocked_at body64 branch fork <<<"$(head -1 <<<"$raw")"
@@ -276,7 +277,8 @@ poll() {
     return 1
   fi
 
-  local restarted=0 held=""
+  local restarted=0 held="" green_before="$GREEN_SEEN"
+  GREEN_SEEN=""
   if [[ "$fork" != "true" ]] && held="$(local_tip_past "$head" "$branch")"; then
     mergeable=""
     merge_state=""
@@ -320,6 +322,7 @@ poll() {
   while IFS=$'\037' read -r kind a b c; do
     [[ "$kind" == "CHECK" ]] || continue
     checks=$((checks + 1))
+    names+="$a"$'\n'
     if still_running "$b"; then
       pending=$((pending + 1))
     else
@@ -351,6 +354,14 @@ poll() {
     sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
     say_once "WAITING $pending of $checks check(s) still running"
     return 2
+  fi
+  if [[ ${#failed[@]} -eq 0 ]]; then
+    GREEN_SEEN="$HEAD_KEY|$(sort <<<"$names")"
+    if [[ "$green_before" != "$GREEN_SEEN" ]]; then
+      sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "" "" "" "${body64:-}" "$mergeable" "$merge_state"
+      say_once "WAITING all $checks registered check(s) are green, so one more poll must find no new check"
+      return 2
+    fi
   fi
   sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "$pending" "${#failed[@]}" "$checks" "${body64:-}" "$mergeable" "$merge_state"
 

@@ -44,7 +44,8 @@ every 60 seconds is stopped by the harness for producing too many events.
 | `WAITING n of m check(s) still running` | checks exist and some are pending |
 | `CHECKS none reported yet` | the head commit has no checks attached yet |
 | `CHECKS held: the forge answers for head … but the local branch is at …` | the forge's head lacks the newest local commit, so no check result is reported |
-| `CHECKS all n check(s) complete and green` | every check on this commit passed |
+| `WAITING all n registered check(s) are green …` | the first poll that finds every check green; the next one confirms it or not |
+| `CHECKS all n check(s) complete and green` | every check on this commit passed, in two polls in a row |
 | `CHECKS finished with failures: …` | every check finished and at least one did not pass |
 | `QUEUE <url>` | `--queue` is set and this poll rewrote the merge queue page |
 | `QUEUE no artifact store …` | `--queue` is set and this machine has no store; said once |
@@ -170,6 +171,50 @@ the earlier head. It says `CHECKS held` and sends `reconcile` a count of zero ch
 - **The end of a hold starts a new generation**, so the current state is said again. The forge can
   answer with an earlier head after the watch has already reported the new one. Without this, every
   line about the new head is already in the map, and the stream ends on `CHECKS held`.
+
+**`github-api.sh pr-checks` makes the same comparison**, because a run also reads the check list by
+hand. It reads the working directory, and compares only when that checkout's `origin` is the
+repository it was asked about: in a checkout of a fork, a branch with the same name is another
+branch. When the forge's head lacks the newest local commit, it prints one `error` object that
+names both commits, lists no check and exits `1`. In every case that this section reports as
+usual, it lists the checks as before.
+
+## Green needs a second poll
+
+The forge lists only the checks that are registered. A job with `needs:` registers after the last
+job it waits for has ended, 0 to 1 second later in the two builds that were measured. A poll in
+that second finds every check green and one check missing. So the watcher could say `complete and
+green`, and tick `pipeline`, before the last check existed (OLY-716).
+
+Green is therefore said only when two polls in a row find every check green, with the same head,
+the same generation and the same check names. The first of them says `WAITING all n registered
+check(s) are green …`, which the suggested filter does not carry.
+
+| Between two green polls | The count of green polls |
+| -- | -- |
+| a new head, or the end of a hold | starts again |
+| a check that runs or failed, no check at all, or a hold | starts again |
+| another set of check names, with the same count or not | starts again |
+| a poll that failed | stays, because it saw nothing |
+
+- **An unchanged check list is not enough.** With one check running, one poll lists two checks.
+  The running one ends, a third registers a second later, and a poll between the two lists the
+  same two. Both polls have to be green.
+- **The names are compared, not the count.** One check can go as another comes. The order does
+  not matter.
+- **A failure is reported on the first poll that sees it.** A check that registers later cannot
+  make it untrue.
+- **The first green poll sends `reconcile` no check counts.** A finished count would tick
+  `pipeline` too early. An unfinished one would reopen a finished `pipeline` at each re-arm of
+  the 30-minute `Monitor`, and each such write clears the stale-page count. Without a count,
+  `reconcile` leaves `pipeline` as it is and writes the other facts: the threads, the verdict,
+  the description, a conflict.
+- **A check that the run leaves out of green keeps the watcher from ever saying it.** That is the
+  failed job of a reviewer that declined a change as too large, or an apply status that stays
+  pending until the apply. `autopilot` Step 6 reads two check listings instead.
+- **It costs one `SLEEP`**, 60 seconds, on each green result.
+- **The limit is one poll.** A check that registers later than that, after all the others are
+  green, still gets an early green. Nothing in the forge's answer says that it will come.
 
 ## `--repo` exists because the watcher may not run in the checkout it watches
 

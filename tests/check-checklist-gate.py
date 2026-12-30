@@ -232,6 +232,19 @@ the run checklist gate, checked over every profile copy:
                                           the ordinary first answer after a push
     a skipped item                        is never revived by a conflict pass
 
+  a caller that gives no check count does not say that there are no checks. the
+  watcher gives none after a first green poll, once for each 30-minute re-arm, so
+  a pipeline that moved on it would reopen and finish again each time and clear
+  the stale-page count
+
+    a finished pipeline                   stays done, the pass reports unchanged,
+                                          and the gate keeps its stop count
+    a running pipeline                    keeps its own count, and is not ticked
+    an in-flight merge                    keeps its blocker, unless a conflict or
+                                          BEHIND names it
+    the review and the threads            are derived as usual
+    a conflict                            still names itself on pipeline
+
   a conflict is reported and never held. resolving one is an ordinary push, so a
   refusal on the merge tick would fire on a run doing exactly the right thing
 
@@ -1468,6 +1481,7 @@ def check_reconcile(suite, profile, work):
 
     check_blocker_authorship(suite, profile, work, env)
     check_conflict_blocker(suite, profile, work, env)
+    check_absent_count(suite, profile, work, env)
 
 
 def authored(items, ident):
@@ -1717,6 +1731,63 @@ def check_conflict_blocker(suite, profile, work, env):
              states(dropped)["pipeline"][0] == "skipped", states(dropped)["pipeline"])
     suite.ok("%s: and writes it no blocker" % tag,
              states(dropped)["pipeline"][1] == "", states(dropped)["pipeline"])
+
+
+def check_absent_count(suite, profile, work, env):
+    tag = profile
+    items = seeded(profile, work, env, "absent-count.json")
+    marker = os.path.join(env["HOME"], ".claude", "notify-state", "sessions",
+                          SESSION + ".json")
+
+    uncounted = dict(url="https://forge/pr/1", state="OPEN", merged="false",
+                     review="NONE", unresolved=0, mergeable="MERGEABLE",
+                     merge_state="CLEAN")
+    running = dict(uncounted, checks_pending=1, checks_total=2, checks_failed=0)
+    green = dict(uncounted, checks_pending=0, checks_total=2, checks_failed=0)
+
+    for tick in ("plan=done", "basecheck=skipped:nothing landed",
+                 "ledger=skipped:no decisions", "merge=in-flight:a green pipeline"):
+        run_checklist(profile, work, ["tick", items, tick], env)
+    reconciled(profile, work, items, env, **running)
+    before = states(items)
+    reconciled(profile, work, items, env, **dict(uncounted, unresolved=1))
+    now = states(items)
+    suite.ok("%s: no check count leaves a running pipeline as it is" % tag,
+             now["pipeline"] == before["pipeline"] and "1 of 2" in now["pipeline"][1],
+             now["pipeline"])
+    suite.ok("%s: and the merge blocker" % tag, now["merge"] == before["merge"],
+             now["merge"])
+    suite.ok("%s: while the open threads reach the page" % tag,
+             now["threads"] == ("in-flight", "1 unresolved thread(s)"), now["threads"])
+    reconciled(profile, work, items, env, **dict(uncounted, merge_state="BEHIND"))
+    suite.ok("%s: BEHIND blocks the merge without a count" % tag,
+             BEHIND_TEXT in states(items)["merge"][1], states(items)["merge"])
+
+    reconciled(profile, work, items, env, **dict(green, review="APPROVED"))
+    run_checklist(profile, work, ["arm", items], env)
+    with open(marker) as handle:
+        gate = json.load(handle)
+    gate["checklist_pending"]["b"]["stops"] = 2
+    with open(marker, "w") as handle:
+        json.dump(gate, handle)
+    before = states(items)
+    again = reconciled(profile, work, items, env, **dict(uncounted, review="APPROVED"))
+    suite.ok("%s: no check count never reopens a finished pipeline" % tag,
+             states(items) == before and before["pipeline"][0] == "done",
+             states(items)["pipeline"])
+    suite.ok("%s: and the pass reports unchanged" % tag,
+             again.stdout.startswith("unchanged:"), again.stdout)
+    with open(marker) as handle:
+        gate = json.load(handle)
+    suite.ok("%s: and keeps the stop count" % tag,
+             gate["checklist_pending"]["b"]["stops"] == 2, gate)
+
+    reconciled(profile, work, items, env,
+               **dict(uncounted, mergeable="CONFLICTING", merge_state="DIRTY"))
+    now = states(items)
+    suite.ok("%s: a conflict needs no count to reach the pipeline" % tag,
+             CONFLICT_TEXT in now["pipeline"][1], now["pipeline"])
+    suite.ok("%s: or the merge" % tag, CONFLICT_TEXT in now["merge"][1], now["merge"])
 
 
 def git(repo, *args):

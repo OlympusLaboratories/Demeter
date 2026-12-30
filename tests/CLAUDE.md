@@ -29,7 +29,7 @@ tests/
   check-notify-body.py    # when a notification body earns a change-request link or, on an unarmed or threshold ping, a checklist link; `rules` prints it
   check-ping-threshold.py # the ping threshold in handle() and in --ping, the pings that always send, and both fix skills passing it; `rules` prints it
   check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
-  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero, also from GitLab's auto-merge cancel and rebase; `rules` prints it
+  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero, also from GitLab's auto-merge cancel and rebase. also `pr-checks` on a planted repo: it refuses a head that lacks the newest local commit; `rules` prints it
   check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
   check-merge-queue.py    # queue.py driven against planted bare repos and a stub store, and the page's prose gated on each profile's own label; `rules` prints it
   check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
@@ -51,7 +51,7 @@ tests/
   check-body-len.py       # every length a forge adapter emits describes the text it sent; `rules` prints it
   check-worktree-rcs.py   # the worktree regions in every profile rc stay byte-identical; `rules` prints it
   check-wtclean-counts.py # wtclean driven under bash and zsh over planted repos; `rules` prints it
-  check-forge-watch.sh    # the watcher's terminal-state classification, the hold on a head that lacks the newest local commit, stale-verdict ageing, which review threads count as open, its GH_TOKEN hand-off and a run under /bin/bash; `rules` prints it
+  check-forge-watch.sh    # the watcher's terminal-state classification, the hold on a head that lacks the newest local commit, the second poll that green needs, stale-verdict ageing, which review threads count as open, its GH_TOKEN hand-off and a run under /bin/bash; `rules` prints it
   check-forge-token.py    # forge-token.py and both forge helpers read ~/.secrets from a planted HOME and never run a line; `rules` prints it
   check-migrate-credentials.py # migrate-credentials.sh against planted HOMEs: dry run, apply, skip, no value printed; `rules` prints it
   check-merge-staged-secrets.py # lib/merge-staged-secrets.py against planted HOMEs, its agreement with forge-token.py and its installer wiring; `rules` prints it
