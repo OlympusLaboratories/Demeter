@@ -29,6 +29,24 @@ BAD_HEADS = (
     ('a head with a trailing newline', [HEAD + '\n']),
 )
 
+OTHER_WRITES = ('cancel-auto-merge', 'rebase-mr')
+
+SUCCESSES = (
+    ('cancel-auto-merge', {'status': 'success'},
+     {'iid': None, 'state': None, 'merge_when_pipeline_succeeds': None}),
+    ('rebase-mr', {'rebase_in_progress': False}, {'rebase_in_progress': False}),
+    ('rebase-mr', {'rebase_in_progress': True}, {'rebase_in_progress': True}),
+)
+
+REFUSALS = (
+    {'message': 'refused'},
+    {'error': 'refused'},
+    {'unknown': 'refused'},
+    {'message': 'refused', 'status': 'error', 'http_status': 406},
+)
+
+NOT_OBJECTS = ('<html>502 Bad Gateway</html>', '["refused"]')
+
 RULES = """every merge call names the head commit that the run checked
 
 A merge call with no expected head merges whatever the forge holds when the call
@@ -54,6 +72,19 @@ What is asserted, for each command as each profile ships it:
       merge-mr printed the error and exited 0, so a caller that read the exit
       status took a refused merge as done. it now treats every answer that is
       not a merge request as a refusal
+
+gitlab-api.sh cancel-auto-merge and rebase-mr take no head. They are here for the
+last rule, because they had the same fault and an auto-merge could stay armed:
+
+  each exits 0 on the answer that GitLab documents as its success, and on nothing
+  else, and prints its own fields. for a cancel that answer is a status of success
+  with no merge request in it, so every field is null. for a rebase it is the
+  rebase_in_progress key, true or false, and the value is printed as it came
+  a refusal exits non-zero and prints an object with an error key
+      GitLab refuses with the key message, or with the key error for an expired
+      token. it answers a cancel with nothing armed as HTTP 201 and a status of
+      error, so the HTTP status is no evidence
+  an answer that is not a JSON object exits non-zero
 
 The adapters are driven, never read. github-api.sh is imported and urlopen is
 stubbed, so the body is the one that would leave the machine. gitlab-api.sh runs
@@ -127,6 +158,22 @@ def expect_refused(label, status, printed):
     return out
 
 
+def expect_success(label, done, sent, expected):
+    if done.returncode or sent is None:
+        return ['%s: exited %d and sent %s on a success: %s'
+                % (label, done.returncode,
+                   'no request' if sent is None else 'a request',
+                   done.stderr.strip()[:160])]
+    try:
+        printed = json.loads(done.stdout)
+    except ValueError:
+        printed = None
+    if printed != expected:
+        return ['%s: printed %r on a success, not %s'
+                % (label, done.stdout[:160], json.dumps(expected))]
+    return []
+
+
 def rest_problems(body, method):
     out = []
     if body.get('sha') != HEAD:
@@ -186,7 +233,7 @@ def check_python(path):
     return failures
 
 
-def drive_bash(shell, path, args, response):
+def drive_bash(shell, path, command, args, response):
     with tempfile.TemporaryDirectory() as scratch:
         with open(os.path.join(scratch, '.secrets'), 'w') as handle:
             handle.write('export GITLAB_PERSONAL_ACCESS_TOKEN="stub-token"\n')
@@ -198,7 +245,7 @@ def drive_bash(shell, path, args, response):
         os.chmod(stub, 0o755)
         canned = os.path.join(scratch, 'response.json')
         with open(canned, 'w') as handle:
-            json.dump(response, handle)
+            handle.write(response)
         argv = os.path.join(scratch, 'argv')
 
         environment = dict(os.environ)
@@ -208,7 +255,7 @@ def drive_bash(shell, path, args, response):
             'MERGE_HEAD_ARGV': argv,
             'MERGE_HEAD_RESPONSE': canned,
         })
-        done = subprocess.run([shell, path, 'merge-mr', 'g%2Fp', '7'] + args,
+        done = subprocess.run([shell, path, command, 'g%2Fp', '7'] + args,
                               env=environment, capture_output=True, text=True,
                               timeout=60)
         sent = None
@@ -220,14 +267,14 @@ def drive_bash(shell, path, args, response):
 
 def check_bash(path):
     failures = []
-    merged = {'iid': 7, 'state': 'merged', 'sha': HEAD}
+    merged = json.dumps({'iid': 7, 'state': 'merged', 'sha': HEAD})
     armed = 'merge_when_pipeline_succeeds=true'
     for shell in ('bash', '/bin/bash'):
         if os.path.isabs(shell) and not os.path.exists(shell):
             continue
         for tail in ([], ['now']):
             label = '%s merge-mr <head> %s' % (shell, ' '.join(tail) or '(auto-merge)')
-            done, sent = drive_bash(shell, path, [HEAD] + tail, merged)
+            done, sent = drive_bash(shell, path, 'merge-mr', [HEAD] + tail, merged)
             if done.returncode or sent is None:
                 failures.append('%s: exited %d and sent %s: %s'
                                 % (label, done.returncode,
@@ -244,7 +291,7 @@ def check_bash(path):
                                 'for this form' % (label, fields))
 
         for what, args in BAD_HEADS + (('the old argument order', ['now']),):
-            done, sent = drive_bash(shell, path, args, merged)
+            done, sent = drive_bash(shell, path, 'merge-mr', args, merged)
             if done.returncode == 0 or sent is not None:
                 failures.append('%s merge-mr with %s: exited %d and sent %s, expected a '
                                 'refusal before any request'
@@ -252,9 +299,26 @@ def check_bash(path):
                                    'no request' if sent is None else 'a request'))
 
         for key in ('message', 'error', 'unknown'):
-            done, _ = drive_bash(shell, path, [HEAD], {key: 'head moved'})
+            done, _ = drive_bash(shell, path, 'merge-mr', [HEAD],
+                                 json.dumps({key: 'head moved'}))
             failures += expect_refused('%s merge-mr, refused with the key %s' % (shell, key),
                                        done.returncode, done.stdout)
+
+        for command, answer, expected in SUCCESSES:
+            done, sent = drive_bash(shell, path, command, [], json.dumps(answer))
+            failures += expect_success('%s %s, answered %s' % (shell, command, answer),
+                                       done, sent, expected)
+
+        for command in OTHER_WRITES:
+            label = '%s %s' % (shell, command)
+            for refusal in REFUSALS:
+                done, _ = drive_bash(shell, path, command, [], json.dumps(refusal))
+                failures += expect_refused('%s, answered %s' % (label, refusal),
+                                           done.returncode, done.stdout)
+            for body in NOT_OBJECTS:
+                done, _ = drive_bash(shell, path, command, [], body)
+                if done.returncode == 0:
+                    failures.append('%s: exited 0 on the answer %s' % (label, body))
     return failures
 
 

@@ -914,14 +914,14 @@ print(json.dumps({
       "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID/cancel_merge_when_pipeline_succeeds" | python3 -c "
 import sys, json
 r = json.load(sys.stdin)
-if 'message' in r:
-    print(json.dumps({'error': r['message']}))
-else:
-    print(json.dumps({
-        'iid': r.get('iid'),
-        'state': r.get('state'),
-        'merge_when_pipeline_succeeds': r.get('merge_when_pipeline_succeeds'),
-    }))
+if r.get('status') != 'success':
+    print(json.dumps({'error': r.get('message') or r.get('error') or r}))
+    sys.exit(1)
+print(json.dumps({
+    'iid': r.get('iid'),
+    'state': r.get('state'),
+    'merge_when_pipeline_succeeds': r.get('merge_when_pipeline_succeeds'),
+}))
 "
     ;;
   rebase-mr)
@@ -933,10 +933,10 @@ else:
       "$GITLAB_URL/projects/$PROJECT/merge_requests/$MR_IID/rebase" | python3 -c "
 import sys, json
 r = json.load(sys.stdin)
-if 'message' in r:
-    print(json.dumps({'error': r['message']}))
-else:
-    print(json.dumps({'rebase_in_progress': r.get('rebase_in_progress')}))
+if 'rebase_in_progress' not in r:
+    print(json.dumps({'error': r.get('message') or r.get('error') or r}))
+    sys.exit(1)
+print(json.dumps({'rebase_in_progress': r.get('rebase_in_progress')}))
 "
     ;;
   mr-approvals)
