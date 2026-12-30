@@ -64,8 +64,10 @@ that read shows one, and gives git's own message otherwise.
 
 enqueue and acquire are separate on purpose. A run joins the queue when it is
 ready to merge, and it acquires only once it is first. Leaving the merge gate
-for a review round releases both, so a change request under review is never in
-the queue and cannot block one that is ready.
+for a review round releases both, so a change request under review is not in
+the queue and cannot block one that is ready. The exception is a run that has
+applied infrastructure from its branch: it keeps both until the change merges or
+is closed.
 USAGE
 }
 
