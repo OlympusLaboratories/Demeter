@@ -123,7 +123,7 @@ Outside every repository, deliberately. In-repo state is the wrong place — `gi
 7. **Disarm auto-merge before pausing.** It fires on green whether or not you are there.
 8. **Never discard or stash the user's uncommitted work** to make the tree tidy for a pause. Record it instead.
 9. **The ping leads with the hazard**, if there is one.
-10. **Release the merge queue before parking.** A parked run holding a place blocks every change request behind it, and its own change request stays open, which is the one state a prune cannot clear on a signal. Releasing twice is safe.
+10. **Release the merge queue before parking.** A parked run holding a place blocks every change request behind it, and its own change request stays open, which is the one state a prune cannot clear on a signal. Releasing twice is safe. After an infrastructure apply the run keeps it instead, for the reason in [the merge claim section](agents-skills-1.md#the-merge-claim-was-an-eventually-consistent-label-and-five-tickets-were-one-wrong-primitive).
 
 ## unpause: Step 2: Get Into the Right Place
 
@@ -144,7 +144,7 @@ This section was written for the rule, not moved out of the skill. `autopilot`, 
 
 ## unpause: Step 5: Diff the World Against the File
 
-- **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind.
+- **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind. A run that kept the mutex after an apply and is no longer the holder stops and reports: to join again and merge could land the code after another run undid its infrastructure.
 - **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause was taken under a mutex this run released, so commits can have landed while it was parked. Re-run it under the mutex per Step 9's step 2 — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
 
 ## unpause: Step 8: Carry On

@@ -252,8 +252,10 @@ Demeter/
                               # also names the commit in every merge call, read from the local
                               # branch and never from the forge, and sends another head back to
                               # Step 5 with a review of the adopted commits and a new apply. the
-                              # claim section releases the queue on that route only while no
-                              # apply has run.
+                              # claim section releases the queue on every route back to
+                              # review only while no apply has run and on no route after one,
+                              # and merge.md, budget.md, pause and unpause each owe that
+                              # exception.
                               # the base-check section also gates its agent on a prose allowlist
                               # with every other path code, a green suite on the merged tree and
                               # an empty intersection never sufficient alone, records the base

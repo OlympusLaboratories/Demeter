@@ -34,6 +34,28 @@ CLAIMING = (
 
 ESCAPED = re.compile(r'forge serializes merges itself')
 
+KEPT = (
+    ('skills/autopilot/budget.md', 'budget',
+     r'A pause leaves the merge queue unless an infrastructure apply has run',
+     'say that a pause leaves the merge queue only while no apply has run'),
+    ('skills/pause/SKILL.md', 'pause',
+     r'if this run is in it and no infrastructure apply has run',
+     'release the merge queue only while no apply has run'),
+    ('skills/pause/SKILL.md', 'pause',
+     r'After an apply, keep the mutex and the queue entry',
+     'keep the mutex and the queue entry after an apply'),
+    ('skills/pause/SKILL.md', 'pause',
+     r'Record in the state file that the run \*\*kept\*\* the mutex',
+     'record that the run kept the mutex, which is what /unpause branches on'),
+    ('skills/unpause/SKILL.md', 'unpause',
+     r'kept the mutex after an apply, the queue must still mark this change request '
+     r'as the holder',
+     'check that a run which kept the mutex still holds it before it goes on'),
+    ('skills/unpause/SKILL.md', 'unpause',
+     r'A run that kept the mutex after an apply re-joins nothing',
+     'say that a run which kept the mutex does not join the queue again'),
+)
+
 STEP_ITEM = re.compile(r'Step\s+9\s*,?\s*item\s+[0-9]+', re.I)
 
 RULES = """
@@ -315,6 +337,7 @@ what the claim section owes, in a profile that takes claims
 
   it says the release is safe to call twice, and is called on the way out of a
   failure as well as on success, or the next run waits on a mutex nobody holds.
+  the failure half holds only while no apply has run.
 
   it says step 2 redoes the READ and pays the agent only for commits no
   earlier round covered, and that a zero count leaves a done basecheck done.
@@ -322,10 +345,15 @@ what the claim section owes, in a profile that takes claims
   already answered, which is how a run paid a fresh agent per queue re-entry,
   so that sentence is refused outright.
 
-  it releases the queue for a head that moved only while no infrastructure apply
-  has run, and keeps the mutex and the entry after one. both halves are asserted:
-  the first alone stops the queue behind an unchecked commit, and the second alone
-  lets another run land between this run's apply and its merge.
+  it releases the queue on every route back to review only while no
+  infrastructure apply has run, and on NO route after one. both halves are
+  asserted: the second alone stops the queue behind a change still under review,
+  and the first alone lets another run land between this run's apply and its
+  merge. the exception once named a head that moved and no other route, so a
+  blocking verdict, a base-check finding and a pause each gave the mutex up with
+  the infrastructure already moved. the release is also told to a run by the
+  base-check section of merge.md, by budget.md, by pause and by unpause, so each
+  of those owes the exception in its own words.
 
   it says a green pipeline is not consent. step 3's push re-triggers the
   reviewer, so a blocking verdict can arrive while every check is green.
@@ -639,6 +667,11 @@ def check_base_section(problems, label, lines, start, claimed):
              r'reads again underneath it|reads again under the claim',
              'say that a merging run reads again under the claim, since this early read '
              'runs before the claim is held and can be overtaken')
+        want(problems, label, 'base-check', section,
+             r'holds the merge queue and no infrastructure apply has run, release it first',
+             'release the queue for a finding only while no infrastructure apply has '
+             'run. a run that follows this section reads the release here, not in '
+             'merge-queue.md')
     for row, what in ((r'^\|\s*Same file, 33 lines apart\s*\|', 'same-file-distant-lines'),
                       (r'^\|\s*Different files\b[^|]*\|', 'cross-file')):
         found = [line for line in section.split('\n') if re.match(row, line, re.I)]
@@ -867,8 +900,9 @@ def check_claim_section(problems, label, lines, start):
          'say the release is safe to call twice, which is what makes a '
          'defensive release on a failure path correct rather than a risk')
     want(problems, label, 'claim', section,
-         r'release on the way out of a failure',
-         'release on the way out of a failure too, in those words')
+         r'release on the way out of a failure too while no apply has run',
+         'release on the way out of a failure too while no apply has run, in those '
+         'words. a failed apply can leave part of the infrastructure moved')
 
     want(problems, label, 'claim', section,
          r'the claim is a label none of its four sources reports|'
@@ -923,15 +957,30 @@ def check_claim_section(problems, label, lines, start):
          'that assessed nothing has no finding for Step 6 branch 1, so a fixed '
          'route sends it to the wrong place')
     want(problems, label, 'claim', section,
-         r'A head that moved is such a route only while no infrastructure apply has run',
-         'release the queue for a head that moved only while no infrastructure apply '
-         'has run. before an apply, holding the mutex through a new pipeline stops '
-         'every ready change request behind it')
+         r'Leaving the merge gate releases both while no infrastructure apply has run',
+         'release the queue on a route back to review only while no infrastructure '
+         'apply has run. before an apply, holding the mutex through a review round '
+         'stops every ready change request behind it')
     want(problems, label, 'claim', section,
-         r'After an apply, keep the mutex and the queue entry',
-         'say to keep the mutex and the queue entry after an apply. the '
-         'infrastructure has moved and the code has not, so a release lets another '
-         'run apply or merge in between')
+         r'After an apply, no route releases the mutex',
+         'say "After an apply, no route releases the mutex". the infrastructure has '
+         'moved and the code has not, so a release lets another run apply or merge '
+         'in between and undo it')
+    want(problems, label, 'claim', section,
+         r'Keep the mutex and the queue entry on every route above, and on a stop or a '
+         r'failure too',
+         'keep the mutex and the queue entry on every route, a stop and a failure '
+         'included. an exception for one named route is how the other three released')
+    want(problems, label, 'claim', section,
+         r"This change request's own apply has run from the moment its comment is posted",
+         'say that its own apply has run from the moment its comment is posted. a run '
+         'that leaves while the apply is running would release under it otherwise')
+    want(problems, label, 'claim', section,
+         r'On the way back, do not repeat step 1.{0,120}only where this change request '
+         r'is still the marked holder',
+         'say that a run which kept the mutex reads the queue on the way back and does '
+         'not repeat step 1. after a prune, enqueue and acquire both succeed and hide '
+         'that another run could apply in between')
 
 
     for name in ('pr-label-add', 'pr-label-remove', 'pr-label-check',
@@ -943,6 +992,20 @@ def check_claim_section(problems, label, lines, start):
                 f'no forge API, so this is a regression to the eventually-'
                 f'consistent design that let two runs merge at once')
     return 1
+
+
+def check_kept(problems, profile, base):
+    texts = {}
+    for path, what, pattern, why in KEPT:
+        label = f'{profile}/{path}'
+        if path not in texts:
+            lines = read_lines(problems, label, os.path.join(base, path))
+            texts[path] = None if lines is None else '\n'.join(lines)
+        if texts[path] is not None:
+            want(problems, label, what, texts[path], pattern, why)
+    return len(texts)
+
+
 def check_merge_section(problems, label, lines, claimed):
     start = find_one(problems, label, '"Merge it, once every gate is clear" '
                      'heading(s)', lines, MERGE_START)
@@ -1136,6 +1199,7 @@ def main():
                         checked += check_no_claim(problems, kin, kin_lines)
             continue
         claiming.append(profile)
+        checked += check_kept(problems, profile, base)
         queue_label = f'{profile}/{QUEUE}'
         queue = read_lines(problems, queue_label, os.path.join(base, QUEUE))
         if queue is None:
