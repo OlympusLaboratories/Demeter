@@ -33,12 +33,16 @@ forge-watch's terminal-state classification
       finds leaving an empty string that any refutation passes over
   checks settling is reported, never terminal, while the request is still open
   green needs two polls in a row that find every check green, on the same head and
-      with the same count. a check that has not registered is not in the answer, so
-      one poll proves nothing about it. driven with a check that starts after the
-      first green poll, one that starts when the last running one ends, one that
-      registers already green, a re-run between two green polls and a new head
-  the first green poll says WAITING once and sends reconcile nothing, so pipeline
-      is never told that it finished. a failed poll between the two does not count
+      with the same check names, in any order. the count is not enough, because one
+      check can go as another comes. a check that has not registered is not in the
+      answer, so one poll proves nothing about it. driven with a check that starts
+      after the first green poll, one that starts when the last running one ends, one
+      that registers already green, a different set with the same count, a re-run
+      between two green polls and a new head
+  the first green poll says WAITING once and sends reconcile every fact but the
+      check counts, so the page is current and pipeline is never told that it
+      finished. the whole call is compared. a failed poll between the two green ones
+      does not start the wait again
   a failure is reported on the first poll that finds every check finished
   a check result counts only while the forge's head contains the local branch's
       newest commit. an earlier head reports no green, no failure, no conflict and
@@ -789,7 +793,21 @@ A_GREEN="$PR_OPEN"$'\nCHECK\037a\037COMPLETED\037SUCCESS'
 A_RUNNING="$PR_OPEN"$'\nCHECK\037a\037IN_PROGRESS\037'
 B_STARTED="$A_GREEN"$'\nCHECK\037b\037IN_PROGRESS\037'
 AB_GREEN="$A_GREEN"$'\nCHECK\037b\037COMPLETED\037SUCCESS'
+BA_GREEN="$PR_OPEN"$'\nCHECK\037b\037COMPLETED\037SUCCESS\nCHECK\037a\037COMPLETED\037SUCCESS'
+C_GREEN="$PR_OPEN"$'\nCHECK\037c\037COMPLETED\037SUCCESS'
 FINISHED="--checks-pending 0 --checks-failed 0"
+
+out="$(run_pushed "$A_GREEN" | grep CHECKLIST)"
+WANTED="CHECKLIST saw  OPEN --merged false --review NONE --unresolved 0 --mergeable MERGEABLE --merge-state CLEAN --publish"
+if [[ "$out" == "$WANTED" ]]; then
+  printf '  ok   — the first green poll sends reconcile every fact but the check counts\n'
+  PASS=$((PASS + 1))
+else
+  printf '  fail — the first green poll sends reconcile every fact but the check counts\n'
+  printf '         wanted: %s\n' "$WANTED"
+  printf '         got:    %s\n' "$(tr '\n' '|' <<<"$out")"
+  FAIL=$((FAIL + 1))
+fi
 
 out="$(POLLS=2 run_pushed "$A_GREEN" "$B_STARTED")"
 refute "one green check is not green while a second one can still register" "$out" "complete and green"
@@ -807,6 +825,13 @@ refute "a check that registered already green starts the wait again" "$out" "com
 out="$(POLLS=3 run_pushed "$A_GREEN" "$AB_GREEN" "$AB_GREEN")"
 check "and the next poll reports both" "$out" "CHECKS all 2 check(s) complete and green"
 refute "and never the first one alone" "$out" "CHECKS all 1 check(s)"
+
+out="$(POLLS=2 run_pushed "$A_GREEN" "$C_GREEN")"
+refute "another set of green checks with the same count starts the wait again" "$out" "complete and green"
+out="$(POLLS=3 run_pushed "$A_GREEN" "$C_GREEN" "$C_GREEN")"
+check "and is green when the next poll finds the same set" "$out" "CHECKS all 1 check(s) complete and green"
+out="$(POLLS=2 run_pushed "$AB_GREEN" "$BA_GREEN")"
+check "the same checks in another order are the same set" "$out" "CHECKS all 2 check(s) complete and green"
 
 out="$(POLLS=3 run_pushed "$A_GREEN" "$A_RUNNING" "$A_GREEN")"
 refute "two green polls with a running check between them are not two in a row" "$out" "complete and green"

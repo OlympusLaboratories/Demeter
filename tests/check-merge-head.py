@@ -63,6 +63,9 @@ the merge. Just after a push the forge can still answer with the head before it:
   of that head are never asked for
   the pushed head, a newer one, one this checkout has never seen, a branch that is
   not here, and a fork's branch, a deleted fork included, are listed as usual
+  so is every head when the checkout's origin is another repository, a fork of this
+  one included, or when git is not installed. an origin counts as this repository
+  in its https and its ssh form, whatever the case of its letters
   a partial clone does not fetch an unknown head to compare it. where git cannot
   switch off lazy fetching, that case is not driven
 
@@ -217,6 +220,15 @@ def pr_checks_problems(module):
         newer = git(full, 'commit-tree', tree, '-p', tip, '-m', 'newer')
         amended = git(full, 'commit-tree', tree, '-p', old, '-m', 'amended')
         git(full, 'update-ref', 'refs/heads/topic', tip)
+        git(full, 'remote', 'add', 'origin', 'https://github.com/o/r.git')
+        by_ssh = os.path.join(scratch, 'by_ssh')
+        git(scratch, 'clone', '-q', '--branch', 'topic', full, by_ssh)
+        git(by_ssh, 'remote', 'set-url', 'origin', 'git@github.com:O/R.git')
+        elsewhere = os.path.join(scratch, 'elsewhere')
+        git(scratch, 'clone', '-q', '--branch', 'topic', full, elsewhere)
+        git(elsewhere, 'remote', 'set-url', 'origin', 'https://github.com/someone/r.git')
+        no_origin = os.path.join(scratch, 'no_origin')
+        git(scratch, 'clone', '-q', '-o', 'source', '--branch', 'topic', full, no_origin)
         cases = [
             ('the pushed head', full, tip, 'topic', ours, True),
             ('the head before the push', full, old, 'topic', ours, False),
@@ -226,14 +238,18 @@ def pr_checks_problems(module):
             ('a branch this checkout does not have', full, old, 'elsewhere', ours, True),
             ('a fork', full, old, 'topic', fork, True),
             ('a fork that was deleted', full, old, 'topic', None, True),
+            ('an old head and an ssh origin', by_ssh, old, 'topic', ours, False),
+            ('a checkout of a fork', elsewhere, old, 'topic', ours, True),
+            ('a checkout with no origin', no_origin, old, 'topic', ours, True),
         ]
         if subprocess.run(['git', '--no-lazy-fetch', 'version'],
                           capture_output=True).returncode == 0:
             partial = os.path.join(scratch, 'partial')
             git(full, 'config', 'uploadpack.allowFilter', 'true')
             git(full, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
-            git(scratch, 'clone', '-q', '--filter=blob:none', '--branch', 'topic',
-                'file://' + full, partial)
+            git(scratch, 'clone', '-q', '-o', 'source', '--filter=blob:none',
+                '--branch', 'topic', 'file://' + full, partial)
+            git(partial, 'remote', 'add', 'origin', 'https://github.com/o/r.git')
             cases.append(('a head a partial clone could fetch', partial, amended,
                           'topic', ours, True))
         for what, checkout, sha, branch, head_repo, listed in cases:
@@ -250,6 +266,11 @@ def pr_checks_problems(module):
                            % (label, printed[:160]))
             if len(urls) != 1:
                 out.append('%s: asked for the checks of that head' % label)
+        with mock.patch.dict(os.environ, {'PATH': scratch}):
+            status, printed, _ = drive_pr_checks(module, full, old, 'topic', ours)
+        if status or '"name": "build"' not in printed:
+            out.append('pr-checks with no git on PATH: exited %r and printed %r, expected '
+                       'the checks' % (status, printed[:160]))
     return out
 
 

@@ -1301,6 +1301,7 @@ def observed(forge):
     pending = int(forge.get("checks_pending") or 0)
     failed = int(forge.get("checks_failed") or 0)
     total = int(forge.get("checks_total") or 0)
+    counted = forge.get("checks_total") not in (None, "")
     mergeability = (forge.get("mergeable") or "").upper()
     conflicted = mergeability == "CONFLICTING"
     recomputing = mergeability == "UNKNOWN"
@@ -1317,6 +1318,8 @@ def observed(forge):
         ticks["merge"] = ("skipped", "the change request was closed without merging", None)
     elif conflicted:
         ticks["pipeline"] = ("in-flight", BLOCKER_CONFLICT, None)
+    elif not counted:
+        pass
     elif total == 0:
         ticks["pipeline"] = ("in-flight", "the forge has reported no checks yet", None)
     elif pending:
@@ -1335,7 +1338,7 @@ def observed(forge):
         elif decision == "APPROVED":
             ticks["threads"] = ("done", "", None)
 
-    if not merged and state and state != "CLOSED":
+    if not merged and state and state != "CLOSED" and (counted or conflicted or behind):
         if conflicted:
             blocker = BLOCKER_CONFLICT
         elif behind:
@@ -2041,6 +2044,13 @@ what it guarantees, and what each one is written against:
   all - no caller supplied it, so the ladder is left exactly as it was and
   every caller that passes no mergeability still reaches the no-op
 
+  an ABSENT check count is not a count of zero. zero says that the forge has
+  reported no checks yet, and absent says that the caller does not know: the
+  watcher leaves it out after a first green poll, when one more check can still
+  register. so without a count the pipeline item keeps its state and blocker,
+  and so does an in-flight merge item, unless a conflict or BEHIND names the
+  blocker, which needs no count. every other item is derived as usual
+
   the conflict blocker is written through the same path as every other derived
   one, so blocker_from marks it as reconcile's. that is what lets it clear: the
   guard above refuses "nothing; the gates are clear" over a blocker reconcile
@@ -2294,7 +2304,9 @@ def main():
     sync.add_argument("--unresolved", default="0")
     sync.add_argument("--checks-pending", dest="checks_pending", default="0")
     sync.add_argument("--checks-failed", dest="checks_failed", default="0")
-    sync.add_argument("--checks-total", dest="checks_total", default="0")
+    sync.add_argument("--checks-total", dest="checks_total", default="",
+                      help="how many checks the forge lists; without it the pipeline "
+                           "item stays as it is")
     sync.add_argument("--mergeable", default="",
                       help="the forge's mergeability; only CONFLICTING is acted on")
     sync.add_argument("--merge-state", dest="merge_state", default="",

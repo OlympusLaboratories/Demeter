@@ -23,8 +23,8 @@ Usage: watch.sh <owner> <repo> <pr-number>
   SLEEP        seconds between polls (default 60)
   MAX_POLLS    stop after this many polls; 0 means until a terminal state (default 0)
   MAX_ERRORS   consecutive failed polls before giving up (default 3)
-  CHECKLIST    an items.json; every poll except a first green one syncs its
-               forge-observable items (open, pipeline, threads, merge), so the
+  CHECKLIST    an items.json; every poll syncs its forge-observable items
+               (open, pipeline, threads, merge) from what this poll saw, so the
                published page tracks the change request with nobody ticking it
   STAGE        which stack member on that page these facts belong to; one
                watcher runs per change request, so a stacked run needs it or
@@ -174,7 +174,7 @@ sync_checklist() {
       ${STAGE:+--stage "$STAGE"} \
       ${CHECKLIST_REPO:+--repo "$CHECKLIST_REPO"} \
       --state "$1" --merged "$2" --review "$3" --unresolved "$4" \
-      --checks-pending "$5" --checks-failed "$6" --checks-total "$7" \
+      ${7:+--checks-pending "$5" --checks-failed "$6" --checks-total "$7"} \
       ${can_merge:+--mergeable "$can_merge"} \
       ${merge_status:+--merge-state "$merge_status"} \
       ${body_file:+--body-file "$body_file"} \
@@ -267,7 +267,7 @@ poll() {
     return 1
   fi
 
-  local pending=0 failed=() checks=0
+  local pending=0 failed=() checks=0 names=""
   local state merged decision unresolved head mergeable merge_state head_at blocked_at body64 branch fork
   IFS=$'\037' read -r _ state merged decision unresolved head mergeable merge_state \
     head_at blocked_at body64 branch fork <<<"$(head -1 <<<"$raw")"
@@ -322,6 +322,7 @@ poll() {
   while IFS=$'\037' read -r kind a b c; do
     [[ "$kind" == "CHECK" ]] || continue
     checks=$((checks + 1))
+    names+="$a"$'\n'
     if still_running "$b"; then
       pending=$((pending + 1))
     else
@@ -355,8 +356,9 @@ poll() {
     return 2
   fi
   if [[ ${#failed[@]} -eq 0 ]]; then
-    GREEN_SEEN="$HEAD_KEY|$checks"
+    GREEN_SEEN="$HEAD_KEY|$(sort <<<"$names")"
     if [[ "$green_before" != "$GREEN_SEEN" ]]; then
+      sync_checklist "$state" "$merged" "$decision" "${unresolved:-0}" "" "" "" "${body64:-}" "$mergeable" "$merge_state"
       say_once "WAITING all $checks registered check(s) are green, so one more poll must find no new check"
       return 2
     fi
