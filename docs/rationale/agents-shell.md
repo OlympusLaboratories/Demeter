@@ -78,17 +78,19 @@ rdev regenerates `~/.zshrc` and `~/.tmux.conf` from its image and lists them in 
 
 **Any process counts, not only an agent.** A terminal or a server that stands in the worktree loses its directory just as a session does. The price is that a forgotten background process keeps a finished worktree, which is why the skip line names the process and its pid.
 
-Five details carry it:
+Seven details carry it:
 
 - **`/proc` on Linux, `lsof` on macOS.** The Ubuntu container it was tested in has no `lsof`, and macOS has no `/proc`. One `lsof` scan took about 0.2 seconds.
-- **The scan runs for each candidate**, after the cheaper skips and just before the removal, so a session that entered during the sweep is still seen. It sits ahead of the preview/apply fork, so both report the same numbers.
-- **An empty list is a failed scan.** The shell that sweeps always has a working directory, so a list with nothing in it means that the tool is missing or refused. The worktree is kept, which is the harmless direction.
+- **The scan runs for each candidate, after the merge check and right before the removal.** The merge check is the slow part of the sweep, and a scan ahead of it would miss a session that entered while it ran. The scan sits ahead of the preview/apply fork, so both report the same numbers.
+- **An empty list is a failed scan, and so is an `lsof` that exits non-zero.** The shell that sweeps always has a working directory, so a list with nothing in it means that the tool is missing or refused. A list that `lsof` cut short can lack the one process that matters. The worktree is kept, which is the harmless direction. The exit status is safe to read: `lsof -w -d cwd -Fn` as a normal user exited 0 in 140 of 140 runs on one Mac, 120 of them while processes started and ended. The status of `find` on Linux is not read: in the Ubuntu container it exited 0 in 100 of 100 idle runs, but in only 23 of 100 while processes started and ended, so reading it would keep finished worktrees on a busy machine.
 - **The path is the one `git rev-parse --show-toplevel` prints inside the worktree.** `git worktree list` keeps the letter case that was typed when the worktree was added. On a case-insensitive macOS disk that can differ from the case the system reports for a process. No test covers this one, because it needs such a disk.
 - **`LC_ALL=en_US.UTF-8` belongs to the `lsof` call.** Under the C locale `lsof` prints a non-ASCII letter as `\xc3\xa9`, so the path never matches and the worktree is removed.
+- **A path with a backslash or a control character is kept, not compared.** `lsof` prints those in an escaped form under UTF-8 too, so a comparison would never match. An unescaper was rejected as more code than such a name is worth.
+- **`/usr/sbin` is added to `PATH` for the `lsof` call alone.** macOS keeps `lsof` there, and under `/usr/bin:/bin` the scan failed and every worktree was kept.
 
 **What it does not see**: a process of another user, and a session that works on the worktree from another folder. Codex 0.180.0 started with `-C <worktree>` keeps its process where it was started. The Codex reviews that `review-code` starts run inside the worktree, so they are seen.
 
-`tests/check-wtclean-counts.py` drives it with three states more, seven in all: a process at the root of the worktree, one in a subdirectory, and a scan that lists nothing. A process in a sibling directory with a similar name stands beside the `gone` state and must not keep that worktree. That took the checker from 45 to 75 seconds on one busy Mac, and its empty stderr now covers 56 sweep pairs.
+`tests/check-wtclean-counts.py` drives it with five states more, nine in all: a process at the root of the worktree, one in a subdirectory, a scan that failed, a process that arrives during the merge check, and a worktree with a backslash in its name. A process in a sibling directory with a similar name stands beside the `gone` state and must not keep that worktree. Every sweep runs without `/usr/sbin` on `PATH`. The checker went from 45 to 75 seconds on one busy Mac, and its empty stderr now covers 72 sweep pairs.
 
 ### `freshen`'s sweep and catch-up are not gated on its pull
 

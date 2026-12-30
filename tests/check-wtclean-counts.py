@@ -22,7 +22,12 @@ RUNNER = """set -u
 : "${WT_ROOT:=.claude/worktrees}"
 : "${WT_STALE_DAYS:=90}"
 . "$SPAN"
-[ -z "${BLIND:-}" ] || _wt_cwds() { :; }
+case "$STATE" in
+  blind) lsof() { command lsof "$@"; return 1; }; find() { :; } ;;
+  late)
+    _wt_absorbed() { checked=1; return 1; }
+    _wt_cwds() { printf '%s\\n' "1\t/" "${checked:+$OCCUPANT}"; } ;;
+esac
 wtclean "$@"
 """
 
@@ -71,9 +76,9 @@ what it checks:
                                          still there after the apply, both
                                          runs count no worktree, and both print
                                          a line that starts with `skip`, names
-                                         the branch and carries the pid of the
-                                         process. in every other state the
-                                         apply removes the worktree
+                                         the branch and carries the name and
+                                         the pid of the process. in every other
+                                         state the apply removes the worktree
 
   the planted states, each a bare remote, a clone, and one worktree on a
   feature branch:
@@ -92,9 +97,21 @@ what it checks:
     occupied    the `gone` state, with a process whose working directory is
                 the worktree
     nested      the same, with the process in a subdirectory of the worktree
-    blind       the `gone` state, with a scan that lists no process at all.
-                the shell that sweeps always has a working directory, so an
-                empty list is a scan that failed, and the worktree is kept
+    blind       the `gone` state, with a scan that failed: lsof prints its
+                list and exits 1, and find prints nothing. the shell that
+                sweeps always has a working directory, so an empty list is a
+                failed scan too, and the worktree is kept
+    late        the `unmerged` state, with a process that the scan lists only
+                after the merge check has run. that check is the slow part of
+                the sweep, so a scan ahead of it misses a session that enters
+                during it
+    escaped     the `gone` state, with a backslash in the worktree's name.
+                lsof prints that character in another form, so the comparison
+                proves nothing and the worktree is kept
+
+  every sweep runs without /usr/sbin and /sbin on PATH, the bare PATH a hook or
+  a timer has. macOS keeps lsof in /usr/sbin, so a scan that needs it on PATH
+  fails there and keeps every worktree.
 
   it reports how many copies it drove, which shells it drove them under, and
   how many states each copy-and-shell pair was driven through.
@@ -230,7 +247,7 @@ why the stderr assertion came with the second shell
   legitimate input would be a false positive, loud on its first run and
   naming the text it objected to, where a false negative is the silence this
   checker exists against. stderr is empty today on every copy, every shell,
-  every state and both runs - 56 sweep pairs.
+  every state and both runs - 72 sweep pairs.
 
   the reach of the driver is narrower than the span and is stated rather than
   implied: it evaluates only what a wtclean sweep calls, so the `wt` and `wtl`
@@ -244,9 +261,8 @@ what it does not catch
   over what git holds afterwards, never over the prose - so a message may be
   reworded freely, which is deliberate, since pinning a line verbatim is how a
   defence ends up forbidding the feature instead of the attack. the one line
-  read is the skip of a worktree in use, and only its first word, the branch
-  and the pid. a first draft
-  did carry one text assertion, that a `branch ... deleted` line never sits
+  read is the skip of a worktree in use, and only its first word, the branch,
+  the process name and the pid. a first draft did carry one text assertion, that a `branch ... deleted` line never sits
   beside a zero count, and it was dropped for two reasons worth keeping: it
   matched the worktree line, whose own reason text reads `branch deleted on
   remote`, and the state-based assertion beside it already proves the same
@@ -309,7 +325,7 @@ def plant(state):
     tmp = tempfile.mkdtemp(prefix='wtclean-')
     remote = os.path.join(tmp, 'remote.git')
     checkout = os.path.join(tmp, 'main')
-    worktree = os.path.join(tmp, 'worktree')
+    worktree = os.path.join(tmp, 'work\\tree' if state == 'escaped' else 'worktree')
     branch = f'feature-{state}'
 
     git(tmp, 'init', '-q', '--bare', '-b', 'main', remote)
@@ -323,7 +339,7 @@ def plant(state):
     commit(worktree, f'{state}.txt', days_ago=0 if state == 'gone' else OLD_DAYS)
     git(checkout, 'push', '-q', '-u', 'origin', branch)
 
-    if state in ('gone', 'keep', *HELD):
+    if state not in ('absorbed', 'unmerged', 'late'):
         git(checkout, 'push', '-q', 'origin', '--delete', branch)
     elif state == 'absorbed':
         git(checkout, 'merge', '-q', '--squash', branch)
@@ -338,10 +354,12 @@ def stand(directory):
     return subprocess.Popen(('sleep', '600'), cwd=directory)
 
 
-def sweep(shell, script, checkout, *args, blind=False):
-    environment = dict(os.environ)
+def sweep(shell, script, checkout, *args, **stubs):
+    environment = dict(os.environ, **stubs)
     environment['SPAN'] = script
-    environment['BLIND'] = '1' if blind else ''
+    environment['PATH'] = os.pathsep.join(
+        entry for entry in os.environ['PATH'].split(os.pathsep)
+        if entry not in ('/usr/sbin', '/sbin'))
     environment['WT_STALE_DAYS'] = str(STALE_DAYS)
     environment['GIT_CONFIG_GLOBAL'] = os.path.join(checkout, '.absent-gitconfig')
     environment['GIT_CONFIG_SYSTEM'] = os.path.join(checkout, '.absent-gitconfig')
@@ -375,8 +393,10 @@ STATES = (
     ('occupied', (), False, 'worktree'),
     ('nested', (), False, os.path.join('worktree', 'nested')),
     ('blind', (), False, None),
+    ('late', (), False, 'worktree'),
+    ('escaped', (), False, None),
 )
-HELD = ('occupied', 'nested', 'blind')
+HELD = ('occupied', 'nested', 'blind', 'late', 'escaped')
 
 
 def said_nothing(where, state, phase, err, problems):
@@ -402,11 +422,12 @@ def names_the_skip(where, state, phase, output, branch, process, problems):
             f'{where}: the {state!r} {phase} printed no `skip` line naming '
             f'{branch!r}, so nothing says why the worktree is still there. '
             f'stdout:\n{output}')
-    elif process and str(process.pid) not in lines[0]:
+    elif process and not {'sleep', str(process.pid)} <= set(
+            lines[0].replace(',', ' ').split()):
         problems.append(
             f'{where}: the {state!r} {phase} skipped {branch!r} without the '
-            f'pid of the process that holds it, {process.pid}:\n    '
-            f'{lines[0].strip()}')
+            f'name and the pid of the process that holds it, sleep and '
+            f'{process.pid}:\n    {lines[0].strip()}')
 
 
 def drive(where, script, shell, problems):
@@ -425,12 +446,13 @@ def drive(where, script, shell, problems):
                 shutil.rmtree(tmp, ignore_errors=True)
             continue
         try:
+            occupant = ''
             if stands:
                 process = stand(os.path.join(tmp, stands))
-            blind = state == 'blind'
+                occupant = f'{process.pid}\t{os.path.realpath(worktree)}'
             arguments = ('--no-fetch',) + extra
             out, err, code = sweep(shell, script, checkout, *arguments,
-                                   blind=blind)
+                                   STATE=state, OCCUPANT=occupant)
             said_nothing(where, state, 'dry run', err, problems)
             if held:
                 names_the_skip(where, state, 'dry run', out, branch, process,
@@ -454,7 +476,7 @@ def drive(where, script, shell, problems):
                     f'would delete it')
 
             out, err, code = sweep(shell, script, checkout, *arguments, '-y',
-                                   blind=blind)
+                                   STATE=state, OCCUPANT=occupant)
             said_nothing(where, state, 'apply', err, problems)
             if held:
                 names_the_skip(where, state, 'apply', out, branch, process,

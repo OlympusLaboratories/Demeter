@@ -106,10 +106,12 @@ _wt_upstream_state() {
 }
 
 _wt_cwds() {
+  local listed
   if [ -e /proc/self/cwd ]; then
     find /proc -maxdepth 2 -name cwd -printf '%h\t%l\n' 2>/dev/null | sed 's@^/proc/@@'
   else
-    LC_ALL=en_US.UTF-8 lsof -w -d cwd -Fn 2>/dev/null \
+    listed=$(PATH="$PATH:/usr/sbin" LC_ALL=en_US.UTF-8 lsof -w -d cwd -Fn 2>/dev/null) || return
+    printf '%s\n' "$listed" \
       | awk '/^p/ { pid = substr($0, 2) } /^n/ { print pid "\t" substr($0, 2) }'
   fi
 }
@@ -117,9 +119,10 @@ _wt_cwds() {
 _wt_occupant() {
   local top cwds pid cwd
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)
+  case "$top" in *\\*|*[[:cntrl:]]*) top="" ;; esac
   cwds=$(_wt_cwds)
   if [ -z "$top" ] || [ -z "$cwds" ]; then
-    echo "an unknown process (could not list the working directories)"
+    echo "an unknown process (could not check the working directories)"
     return
   fi
   while IFS=$'\t' read -r pid cwd; do
@@ -307,12 +310,6 @@ wtclean() {
       skipped=$((skipped + 1))
       continue
     fi
-    occupant=$(_wt_occupant "$wp")
-    if [ -n "$occupant" ]; then
-      echo "  skip     $branch — in use by $occupant ($reason)"
-      skipped=$((skipped + 1))
-      continue
-    fi
 
     fate="keep"; freason=""
     if [ "$keep_branches" -eq 1 ]; then
@@ -323,6 +320,13 @@ wtclean() {
       fate="delete"; freason="already merged into $def"
     else
       freason="NOT in $def — 'git branch -D $branch' to drop it"
+    fi
+
+    occupant=$(_wt_occupant "$wp")
+    if [ -n "$occupant" ]; then
+      echo "  skip     $branch — in use by $occupant ($reason)"
+      skipped=$((skipped + 1))
+      continue
     fi
 
     if [ "$apply" -eq 0 ]; then
