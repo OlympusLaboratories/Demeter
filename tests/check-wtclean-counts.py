@@ -22,6 +22,7 @@ RUNNER = """set -u
 : "${WT_ROOT:=.claude/worktrees}"
 : "${WT_STALE_DAYS:=90}"
 . "$SPAN"
+[ -z "${BLIND:-}" ] || _wt_cwds() { :; }
 wtclean "$@"
 """
 
@@ -66,12 +67,21 @@ what it checks:
                                          having complained is the half the two
                                          counts cannot see, and it is the half
                                          the second shell is here for
+    a worktree in use is kept            the directory and the branch are both
+                                         still there after the apply, both
+                                         runs count no worktree, and both print
+                                         a line that starts with `skip`, names
+                                         the branch and carries the pid of the
+                                         process. in every other state the
+                                         apply removes the worktree
 
   the planted states, each a bare remote, a clone, and one worktree on a
   feature branch:
 
     gone        the branch was pushed and then deleted on the remote. one
-                unmerged commit. the observed case
+                unmerged commit. the observed case. a process stands in a
+                sibling directory whose name starts with the worktree's name,
+                and it must not keep the worktree
     absorbed    the branch was pushed, squash-merged into the default branch,
                 and backdated past the staleness cutoff. the default branch
                 already holds its changes by a commit that is not its own
@@ -79,6 +89,12 @@ what it checks:
                 cutoff. the default branch does not hold its changes
     keep        the `gone` state, swept with --keep-branches. no branch is
                 touched and the count stays zero on both paths
+    occupied    the `gone` state, with a process whose working directory is
+                the worktree
+    nested      the same, with the process in a subdirectory of the worktree
+    blind       the `gone` state, with a scan that lists no process at all.
+                the shell that sweeps always has a working directory, so an
+                empty list is a scan that failed, and the worktree is kept
 
   it reports how many copies it drove, which shells it drove them under, and
   how many states each copy-and-shell pair was driven through.
@@ -155,8 +171,8 @@ why this is driven and not a text assertion
   measured before it was built: the span parses standalone under both `bash -n`
   and `zsh -n`, and the only names it reads from outside itself are WT_ROOT and
   WT_STALE_DAYS, which the runner supplies. measured again before the second
-  shell was added: it also RUNS clean under zsh - all four states, both runs,
-  counts identical to bash and stderr empty on every one.
+  shell was added: it also RUNS clean under zsh - every state there was then,
+  both runs, counts identical to bash and stderr empty on every one.
 
 why it drives both shells rather than bash alone
 
@@ -214,7 +230,7 @@ why the stderr assertion came with the second shell
   legitimate input would be a false positive, loud on its first run and
   naming the text it objected to, where a false negative is the silence this
   checker exists against. stderr is empty today on every copy, every shell,
-  every state and both runs - 32 sweep pairs.
+  every state and both runs - 56 sweep pairs.
 
   the reach of the driver is narrower than the span and is stated rather than
   implied: it evaluates only what a wtclean sweep calls, so the `wt` and `wtl`
@@ -227,7 +243,9 @@ what it does not catch
   the wording of any line. the assertions are over the two summary numbers and
   over what git holds afterwards, never over the prose - so a message may be
   reworded freely, which is deliberate, since pinning a line verbatim is how a
-  defence ends up forbidding the feature instead of the attack. a first draft
+  defence ends up forbidding the feature instead of the attack. the one line
+  read is the skip of a worktree in use, and only its first word, the branch
+  and the pid. a first draft
   did carry one text assertion, that a `branch ... deleted` line never sits
   beside a zero count, and it was dropped for two reasons worth keeping: it
   matched the worktree line, whose own reason text reads `branch deleted on
@@ -305,7 +323,7 @@ def plant(state):
     commit(worktree, f'{state}.txt', days_ago=0 if state == 'gone' else OLD_DAYS)
     git(checkout, 'push', '-q', '-u', 'origin', branch)
 
-    if state in ('gone', 'keep'):
+    if state in ('gone', 'keep', *HELD):
         git(checkout, 'push', '-q', 'origin', '--delete', branch)
     elif state == 'absorbed':
         git(checkout, 'merge', '-q', '--squash', branch)
@@ -315,9 +333,15 @@ def plant(state):
     return tmp, checkout, worktree, branch
 
 
-def sweep(shell, script, checkout, *args):
+def stand(directory):
+    os.makedirs(directory, exist_ok=True)
+    return subprocess.Popen(('sleep', '600'), cwd=directory)
+
+
+def sweep(shell, script, checkout, *args, blind=False):
     environment = dict(os.environ)
     environment['SPAN'] = script
+    environment['BLIND'] = '1' if blind else ''
     environment['WT_STALE_DAYS'] = str(STALE_DAYS)
     environment['GIT_CONFIG_GLOBAL'] = os.path.join(checkout, '.absent-gitconfig')
     environment['GIT_CONFIG_SYSTEM'] = os.path.join(checkout, '.absent-gitconfig')
@@ -342,13 +366,17 @@ def counts(output, phase):
     return None
 
 
-# state -> (extra arguments, whether the apply deletes the branch)
+# state -> (extra arguments, whether the apply deletes the branch, where a process stands)
 STATES = (
-    ('gone', (), True),
-    ('absorbed', (), True),
-    ('unmerged', (), False),
-    ('keep', ('--keep-branches',), False),
+    ('gone', (), True, 'worktree-sibling'),
+    ('absorbed', (), True, None),
+    ('unmerged', (), False, None),
+    ('keep', ('--keep-branches',), False, None),
+    ('occupied', (), False, 'worktree'),
+    ('nested', (), False, os.path.join('worktree', 'nested')),
+    ('blind', (), False, None),
 )
+HELD = ('occupied', 'nested', 'blind')
 
 
 def said_nothing(where, state, phase, err, problems):
@@ -366,9 +394,26 @@ def said_nothing(where, state, phase, err, problems):
         f'the checkout')
 
 
+def names_the_skip(where, state, phase, output, branch, process, problems):
+    lines = [line for line in output.splitlines()
+             if line.split()[:2] == ['skip', branch]]
+    if not lines:
+        problems.append(
+            f'{where}: the {state!r} {phase} printed no `skip` line naming '
+            f'{branch!r}, so nothing says why the worktree is still there. '
+            f'stdout:\n{output}')
+    elif process and str(process.pid) not in lines[0]:
+        problems.append(
+            f'{where}: the {state!r} {phase} skipped {branch!r} without the '
+            f'pid of the process that holds it, {process.pid}:\n    '
+            f'{lines[0].strip()}')
+
+
 def drive(where, script, shell, problems):
     driven = 0
-    for state, extra, deletes in STATES:
+    for state, extra, deletes, stands in STATES:
+        held = state in HELD
+        process = None
         tmp = None
         try:
             tmp, checkout, worktree, branch = plant(state)
@@ -380,9 +425,16 @@ def drive(where, script, shell, problems):
                 shutil.rmtree(tmp, ignore_errors=True)
             continue
         try:
+            if stands:
+                process = stand(os.path.join(tmp, stands))
+            blind = state == 'blind'
             arguments = ('--no-fetch',) + extra
-            out, err, code = sweep(shell, script, checkout, *arguments)
+            out, err, code = sweep(shell, script, checkout, *arguments,
+                                   blind=blind)
             said_nothing(where, state, 'dry run', err, problems)
+            if held:
+                names_the_skip(where, state, 'dry run', out, branch, process,
+                               problems)
             preview = counts(out, 'dry')
             if preview is None:
                 problems.append(
@@ -401,8 +453,12 @@ def drive(where, script, shell, problems):
                     f'a preview may not delete a branch to work out whether it '
                     f'would delete it')
 
-            out, err, code = sweep(shell, script, checkout, *arguments, '-y')
+            out, err, code = sweep(shell, script, checkout, *arguments, '-y',
+                                   blind=blind)
             said_nothing(where, state, 'apply', err, problems)
+            if held:
+                names_the_skip(where, state, 'apply', out, branch, process,
+                               problems)
             applied = counts(out, 'apply')
             if applied is None:
                 problems.append(
@@ -418,6 +474,17 @@ def drive(where, script, shell, problems):
                     f'reported {applied[0]} and {applied[1]}. the preview has '
                     f'to predict the two numbers the apply reports, or it is '
                     f'not a preview:\n    dry   {preview[2]}\n    apply '
+                    f'{applied[2]}')
+
+            if os.path.isdir(worktree) != held:
+                problems.append(
+                    f'{where}: the {state!r} apply '
+                    f'{"removed" if held else "kept"} the worktree, want it '
+                    f'{"kept" if held else "removed"}')
+            if applied[0] != int(not held):
+                problems.append(
+                    f'{where}: the {state!r} apply reported {applied[0]} '
+                    f'worktree(s) removed, want {int(not held)}:\n    '
                     f'{applied[2]}')
 
             gone = not git(checkout, 'branch', '--list', branch,
@@ -443,6 +510,9 @@ def drive(where, script, shell, problems):
             problems.append(f'{where}: driving the {state!r} state failed: '
                             f'{failure}')
         finally:
+            if process:
+                process.kill()
+                process.wait()
             shutil.rmtree(tmp, ignore_errors=True)
     return driven
 

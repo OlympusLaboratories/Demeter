@@ -166,9 +166,11 @@ Demeter/
     check-wtclean-counts.py # wtclean driven rather than read: every rc copy rc_discovery.py finds
                             # has its helper span asked for by name, sourced under bash AND zsh —
                             # a fresh set of repos per shell, since the apply destroys them — and
-                            # swept over four planted repos — a branch gone
+                            # swept over seven planted repos — a branch gone
                             # from the remote, one squash-merged and stale, one stale and unmerged,
-                            # and --keep-branches — asserting that the dry run mutates nothing, that
+                            # --keep-branches, a process at the root of the worktree, one in a
+                            # subdirectory of it, and a scan that lists no process — asserting that
+                            # a worktree in use is kept, that the dry run mutates nothing, that
                             # both runs report the same two counts on one state, that whether
                             # the branch survived is read from refs/heads rather than the prose,
                             # and that neither run printed to stderr, which is the half the two
