@@ -48,7 +48,7 @@ That is when this clone's ref moved, so for somebody else's push it is the time 
 
 Collect every directory the bot reported a plan for, from every `iac_plan_marker` note, older ones included.
 
-**Never post the apply comment while an earlier one still waits for its result on a directory planned before it.** That apply can report after the new comment and pass for it. Wait for those results first, and escalate when the watch expires a second time without them.
+**Never post the apply comment while an earlier one still waits for its result on a directory planned before it.** That apply can report after the new comment and pass for it. Wait for those results first, and escalate when the watch expires a second time without them. An apply that reported an error has its result.
 
 Run the apply by posting the comment the bot expects, once after the last push. When one newer than that push is already there, do not post another. Use the forge helper's `create-comment`. It reads the body from stdin, and its `help` row gives the arguments:
 

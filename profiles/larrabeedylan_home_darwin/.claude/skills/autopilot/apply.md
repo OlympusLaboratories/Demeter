@@ -52,7 +52,7 @@ That is when this clone's ref moved, so for somebody else's push it is the time 
 
 Collect every directory the bot reported a plan for, from every `iac_plan_marker` note, older ones included.
 
-**Never post the apply comment while an earlier one still waits for its result on a directory planned before it.** That apply can report after the new comment and pass for it. Wait for those results first, and escalate when the watch expires a second time without them.
+**Never post the apply comment while an earlier one still waits for its result on a directory planned before it.** That apply can report after the new comment and pass for it. Wait for those results first, and escalate when the watch expires a second time without them. An apply that reported an error has its result.
 <!-- profile-only: home -->
 
 **Where `merge_claim_label` is set, read `merge-claim.sh queue` again immediately before you post any apply, the first one and each later one.** Post only where this change request is the marked holder, as step 1 of `~/.claude/skills/autopilot/merge-queue.md` defines it. Otherwise post nothing, and stop and report what holds the mutex. The base check, the wait for CI and the wait for an earlier apply can each outlast the queue entry, and a prune then lets another run take the mutex.
