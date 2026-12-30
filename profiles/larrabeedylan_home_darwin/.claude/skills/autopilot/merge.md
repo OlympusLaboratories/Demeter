@@ -106,7 +106,7 @@ git status --porcelain --untracked-files=all
 **Routing: a real finding is review feedback.** It goes to **Step 6 branch 1** through `fix-feedback`, never straight to a fix, because a change made here is a change nobody reviewed. Nothing found is one line in the report, `basecheck=done` with the base tip it covered, and the run proceeds.
 <!-- profile-only: home -->
 
-**Where this run holds the merge queue, release it first** — a change request going back for a review round is not ready to merge, and holding its place would stop every ready one behind it. It re-joins at the back on the way through this step again.
+**Where this run holds the merge queue and no infrastructure apply has run, release it first** — a change request going back for a review round is not ready to merge, and holding its place would stop every ready one behind it. It re-joins at the back on the way through this step again. After an apply, keep it, by *Leaving the merge gate* in `merge-queue.md`.
 <!-- end profile-only -->
 
 **This is a checklist item rather than a paragraph, and `tick` enforces it.** The arming instruction appeared in this skill twice and a real run skipped it anyway; that is the whole reason the run checklist exists. So `run-checklist.py tick` refuses to put `apply`, `merge` or `ready` in flight or done while the paired `basecheck` is still pending, matched on the suffix so a stack's `merge@2` answers to `basecheck@2` and never to a sibling's. Both ways through fit in the same command as the tick they unblock. **`apply` is in that set because the apply is the landing** on an infrastructure change, at a step before the merge — a gate that caught only the merge would fire once the infrastructure had already moved. Step 8 sends the run to this section before the apply, and the run then goes back to `apply.md`.
@@ -181,7 +181,7 @@ That is the commit you pushed and watched. Never name a head because the forge r
 **Another head goes back to Step 5**, whether the forge refused the call for it or the last status read already shows it. Never make a second call with the forge's SHA, and never fall back to the direct merge. Fetch the branch, rebase yours onto that head, and watch it like your own push. Two things are owed again before the merge:
 
 - **Review every adopted commit yourself.** Somebody else wrote it, the one swarm ran before it, and a reviewer can decline a change for its size.
-- **Apply again where an apply ran.** An apply noted before does not count for the new head. Take Step 8 again, and count only the apply notes posted after that head.
+- **Apply again where an apply ran.** An apply noted before does not count for the new head. Take Step 8 again.
 
 
 - **Infrastructure repos** (the Step 8 gate applied): merge **directly**. Never enable auto-merge here — auto-merge fires the instant the pipeline is green and can beat the apply, merging a plan that was never applied.

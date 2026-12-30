@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 import importlib.machinery
 import importlib.util
+import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -48,7 +51,7 @@ PARAGRAPH_OWES = (
     ('the failed review job as no CI failure', re.compile(r'not a CI failure')),
     ('a passed review job as no review', re.compile(r'a pass there is not a review')),
     ('the size-skip label in the status call',
-     re.compile(r'`ai-review: needs-other-review` label, and on GitHub `pr-status` prints it in `labels`')),
+     re.compile(r'`ai-review: needs-other-review` label, and the status call prints it in `labels`')),
     ('the finished review job the label waits for',
      re.compile(r'after the review job finishes on the current head')),
     ('`require_human_approval` unchanged', re.compile(r'`require_human_approval` is unchanged')),
@@ -86,8 +89,8 @@ what each autopilot copy owes
   review-code swarm at --scale 2, once per change request; a Step 5b swarm as
   the replacement, so a run never gets two; an explicit --review false as a
   decline; Rule 18; the failed job as no CI failure; a passed job as no
-  review; the ai-review: needs-other-review label that pr-status prints in
-  labels, read after the review job finishes on the current head;
+  review; the ai-review: needs-other-review label that the status call prints
+  in labels, read after the review job finishes on the current head;
   require_human_approval unchanged; and the run-checklist add line for the
   review item. it carries no offer before the launch.
 
@@ -112,6 +115,14 @@ what each github-api.sh copy owes
   request that carries the label, prints that name in labels. the reviewer
   posts its note once, so after a later push the label is the only sign of
   the skip.
+
+what each gitlab-api.sh copy owes
+
+  merge-status, run under bash with a stub curl first on PATH and a planted
+  ~/.secrets, prints the same label in labels. the stub answers only for the
+  merge request that was asked for. GitLab sends each label as a plain string
+  and GitHub sends an object. a profile that ships no gitlab-api.sh owes
+  nothing here, and no copy in any profile is an error.
 
 what each review-code copy owes
 
@@ -264,6 +275,29 @@ def check_adapter(problems, profile):
                         f'for a change request labelled {SKIP_LABEL!r}')
 
 
+def check_gitlab_adapter(problems, profile, path):
+    with tempfile.TemporaryDirectory() as scratch:
+        with open(os.path.join(scratch, '.secrets'), 'w') as handle:
+            handle.write('export GITLAB_PERSONAL_ACCESS_TOKEN="stub-token"\n')
+        stub = os.path.join(scratch, 'curl')
+        with open(stub, 'w') as handle:
+            handle.write('#!/bin/sh\nfor arg; do\n  case "$arg" in\n    */merge_requests/7) printf %s \''
+                         + json.dumps({'labels': [SKIP_LABEL]}) + "'; exit 0 ;;\n  esac\ndone\nexit 22\n")
+        os.chmod(stub, 0o755)
+        environment = {**os.environ, 'HOME': scratch,
+                       'PATH': scratch + os.pathsep + os.environ.get('PATH', '')}
+        done = subprocess.run(['bash', path, 'merge-status', 'g%2Fp', '7'], env=environment,
+                              capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        problems.append(f'{profile}: merge-status exited {done.returncode}: '
+                        f'{done.stderr.strip()[:160]}')
+        return
+    labels = json.loads(done.stdout).get('labels')
+    if labels != [SKIP_LABEL]:
+        problems.append(f'{profile}: merge-status prints labels={labels!r} '
+                        f'for a change request labelled {SKIP_LABEL!r}')
+
+
 SOURCES = (
     ('autopilot', ('review-loop.md', 'swarm.md', 'apply.md', 'merge.md'), check_autopilot),
     ('review-code', ('SKILL.md',), check_review_code),
@@ -285,6 +319,13 @@ def main():
     problems = []
     for profile in adapters:
         check_adapter(problems, profile)
+    gitlab = [(profile, path) for profile in adapters
+              for path in [os.path.join(REPO, 'profiles', profile, '.claude', 'scripts', 'gitlab-api.sh')]
+              if os.path.isfile(path)]
+    if not gitlab:
+        problems.append('no profile ships gitlab-api.sh, so merge-status was never run')
+    for profile, path in gitlab:
+        check_gitlab_adapter(problems, profile, path)
     for profile in profiles:
         for skill, names, check in SOURCES:
             label = f'{profile}/{skill}'

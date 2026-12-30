@@ -28,6 +28,14 @@ State files live in `~/.claude/pause-state/`. Read the one that matches, then **
 - Does the recorded worktree path still exist?
 
 **If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop. A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
+<!-- profile-only: home -->
+
+**A superseded run can still hold the merge mutex.** Where the state file says that the run kept it after an apply, settle that before you archive the file, from the recorded repo root:
+
+- **The change request merged**: run `merge-claim.sh release`, then write the queue page.
+- **It was closed without a merge**: do the same. Then report each applied directory as infrastructure that no merged code describes, and ask whether to keep it or to undo it.
+- **It is still open**: release nothing. Report that it holds the mutex, and ask what to do with the change.
+<!-- end profile-only -->
 
 **If the file records `--ping off` and this session is not the one it records, silence this session now**, before any step below can ask a question:
 
@@ -87,11 +95,11 @@ Produce one short block — this is the most useful thing the whole skill output
 - **Infrastructure**: for every planned directory, whether an apply note that counts is now present, by *Running the apply* in `~/.claude/skills/autopilot/apply.md`. A note from before the last push does not.
 
 <!-- profile-only: home -->
-- **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. The pause released this run's entry, so it is **not** in the queue now and has to re-join at the back — Step 7 owns that. Report who holds the mutex, if anyone, because that is what the run will be waiting behind. Read the queue page the run checklist records as `queue_page` only for the link; the queue itself is the answer, and the page is only as fresh as its last writer.
+- **The merge queue**: where the state file records that this run was in it, read the queue with `merge-claim.sh queue` rather than assuming. Where the pause released this run's entry, it is **not** in the queue now and has to re-join at the back — Step 7 owns that. **Where the state file says that the run kept the mutex after an apply, the queue must still mark this change request as the holder, with the recorded `epoch`.** When it does not, or when the file says that the run lost the mutex, stop and report what holds the mutex instead, because another run can have applied over this one. Report who holds the mutex, if anyone, because that is what the run will be waiting behind. Read the queue page the run checklist records as `queue_page` only for the link; the queue itself is the answer, and the page is only as fresh as its last writer.
 <!-- end profile-only -->
 - **The base check is void, whatever it recorded.** A `basecheck=done` taken before the pause says nothing about now: commits can have landed on the base while the run was parked. Re-run it per *Account for what landed on the base* in `~/.claude/skills/autopilot/merge.md` — never carry the recorded answer through, which is how a resumed run merges onto a tree no pipeline evaluated.
 <!-- profile-only: home -->
-- **And the recorded answer was taken under a mutex this run released**, so its staleness was never only a question of elapsed time. Re-run the check under the mutex, in the order *Serialize the merge* gives in `~/.claude/skills/autopilot/merge-queue.md`: join the queue, take the mutex, then account for what landed.
+- **And the recorded answer was taken under a mutex this run released**, so its staleness was never only a question of elapsed time. Re-run the check under the mutex, in the order *Serialize the merge* gives in `~/.claude/skills/autopilot/merge-queue.md`: join the queue, take the mutex, then account for what landed. A run that kept the mutex after an apply re-runs the check too, because a person can still merge by hand.
 <!-- end profile-only -->
 
 - **The run checklist**: read the page back before touching it. Its items are the run's record of what it still owes, and the file's copy is only the pause-time snapshot.
@@ -141,7 +149,7 @@ Recompute the resumable prefix; do not trust any figure the state file carries.
 - **Other free-standing subagents**: re-spawn from their recorded prompts.
 - **Flags**: take them from the file as values. Do not re-read machine defaults — that silently reverts an amendment the user made mid-run.
 <!-- profile-only: home -->
-- **The merge queue**: where the run was in it and is still going to merge, re-join with `merge-claim.sh enqueue` — and **only once the run is ready to merge again**, which after a pause mid-review it is not. Re-joining puts it at the back, which is correct: a run that was parked has no claim on the place it held, and keeping that place is how a paused change request blocks every ready one. Tick the `claim` item with the new position. Then write the page with `~/.claude/tools/merge-queue/queue.py publish <owner/repo>`, so the new place is visible rather than the one the pause left behind.
+- **The merge queue**: where the pause released it and the run is still going to merge, re-join with `merge-claim.sh enqueue` — and **only once the run is ready to merge again**, which after a pause mid-review it is not. Re-joining puts it at the back, which is correct: a run that was parked has no claim on the place it held, and keeping that place is how a paused change request blocks every ready one. Tick the `claim` item with the new position. Then write the page with `~/.claude/tools/merge-queue/queue.py publish <owner/repo>`, so the new place is visible rather than the one the pause left behind. **A run that kept the mutex after an apply re-joins nothing**: it still holds its place, and `claim` stays `done`.
 <!-- end profile-only -->
 
 ## Step 8: Carry On
