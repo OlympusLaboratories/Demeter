@@ -397,7 +397,7 @@ def _local_tip_past(owner, repo, pr):
 
 
 def _slug_of(url):
-    path = url
+    path = url.rstrip('/')
     for scheme in ('https://', 'http://', 'ssh://'):
         if path.startswith(scheme):
             path = path[len(scheme):]

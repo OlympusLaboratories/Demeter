@@ -96,7 +96,8 @@ the merge. Just after a push the forge can still answer with the head before it:
   not here, and a fork's branch, a deleted fork included, are listed as usual
   so is every head when the checkout's origin is another repository, a fork of this
   one included, or when git is not installed. an origin counts as this repository
-  in its https and its ssh form, whatever the case of its letters
+  in its https and its ssh form, whatever the case of its letters, and with a slash
+  after .git
   a partial clone does not fetch an unknown head to compare it. where git cannot
   switch off lazy fetching, that case is not driven
 
@@ -271,6 +272,9 @@ def pr_checks_problems(module):
         by_ssh = os.path.join(scratch, 'by_ssh')
         git(scratch, 'clone', '-q', '--branch', 'topic', full, by_ssh)
         git(by_ssh, 'remote', 'set-url', 'origin', 'git@github.com:O/R.git')
+        slashed = os.path.join(scratch, 'slashed')
+        git(scratch, 'clone', '-q', '--branch', 'topic', full, slashed)
+        git(slashed, 'remote', 'set-url', 'origin', 'https://github.com/o/r.git/')
         elsewhere = os.path.join(scratch, 'elsewhere')
         git(scratch, 'clone', '-q', '--branch', 'topic', full, elsewhere)
         git(elsewhere, 'remote', 'set-url', 'origin', 'https://github.com/someone/r.git')
@@ -286,6 +290,7 @@ def pr_checks_problems(module):
             ('a fork', full, old, 'topic', fork, True),
             ('a fork that was deleted', full, old, 'topic', None, True),
             ('an old head and an ssh origin', by_ssh, old, 'topic', ours, False),
+            ('an old head and a slash after .git', slashed, old, 'topic', ours, False),
             ('a checkout of a fork', elsewhere, old, 'topic', ours, True),
             ('a checkout with no origin', no_origin, old, 'topic', ours, True),
         ]
