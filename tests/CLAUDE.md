@@ -29,7 +29,7 @@ tests/
   check-notify-body.py    # when a notification body earns a change-request link or, on an unarmed or threshold ping, a checklist link; `rules` prints it
   check-ping-threshold.py # the ping threshold in handle() and in --ping, the pings that always send, and both fix skills passing it; `rules` prints it
   check-verdict-commands.sh # the forge helpers' verdict-clearing subcommands
-  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero; `rules` prints it
+  check-merge-head.py     # each merge command driven against a stubbed forge: the head SHA is required and sent, and a refusal exits non-zero, also from GitLab's auto-merge cancel and rebase; `rules` prints it
   check-merge-claim.py    # the merge queue driven against planted bare repos; the lease is load-bearing; `rules` prints it
   check-merge-queue.py    # queue.py driven against planted bare repos and a stub store, and the page's prose gated on each profile's own label; `rules` prints it
   check-vendor-skills.sh  # lib/vendor.sh driven against planted repos: update, offline, collision; `rules` prints it
