@@ -95,6 +95,7 @@ Demeter/
             <step>.md     # autopilot, fix-linear and fix-freeform only: one file for each step, named by the table in its SKILL.md; autopilot's merge-queue.md and filing.md are home only
             questions.md  # spec only: the question rules /spec, /refine-brief and both fix skills' --spec read
             templates.md  # refine-brief only: the shape of a brief and of the phase overview
+            create.md     # plan-tasks only: Steps 8 and 9, read once the user approves the plan
         hooks/            # Hook scripts, synced to ~/.claude/hooks/
         scripts/          # Helper scripts used by skills
           skill-env.sh    # the per-machine seam; `check` prints what a skill will see
