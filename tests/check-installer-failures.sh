@@ -17,8 +17,8 @@ with stubs, and asserts:
      failure, and prints every failure
   4. main exits 1 only from the end-of-run report, after the drift check, the
      last step
-  5. the terminal tools step cannot abort the run, and install-tools.sh exits
-     1 when anything is still missing
+  5. the terminal tools step cannot abort the run, and install-tools.sh can
+     exit 1 for what is still missing; check-install-tools.sh drives when
   6. every retry command in the end block is shell-quoted, so a path with
      spaces runs as pasted
   7. the stale-install step is reached only through run_contained, in plain
@@ -132,7 +132,7 @@ check "main exits 1 only from the end-of-run report, after the drift check" "$v"
 grep -qE '^ +"\$shell_dir/install-tools.sh" \|\|$' <<<"$main_fn" && v=ok || v=bad
 tail_fn="$(sed -n '/Still missing: \$remaining/,/^else$/p' "$REPO_DIR/shell/install-tools.sh")"
 [[ "$v" == ok && "$tail_fn" == *"exit 1"* ]] && v=ok || v=bad
-check "the terminal tools step cannot abort the run, and install-tools.sh exits 1 when anything is missing" "$v"
+check "the terminal tools step cannot abort the run, and install-tools.sh can exit 1 for what is still missing" "$v"
 
 out="$(bash "$scratch/drive.sh" "$scratch/dir with space" quoted)" || true
 [[ "$out" == "-C|$scratch/dir with space/tools/agent-watch|CODE=/Applications/Visual Studio Code.app/bin/code|" ]] && v=ok || v=bad
