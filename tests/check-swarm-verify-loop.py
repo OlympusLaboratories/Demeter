@@ -127,7 +127,10 @@ what it checks, and what each one is written against:
   and executor briefs of fix-freeform and fix-linear, the fix-feedback brief and
   review-code's prompts allow only the ID that the agent got when it started the
   process. an ID that `pgrep` finds is the same mistake, so the rule covers it.
-  NOT caught: an agent that does not obey the text
+  in review-code it is read from every reviewer and skeptic prompt that the
+  driven runs deliver, an asked-again one included, because the sentence can stay
+  in workflow.js and reach no agent. NOT caught: an agent that does not obey the
+  text
 
   fix-freeform and fix-linear plan steps are tagged `mechanical` or
   `judgement` and end on a `Done when:` line, and the executor brief bans
@@ -297,7 +300,7 @@ function responder(skill, scenario) {
 const respond = responder(plan.skill, plan.scenario)
 const calls = []
 const agent = async (prompt, opts) => {
-  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), opens: plan.opens.every((needle) => prompt.lastIndexOf(needle) > prompt.lastIndexOf(plan.args.diff)), leftOut: (prompt.match(/gave no verdict for claim\(s\) ([\d, ]+)\./) || [])[1], locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
+  calls.push({ label: String(opts.label || ''), model: opts.model, effort: opts.effort, advisor: plan.advisor.every((needle) => prompt.includes(needle)), opens: plan.opens.every((needle) => prompt.lastIndexOf(needle) > prompt.lastIndexOf(plan.args.diff)), stops: prompt.includes(plan.stops), leftOut: (prompt.match(/gave no verdict for claim\(s\) ([\d, ]+)\./) || [])[1], locations: (prompt.match(/^Location: /gm) || []).length, files: [...new Set([...prompt.matchAll(/^Location: (\S+):\d+$/gm)].map((m) => m[1]))] })
   return respond(prompt, opts)
 }
 
@@ -483,7 +486,6 @@ PROSE = {
                               "repeat it word for word in the same `Bash` form, beginning `Implementer's advisor said:`",
                               "to its agent ID, never to a name: `run.implementer` in the checklist's items file",
                               'With no ID, or when that send returns `"success":false`, spawn one', '--run implementer=<agent ID>', UNSENT, PATTERN_KILL),
-    'review-code/workflow.js': (PATTERN_KILL.replace('`', '\\`'),),
     'autopilot/review-loop.md': ('**A `CHECKS held` line means the checks you can read belong to an earlier commit.**',
                                  '**Compare the head yourself on every gather**',
                                  'at the agent ID in `run.implementer` of the items file, never to a name',
@@ -587,7 +589,7 @@ def node_available():
 
 def drive(artefact, skill, scenario, **changed):
     plan = json.dumps({'artefact': artefact, 'skill': skill, 'scenario': scenario, 'args': {**ARGS[skill], **changed}, 'advisor': [RESTATE.replace('`Bash`', 'Bash').replace('`description`', 'description')],
-                       'opens': OPENS})
+                       'opens': OPENS, 'stops': PATTERN_KILL})
     with tempfile.NamedTemporaryFile('w', suffix='.cjs', delete=False) as handle:
         handle.write(DRIVER)
         driver = handle.name
@@ -689,6 +691,8 @@ def check_asks(problems, where, artefact):
         for call in run['calls']:
             if not call['opens']:
                 problems.append(f'{where} review-code/{scenario}: agent {call["label"]!r} is not told, after the diff, to open the files first')
+            if not call['stops']:
+                problems.append(f'{where} review-code/{scenario}: agent {call["label"]!r} is not told never to use {PATTERN_KILL}')
 
 
 def check_whole_change(problems, where, artefact):
