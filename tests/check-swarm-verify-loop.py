@@ -212,6 +212,15 @@ what it checks, and what each one is written against:
   one of them from every copy used to fail nothing. NOT caught: text that
   contradicts a pinned sentence elsewhere in the file
 
+  an APPLY COUNTS ONLY AFTER THE LAST PUSH. apply.md once matched the bot's
+  notes by directory alone, so a note for an older commit let the merge
+  through. it now reads when the remote branch's ref moved, counts no note when
+  git prints no time, takes directories only from newer plan notes, and counts
+  an apply note only when it is newer than the apply comment. unpause points at
+  that rule and stack.md reads the member's own repository. merge.md sends a
+  rebase back to Step 5, which leads to the apply again. NOT caught: a clock
+  that is minutes wrong
+
   next-task sets `triage` WHEN THE USER NAMED THE VIEW. the script holds every
   ticket in triage without it, so with that sentence gone a view of Triage
   gives "nothing can start" and no error
@@ -516,7 +525,8 @@ PROSE = {
                              '**only after confirming the work actually landed**'),
     'autopilot/stack.md': ('- Only the head of the stack is eligible to merge.',
                            'whose predecessor has not merged.**',
-                           '**`--merge false` applies to the whole stack, not just its head.**'),
+                           '**`--merge false` applies to the whole stack, not just its head.**',
+                           'and the last push that Step 8 reads, with `git -C <path>` too.'),
     'autopilot/setup.md': ('`fix_spec`', '`fix_approve_plan`'),
     'autopilot/implement.md': ('**The one exception is the plan approval under `--approve-plan true`**',),
     'autopilot/open.md': ('**Read the human steps before the push.**',
@@ -529,10 +539,18 @@ PROSE = {
                           'it owes its page even after a late `--approve-plan false`',
                           '**When that note is there and `run.plan_page` is empty, publish the plan now.**',
                           GATE_CLEAR + '    plan=done --run plan_page=<the published plan url> --publish\n'),
-    'autopilot/apply.md': ('5. **No `Before merge` human step is open.**',),
+    'autopilot/apply.md': ('5. **No `Before merge` human step is open.**',
+                           '**An apply note from before the last push does not count.**',
+                           'git fetch "$DEFAULT_REMOTE" "$BRANCH_NAME" --quiet\n',
+                           'TZ=UTC git log -g -1 --date=iso-strict-local --format=%gd "$DEFAULT_REMOTE/$BRANCH_NAME"\n',
+                           '**No output means that no note counts**: post nothing and escalate.',
+                           'Collect every directory from the `iac_plan_marker` notes newer than that push.',
+                           'When one newer than that push is already there, do not post another.',
+                           'until **every** one of those directories has an `iac_apply_marker` note newer than that comment.'),
     'autopilot/merge.md': ('**Name each open `Before start` or `Before merge` human step in that line too**',
                            '**Read the human steps now, and again in the last call before the one that merges.**',
-                           '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**'),
+                           '**When a covered ticket has a `## Human steps` section, ticked or not, never arm auto-merge**',
+                           'Rebase if the forge says the branch is behind, and go back to Step 5;'),
     'autopilot/watch.md': ('**Set `timeout_ms` to 1800000, the maximum, and re-arm at each expiry.**',
                            '**A check result counts only for the commit you pushed.**',
                            '**A watcher you write yourself makes the same comparison**'),
@@ -559,6 +577,7 @@ PROSE = {
                        "**Record the implementer's agent ID too**, from `run.implementer` in the items file"),
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
                          LOAD, 'For any other recorded skill, such as a swarm, load nothing here',
+                         'A note from before the last push does not.', 'a directory with an apply note that counts is done',
                          RESTORE_ID, UNSENT, 'send its next message to the agent ID that Step 5 put back, never to a name',
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',
