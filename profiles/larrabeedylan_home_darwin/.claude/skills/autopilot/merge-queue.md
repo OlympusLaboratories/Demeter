@@ -11,7 +11,7 @@ The property worth buying is the merge queue's: every change is built and tested
 
 **`~/.claude/scripts/merge-claim.sh` owns the mechanism. Run its `help` and read the subcommands off it** rather than assuming a name, which is the rule the forge helpers already follow. Two refs, each with exactly one job:
 
-- `refs/claims/<ns>/q/<epoch>-<pr>` — **one per run that is ready to merge.** It carries the order, so the run that asked first goes first and its wait is bounded by the work ahead of it.
+- `refs/claims/<ns>/q/<epoch>-<pr>` — **one per run that is ready to merge.** It carries the order, so the run that asked first goes first and its wait is bounded by the work ahead of it. Its value is a tag object made for that entry from the head, so two change requests on one commit never share a value.
 - `refs/claims/<ns>/holder` — **one fixed name, so creating it is an atomic compare-and-swap.** This is the mutex, and its value is the holder's **queue entry sha** rather than the holder's head.
 
 **The holder is keyed on the queue entry because a run's head moves and the entry's does not.** Step 3 below fetches the base, merges it and pushes, so by the time step 6 releases, the head is not what it was at step 1. Keying the mutex on the head therefore stranded it on every contended run: the release lease was computed against a value that had moved, the push was refused, the mutex stayed held, and release reported success. So **`acquire` and `release` take no sha at all** — they derive it from the entry. A value the caller cannot supply is a value the caller cannot supply wrongly.

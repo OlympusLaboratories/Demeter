@@ -153,9 +153,9 @@ what it checks
     behind merging checking ready
 
   checking has TWO cases, because the holder's is the one that exercises the
-  sha comparison behind `rebased`: a holder with pending checks AT ITS OWN
-  entry sha must read `checks running`, and dropping the comparison turned
-  that into `rebased, CI re-running` on a run waiting for its first pipeline.
+  sha comparison behind `rebased`: a holder with pending checks AT THE HEAD
+  IT WAS ENQUEUED ON must read `checks running`, and dropping the comparison
+  turned that into `rebased, CI re-running` on a run waiting for its first pipeline.
   merge-claim.sh emits full 40-character shas, so the comparison is live.
 
   behind has a second case too: it is the HOLDER'S rung only. every waiting

@@ -795,8 +795,8 @@ the status ladder, first match wins
 
   merged and closed sit ABOVE conflict because a merged change request reads
   mergeable UNKNOWN - measured. an absent reviewDecision is no verdict rather
-  than a blocker. rebased is the holder whose head has moved past its queue
-  entry's sha with checks still running, which is the only rung that says why a
+  than a blocker. rebased is the holder whose head has moved past the one it was
+  enqueued on with checks still running, which is the only rung that says why a
   pipeline is running again. behind is the holder whose checks are green and
   whose mergeStateStatus is BEHIND: it is not landing, it has a base to merge
   in first. mergeStateStatus BEHIND is read for the HOLDER ONLY - every waiting
