@@ -23,6 +23,10 @@ drawn as a call graph or as a flat file map:
   the three profile copies            byte-identical — check-transform.py compares
                                       the work pair and the transform, nothing
                                       pins this file on its own
+  the script's type hints             stay unevaluated, so it loads on Python 3.9,
+                                      the macOS system Python, which cannot evaluate
+                                      `str | None`. a newer Python can, so there the
+                                      script loads with or without the import
 
 detect_py_root, driven directly:
 
@@ -301,6 +305,9 @@ def main():
     module = load(present[0])
     for name in ("detect_py_root", "layout_py_root", "package_root", "changed_py_root"):
         suite.ok("%s exists" % name, hasattr(module, name))
+    hint = module.module_name.__annotations__["return"]
+    suite.ok("annotations stay unevaluated, so Python 3.9 can load the script",
+             isinstance(hint, str), hint)
     if suite.failures:
         print("check-py-root: %d of %d checks failed" % (suite.failures, suite.checked))
         return 1

@@ -57,7 +57,7 @@ tests/
   check-seed-gh-auth.py   # lib/seed-gh-auth.py against a planted HOME and a stub gh: the login, git's credential helper, its agreement with forge-token.py and its installer wiring; `rules` prints it
   check-forge-by-host.py  # skill-env.sh applies by_host only where the origin host matches; a non-GitHub profile ships the GitHub adapter and the hand-over of fix-feedback and changes-explain; `rules` prints it
   check-diagram-template.py # the diagram page's viewport and view maths; copies byte-identical; `rules` prints it
-  check-py-root.py        # changes-diagram's py_root derivation, driven end to end; `rules` prints it
+  check-py-root.py        # changes-diagram's py_root derivation, driven end to end, and its type hints left unevaluated so Python 3.9 loads it; `rules` prints it
   check-transform-derive.py # the derive guard's refusal, --force report and allowlist liveness; `rules` prints it
   check-profile-transform.sh # runs profiles/check-transform.py check inside the suite; `rules` prints it
   check-tracked-ignored.sh # no tracked file is named by .gitignore; `rules` prints it
