@@ -452,20 +452,19 @@ wide, and how deep the nesting went.
   and bold against the branch chips' pills. Checked by rendering the real stylesheet in
   headless Chrome at 380px, where each row wraps to three lines and still reads correctly.
 - **Branch chips are sorted by name.** The order was newest session first, which moved a
-  chip every time another branch wrote a line. `groupByWorktree` now sorts on the label, case-insensitively and with digits
-  compared as numbers.
+  chip every time another branch wrote a line. `groupByWorktree` now sorts on the label,
+  case-insensitively and with digits compared as numbers.
 - **The branch a panel opens on is the first one with work in it.** `defaultGroup` used to
   return `main` whenever it had a session, and `active only` then drew an empty canvas while
-  another branch was working. It now takes the first group, in chip order, with a live or
-  running session that `hideIdleHours` would still draw, and falls back to `main`, then to
-  the branch touched last. The idle test matters because a session killed inside a tool call
-  reads as `running` for as long as it is loaded.
+  another branch was working. It now takes the first group, in chip order, whose chip carries
+  a count, and falls back to `main`, then to the branch touched last.
 
   Changing the default alone would not have been enough. One `Store` serves every tab the
   window opens, so a `main` chosen while the repo was quiet outlived every poll and even a
   closed tab. `worktreePicked` records whether the branch was clicked. A clicked branch is
   never swapped. An unclicked one is swapped only when it has no work and another branch
   does, so the canvas does not leave a working branch because an earlier name woke up.
+  `settleWorktree` applies that after each load and when `active only` changes.
   With `active only` off it is not swapped at all, since a quiet branch then shows
   finished work somebody may be reading. A new tab forgets the click; revealing an open one
   does not.
@@ -500,7 +499,10 @@ wide, and how deep the nesting went.
   misses the ordinary swarm shape entirely — the *agent* writes while the session that
   spawned it sits idle, so a repo with four agents running showed no dot at all. And a
   branch chip counted only `live`, so a session blocked on a tool lit neither. Now a
-  worktree group counts `live` **or** `running`, and `scanProjects` folds the newest mtime
+  worktree group counts each session `active only` would draw: one with something `live`
+  **or** `running` in it that `hideIdleHours` does not hide. The idle test matters because a
+  session killed inside a tool call reads as `running` for as long as it is loaded. And
+  `scanProjects` folds the newest mtime
   under each session's `subagents/` into an `activityMs` the repo chip uses instead of the
   transcript's own. The selected repo skips the approximation and sums its real group
   counts, since its tree is already loaded. Those counts belong to `loadedRepo`, not to

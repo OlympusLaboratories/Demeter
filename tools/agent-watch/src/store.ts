@@ -127,6 +127,7 @@ export class Store {
     const repo = this.repos.find((entry) => entry.project.slug === this.selectedRepo);
     if (!repo) {
       this.groups = [];
+      this.loadedRepo = undefined;
       this.nodesById.clear();
       this.removedCount = 0;
       return;
@@ -157,7 +158,7 @@ export class Store {
       : { live: sessions, removed: [] };
     const live = this.hidingOtherWindows() ? await this.inWindowOnly(kept) : kept;
     if (this.selectedRepo !== repo.project.slug) return;
-    const groups = groupByWorktree(live, roots, roots[0]);
+    const groups = groupByWorktree(live, roots, roots[0], this.idleCutoffMs());
     const nodesById = new Map<string, AgentNode>();
     for (const group of groups) {
       for (const session of group.sessions) index(session.tree, nodesById);
@@ -185,11 +186,7 @@ export class Store {
     this.nodesById = nodesById;
     this.targets = [repo.project.dir, ...live.flatMap((entry) => entry.watchPaths)];
 
-    const current = this.groups.find((group) => group.key === this.selectedWorktree);
-    if (!current) this.worktreePicked = false;
-    if (!this.worktreePicked && (this.activeOnly || !current)) {
-      this.selectedWorktree = defaultGroup(this.groups, this.idleCutoffMs(), current)?.key;
-    }
+    this.settleWorktree();
 
     const onScreen = new Map<string, AgentNode>();
     const shown = this.groups.find((group) => group.key === this.selectedWorktree);
@@ -202,6 +199,14 @@ export class Store {
       const node = onScreen.get(id);
       if (!node || spawnedChildren(node).length > DEFAULT_AUTO_COLLAPSE) continue;
       if (!this.overrides.has(id)) this.overrides.set(id, true);
+    }
+  }
+
+  private settleWorktree(): void {
+    const current = this.groups.find((group) => group.key === this.selectedWorktree);
+    if (!current) this.worktreePicked = false;
+    if (!this.worktreePicked && (this.activeOnly || !current)) {
+      this.selectedWorktree = defaultGroup(this.groups, current)?.key;
     }
   }
 
@@ -265,6 +270,7 @@ export class Store {
 
   setActiveOnly(value: boolean): void {
     this.activeOnly = value;
+    if (this.loadedRepo === this.selectedRepo) this.settleWorktree();
   }
 
   setAllExpanded(value: boolean): void {

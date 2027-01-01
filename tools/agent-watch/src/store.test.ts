@@ -230,6 +230,44 @@ describe('Store', () => {
     expect(view.repos.filter((entry) => entry.isWorkspace).map((entry) => entry.label)).toEqual(['repo']);
   });
 
+  it('keeps a repo out of the working half when the graph hides its only waiting session as idle', async () => {
+    const { projects, transcript } = await fixture();
+    await fs.appendFile(
+      transcript,
+      `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'sleep 600' } }] } })}\n`,
+    );
+    const old = new Date(Date.now() - 48 * 3_600_000);
+    await fs.utimes(transcript, old, old);
+    await branchSession(projects, '-tmp-zeta', '/tmp/zeta');
+
+    const open = async (hideIdleHours: number): Promise<[number, [string, number][]]> => {
+      const store = new Store({ ...settings(projects), workspaceFolders: [], hideIdleHours });
+      await store.discover('/tmp/repo');
+      await store.loadSelected();
+      const view = store.view(false);
+      return [view.graph.nodes.length, view.repos.map((entry) => [entry.label, entry.liveCount])];
+    };
+
+    expect(await open(24)).toEqual([0, [['zeta', 1], ['repo', 0]]]);
+    expect(await open(0)).toEqual([1, [['repo', 1], ['zeta', 1]]]);
+  });
+
+  it('counts a repo that comes back before it is loaded again', async () => {
+    const { projects } = await fixture();
+    const store = new Store(settings(projects));
+    await store.discover();
+    await store.loadSelected();
+
+    await fs.rename(projects, `${projects}-away`);
+    await store.discover();
+    await store.loadSelected();
+    expect(store.view(false).repos).toHaveLength(0);
+
+    await fs.rename(`${projects}-away`, projects);
+    await store.discover();
+    expect(store.view(true).repos.map((entry) => entry.liveCount)).toEqual([1]);
+  });
+
   it('does not lend a repo the count of the one it replaces while it loads', async () => {
     const { projects } = await fixture();
     await stale(await branchSession(projects, '-tmp-alpha', '/tmp/alpha'));
@@ -784,7 +822,7 @@ describe('the branch nobody clicked', () => {
     expect(await reload(store)).toBe(FEATURE);
     expect(store.view(false).worktrees.map((tree) => [tree.label, tree.liveCount])).toEqual([
       ['main', 0],
-      ['abandoned', 1],
+      ['abandoned', 0],
       ['feature', 1],
     ]);
   });
@@ -805,6 +843,32 @@ describe('the branch nobody clicked', () => {
 
     await touch(feature);
     expect(await reload(store)).toBe('main');
+  });
+
+  it('gives way as soon as active only goes on, without waiting for a load', async () => {
+    const { store, feature } = await quietRepo();
+    store.setActiveOnly(false);
+    await reload(store);
+    await touch(feature);
+    expect(await reload(store)).toBe('main');
+
+    store.setActiveOnly(true);
+    expect(store.view(false).selectedWorktree).toBe(FEATURE);
+    expect(store.view(false).graph.nodes).toHaveLength(1);
+  });
+
+  it('is not taken from the previous repo when active only changes during a switch', async () => {
+    const { projects, feature } = await quietRepo();
+    await touch(feature);
+    await branchSession(projects, '-tmp-other', '/tmp/other');
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
+    await store.discover('/tmp/other');
+    await store.loadSelected();
+
+    store.selectRepo('-tmp-repo');
+    store.setActiveOnly(false);
+    await store.loadSelected();
+    expect(store.view(false).selectedWorktree).toBe(FEATURE);
   });
 
   it('is chosen afresh when the selected repo leaves the list', async () => {

@@ -176,10 +176,18 @@ describe('branch order', () => {
     stuck.tree.activityMs = 10;
     const fresh = session('b', '/repo/.claude/worktrees/dylan/b', 'running', 200, 'dylan/b');
     fresh.tree.activityMs = 200;
-    const groups = groupByWorktree([stuck, fresh], roots);
+    const counted = (workedSinceMs?: number): [string, number][] =>
+      groupByWorktree([stuck, fresh], roots, undefined, workedSinceMs).map((group) => [group.label, group.liveCount]);
 
-    expect(defaultGroup(groups)?.label).toBe('dylan/a');
-    expect(defaultGroup(groups, 100)?.label).toBe('dylan/b');
+    expect(counted()).toEqual([
+      ['dylan/a', 1],
+      ['dylan/b', 1],
+    ]);
+    expect(counted(100)).toEqual([
+      ['dylan/a', 0],
+      ['dylan/b', 1],
+    ]);
+    expect(defaultGroup(groupByWorktree([stuck, fresh], roots, undefined, 100))?.label).toBe('dylan/b');
   });
 
   it('stays on the branch it is given until another one is the only one working', () => {
@@ -187,7 +195,7 @@ describe('branch order', () => {
     const b = '/repo/.claude/worktrees/dylan/b';
     const pick = (first: NodeStatus, second: NodeStatus): string | undefined => {
       const groups = groupByWorktree([session('a', a, first), session('b', b, second)], roots);
-      return defaultGroup(groups, 0, groups[1])?.key;
+      return defaultGroup(groups, groups[1])?.key;
     };
 
     expect(pick('live', 'live')).toBe(b);

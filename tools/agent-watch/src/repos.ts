@@ -72,10 +72,15 @@ export function byName(left: string, right: string): number {
   return left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
 }
 
+function isWorking({ tree }: LoadedSession, workedSinceMs: number): boolean {
+  return isActiveStatus(tree.status) && newestActivityMs(tree) >= workedSinceMs;
+}
+
 export function groupByWorktree(
   sessions: LoadedSession[],
   knownRoots: string[],
   mainRoot?: string,
+  workedSinceMs = 0,
 ): WorktreeGroup[] {
   const groups = new Map<string, WorktreeGroup>();
   for (const session of sessions) {
@@ -89,7 +94,7 @@ export function groupByWorktree(
       groups.set(key, group);
     }
     group.sessions.push(session);
-    if (session.tree.status === 'live' || session.tree.status === 'running') group.liveCount += 1;
+    if (isWorking(session, workedSinceMs)) group.liveCount += 1;
   }
 
   const ordered = [...groups.values()];
@@ -104,18 +109,8 @@ export function groupByWorktree(
   return ordered;
 }
 
-function hasWork(group: WorktreeGroup, workedSinceMs: number): boolean {
-  return group.sessions.some(
-    ({ tree }) => isActiveStatus(tree.activity ?? tree.status) && newestActivityMs(tree) >= workedSinceMs,
-  );
-}
-
-export function defaultGroup(
-  groups: WorktreeGroup[],
-  workedSinceMs = 0,
-  current?: WorktreeGroup,
-): WorktreeGroup | undefined {
-  const chosen = [current, ...groups].find((group) => group && hasWork(group, workedSinceMs)) ?? current;
+export function defaultGroup(groups: WorktreeGroup[], current?: WorktreeGroup): WorktreeGroup | undefined {
+  const chosen = [current, ...groups].find((group) => group && group.liveCount > 0) ?? current;
   if (chosen) return chosen;
   let newest: WorktreeGroup | undefined;
   for (const group of groups) {
