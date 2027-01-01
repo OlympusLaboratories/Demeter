@@ -1100,6 +1100,20 @@ describe('a session started in a folder that is not a repo', () => {
     expect(new Set(seen.slice(1)).size).toBe(1);
   });
 
+  it('counts the agent of a session that stays behind when newer ones have moved to a repo', async () => {
+    const { projects, home, main, open } = await homeFixture();
+    await addAgent(projects);
+    await stale(path.join(projects, '-home', `${HOME_SESSION}.jsonl`));
+    for (let index = 0; index < 5; index += 1) {
+      await fs.writeFile(
+        path.join(projects, '-home', `moved-${index}.jsonl`),
+        [home, main].map((cwd) => `${JSON.stringify({ type: 'user', cwd, message: { content: 'hi' } })}\n`).join(''),
+      );
+    }
+
+    expect(chips(await open(home))).toEqual([[path.basename(home), 1], ['app', 5]]);
+  });
+
   it('does not swing between repos whose reviews have just finished, and follows the next write', async () => {
     const { projects, home, main, open, reload } = await homeFixture();
     const other = path.join(home, 'other');

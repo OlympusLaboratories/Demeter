@@ -12,7 +12,7 @@ export async function placeByRepo(
   rootOf: (session: SessionFile) => Promise<string | undefined>,
 ): Promise<Place[]> {
   const places = found.map((place) => ({ ...place, project: { ...place.project, sessions: [] as SessionFile[] } }));
-  const joined = new Set<Place>();
+  const changed = new Set<Place>();
 
   for (const [index, own] of [...places].entries()) {
     for (const session of found[index]?.project.sessions ?? []) {
@@ -32,11 +32,11 @@ export async function placeByRepo(
       }
       if (!place.root) Object.assign(place, { path: root, root });
       place.project.sessions.push(session);
-      joined.add(place);
+      changed.add(place).add(own);
     }
   }
 
-  for (const { project } of joined) {
+  for (const { project } of changed) {
     project.sessions.sort((left, right) => right.mtimeMs - left.mtimeMs);
     await addAgentActivity(project.sessions);
   }
