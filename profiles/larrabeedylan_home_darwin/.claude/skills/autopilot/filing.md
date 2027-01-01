@@ -18,7 +18,7 @@ Note a problem only when it is Medium or higher by the table in *The ticket*, or
 
 ## What earns a ticket
 
-File a problem when it is Medium or higher by the table in *The ticket*, and you can point at it and say how somebody would know that it is fixed.
+File a problem when it is Medium or higher by the table in *The ticket*, or when it blocks a ticket of an initiative, and you can point at it and say how somebody would know that it is fixed.
 
 Delete the line and file nothing for these:
 
