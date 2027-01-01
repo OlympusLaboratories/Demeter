@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { isActiveStatus } from './activeOnly';
 import type { LoadedSession } from './loader';
+import { newestActivityMs } from './staleness';
 
 const run = promisify(execFile);
 
@@ -66,6 +68,10 @@ export function partitionSessions(
   return { live, removed };
 }
 
+export function byName(left: string, right: string): number {
+  return left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
+}
+
 export function groupByWorktree(
   sessions: LoadedSession[],
   knownRoots: string[],
@@ -93,15 +99,24 @@ export function groupByWorktree(
   ordered.sort((left, right) => {
     if (left.key === 'main') return -1;
     if (right.key === 'main') return 1;
-    return (
-      left.label.localeCompare(right.label, 'en', { numeric: true, sensitivity: 'base' }) ||
-      left.key.localeCompare(right.key, 'en')
-    );
+    return byName(left.label, right.label) || left.key.localeCompare(right.key, 'en');
   });
   return ordered;
 }
 
-export function defaultGroup(groups: WorktreeGroup[]): WorktreeGroup | undefined {
+function hasWork(group: WorktreeGroup, workedSinceMs: number): boolean {
+  return group.sessions.some(
+    ({ tree }) => isActiveStatus(tree.activity ?? tree.status) && newestActivityMs(tree) >= workedSinceMs,
+  );
+}
+
+export function defaultGroup(
+  groups: WorktreeGroup[],
+  workedSinceMs = 0,
+  current?: WorktreeGroup,
+): WorktreeGroup | undefined {
+  const chosen = [current, ...groups].find((group) => group && hasWork(group, workedSinceMs)) ?? current;
+  if (chosen) return chosen;
   let newest: WorktreeGroup | undefined;
   for (const group of groups) {
     if (group.key === 'main') return group;

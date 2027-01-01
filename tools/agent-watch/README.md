@@ -212,8 +212,9 @@ still stays collapsed rather than flooding the canvas, drawn amber with its `SHO
 can see where to click. A collapse you made by hand still wins, and
 the expansion closes again when the work stops.
 
-The top row picks a repo, the second row a branch within it. The repo this window has open
-is pinned first and marked with a dot. The two are told apart by
+The top row picks a repo, the second row a branch within it. **Repos with something working
+come first**, the ones whose chip carries a count, and each half is sorted by name. The repo
+this window has open is marked with a dot, wherever it stands. The two rows are told apart by
 more than position, because both wrap: each row carries a caption in a fixed left gutter,
 they are separated by a hairline, and repo chips are square and bold against the branch
 chips' pills. Wrapping stays inside its own block, so the caption on the left always says
@@ -221,10 +222,15 @@ which kind you are looking at. The repo for the current
 workspace is preselected, but every repo on the machine is reachable — sessions that ran
 elsewhere are visible without reopening VS Code. Click any node for its full event stream.
 
-**Branch chips are sorted by name**, so a branch keeps its place while other branches come
-and go; the panel still opens on the branch that was touched last. **Clicking a branch chip
-only switches the graph** to that branch. It used to move you to the branch's chat tab as
-well, but Claude Code's open command gives no way to tell whether a chat's tab is already
+**Branch chips are sorted by name**, with **main** first, so a branch keeps its place while
+other branches come and go. **Opening the tab or switching repo selects the first branch that
+is working.** When none is, it selects **main**, or the branch touched last if there is no
+**main**. A branch you click stays selected until you switch repo, toggle **this repo** or
+close the tab. One you did not click gives way, while **active only** is on, when nothing in
+it is working and another branch is.
+
+**Clicking a branch chip only switches the graph** to that branch. It used to move you to the
+branch's chat tab as well, but Claude Code's open command gives no way to tell whether a chat's tab is already
 open, so switching to an existing tab could not be made reliable. To open a chat, use the
 `↗` button on its session node.
 

@@ -158,6 +158,42 @@ describe('branch order', () => {
     const groups = groupByWorktree([...sessions, session('loose', '/elsewhere', 'done', 1)], roots);
     expect(defaultGroup(groups)?.key).toBe('main');
   });
+
+  it('opens on the first working branch by name, ahead of a quiet main and of a newer one', () => {
+    const working = [
+      session('b', '/repo/.claude/worktrees/dylan/b', 'live', 300, 'dylan/PLAT-10'),
+      session('a', '/repo/.claude/worktrees/dylan/a', 'running', 200, 'dylan/plat-9'),
+    ];
+    const quietMain = session('loose', '/elsewhere', 'done', 400);
+    expect(defaultGroup(groupByWorktree([...working, quietMain], roots))?.label).toBe('dylan/plat-9');
+
+    const workingMain = session('loose', '/elsewhere', 'live', 1);
+    expect(defaultGroup(groupByWorktree([...working, workingMain], roots))?.key).toBe('main');
+  });
+
+  it('passes over a branch whose only work is too old to be drawn', () => {
+    const stuck = session('a', '/repo/.claude/worktrees/dylan/a', 'running', 10, 'dylan/a');
+    stuck.tree.activityMs = 10;
+    const fresh = session('b', '/repo/.claude/worktrees/dylan/b', 'running', 200, 'dylan/b');
+    fresh.tree.activityMs = 200;
+    const groups = groupByWorktree([stuck, fresh], roots);
+
+    expect(defaultGroup(groups)?.label).toBe('dylan/a');
+    expect(defaultGroup(groups, 100)?.label).toBe('dylan/b');
+  });
+
+  it('stays on the branch it is given until another one is the only one working', () => {
+    const a = '/repo/.claude/worktrees/dylan/a';
+    const b = '/repo/.claude/worktrees/dylan/b';
+    const pick = (first: NodeStatus, second: NodeStatus): string | undefined => {
+      const groups = groupByWorktree([session('a', a, first), session('b', b, second)], roots);
+      return defaultGroup(groups, 0, groups[1])?.key;
+    };
+
+    expect(pick('live', 'live')).toBe(b);
+    expect(pick('done', 'done')).toBe(b);
+    expect(pick('live', 'done')).toBe(a);
+  });
 });
 
 describe('the main checkout tab', () => {

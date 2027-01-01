@@ -6,6 +6,7 @@ import { type LoadedSession, loadSession, peekProjectPath } from './loader';
 import {
   type WorktreeGroup,
   GitFacts,
+  byName,
   defaultGroup,
   groupByWorktree,
   partitionSessions,
@@ -45,7 +46,9 @@ export class Store {
   private groups: WorktreeGroup[] = [];
   private nodesById: Map<string, AgentNode> = new Map();
   private selectedRepo?: string;
+  private loadedRepo?: string;
   private selectedWorktree?: string;
+  private worktreePicked = false;
   private readonly cache = new TranscriptCache();
   private targets: string[] = [];
   private overrides = new Map<string, boolean>();
@@ -99,6 +102,7 @@ export class Store {
 
     if (!this.selectedRepo || !this.repos.some((repo) => repo.project.slug === this.selectedRepo)) {
       this.selectedRepo = this.workspaceSlug ?? this.repos[0]?.project.slug;
+      this.selectedWorktree = undefined;
     }
   }
 
@@ -152,6 +156,7 @@ export class Store {
       ? partitionSessions(sessions, { knownRoots: roots, branches })
       : { live: sessions, removed: [] };
     const live = this.hidingOtherWindows() ? await this.inWindowOnly(kept) : kept;
+    if (this.selectedRepo !== repo.project.slug) return;
     const groups = groupByWorktree(live, roots, roots[0]);
     const nodesById = new Map<string, AgentNode>();
     for (const group of groups) {
@@ -176,11 +181,14 @@ export class Store {
 
     this.removedCount = removed.length;
     this.groups = groups;
+    this.loadedRepo = repo.project.slug;
     this.nodesById = nodesById;
     this.targets = [repo.project.dir, ...live.flatMap((entry) => entry.watchPaths)];
 
-    if (!this.selectedWorktree || !this.groups.some((group) => group.key === this.selectedWorktree)) {
-      this.selectedWorktree = defaultGroup(this.groups)?.key;
+    const current = this.groups.find((group) => group.key === this.selectedWorktree);
+    if (!current) this.worktreePicked = false;
+    if (!this.worktreePicked && (this.activeOnly || !current)) {
+      this.selectedWorktree = defaultGroup(this.groups, this.idleCutoffMs(), current)?.key;
     }
 
     const onScreen = new Map<string, AgentNode>();
@@ -217,6 +225,11 @@ export class Store {
 
   selectWorktree(key: string): void {
     this.selectedWorktree = key;
+    this.worktreePicked = true;
+  }
+
+  resetWorktree(): void {
+    this.selectedWorktree = undefined;
   }
 
   private idleCutoffMs(): number | undefined {
@@ -299,17 +312,18 @@ export class Store {
         label: entry.label,
         isWorkspace: entry.project.slug === this.workspaceSlug,
         liveCount:
-          entry.project.slug === this.selectedRepo
+          entry.project.slug === this.loadedRepo
             ? this.groups.reduce((total, group) => total + group.liveCount, 0)
             : entry.project.sessions.filter((session) => session.activityMs >= liveCutoff).length,
         sessionCount: entry.project.sessions.length,
-        newestMtimeMs: entry.project.newestMtimeMs,
       }))
       .filter((entry) => entry.slug === this.selectedRepo || !this.emptyRepos.has(entry.slug))
-      .sort((left, right) => {
-        if (left.isWorkspace !== right.isWorkspace) return left.isWorkspace ? -1 : 1;
-        return right.newestMtimeMs - left.newestMtimeMs;
-      });
+      .sort(
+        (left, right) =>
+          Number(right.liveCount > 0) - Number(left.liveCount > 0) ||
+          byName(left.label, right.label) ||
+          left.slug.localeCompare(right.slug, 'en'),
+      );
 
     const worktrees: WorktreeSummary[] = this.groups.map((group) => ({
       key: group.key,
