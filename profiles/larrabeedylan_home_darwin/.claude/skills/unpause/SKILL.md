@@ -27,6 +27,8 @@ State files live in `~/.claude/pause-state/`. Read the one that matches, then **
 - Has the change request already merged, or been closed?
 - Does the recorded worktree path still exist?
 
+**When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**: the worktree cannot be entered from elsewhere.
+
 **If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop. A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
 <!-- profile-only: home -->
 

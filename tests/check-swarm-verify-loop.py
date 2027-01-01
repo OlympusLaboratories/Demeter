@@ -179,6 +179,18 @@ what it checks, and what each one is written against:
   skill that handed the run over, which the close-out needs. NOT caught: the
   load moved below a step file that unpause names without its folder
 
+  a FIX RUN STANDS IN ITS REPOSITORY before it reads a flag. fix-linear takes
+  the repository from the ticket, fix-freeform from the request. the check is
+  the first thing in Step 0, because the flags, the checklist and the first
+  ping read the folder the shell stands in, and EnterWorktree refuses every
+  path from outside a repository. both skills carry the same search, on one
+  line and with no variable, because four other forms were refused in a
+  session whose rules allow `find` and `grep`. the `cd` is proved by a `pwd`
+  in the next call, and a run with no checkout stops before it creates
+  anything. unpause moves to the recorded repo root first, and reclaim.md says
+  that an exit returns to the folder of entry.
+  NOT caught: a repository that the run read wrongly from the request
+
   a HUMAN STEP is read before any code and holds the landing. plan-tasks and
   fix-linear carry the same three template lines, so neither can change the
   form alone. fix-linear ticks a box only on a passed confirmation or the
@@ -426,13 +438,20 @@ KEEP_ID = '**Keep the agent ID that the spawn returns, and send every message to
 NAMED_ADDRESS = re.compile(r'`(?:implementer|designer)`|\bto:? ["\']?(?:implementer|designer)\b')
 UNSENT = 'the message that you could not send'
 PATTERN_KILL = '`pkill`, `killall` or an ID found by name or pattern'
+FIRST = '## Step 0: Resolve the Defaults\n\n### Stand in %s repository first\n\n**Settle this before any other command.**'
+CHECKOUTS = ("find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote \"origin\"]' "
+             "| grep -iE '[:/]<owner/name>(\\.git)?/?$'\n")
 RESTORE_ID = "**Then put the implementer's recorded agent ID back on the items file**"
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
                  '**No step goes in a question dialog.**',
                  "at the agent ID in `run.implementer` of the checklist's items file, never to a name"),
     're-auth.md': ('1. **Print the steps in the chat**', REAUTH_ASK),
-    'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',),
+    'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',
+                 CHECKOUTS, 'Search the folder that this session started in.',
+                 'run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
+                 '**None printed, or `pwd` shows another folder: stop and create nothing.**',
+                 'in a session started in that checkout, or in your home folder when the checkout is in it.\n'),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
     'plan.md': (
         SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID, PATTERN_KILL,
@@ -481,9 +500,14 @@ PROSE = {
                            '**Set `triage` to true beside `tickets` when the user named the view itself.**'),
     'refine-brief/templates.md': ('A phase brief is titled `Phase <n>: <name>`',),
     **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in FIX_RUN.items()},
+    'fix-linear/start.md': FIX_RUN['start.md'] + (
+        FIRST % "the ticket's", 'A failed read is never a ticket with no `Repo:` line.', 'Never guess from the Linear project.'),
+    'fix-freeform/start.md': FIX_RUN['start.md'] + (
+        FIRST % 'the right', 'A repository that the request names only as an example is never the one.', 'Never guess from the code.'),
     'fix-linear/plan.md': FIX_RUN['plan.md'] + ('escalate by Step 2b before the first edit, which also moves the saved `--spec` file',),
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
     'fix-linear/ticket.md': (
+        '**Step 0 already read the ticket this way and settled its repository**',
         'move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its '
         '`statusType` is `triage`, `backlog` or `unstarted`.',
         'set the one whose type is `started`, with the lowest position where there are several',
@@ -533,7 +557,9 @@ PROSE = {
                              '**`No` does not continue past the gate.**'),
     'autopilot/reclaim.md': ('**Runs only when `--merge` resolved true and the merge actually landed.**',
                              'calling the `ExitWorktree` tool with `action: "keep"`',
-                             '**only after confirming the work actually landed**'),
+                             '**only after confirming the work actually landed**',
+                             'returns the session to the directory it entered from, the main checkout',
+                             'Where `pwd` shows another one, `cd` to the main checkout first.'),
     'autopilot/stack.md': ('- Only the head of the stack is eligible to merge.',
                            'whose predecessor has not merged.**',
                            '**`--merge false` applies to the whole stack, not just its head.**',
@@ -595,6 +621,7 @@ PROSE = {
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
                          LOAD, 'For any other recorded skill, such as a swarm, load nothing here',
                          'A note from before the last push does not.', 'a directory with an apply note that counts is done',
+                         '**When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**',
                          RESTORE_ID, UNSENT, 'send its next message to the agent ID that Step 5 put back, never to a name',
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',

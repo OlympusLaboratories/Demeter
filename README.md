@@ -829,6 +829,8 @@ The split is about who else is going to look at the change. At work, three peopl
 
 Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/scripts/skill-env.sh check` prints what an unflagged run will actually do on the machine you are sitting at.
 
+**Both can start in the repository's own checkout, or in a folder that holds it, such as your home folder.** `/fix-linear` takes the repository from the ticket's `Repo:` line, and `/fix-freeform` from your request. The run moves into that checkout, says so in one line, and asks when nothing names the repository. It looks at most two folders below the one you started in. A session that started in one repository cannot work on another: the run stops before it creates anything and prints the command to run elsewhere.
+
 **At home, `/fix-linear` lets the ticket decide an unflagged `--review`.** With no `--review` passed and `fix_review` at `false`, the ticket's labels and priority decide whether the swarm runs, by the rules in the home copy of the skill. A ticket with no labels, or with 'No priority' and no `complex` label, gets labels proposed in the plan first. `fix-freeform` has no ticket, so `fix_review` alone decides there.
 
 **`/fix-linear` reads the ticket's initiative before it plans.** It finds the initiative by the ticket's `Initiative:` line, its `Initiative › <name>` label or its project, and uses the parent ticket when a subtask has none of them. It reads the initiative's description, its overview and the specs that cover the ticket. Then it tells you what it read and what it skipped, or that the ticket belongs to no initiative.

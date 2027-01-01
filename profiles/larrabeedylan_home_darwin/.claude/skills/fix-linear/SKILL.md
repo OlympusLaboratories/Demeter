@@ -37,7 +37,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 | File | Holds | Open it |
 |---|---|---|
-| `start.md` | Step 0: the defaults, the run checklist, the first ping, Check the reviewer | first |
+| `start.md` | Step 0: the ticket's repository, the defaults, the run checklist, the first ping, Check the reviewer | first |
 | `ticket.md` | Steps 1a to 1d: the ticket ID, the branch name, whether the ticket is still open, the move to In Progress | after Step 0 |
 | `human-steps.md` | Step 1e: the steps only a person can take, and how to tick a box | after Step 1d, and each time a human step is due |
 | `branch.md` | Steps 2 to 2c: the escalation checks, the re-seed recipe of check 1, `--branch default` | after Step 1e, and when a check fires late |

@@ -24,6 +24,8 @@ The identifier must survive into the branch name literally: the forge integratio
 
 A completed or canceled ticket is not a change to implement, so settle this before Step 2 spends a branch and a worktree.
 
+**Step 0 already read the ticket this way and settled its repository**, so use that read here.
+
 **Find every Linear tool by keyword, never by a remembered name**, because the connector has renamed its tools before. Put the verb in the `ToolSearch` query: a noun alone, such as `+Linear issue`, returns only tools that create and change. `+Linear retrieve entities` finds the one that reads a ticket or a document. Its own schema wins over any field name in this skill.
 
 Read `TICKET_ID` with it, and select the fields by name in `selectByType`, because a default read leaves most of them out:
@@ -38,8 +40,6 @@ Read `TICKET_ID` with it, and select the fields by name in `selectByType`, becau
 **`subIssues` holds the ticket's subtasks, and it comes in pages**: while `hasMore` is true, read the next page with an `offset`. A field that is missing from the reply is a failed read, never an empty one.
 
 **Read `statusType`, never `status`**: `status` is the team's own display name for the column, while `statusType` is a fixed enum (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate`, `triage`). **The closing merge request is in `pullRequests` or in `attachments`**, as a `title` and a `url`, so read both.
-
-**A `Repo:` line in the description that names another repository — stop here.** Compare it with the path of `git remote get-url origin`, which is `org/api` for `git@host:org/api.git`, ignoring case. On a mismatch, create nothing: name the ticket's repository and its checkout, usually a folder beside this one's main checkout, and print `/fix-linear <TICKET_ID>` to run in a session started there. Do not carry on in that folder yourself: a session can only enter a worktree of the repository it started in.
 
 **`statusType` of `completed`, `canceled` or `duplicate` — do not proceed to Step 2.**
 
