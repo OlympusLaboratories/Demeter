@@ -34,7 +34,7 @@ Read `fix_autopilot`, `fix_branch`, `fix_quick_description`, `fix_diagram`, `fix
 
 Then state the resolution in one line before doing anything else, and add the checklist link to it once the page exists:
 
-> `branch new · one-shot description · no diagram · no swarm · autopilot, merging when green · pings at warn · no spec questions · plan needs your approval · checklist: <url>`
+> `branch new · one-shot description · no diagram · review by codex · autopilot, merging when green · pings at warn · no spec questions · plan needs your approval · checklist: <url>`
 
 A missing key, or a missing or malformed `~/.claude/environment.json`, is not an error: `skill-env.sh` carries working defaults in code.
 

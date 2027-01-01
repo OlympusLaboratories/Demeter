@@ -807,7 +807,7 @@ The installer seeds `environment.json` from the profile's committed `environment
 
 #### What an unflagged fix run does
 
-`/fix-linear` and `/fix-freeform` take the **same flags with the same meanings** — they differ in where the work comes from, a ticket or a sentence, and, at home, in how `/fix-linear` decides an unflagged `--review`. Their defaults differ by machine rather than by skill, and they live in `skill-env.sh` for the same reason every other per-machine fact does: written into the skill text they would make the two profiles' copies stop being transforms of each other, and drift would go back to being invisible.
+`/fix-linear` and `/fix-freeform` take the **same flags with the same meanings** — they differ in where the work comes from, a ticket or a sentence, and in nothing else. Their defaults differ by machine rather than by skill, and they live in `skill-env.sh` for the same reason every other per-machine fact does: written into the skill text they would make the two profiles' copies stop being transforms of each other, and drift would go back to being invisible.
 
 | Key | Flag | Work | Home |
 |---|---|---|---|
@@ -815,7 +815,7 @@ The installer seeds `environment.json` from the profile's committed `environment
 | `fix_branch` | `--branch` | `new` | `new` |
 | `fix_quick_description` | `--quick-description` | `false` — full panel | `true` — written inline |
 | `fix_diagram` | `--diagram` | `false` | `false` |
-| `fix_review` | `--review` | `true` | `false` |
+| `fix_review` | `--review` | `true` | `true` |
 | `review_provider` | `--review codex`, `claude` or `[codex, claude]` | `codex` | `codex` (`claude` on the Pi) |
 | `fix_merge` | `--merge` | `false` — stop at ready | `true` — merge it |
 | `fix_max_rounds` | `--max-rounds` | `3` | `3` |
@@ -823,15 +823,13 @@ The installer seeds `environment.json` from the profile's committed `environment
 | `fix_spec` | `--spec` | `false` | `false` |
 | `fix_approve_plan` | `--approve-plan` | `false` | `false` |
 
-The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel and the review swarm both exist to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the ceremony comes off — the description is written on the spot instead of debated, no swarm — and the run merges itself, because there is nobody to wait for. By default no machine draws a diagram: pass `--diagram` to get one.
+The split is about who else is going to look at the change. At work, three people and two bots will: the full description panel exists to be read by somebody, and the run deliberately stops one step short of the merge so a human presses the button — which on an infrastructure repository means it stops short of the `apply` too, since that is the step that actually lands the change. At home nobody else is going to read any of it, so the description is written on the spot instead of debated, and the run merges itself, because there is nobody to wait for. The review swarm runs on both: at home no person reads the diff before it lands, so the review is what stands between the run and the default branch. By default no machine draws a diagram: pass `--diagram` to get one.
 
 `review_provider` decides who reviews, never whether a review runs. Naming a provider in `--review` does both: it turns the review on and picks the reviewer.
 
 Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/scripts/skill-env.sh check` prints what an unflagged run will actually do on the machine you are sitting at.
 
 **Both can start in the repository's own checkout, or in a folder that holds it, such as your home folder.** `/fix-linear` takes the repository from the ticket's `Repo:` line, and `/fix-freeform` from your request. The run moves into that checkout, says so in one line, and asks when nothing names the repository. It looks at most two folders below the one you started in. A session that started in one repository cannot work on another: the run stops before it creates anything and prints the command to run elsewhere.
-
-**At home, `/fix-linear` lets the ticket decide an unflagged `--review`.** With no `--review` passed and `fix_review` at `false`, the ticket's labels and priority decide whether the swarm runs, by the rules in the home copy of the skill. A ticket with no labels, or with 'No priority' and no `complex` label, gets labels proposed in the plan first. `fix-freeform` has no ticket, so `fix_review` alone decides there.
 
 **`/fix-linear` reads the ticket's initiative before it plans.** It finds the initiative by the ticket's `Initiative:` line, its `Initiative › <name>` label or its project, and uses the parent ticket when a subtask has none of them. It reads the initiative's description, its overview and the specs that cover the ticket. Then it tells you what it read and what it skipped, or that the ticket belongs to no initiative.
 
@@ -843,7 +841,7 @@ Any flag in the invocation wins, a bare flag means `true`, and `~/.claude/script
 
 **`--spec` questions you before the plan.** After the investigation the run asks up to 5 questions, one at a time, each with a recommended answer. It stops early when no answer would change the work, or when you say so. The plan then lists requirements with acceptance criteria, the change description carries them as a collapsed block, and the run reports pass or fail for each criterion. You can also ask for it late: answer the plan approval question with `spec` or "help me spec this", and the run asks its questions, revises the plan on the same page and asks for your approval again. A ticket that only asks to answer review comments has no plan, so the flag does nothing there.
 
-**`--approve-plan` approves the finished plan in advance.** Use it when the change is simple or already well specified. The run still writes and publishes the plan, sends you the link, and puts the link on the run checklist and in the change request. It then starts the work without the approval question. It still asks the `--spec` questions, any open question in the plan, and about any step that cannot be undone or that costs money. The merge and the infrastructure apply keep their own rules. With `--branch default` there is no change request, so nobody reads the plan or the change before the push. At home, `/fix-linear` adds the labels its plan proposes for an unlabelled ticket before you have read them. The run never turns this flag on by itself.
+**`--approve-plan` approves the finished plan in advance.** Use it when the change is simple or already well specified. The run still writes and publishes the plan, sends you the link, and puts the link on the run checklist and in the change request. It then starts the work without the approval question. It still asks the `--spec` questions, any open question in the plan, and about any step that cannot be undone or that costs money. The merge and the infrastructure apply keep their own rules. With `--branch default` there is no change request, so nobody reads the plan or the change before the push. The run never turns this flag on by itself.
 
 **`--quick-description true` launches no swarm at all.** It is a flag about latency rather than about agent count: the point of reaching for it is the change request being *open*, and a workflow of any size prints a run ID and ends the turn, so the description — and the push, the change request, and every autopilot step after them — would all arrive one notification later. Quick has `changes-description` write the description in the same turn and the run carries straight on. It keeps the parts that are arithmetic rather than opinion, because a lone writer needs them more than a panel does: the same template, the same word budget counted by a command rather than eyeballed, and a fact-check against the diff claim by claim. The run says `self fact-checked` rather than `fact-checked`, so you can tell which of the two read the text.
 
@@ -863,7 +861,7 @@ The published page embeds the diff of every changed function, so anyone it is sh
 
 The reviewers run on OpenAI Codex by default, so the model that wrote the change is not the one that reviews it. `--provider claude` uses Claude, and `--provider [codex, claude]` runs one full review on each and reports both as one list. See *Codex for review swarms* above for the login. When Codex cannot run, the review stops with the reason. The size of the change sets how many reviewers run, and `--scale` can only raise it. The whole change is always reviewed. When any single reviewer fails, the review is incomplete: it does not satisfy `--review`, it blocks the merge, and it continues with the reviewers that are missing. Either provider's review prints a run id that `wfwatch` shows live and `/workflow-resume` continues.
 
-`--review` comes from `fix_review` — on at work, off at home unless the ticket turns it on — and **where** the swarm runs depends on whether the run has a change request to post findings to:
+`--review` comes from `fix_review` — on in every profile — and **where** the swarm runs depends on whether the run has a change request to post findings to:
 
 | Run | Who fires the swarm | When |
 |---|---|---|

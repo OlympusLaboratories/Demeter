@@ -46,7 +46,7 @@ DEFAULTS = {
     "fix_approve_plan": False,
 # profile-only: home
     "fix_quick_description": True,
-    "fix_review": False,
+    "fix_review": True,
     "fix_merge": True,
 # end profile-only
     "fix_max_rounds": 3,

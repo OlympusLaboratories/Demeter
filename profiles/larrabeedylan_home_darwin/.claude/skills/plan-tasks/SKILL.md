@@ -253,7 +253,7 @@ List the human steps of every ticket that has a PR, from the spec and from Step 
 
 ### Labels and priority
 
-The labels and the priority say how much review a change needs, so every ticket gets one label of each pair and a priority. A label's own description in Linear wins over this table.
+The labels say how complex and how risky a change is, and `/next-task` orders by the priority, so every ticket gets one label of each pair and a priority. A label's own description in Linear wins over this table.
 
 | Group | Label | Choose it when |
 |---|---|---|
@@ -268,7 +268,6 @@ The labels and the priority say how much review a change needs, so every ticket 
 - **Every ticket also gets each scope label from Step 2e: every simple task, every parent and every subtask.** Linear does not copy a parent's labels to its subtasks, so choose them for each one.
 - **Use the team's names exactly, and never invent a complexity or risk label.** Where the team has none, say so in the plan and leave it out.
 - **Choose a priority for each ticket.** Start from the one the spec states, else the initiative's, else the project's. With none of those, start from Medium without asking. Raise it for a ticket that holds up several others, fixes something broken now, or would be costly to get wrong. Lower it for work that can wait. Where a ticket departs from the starting priority, give the reason in the plan in a few words. A parent takes the highest priority among its subtasks.
-- **Work out whether `/fix-linear` will review each ticket.** Read the section **Decide `--review` from the ticket** in `~/.claude/skills/fix-linear/context.md` and apply only its numbered rules, and its test for an unclassified ticket, to the labels and priority you chose. Do nothing else that section says. Read it on every run and never work from memory, because the rule lives there. The plan shows `yes` or `no`, `undecided` for a ticket the section calls unclassified, and `—` for a parent, which is never worked. When there is no such section, or `~/.claude/scripts/skill-env.sh get fix_review` prints `true`, the ticket does not decide the review: say so in one line and leave the column out.
 
 ---
 
@@ -400,14 +399,14 @@ Present, in this order:
    - a label group or a label to create or move, with where it is now, `needs human` included,
    - the view to create, or the one this run reuses, and the link to add to the initiative,
    - a blocking relation or a scope label to add to a ticket that already exists.
-2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, review where Step 4 gives one, size (S/M/L), blocked-by, files it touches. Write out every label on every row, a subtask's too, such as `Initiative › <name>` and `Phase › Phase <n>`. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
+2. **The ticket table**, in merge order across all repositories, with a parent just above its first subtask — `#`, title, parent, repository, project, priority, labels, size (S/M/L), blocked-by, files it touches. Write out every label on every row, a subtask's too, such as `Initiative › <name>` and `Phase › Phase <n>`. Mark the tasks that already have a ticket, with its ID. Everywhere in the plan, a ticket that does not exist yet goes by its title.
 3. **The merge order** in one line: `Add expiry column (org/api) → Show expiry (org/web)`.
 4. **Every human step in full**, under the title of its ticket: when it is due, what the person does, and how an agent can confirm it. With none in the whole plan, say so in one line.
 5. **The hardest description in full**, and one parent's if there is a parent. Not all of them: the user approves the cut, plus a sample of the writing.
 6. **Open questions** — every gap you found in the spec, and how you plan to word the ticket around it.
 7. **Anything the spec claims that the code contradicts.**
 
-Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the human steps, the view, the priorities and the reviews. A review follows from the labels and the priority, so when the user corrects one, change the label or the priority behind it. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
+Then ask a single question: create these N tickets as described, adjust something first, or stop. This one answer covers the repository map, the order, the labels, the human steps, the view and the priorities. Under `--dry-run`, stop here regardless and offer to write the plan to a file.
 
 Take revisions and re-present the table and any human step that changed (not the whole plan) until the user approves.
 
