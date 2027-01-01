@@ -29,30 +29,6 @@ If comments were fetched, display ALL of them below the summary, because they of
 > **Comments** (N total):
 > - **Author** (date): comment body (first ~2 sentences or 150 chars each)
 
-<!-- profile-only: home -->
-### Decide `--review` from the ticket
-
-Run this only when Step 0 recorded `from the ticket`. Read the labels and the priority from the Step 3a result, or read the ticket again for `labels` and `priority` when either key is absent. `priority` is a name: No priority, Urgent, High, Medium or Low. Compare label names without case, treat a space, a hyphen and an underscore alike, and drop a group prefix first: `Risk › high risk` is `high risk`.
-
-**A ticket with no labels, or with none outside `needs human` and the groups `Initiative` and `Phase`, or with No priority and no `complex` label, is unclassified: label it first.** Read the group before you drop the prefix. List the team's labels, every page of them, with the tool that `+Linear list issue labels` finds. Tell the implementer at Step 4 to put in the plan's `decisions` the labels the ticket should carry, from that list only and read against the code, and a working priority when it has none, which is never written to the ticket. Decide once the plan is approved, on the ticket's labels plus the approved ones, and on its priority or the approved working one.
-
-On the Step 3e path no plan approves labels, so an unclassified ticket gets `--review false`: say why in the result line, and write no labels.
-
-**Apply these rules in order. The first match sets `--review true`:**
-
-1. The ticket has the label `complex`.
-2. The ticket has the label `high risk`, and its priority is High or Urgent.
-3. The priority is Medium, and the ticket has both the labels `high risk` and `bug`.
-
-No match sets `--review false`. State the result in one line with the rule that fired:
-
-> `review: true · rule 2 · high risk at High`
-
-**The result replaces `from the ticket` in your notes and is the run's `--review` from then on.** When it is `true`, the user's standing request for one swarm, run Step 0's **Check the reviewer**, then re-seed the checklist by Step 2b check 1's recipe, adding `--review` to every flag the page was last seeded with, and pass it in every later re-seed. Never hand `from the ticket` to `autopilot`: if it is still unset at Step 6, decide it there.
-
-**For an unclassified ticket, add the approved labels after the approval tick.** Find the update tool with the search `+Linear update issue` and `max_results: 10`. Pass the ticket's UUID, which is the `id` in every read, and `labels` in the form that adds. Never use a form that replaces the whole set, and write no other field. On `--autopilot false` nothing leaves this machine, so name the labels in the Step 5 summary instead.
-
-<!-- end profile-only -->
 ## Step 3e: Detect "address PR comments" tickets
 
 Check if the ticket is about **addressing comments or feedback left on a pull request**: its title or description mentions "address comments", "address feedback" or "follow up" on a pull request/PR, or its description links to a pull request on GitHub.

@@ -5,7 +5,7 @@ Step 2 or the plan opens this file when the work changes no file in any reposito
 ### Switch to this path
 
 1. **Tell the user in one line** that the ticket needs no commit, and why. Name each flag in the invocation that does nothing here: `--branch`, `--quick-description`, `--diagram`, `--review` and `--max-rounds`. **`--merge false` holds only an infrastructure apply, never the close of a ticket without one**: there is nothing to merge.
-2. **Record `--review` as `false`, whatever it was**, and note its old value beside it. No later step decides it again, or adds a label for it.
+2. **Record `--review` as `false`, whatever it was**, and note its old value beside it.
 3. **Skip every open item of the page except `arm`, `plan`, `implement`, `verify` and `close`, in one command.** Take the items from the page, because they differ with the flags:
 
    ```bash

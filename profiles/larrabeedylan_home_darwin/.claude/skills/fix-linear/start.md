@@ -50,10 +50,6 @@ A missing key, or a missing or malformed `~/.claude/environment.json`, is not an
 
 From then on nothing reaches the phone, questions and permission prompts included, and every `ping` call prints `not sent`. `false` is the same value as `off`: write it down as `off`.
 
-<!-- profile-only: home -->
-**On this machine the ticket can decide `--review`.** When the invocation passes no `--review` and `fix_review` resolved `false`, record `--review` as `from the ticket`, write `review: from the ticket` in the resolution line, and seed the checklist without `--review`. **Decide `--review` from the ticket**, in `~/.claude/skills/fix-linear/context.md`, sets it. An explicit `--review`, in the invocation or a `/autopilot` amendment, always wins, and so does a `fix_review` of `true`.
-
-<!-- end profile-only -->
 ### Publish the run checklist — before Step 1, not later
 
 The checklist is the record of what this run still owes: **one published page, seeded from the resolved flags and updated in place as the run advances**. `~/.claude/skills/autopilot/checklist.md` owns the full contract, and `~/.claude/scripts/run-checklist.py rules` prints the guarantees. This step owes the first publish:

@@ -110,10 +110,6 @@ mkdir -p ~/.claude/pause-state && ~/.claude/scripts/render-plan.py <plan>.json -
 
 **A deferred `--iac` lands here too.** Where Step 2b check 1 left open whether this change reaches `*.tf` files, say which it is in one line. If it does, re-seed with `--iac` by that step's recipe once the approval tick has landed. On a `--branch default` run, then escalate by Step 2b before the first edit, which also moves the saved `--spec` file.
 
-<!-- profile-only: home -->
-**A deferred review decision lands here too.** For a ticket that **Decide `--review` from the ticket**, in `~/.claude/skills/fix-linear/context.md`, found unclassified, add the labels and decide `--review` by that section once the approval tick has landed.
-
-<!-- end profile-only -->
 **When the approved plan spans several repositories, or has a step only the user can take, put the whole sequence on the run checklist in the same batch as the approval tick**: a stage per change request, its repository on the stage, and every step the template does not seed. The re-seed moves `implement` to `implement@1`:
 
 ```bash

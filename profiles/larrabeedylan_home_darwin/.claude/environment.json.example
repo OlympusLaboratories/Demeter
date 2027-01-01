@@ -32,7 +32,7 @@
   "fix_branch": "new",
   "fix_quick_description": true,
   "fix_diagram": false,
-  "fix_review": false,
+  "fix_review": true,
   "fix_merge": true,
   "fix_ping": "warn",
   "fix_spec": false,
