@@ -1,6 +1,6 @@
 # Filing a problem a run found and does not fix
 
-The fix skills and `autopilot` read this file, and it is the one copy of these rules. A run often finds a real problem that its own change does not fix. That problem becomes a Linear ticket in **Triage**, out of the user's backlog, until the user or a scheduled job takes it up. The one exception is a problem that blocks a ticket of an initiative.
+The fix skills and `autopilot` read this file, and it is the one copy of these rules. A run often finds a real problem that its own change does not fix. One that is Medium or higher becomes a Linear ticket in **Triage**, out of the user's backlog, until the user or a scheduled job takes it up. A Low one is dropped. The one exception is a problem that blocks a ticket of an initiative.
 
 ## Note it when you see it
 
@@ -14,19 +14,20 @@ Never write a secret value there or in a ticket. Name the variable, or the file 
 
 Only the main session writes this file. A subagent reports the problems it saw, and the main session notes them. Do not widen the change to fix one.
 
-Note anything real, wherever it came from: the code you read, a test or a tool that misbehaved, a deploy, a review finding that belongs to another change, work this change leaves out on purpose, or a shortcoming in a skill. A skill's own ticket belongs to the repository that ships the skill, and you still name the shortcoming to the user in one line.
+Note a problem only when it is Medium or higher by the table in *The ticket*, or when it could block a ticket of an initiative. It can come from anywhere: the code you read, a test or a tool that misbehaved, a deploy, a review finding that belongs to another change, work this change leaves out on purpose, or a shortcoming in a skill. A skill's own ticket belongs to the repository that ships the skill, and you still name the shortcoming to the user in one line.
 
 ## What earns a ticket
 
-File a problem when you can point at it and say how somebody would know that it is fixed. It needs no number and no minimum size. A refactor, a stale document, a missing test and a follow-up to shipped work all qualify.
+File a problem when it is Medium or higher by the table in *The ticket*, or when it blocks a ticket of an initiative, and you can point at it and say how somebody would know that it is fixed.
 
 Delete the line and file nothing for these:
 
 - a defect this change made, or anything this change has to fix. Fix it here.
 - a guess, where nothing you read or ran shows the problem.
 - taste, where nobody would act differently after the fix.
+- a Low problem that blocks no ticket of an initiative. Never raise a priority to get it filed.
 
-A line from an earlier run can be out of date. Check that the problem is still there before you file it.
+A line from an earlier run can be out of date. Judge its priority by the table again, whatever the line says, and check that the problem is still there before you file it.
 
 ## Search before you file
 
@@ -44,7 +45,7 @@ Find the Linear tools by keyword: `+Linear search entities` to search, `+Linear 
 
 `/next-task` holds back a ticket in Triage, and offers the ticket that waits for it as free to start. **So a problem that blocks an open ticket of an initiative goes to the backlog instead.**
 
-Before you file, list the open tickets that carry a label of the `Initiative` group, to the last page. A filter on the ID of the group itself returns the tickets of every label in it. Read the description of each one that the problem could touch. **The problem blocks a ticket only when that ticket cannot be finished, or cannot run, until the problem is fixed.** The same files or a related subject is not a block. When you are in doubt, file to Triage.
+Before you file, list the open tickets that carry a label of the `Initiative` group, to the last page. A filter on the ID of the group itself returns the tickets of every label in it. Read the description of each one that the problem could touch. **The problem blocks a ticket only when that ticket cannot be finished, or cannot run, until the problem is fixed.** The same files or a related subject is not a block. When you are in doubt, it is not a blocker.
 
 A blocker differs from the ticket described below in three ways:
 
@@ -77,8 +78,8 @@ Set each of these when you create it:
 |---|---|
 | Urgent | A secret or private data can leak, data can be lost, or something in use is broken now. |
 | High | Work can ship wrong, or a check can pass when it should fail, and nobody would notice. |
-| Medium | Wrong behaviour with a workaround, a cost that recurs, or risky code with no test. |
-| Low | Everything else that qualifies. |
+| Medium | Something in use gives a wrong result, or costs time or money again and again, and the evidence shows it happening, not only code that allows it. |
+| Low | Everything else: wrong wording in a document or a message, a missing test, a refactor, a hardening step, a case nobody has met. In doubt between Medium and Low, it is Low. |
 
 - **Labels, by ID:** `found in passing`, one Complexity and one Risk label chosen by their descriptions in Linear, and `Bug` for wrong behaviour. Get each ID by listing the workspace's issue labels (search `+Linear list issue labels`), and for a label you create, use the ID the creation returns. When the workspace has no `found in passing`, create it for the whole workspace, in no group, with the description `A problem noticed during other work. Filed to Triage.`
 - **Relation:** related to the ticket this run works, if there is one. Set no parent and no assignee, and on any ticket but a blocker no blocking relation and no `Initiative` label. A parent would stay open for it, and `/fix-linear` stops to ask about a blocker.
