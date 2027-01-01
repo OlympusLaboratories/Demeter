@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { isActiveStatus } from './activeOnly';
 import type { LoadedSession } from './loader';
+import { newestActivityMs } from './staleness';
 
 const run = promisify(execFile);
 
@@ -66,10 +68,19 @@ export function partitionSessions(
   return { live, removed };
 }
 
+export function byName(left: string, right: string): number {
+  return left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
+}
+
+function isWorking({ tree }: LoadedSession, workedSinceMs: number): boolean {
+  return isActiveStatus(tree.status) && newestActivityMs(tree) >= workedSinceMs;
+}
+
 export function groupByWorktree(
   sessions: LoadedSession[],
   knownRoots: string[],
   mainRoot?: string,
+  workedSinceMs = 0,
 ): WorktreeGroup[] {
   const groups = new Map<string, WorktreeGroup>();
   for (const session of sessions) {
@@ -83,7 +94,7 @@ export function groupByWorktree(
       groups.set(key, group);
     }
     group.sessions.push(session);
-    if (session.tree.status === 'live' || session.tree.status === 'running') group.liveCount += 1;
+    if (isWorking(session, workedSinceMs)) group.liveCount += 1;
   }
 
   const ordered = [...groups.values()];
@@ -93,15 +104,14 @@ export function groupByWorktree(
   ordered.sort((left, right) => {
     if (left.key === 'main') return -1;
     if (right.key === 'main') return 1;
-    return (
-      left.label.localeCompare(right.label, 'en', { numeric: true, sensitivity: 'base' }) ||
-      left.key.localeCompare(right.key, 'en')
-    );
+    return byName(left.label, right.label) || left.key.localeCompare(right.key, 'en');
   });
   return ordered;
 }
 
-export function defaultGroup(groups: WorktreeGroup[]): WorktreeGroup | undefined {
+export function defaultGroup(groups: WorktreeGroup[], current?: WorktreeGroup): WorktreeGroup | undefined {
+  const chosen = [current, ...groups].find((group) => group && group.liveCount > 0) ?? current;
+  if (chosen) return chosen;
   let newest: WorktreeGroup | undefined;
   for (const group of groups) {
     if (group.key === 'main') return group;

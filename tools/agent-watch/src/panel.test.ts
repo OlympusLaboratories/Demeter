@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { AgentWatchPanel } from './panel';
 import { Store } from './store';
@@ -408,6 +408,72 @@ describe('clicking a branch', () => {
 
     expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
     expect(stubWindow.warnings).toHaveLength(0);
+  });
+});
+
+describe('switching repo during a refresh', () => {
+  it('reports loading until the new repo has a branch to show', async () => {
+    const projects = await fixtureProjects();
+    await fs.mkdir(path.join(projects, '-tmp-other'));
+    await fs.writeFile(
+      path.join(projects, '-tmp-other', 'other.jsonl'),
+      `${JSON.stringify({ type: 'user', cwd: '/tmp/other', message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+    );
+    const shared = store(projects);
+    shared.setOnlyThisWindow(false);
+    const panel = AgentWatchPanel.show(context(), shared, '/tmp/repo');
+    await panel.refresh();
+    const stub = createdPanels[0]!;
+    const load = shared.loadSelected.bind(shared);
+    vi.spyOn(shared, 'loadSelected').mockImplementationOnce(async () => {
+      const running = load();
+      stub.webview.onDidReceiveMessage.fire({ type: 'selectRepo', slug: '-tmp-other' });
+      await running;
+    });
+    await panel.refresh();
+
+    const switched = states(stub).flatMap((m) =>
+      m.type === 'state' && m.state.selectedRepo === '-tmp-other' ? [m.state] : [],
+    );
+    expect(switched.map((state) => [state.loading, state.selectedWorktree])).toEqual([
+      [true, undefined],
+      [true, undefined],
+      [false, 'main'],
+    ]);
+  });
+});
+
+describe('opening the tab again', () => {
+  const FEATURE = '/tmp/repo/.claude/worktrees/dylan/feature';
+
+  function selected(stub: (typeof createdPanels)[number]): string | undefined {
+    const last = states(stub).filter((m) => m.type === 'state').pop();
+    return last?.type === 'state' ? last.state.selectedWorktree : undefined;
+  }
+
+  it('forgets a clicked branch once the tab is closed, but not when it is only revealed', async () => {
+    const projects = await fixtureProjects();
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    await fs.utimes(transcriptPath(projects), old, old);
+    await fs.writeFile(
+      path.join(projects, '-tmp-repo', 'feature.jsonl'),
+      `${JSON.stringify({ type: 'user', cwd: FEATURE, message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+    );
+    const shared = store(projects);
+    const first = AgentWatchPanel.show(context(), shared);
+    await first.refresh();
+    const stub = createdPanels[0]!;
+    expect(selected(stub)).toBe(FEATURE);
+
+    stub.webview.onDidReceiveMessage.fire({ type: 'selectWorktree', key: 'main' });
+    await AgentWatchPanel.show(context(), shared).refresh();
+    expect(createdPanels).toHaveLength(1);
+    expect(selected(stub)).toBe('main');
+
+    stub.onDidDispose.fire();
+    await AgentWatchPanel.show(context(), shared).refresh();
+    expect(createdPanels).toHaveLength(2);
+    expect(selected(createdPanels[1]!)).toBe(FEATURE);
   });
 });
 
