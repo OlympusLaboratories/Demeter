@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latestRuntime } from './transcript';
+import { latestBranch, latestRuntime } from './transcript';
 import type { TranscriptLine } from './transcript';
 
 function assistant(model: string, effort?: string): TranscriptLine {
@@ -36,5 +36,12 @@ describe('latestRuntime', () => {
   it('reports nothing before the first assistant turn', () => {
     expect(latestRuntime([{ type: 'user', message: { role: 'user', content: 'hi' } }])).toEqual({});
     expect(latestRuntime([])).toEqual({});
+  });
+});
+
+describe('latestBranch', () => {
+  it('reads HEAD as no branch rather than as an older one', () => {
+    expect(latestBranch([{ gitBranch: 'feature' }, { cwd: '/repo' }])).toBe('feature');
+    expect(latestBranch([{ gitBranch: 'feature' }, { gitBranch: 'HEAD' }])).toBeUndefined();
   });
 });

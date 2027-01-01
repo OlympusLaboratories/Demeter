@@ -55,24 +55,11 @@ export function removalReasonFor(
   return undefined;
 }
 
-export function partitionSessions(
-  sessions: LoadedSession[],
-  state: RepoState,
-): { live: LoadedSession[]; removed: LoadedSession[] } {
-  const live: LoadedSession[] = [];
-  const removed: LoadedSession[] = [];
-  for (const session of sessions) {
-    if (removalReasonFor(session, state)) removed.push(session);
-    else live.push(session);
-  }
-  return { live, removed };
-}
-
 export function byName(left: string, right: string): number {
   return left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
 }
 
-function isWorking({ tree }: LoadedSession, workedSinceMs: number): boolean {
+export function isWorking({ tree }: LoadedSession, workedSinceMs = 0): boolean {
   return isActiveStatus(tree.status) && newestActivityMs(tree) >= workedSinceMs;
 }
 
@@ -132,7 +119,7 @@ async function git(cwd: string, args: string[]): Promise<string | undefined> {
 export async function repoRootFor(dir: string): Promise<string | undefined> {
   const commonDir = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!commonDir) return undefined;
-  return commonDir.replace(/\/\.git\/?$/, '').replace(/\/\.git$/, '');
+  return commonDir.replace(/\/\.git(\/.*)?$/, '');
 }
 
 export async function isInsideWorkTree(dir: string): Promise<boolean> {
@@ -184,6 +171,11 @@ export class GitFacts {
 
   invalidate(): void {
     this.entries.clear();
+  }
+
+  forgetLists(repoRoot: string): void {
+    this.entries.delete(`roots:${repoRoot}`);
+    this.entries.delete(`branches:${repoRoot}`);
   }
 
   isInsideWorkTree(dir: string): Promise<boolean> {

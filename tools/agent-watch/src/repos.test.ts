@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   GitFacts,
@@ -5,8 +10,8 @@ import {
   defaultGroup,
   groupByWorktree,
   labelForWorktree,
-  partitionSessions,
   removalReasonFor,
+  repoRootFor,
   worktreeRootFor,
 } from './repos';
 import type { LoadedSession } from './loader';
@@ -80,22 +85,6 @@ describe('removalReasonFor', () => {
 
   it('keeps a session that recorded no branch at all', () => {
     expect(removalReasonFor({ cwd: '/repo/apps/iam', branch: undefined }, state)).toBeUndefined();
-  });
-});
-
-describe('partitionSessions', () => {
-  it('splits the sessions you still have from the ones you cleaned up', () => {
-    const { live, removed } = partitionSessions(
-      [
-        session('keep', '/repo/apps/iam', 'done', 0, 'main'),
-        session('gone-branch', '/repo/apps/iam', 'done', 0, 'dylan/PLAT-9'),
-        session('gone-worktree', '/repo/.claude/worktrees/dylan/PLAT-9', 'done', 0, 'main'),
-      ],
-      { knownRoots: ['/repo'], branches: new Set(['main']) },
-    );
-
-    expect(live.map((entry) => entry.sessionId)).toEqual(['keep']);
-    expect(removed.map((entry) => entry.sessionId)).toEqual(['gone-branch', 'gone-worktree']);
   });
 });
 
@@ -332,5 +321,22 @@ describe('GitFacts', () => {
     facts.invalidate();
     await facts.isInsideWorkTree('/one');
     expect(probe.calls).toBe(3);
+  });
+});
+
+describe('repoRootFor', () => {
+  it('places a submodule in the repo that holds it', async () => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agent-watch-submodule-')));
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+    const git = (...args: string[]): Promise<unknown> => promisify(execFile)('git', args, { cwd: root, env });
+    try {
+      await git('init', '-q', 'lib');
+      await git('-C', 'lib', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x');
+      await git('init', '-q', 'app');
+      await git('-C', 'app', '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', path.join(root, 'lib'), 'lib');
+      expect(await repoRootFor(path.join(root, 'app', 'lib'))).toBe(path.join(root, 'app'));
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 });

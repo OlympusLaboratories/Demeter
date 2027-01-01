@@ -12,9 +12,10 @@ import {
   buildSessionTree,
 } from './model';
 import type { TranscriptCache } from './tail';
-import { type SubagentMeta, firstCwd, latestBranch, latestCwd, parseJsonl } from './transcript';
+import { type SubagentMeta, firstCwd, latestBranch, parseJsonl } from './transcript';
 
 const PEEK_BYTES = 65_536;
+const SCAN_LIMIT_BYTES = PEEK_BYTES * 64;
 
 export interface LoadOptions {
   liveWindowSeconds: number;
@@ -68,6 +69,37 @@ export async function peekProjectPath(project: ProjectDir): Promise<string | und
     }
   }
   return undefined;
+}
+
+export async function newestCwd(
+  { transcriptPath, size }: SessionFile,
+  from: number,
+  accept: (cwd: string) => Promise<boolean>,
+): Promise<{ cwd?: string; branch?: string; end: number }> {
+  const refused = new Set<string>();
+  const floor = Math.max(from, size - SCAN_LIMIT_BYTES);
+  let handle;
+  try {
+    handle = await fs.open(transcriptPath, 'r');
+    for (let bytes = PEEK_BYTES; ; bytes *= 4) {
+      const start = Math.max(floor, size - bytes);
+      const buffer = Buffer.alloc(size - start);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      const read = buffer.subarray(0, bytesRead);
+      const end = start + read.lastIndexOf('\n') + 1;
+      for (const line of parseJsonl(read.toString('utf8')).reverse()) {
+        const { cwd } = line;
+        if (!cwd || refused.has(cwd)) continue;
+        if (await accept(cwd)) return { cwd, branch: latestBranch([line]), end };
+        refused.add(cwd);
+      }
+      if (start === floor) return { end };
+    }
+  } catch {
+    return { end: from };
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
 }
 
 async function loadSubagentDir(dir: string, cache?: TranscriptCache): Promise<SubagentInput[]> {
@@ -166,8 +198,6 @@ export async function loadSession(session: SessionFile, options: LoadOptions): P
     sessionId: session.sessionId,
     transcriptPath: session.transcriptPath,
     mtimeMs: session.mtimeMs,
-    cwd: latestCwd(lines),
-    branch: latestBranch(lines),
     tree,
     watchPaths,
   };
