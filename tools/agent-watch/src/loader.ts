@@ -70,6 +70,33 @@ export async function peekProjectPath(project: ProjectDir): Promise<string | und
   return undefined;
 }
 
+export async function newestCwd(
+  { transcriptPath, size }: SessionFile,
+  from: number,
+  accept: (cwd: string) => Promise<boolean>,
+): Promise<string | undefined> {
+  const refused = new Set<string>();
+  let handle;
+  try {
+    handle = await fs.open(transcriptPath, 'r');
+    for (let bytes = PEEK_BYTES; ; bytes *= 4) {
+      const start = Math.max(from, size - bytes);
+      const buffer = Buffer.alloc(size - start);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+      for (const { cwd } of parseJsonl(buffer.subarray(0, bytesRead).toString('utf8')).reverse()) {
+        if (!cwd || refused.has(cwd)) continue;
+        if (await accept(cwd)) return cwd;
+        refused.add(cwd);
+      }
+      if (start === from) return undefined;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
 async function loadSubagentDir(dir: string, cache?: TranscriptCache): Promise<SubagentInput[]> {
   let entries: Dirent[];
   try {

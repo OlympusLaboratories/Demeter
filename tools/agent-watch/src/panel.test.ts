@@ -305,8 +305,8 @@ describe('live detail', () => {
 describe('opening the source chat', () => {
   const OPEN = 'claude-vscode.editor.open';
 
-  async function openFirstSession(projects: string): Promise<void> {
-    const panel = AgentWatchPanel.show(context(), store(projects));
+  async function openFirstSession(projects: string, from = store(projects)): Promise<void> {
+    const panel = AgentWatchPanel.show(context(), from);
     await panel.refresh();
     const stub = createdPanels[0]!;
     const state = states(stub).find((m) => m.type === 'state' && m.state.graph.nodes.length > 0);
@@ -338,6 +338,23 @@ describe('opening the source chat', () => {
 
     expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
     expect(stubWindow.warnings[0]).toContain('/tmp/repo');
+  });
+
+  it('refuses a session that moved here from another folder, and names the folder that holds its chat', async () => {
+    const projects = await fixtureProjects();
+    externalCommands.push(OPEN);
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
+    await fs.writeFile(
+      transcriptPath(projects),
+      ['/tmp', '/tmp/repo'].map((cwd) => `${JSON.stringify({ type: 'user', cwd, message: { content: 'hi' } })}\n`).join(''),
+    );
+    const everyRepo = store(projects);
+    everyRepo.setOnlyThisWindow(false);
+
+    await openFirstSession(projects, everyRepo);
+
+    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
+    expect(stubWindow.warnings[0]).toContain('ran in /tmp,');
   });
 
   it('reports a failed open as one error instead of a rejected promise', async () => {

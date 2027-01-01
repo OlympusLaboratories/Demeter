@@ -1,16 +1,18 @@
 import * as path from 'node:path';
 import { type CodexRun, activityBySession, findCodexRuns } from './codex';
 import type { AgentNode } from './model';
-import { type ProjectDir, scanProjects, withinDays } from './discovery';
-import { type LoadedSession, loadSession, peekProjectPath } from './loader';
+import { type ProjectDir, type SessionFile, scanProjects, withinDays } from './discovery';
+import { type LoadedSession, loadSession, newestCwd, peekProjectPath } from './loader';
+import { type Place, placeByRepo } from './placement';
 import {
+  type RepoState,
   type WorktreeGroup,
   GitFacts,
   byName,
   defaultGroup,
   groupByWorktree,
   partitionSessions,
-  repoRootFor,
+  removalReasonFor,
 } from './repos';
 import { DEFAULT_AUTO_COLLAPSE, layoutForest, spawnedChildren } from './graphLayout';
 import { TranscriptCache } from './tail';
@@ -18,7 +20,7 @@ import type { NodeDetail, RepoSummary, ViewState, WorktreeSummary } from './prot
 import { FirstChildrenWatch } from './firstChildren';
 import { pruneInactive } from './activeOnly';
 import { pruneStale } from './staleness';
-import { isInWindow, isWithin } from './workspacePaths';
+import { isInAnyFolder, isInWindow, isWithin } from './workspacePaths';
 
 export interface StoreSettings {
   projectsDir: string;
@@ -49,6 +51,8 @@ export class Store {
   private loadedRepo?: string;
   private selectedWorktree?: string;
   private worktreePicked = false;
+  private repoPicked = false;
+  private readonly workCwds = new Map<string, { size: number; cwd?: string }>();
   private readonly cache = new TranscriptCache();
   private targets: string[] = [];
   private overrides = new Map<string, boolean>();
@@ -58,7 +62,9 @@ export class Store {
   private readonly firstChildren = new FirstChildrenWatch();
   private workspaceSlug?: string;
   private workspaceFor?: string;
-  private emptyRepos = new Set<string>();
+  private emptyRepos = new Map<string, string>();
+  private readonly rechecked = new Set<string>();
+  private readonly cleanedUp = new Set<string>();
   private onlyThisWindow = true;
   private activeOnly = true;
 
@@ -72,7 +78,7 @@ export class Store {
     this.git.invalidate();
   }
 
-  async discover(preferredPath?: string): Promise<void> {
+  async discover(preferredPath?: string, hold = false): Promise<void> {
     const nowMs = Date.now();
     this.codexRuns = await findCodexRuns(
       path.join(path.dirname(this.settings.projectsDir), 'review-runs'),
@@ -84,35 +90,103 @@ export class Store {
     );
     const chosen = recent.length > 0 ? recent : projects.slice(0, 1);
 
-    this.repos = [];
+    const repos: RepoEntry[] = [];
     const hiding = this.hidingOtherWindows();
-    for (const project of chosen) {
-      const resolved = await peekProjectPath(project);
-      if (this.settings.hideDeletedWork && !(resolved && (await this.git.isInsideWorkTree(resolved)))) continue;
+    for (const { project, path: resolved } of await this.placesFor(chosen, nowMs)) {
+      if (this.settings.hideDeletedWork && !(await this.isListable(resolved))) continue;
       if (hiding && !(await this.inThisWindow(resolved))) continue;
-      this.repos.push({ project, label: labelFor(resolved, project.slug), path: resolved });
+      repos.push({ project, label: labelFor(resolved, project.slug), path: resolved });
     }
+    this.repos = repos;
 
-    if (preferredPath !== undefined && this.workspaceFor !== preferredPath) {
-      this.workspaceFor = preferredPath;
-      this.workspaceSlug = await this.matchRepo(preferredPath);
-    } else if (this.workspaceSlug && !this.repos.some((repo) => repo.project.slug === this.workspaceSlug)) {
-      this.workspaceSlug = await this.matchRepo(this.workspaceFor);
-    }
+    this.workspaceFor = preferredPath ?? this.workspaceFor;
+    this.workspaceSlug = await this.matchRepo(this.workspaceFor);
 
-    if (!this.selectedRepo || !this.repos.some((repo) => repo.project.slug === this.selectedRepo)) {
-      this.selectedRepo = this.workspaceSlug ?? this.repos[0]?.project.slug;
-      this.selectedWorktree = undefined;
+    this.settleRepo(hold);
+  }
+
+  private async placesFor(projects: ProjectDir[], nowMs: number): Promise<Place[]> {
+    const found: Place[] = [];
+    for (const project of projects) {
+      const resolved = await peekProjectPath(project);
+      const exists = resolved !== undefined && (await this.git.isInsideWorkTree(resolved));
+      found.push({ project, path: resolved, root: exists ? await this.repoOf(resolved) : undefined });
     }
+    return placeByRepo(found, async (session) =>
+      withinDays(session.mtimeMs, this.settings.recentDays, nowMs)
+        ? this.repoOf(await this.workCwdOf(session))
+        : undefined,
+    );
+  }
+
+  private async workCwdOf(session: SessionFile): Promise<string | undefined> {
+    const { transcriptPath, size } = session;
+    const seen = this.workCwds.get(transcriptPath);
+    if (seen?.size === size) return seen.cwd;
+    const known = seen && seen.size < size ? seen : { size: 0, cwd: undefined };
+    const inRepo = async (dir: string): Promise<boolean> => (await this.repoOf(dir)) !== undefined;
+    const cwd = (await newestCwd(session, known.size, inRepo)) ?? known.cwd;
+    this.workCwds.set(transcriptPath, { size, cwd });
+    return cwd;
+  }
+
+  private async repoOf(dir: string | undefined): Promise<string | undefined> {
+    if (!dir) return undefined;
+    return (await this.git.repoRootFor(dir)) ?? this.git.repoRootFor(dir.replace(/\/\.claude\/worktrees\/.*$/, ''));
+  }
+
+  private async isListable(dir: string | undefined): Promise<boolean> {
+    if (!dir) return false;
+    return this.settings.workspaceFolders.includes(dir) || this.git.isInsideWorkTree(dir);
+  }
+
+  private placeKey({ transcriptPath }: Pick<SessionFile, 'transcriptPath'>): string {
+    return `${transcriptPath} ${this.workCwds.get(transcriptPath)?.cwd}`;
+  }
+
+  private contentsOf({ project }: RepoEntry): string {
+    return project.sessions.map((session) => this.placeKey(session)).sort().join('\n');
+  }
+
+  private isKnownEmpty(repo: RepoEntry): boolean {
+    const found = this.emptyRepos.get(repo.project.slug);
+    return found !== undefined && found === this.contentsOf(repo);
+  }
+
+  private settleRepo(hold: boolean): void {
+    const current = this.repos.find((repo) => repo.project.slug === this.selectedRepo);
+    if (!current) this.repoPicked = false;
+    const settled = hold || this.repoPicked || this.workspaceSlug || !this.activeOnly;
+    if (current && (settled || this.liveCountOf(current) > 0)) return;
+    const working = this.repos.find((repo) => this.liveCountOf(repo) > 0 && !this.isKnownEmpty(repo))?.project.slug;
+    const next = current ? working : (this.workspaceSlug ?? working ?? this.repos[0]?.project.slug);
+    if (current && !next) return;
+    this.selectedRepo = next;
+    this.selectedWorktree = undefined;
+  }
+
+  private liveCountOf({ project }: RepoEntry): number {
+    if (project.slug === this.loadedRepo) return this.groups.reduce((total, group) => total + group.liveCount, 0);
+    const liveCutoff = this.liveCutoffMs();
+    return project.sessions.filter(
+      (session) => session.activityMs >= liveCutoff && !this.cleanedUp.has(this.placeKey(session)),
+    ).length;
+  }
+
+  private liveCutoffMs(): number {
+    return Date.now() - this.settings.liveWindowSeconds * 1000;
   }
 
   private async matchRepo(preferredPath?: string): Promise<string | undefined> {
     if (!preferredPath) return undefined;
+    const repoRoot = await this.git.repoRootFor(preferredPath);
+    const holdsRepos = this.repos.some(({ path: dir }) => dir && dir !== preferredPath && isWithin(preferredPath, dir));
+    if (!repoRoot && holdsRepos) return undefined;
     const own = this.repos
       .filter((repo) => repo.path && isWithin(preferredPath, repo.path))
       .sort((left, right) => (right.path?.length ?? 0) - (left.path?.length ?? 0))[0];
     if (own) return own.project.slug;
-    const root = (await repoRootFor(preferredPath)) ?? preferredPath;
+    const root = repoRoot ?? preferredPath;
     let best: RepoEntry | undefined;
     for (const repo of this.repos) {
       if (!repo.path) continue;
@@ -140,22 +214,33 @@ export class Store {
       .slice(0, this.settings.maxSessionsPerRepo);
 
     for (const session of candidates) {
-      sessions.push(
-        await loadSession(session, {
-          liveWindowSeconds: this.settings.liveWindowSeconds,
-          nowMs,
-          cache: this.cache,
-          codexRuns: this.codexRuns,
-        }),
-      );
+      const loaded = await loadSession(session, {
+        liveWindowSeconds: this.settings.liveWindowSeconds,
+        nowMs,
+        cache: this.cache,
+        codexRuns: this.codexRuns,
+      });
+      const cwd = this.workCwds.get(session.transcriptPath)?.cwd ?? loaded.tree.startedIn;
+      sessions.push({ ...loaded, cwd, tree: { ...loaded.tree, cwd } });
     }
 
-    const roots = repo.path ? await this.git.worktreeRoots(repo.path) : [];
-    const branches =
-      repo.path && this.settings.hideDeletedWork ? await this.git.branchNames(repo.path) : new Set<string>();
+    let state = await this.repoState(repo.path);
+    const liveCutoff = this.liveCutoffMs();
+    const doubtful = sessions
+      .filter((session) => session.mtimeMs >= liveCutoff && removalReasonFor(session, state))
+      .map(({ sessionId, cwd, branch }) => `${sessionId} ${cwd} ${branch}`)
+      .filter((key) => !this.rechecked.has(key));
+    if (repo.path && doubtful.length > 0) {
+      for (const key of doubtful) this.rechecked.add(key);
+      this.git.forgetLists(repo.path);
+      state = await this.repoState(repo.path);
+    }
+    const roots = state.knownRoots;
     const { live: kept, removed } = this.settings.hideDeletedWork
-      ? partitionSessions(sessions, { knownRoots: roots, branches })
+      ? partitionSessions(sessions, state)
       : { live: sessions, removed: [] };
+    for (const session of kept) this.cleanedUp.delete(this.placeKey(session));
+    for (const session of removed) this.cleanedUp.add(this.placeKey(session));
     const live = this.hidingOtherWindows() ? await this.inWindowOnly(kept) : kept;
     if (this.selectedRepo !== repo.project.slug) return;
     const groups = groupByWorktree(live, roots, roots[0], this.idleCutoffMs());
@@ -166,9 +251,9 @@ export class Store {
 
     if (groups.length > 0) this.emptyRepos.delete(repo.project.slug);
     else {
-      this.emptyRepos.add(repo.project.slug);
+      this.emptyRepos.set(repo.project.slug, this.contentsOf(repo));
       const next = this.repos.find(
-        (entry) => entry.project.slug !== repo.project.slug && !this.emptyRepos.has(entry.project.slug),
+        (entry) => entry.project.slug !== repo.project.slug && !this.isKnownEmpty(entry),
       );
       if (next && attempt < this.repos.length) {
         this.selectedRepo = next.project.slug;
@@ -202,6 +287,13 @@ export class Store {
     }
   }
 
+  private async repoState(dir: string | undefined): Promise<RepoState> {
+    return {
+      knownRoots: dir ? await this.git.worktreeRoots(dir) : [],
+      branches: dir && this.settings.hideDeletedWork ? await this.git.branchNames(dir) : new Set(),
+    };
+  }
+
   private settleWorktree(): void {
     const current = this.groups.find((group) => group.key === this.selectedWorktree);
     if (!current) this.worktreePicked = false;
@@ -219,6 +311,7 @@ export class Store {
   }
 
   selectRepo(slug: string): void {
+    this.repoPicked = true;
     if (this.selectedRepo === slug) return;
     this.emptyRepos.delete(slug);
     this.selectedRepo = slug;
@@ -235,6 +328,7 @@ export class Store {
 
   resetWorktree(): void {
     this.selectedWorktree = undefined;
+    this.repoPicked = false;
   }
 
   private idleCutoffMs(): number | undefined {
@@ -291,10 +385,16 @@ export class Store {
     return `${this.selectedRepo ?? ''}::${this.selectedWorktree ?? ''}`;
   }
 
-  sessionTarget(id: string): { sessionId: string; cwd?: string } | undefined {
+  async sessionTarget(
+    id: string,
+    folders: string[],
+  ): Promise<{ sessionId: string; dir?: string; opensHere: boolean } | undefined> {
     const node = this.nodesById.get(id);
     if (!node || node.kind !== 'session') return undefined;
-    return { sessionId: node.id.slice('session:'.length), cwd: node.cwd };
+    const sessionId = node.id.slice('session:'.length);
+    if (!isInAnyFolder(folders, node.cwd)) return { sessionId, dir: node.cwd, opensHere: false };
+    const opensHere = await isInWindow(folders, node.startedIn, (dir) => this.repoOf(dir));
+    return { sessionId, dir: node.startedIn, opensHere };
   }
 
   detail(id: string): NodeDetail | undefined {
@@ -311,19 +411,15 @@ export class Store {
   }
 
   view(loading: boolean, message?: string): ViewState {
-    const liveCutoff = Date.now() - this.settings.liveWindowSeconds * 1000;
     const repos: RepoSummary[] = this.repos
+      .filter((entry) => entry.project.slug === this.selectedRepo || !this.isKnownEmpty(entry))
       .map((entry) => ({
         slug: entry.project.slug,
         label: entry.label,
         isWorkspace: entry.project.slug === this.workspaceSlug,
-        liveCount:
-          entry.project.slug === this.loadedRepo
-            ? this.groups.reduce((total, group) => total + group.liveCount, 0)
-            : entry.project.sessions.filter((session) => session.activityMs >= liveCutoff).length,
+        liveCount: this.liveCountOf(entry),
         sessionCount: entry.project.sessions.length,
       }))
-      .filter((entry) => entry.slug === this.selectedRepo || !this.emptyRepos.has(entry.slug))
       .sort(
         (left, right) =>
           Number(right.liveCount > 0) - Number(left.liveCount > 0) ||

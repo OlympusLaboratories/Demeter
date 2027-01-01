@@ -34,7 +34,9 @@ was written. That matters for the two things a file watcher cannot see: a sessio
 **stale** (liveness is a function of the clock, so a session that stops being written has
 to change colour with nothing happening on disk) and a **branch or worktree you deleted**
 (nothing under `~/.claude/projects` moves when you delete one — it leaves the view within
-15s, when the cached git answer expires). A full refresh costs 7ms, about a 2% duty cycle.
+15s, when the cached git answer expires). A refresh measures about 80ms on a machine with
+449 sessions from the last week, a 4% duty cycle. The first one takes over a second, because it
+asks git about each folder in use.
 
 Polling runs **only while the tab is visible**. Closing it, or switching to another tab,
 stops both the watcher and the heartbeat; returning restarts them with an immediate
@@ -200,7 +202,9 @@ cannot report whether the session's tab is already open, so a second tab can app
 rather than resumed — Claude Code would attach it to the folder this window has open, not
 the one it actually ran in — with an offer to open the right folder in a new window
 instead. That includes a session in another worktree of this repo: **this repo** shows it,
-but it still resumes only from its own folder.
+but it still resumes only from its own folder. It also includes a session that started outside
+this repo and moved into it, which is offered the folder it started in: its transcript is filed
+there, and whether Claude Code would find it from here is not proven.
 
 Each session node is named by the title on its Claude Code tab — the one the model wrote,
 or the one you typed over it — not by its UUID.
@@ -222,6 +226,18 @@ which kind you are looking at. The repo for the current
 workspace is preselected, but every repo on the machine is reachable — sessions that ran
 elsewhere are visible without reopening VS Code. Click any node for its full event stream.
 
+**A session is listed under the repo it works in, not the folder it started in.** Start one in
+`~`, let it go into a repo and make a worktree, and it appears under that repo, on that
+worktree's branch, with its agents. It stays there while it works in a folder outside git, such
+as a scratch folder, and moves when it enters another repo. A session that has not entered a
+repo yet is listed under its own folder, in a window that has exactly that folder open.
+
+**A window opened on a folder of repos, such as `~`, opens on the one with work in it.** Such a
+folder is no repo itself, so no chip gets the dot. While **active only** is on, the view moves to
+another repo when nothing in the current one is working and another one is. It stays where it is
+once you click a repo chip, until you close the tab, and while a node's detail is open. A
+window opened on a repo never moves by itself.
+
 **Branch chips are sorted by name**, with **main** first, so a branch keeps its place while
 other branches come and go. **Opening the tab or switching repo selects the first branch that
 is working.** When none is, it selects **main**, or the branch touched last if there is no
@@ -240,9 +256,9 @@ was on, together with any session that ran outside every known worktree.
 **Work you have cleaned up stays hidden.** Deleting a branch or removing a worktree is the
 clearest signal there is that you are done with it, but its transcripts live on for
 `cleanupPeriodDays` afterwards. So a session is listed only while the worktree it ran in is
-still in `git worktree list` and the branch it ran on still exists, and a project directory
-is listed only when it is inside a git repository at all — which is what keeps scratchpad
-and `/tmp` directories out of the repo row. The status line reports the count it hid, and
+still in `git worktree list` and the branch it ran on still exists. A folder is listed only
+when it is inside a git repository or is the folder this window has open — which is what keeps
+scratchpad and `/tmp` directories out of the repo row. The status line reports the count it hid, and
 `agentWatch.hideDeletedWork` turns the whole filter off. Nothing is deleted: this is a
 display filter, and git is the authority, so a repo git cannot answer for is left alone
 rather than emptied.
@@ -287,7 +303,7 @@ instead of overflowing.
 | `agentWatch.zoomSensitivity` | `1` | Multiplier for scroll-wheel zoom. Lower is gentler; `0` disables it. |
 | `agentWatch.initialDepth` | `1` | Levels below each session expanded on first render. `0` shows sessions alone. |
 | `agentWatch.hideIdleHours` | `24` | Hide a session with no activity anywhere inside it for this many hours. A session inside the window shows its whole tree, however long ago an individual agent finished. `0` shows everything `recentDays` loads. The status line reports how many were hidden. |
-| `agentWatch.hideDeletedWork` | `true` | Hide sessions whose git worktree or branch no longer exists, and project directories outside any git repository. The status line reports how many were hidden. |
+| `agentWatch.hideDeletedWork` | `true` | Hide sessions whose git worktree or branch no longer exists, and folders outside any git repository, except one this window has open. The status line reports how many were hidden. |
 | `agentWatch.statusBarPriority` | `110` | Higher numbers sit further left within the right-hand group. The default clears claude-usage, which spans 50–101 at its own default priority, so the two tools' items stay grouped rather than interleaved. |
 
 ## Thinking text

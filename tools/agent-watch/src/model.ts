@@ -8,6 +8,7 @@ import {
   type SubagentMeta,
   type TranscriptLine,
   blocksOf,
+  firstCwd,
   isAgentSpawn,
   latestBranch,
   latestCwd,
@@ -44,6 +45,7 @@ export interface AgentNode {
   toolUseId?: string;
   spawnDepth?: number;
   cwd?: string;
+  startedIn?: string;
   branch?: string;
   waiting?: string;
   activityMs?: number;
@@ -333,6 +335,7 @@ export function buildSessionTree(input: SessionInput): AgentNode {
     events,
     children: advisor ? [advisor] : [],
     cwd: latestCwd(input.lines),
+    startedIn: firstCwd(input.lines),
     branch,
     activityMs: input.mtimeMs,
     ...latestRuntime(input.lines),

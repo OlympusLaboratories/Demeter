@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import type { HostMessage, NodeDetail, ViewMessage } from './protocol';
 import type { Store } from './store';
 import { PathWatcher, debounce } from './watch';
-import { isInAnyFolder } from './workspacePaths';
 
 const VIEW_TYPE = 'agentWatch.graph';
 const OPEN_SESSION_COMMAND = 'claude-vscode.editor.open';
@@ -140,7 +139,7 @@ export class AgentWatchPanel {
       do {
         this.queued = false;
         if (this.disposed) return;
-        await this.store.discover(this.preferredPath);
+        await this.store.discover(this.preferredPath, this.openNodeId !== undefined);
         await this.store.loadSelected();
         await this.watcher?.setTargets(this.store.watchTargets());
         if (this.disposed) return;
@@ -216,7 +215,8 @@ export class AgentWatchPanel {
   }
 
   private async openSession(id: string): Promise<void> {
-    const target = this.store.sessionTarget(id);
+    const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+    const target = await this.store.sessionTarget(id, folders);
     if (!target) return;
 
     const available = await vscode.commands.getCommands(true);
@@ -227,18 +227,17 @@ export class AgentWatchPanel {
       return;
     }
 
-    const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
-    if (!isInAnyFolder(folders, target.cwd)) {
+    if (!target.opensHere) {
       const open = 'Open Folder in New Window';
-      const where = target.cwd
-        ? `That session ran in ${target.cwd}, outside this window.`
+      const where = target.dir
+        ? `That session ran in ${target.dir}, outside this window.`
         : 'That session never recorded a working directory, so there is no way to tell which repo it belongs to.';
       const choice = await vscode.window.showWarningMessage(
         `${where} Resuming it here would attach it to this workspace instead.`,
-        ...(target.cwd ? [open] : []),
+        ...(target.dir ? [open] : []),
       );
-      if (choice === open && target.cwd) {
-        await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target.cwd), {
+      if (choice === open && target.dir) {
+        await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target.dir), {
           forceNewWindow: true,
         });
       }

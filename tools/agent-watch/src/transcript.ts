@@ -91,7 +91,8 @@ export function latestCwd(lines: TranscriptLine[]): string | undefined {
 }
 
 export function latestBranch(lines: TranscriptLine[]): string | undefined {
-  return lastDefined(lines, (line) => line.gitBranch);
+  const branch = lastDefined(lines, (line) => line.gitBranch);
+  return branch === 'HEAD' ? undefined : branch;
 }
 
 export interface Runtime {

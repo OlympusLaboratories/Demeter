@@ -132,7 +132,7 @@ async function git(cwd: string, args: string[]): Promise<string | undefined> {
 export async function repoRootFor(dir: string): Promise<string | undefined> {
   const commonDir = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!commonDir) return undefined;
-  return commonDir.replace(/\/\.git\/?$/, '').replace(/\/\.git$/, '');
+  return commonDir.replace(/\/\.git(\/.*)?$/, '');
 }
 
 export async function isInsideWorkTree(dir: string): Promise<boolean> {
@@ -184,6 +184,11 @@ export class GitFacts {
 
   invalidate(): void {
     this.entries.clear();
+  }
+
+  forgetLists(repoRoot: string): void {
+    this.entries.delete(`roots:${repoRoot}`);
+    this.entries.delete(`branches:${repoRoot}`);
   }
 
   isInsideWorkTree(dir: string): Promise<boolean> {
