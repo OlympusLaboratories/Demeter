@@ -72,6 +72,22 @@ async function sessionIn(projects: string, cwd: string, slug = '-app'): Promise<
   );
 }
 
+async function branchSession(projects: string, slug: string, cwd: string): Promise<string> {
+  const dir = path.join(projects, slug);
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, `${path.basename(cwd)}-session.jsonl`);
+  await fs.writeFile(
+    file,
+    `${JSON.stringify({ type: 'user', cwd, message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
+  );
+  return file;
+}
+
+async function touch(file: string): Promise<void> {
+  const now = new Date();
+  await fs.utimes(file, now, now);
+}
+
 async function stale(...files: string[]): Promise<void> {
   const when = new Date(Date.now() - 2 * 60 * 60 * 1000);
   for (const file of files) await fs.utimes(file, when, when);
@@ -193,23 +209,82 @@ describe('Store', () => {
     expect(store.view(false).graph.nodes.find((n) => n.id === `session:${SESSION_ID}`)?.expanded).toBe(false);
   });
 
-  it('puts the window own repo first and marks it, whoever was busiest', async () => {
-    const { projects } = await fixture();
-    const other = path.join(projects, '-tmp-elsewhere');
-    await fs.mkdir(other, { recursive: true });
-    await fs.writeFile(
-      path.join(other, 'dddddddd-0000-0000-0000-000000000004.jsonl'),
-      `${JSON.stringify({ type: 'user', cwd: '/tmp/elsewhere', message: { content: [{ type: 'text', text: 'hi' }] } })}\n`,
-    );
+  it('puts the working repos first, each half by name, and only marks the window own repo', async () => {
+    const { projects, transcript } = await fixture();
+    await branchSession(projects, '-tmp-zeta', '/tmp/zeta');
+    await branchSession(projects, '-tmp-Mid', '/tmp/Mid');
+    await stale(transcript, await branchSession(projects, '-tmp-alpha', '/tmp/alpha'));
 
-    const store = new Store(settings(projects));
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
     await store.discover('/tmp/repo');
     await store.loadSelected();
-    const repos = store.view(false).repos;
+    const view = store.view(false);
 
-    expect(repos[0]?.label).toBe('repo');
-    expect(repos[0]?.isWorkspace).toBe(true);
-    expect(repos.filter((entry) => entry.isWorkspace)).toHaveLength(1);
+    expect(view.selectedRepo).toBe('-tmp-repo');
+    expect(view.repos.map((entry) => [entry.label, entry.liveCount])).toEqual([
+      ['Mid', 1],
+      ['zeta', 1],
+      ['alpha', 0],
+      ['repo', 0],
+    ]);
+    expect(view.repos.filter((entry) => entry.isWorkspace).map((entry) => entry.label)).toEqual(['repo']);
+  });
+
+  it('keeps a repo out of the working half when the graph hides its only waiting session as idle', async () => {
+    const { projects, transcript } = await fixture();
+    await fs.appendFile(
+      transcript,
+      `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'sleep 600' } }] } })}\n`,
+    );
+    const old = new Date(Date.now() - 48 * 3_600_000);
+    await fs.utimes(transcript, old, old);
+    await branchSession(projects, '-tmp-zeta', '/tmp/zeta');
+
+    const open = async (hideIdleHours: number): Promise<[number, [string, number][]]> => {
+      const store = new Store({ ...settings(projects), workspaceFolders: [], hideIdleHours });
+      await store.discover('/tmp/repo');
+      await store.loadSelected();
+      const view = store.view(false);
+      return [view.graph.nodes.length, view.repos.map((entry) => [entry.label, entry.liveCount])];
+    };
+
+    expect(await open(24)).toEqual([0, [['zeta', 1], ['repo', 0]]]);
+    expect(await open(0)).toEqual([1, [['repo', 1], ['zeta', 1]]]);
+  });
+
+  it('counts a repo that comes back before it is loaded again', async () => {
+    const { projects } = await fixture();
+    const store = new Store(settings(projects));
+    await store.discover();
+    await store.loadSelected();
+
+    await fs.rename(projects, `${projects}-away`);
+    await store.discover();
+    await store.loadSelected();
+    expect(store.view(false).repos).toHaveLength(0);
+
+    await fs.rename(`${projects}-away`, projects);
+    await store.discover();
+    expect(store.view(true).repos.map((entry) => entry.liveCount)).toEqual([1]);
+  });
+
+  it('does not lend a repo the count of the one it replaces while it loads', async () => {
+    const { projects } = await fixture();
+    await stale(await branchSession(projects, '-tmp-alpha', '/tmp/alpha'));
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
+    await store.discover('/tmp/repo');
+    await store.loadSelected();
+    const order = (): [string, number][] => store.view(true).repos.map((entry) => [entry.label, entry.liveCount]);
+    const before = order();
+
+    store.selectRepo('-tmp-alpha');
+    expect(order()).toEqual(before);
+    await store.loadSelected();
+    expect(order()).toEqual(before);
+    expect(before).toEqual([
+      ['repo', 1],
+      ['alpha', 0],
+    ]);
   });
 
   it('marks nothing when the window is not in any repo it can see', async () => {
@@ -692,6 +767,138 @@ describe('Store', () => {
   it('exposes the poll interval in milliseconds with a floor of one second', () => {
     expect(new Store({ ...settings('/x'), pollSeconds: 5 }).pollMs()).toBe(5000);
     expect(new Store({ ...settings('/x'), pollSeconds: 0 }).pollMs()).toBe(1000);
+  });
+});
+
+describe('the branch nobody clicked', () => {
+  const FEATURE = '/tmp/repo/.claude/worktrees/dylan/feature';
+
+  async function quietRepo(): Promise<{ store: Store; projects: string; feature: string; transcript: string }> {
+    const { projects, transcript } = await fixture();
+    const feature = await branchSession(projects, '-tmp-repo', FEATURE);
+    await stale(transcript, feature);
+    return { store: new Store(settings(projects)), projects, feature, transcript };
+  }
+
+  async function reload(store: Store): Promise<string | undefined> {
+    await store.discover();
+    await store.loadSelected();
+    return store.view(false).selectedWorktree;
+  }
+
+  it('is the working one on opening, and main when none is', async () => {
+    const quiet = await quietRepo();
+    expect(await reload(quiet.store)).toBe('main');
+
+    const busy = await quietRepo();
+    await touch(busy.feature);
+    expect(await reload(busy.store)).toBe(FEATURE);
+    expect(busy.store.view(false).graph.nodes).toHaveLength(1);
+  });
+
+  it('gives way when it is quiet and another branch starts work, then stays there', async () => {
+    const { store, feature, transcript } = await quietRepo();
+    expect(await reload(store)).toBe('main');
+
+    await touch(feature);
+    expect(await reload(store)).toBe(FEATURE);
+
+    await touch(transcript);
+    expect(await reload(store)).toBe(FEATURE);
+  });
+
+  it('is not one whose waiting session is hidden as idle', async () => {
+    const { projects, feature } = await quietRepo();
+    const stuck = await branchSession(projects, '-tmp-repo', '/tmp/repo/.claude/worktrees/dylan/abandoned');
+    await fs.appendFile(
+      stuck,
+      `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'sleep 600' } }] } })}\n`,
+    );
+    const old = new Date(Date.now() - 48 * 3_600_000);
+    await fs.utimes(stuck, old, old);
+    await touch(feature);
+
+    const store = new Store({ ...settings(projects), hideIdleHours: 24 });
+    expect(await reload(store)).toBe(FEATURE);
+    expect(store.view(false).worktrees.map((tree) => [tree.label, tree.liveCount])).toEqual([
+      ['main', 0],
+      ['abandoned', 0],
+      ['feature', 1],
+    ]);
+  });
+
+  it('is never swapped for one that was clicked', async () => {
+    const { store, feature } = await quietRepo();
+    await reload(store);
+    store.selectWorktree('main');
+
+    await touch(feature);
+    expect(await reload(store)).toBe('main');
+  });
+
+  it('keeps finished work on screen while active only is off', async () => {
+    const { store, feature } = await quietRepo();
+    store.setActiveOnly(false);
+    expect(await reload(store)).toBe('main');
+
+    await touch(feature);
+    expect(await reload(store)).toBe('main');
+  });
+
+  it('gives way as soon as active only goes on, without waiting for a load', async () => {
+    const { store, feature } = await quietRepo();
+    store.setActiveOnly(false);
+    await reload(store);
+    await touch(feature);
+    expect(await reload(store)).toBe('main');
+
+    store.setActiveOnly(true);
+    expect(store.view(false).selectedWorktree).toBe(FEATURE);
+    expect(store.view(false).graph.nodes).toHaveLength(1);
+  });
+
+  it('is not taken from the previous repo when active only changes during a switch', async () => {
+    const { projects, feature } = await quietRepo();
+    await touch(feature);
+    await branchSession(projects, '-tmp-other', '/tmp/other');
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
+    await store.discover('/tmp/other');
+    await store.loadSelected();
+
+    store.selectRepo('-tmp-repo');
+    store.setActiveOnly(false);
+    await store.loadSelected();
+    expect(store.view(false).selectedWorktree).toBe(FEATURE);
+  });
+
+  it('is chosen afresh when the selected repo leaves the list', async () => {
+    const { projects, feature } = await quietRepo();
+    await touch(feature);
+    await branchSession(projects, '-tmp-other', '/tmp/other');
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
+    await store.discover('/tmp/other');
+    await store.loadSelected();
+    store.selectWorktree('main');
+
+    await fs.rm(path.join(projects, '-tmp-other'), { recursive: true });
+    expect(await reload(store)).toBe(FEATURE);
+  });
+
+  it('comes from the repo just picked, not from the one still loading', async () => {
+    const { projects, feature } = await quietRepo();
+    await touch(feature);
+    await branchSession(projects, '-tmp-other', '/tmp/other');
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
+    store.setActiveOnly(false);
+    await store.discover('/tmp/other');
+    expect(store.view(true).selectedRepo).toBe('-tmp-other');
+
+    const inflight = store.loadSelected();
+    store.selectRepo('-tmp-repo');
+    await inflight;
+    await store.loadSelected();
+
+    expect(store.view(false).selectedWorktree).toBe(FEATURE);
   });
 });
 

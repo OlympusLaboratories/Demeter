@@ -366,7 +366,7 @@ what is *visible*.
 ```
 scan ~/.claude/projects/*          → 25 real dirs (74 symlinked aliases skipped)
   newest .jsonl mtime per dir      → activity + liveness, stat only
-group by repo, sort by recency     → the repo switcher
+group by repo, working first, name → the repo switcher
 workspace folder → git common dir  → which repo is preselected
 within a repo: latest cwd per session → worktree tabs
 ```
@@ -451,14 +451,30 @@ wide, and how deep the nesting went.
   than flowing under the label), a hairline separates the rows, and repo chips are square
   and bold against the branch chips' pills. Checked by rendering the real stylesheet in
   headless Chrome at 380px, where each row wraps to three lines and still reads correctly.
-- **Branch chips are sorted by name, and clicking one only scopes the graph.** The
-  order was newest session first, which moved a chip every time another branch wrote a
-  line. `groupByWorktree` now sorts on the label, case-insensitively and with digits
-  compared as numbers, and the selection a panel opens on is computed separately
-  (`defaultGroup`) so it is still the branch touched last rather than the first by name.
+- **Branch chips are sorted by name.** The order was newest session first, which moved a
+  chip every time another branch wrote a line. `groupByWorktree` now sorts on the label,
+  case-insensitively and with digits compared as numbers.
+- **The branch a panel opens on is the first one with work in it.** `defaultGroup` used to
+  return `main` whenever it had a session, and `active only` then drew an empty canvas while
+  another branch was working. It now takes the first group, in chip order, whose chip carries
+  a count, and falls back to `main`, then to the branch touched last.
 
-  A chip click once also opened the branch's chat through the same
-  `claude-vscode.editor.open` call as the `↗` button. That was removed. The command gives
+  Changing the default alone would not have been enough. One `Store` serves every tab the
+  window opens, so a `main` chosen while the repo was quiet outlived every poll and even a
+  closed tab. `worktreePicked` records whether the branch was clicked. A clicked branch is
+  never swapped. An unclicked one is swapped only when it has no work and another branch
+  does, so the canvas does not leave a working branch because an earlier name woke up.
+  `settleWorktree` applies that after each load and when `active only` changes.
+  With `active only` off it is not swapped at all, since a quiet branch then shows
+  finished work somebody may be reading. A new tab forgets the click; revealing an open one
+  does not.
+
+  `loadSelected` returns without writing when the selected repo changed during its awaits.
+  Otherwise a poll in flight during a click gave the new repo the old one's default, and
+  `main` exists in both. The panel posts that pass as still loading, because the queued one
+  is what loads the new repo.
+- **Clicking a branch chip only scopes the graph.** A click once also opened the branch's
+  chat through the same `claude-vscode.editor.open` call as the `↗` button. That was removed. The command gives
   no way to tell whether a session's tab is already open, so a click could not reliably
   switch to an existing tab rather than act on a new one. The `↗` button on a session node
   stays the one explicit way to open a chat.
@@ -483,10 +499,15 @@ wide, and how deep the nesting went.
   misses the ordinary swarm shape entirely — the *agent* writes while the session that
   spawned it sits idle, so a repo with four agents running showed no dot at all. And a
   branch chip counted only `live`, so a session blocked on a tool lit neither. Now a
-  worktree group counts `live` **or** `running`, and `scanProjects` folds the newest mtime
+  worktree group counts each session `active only` would draw: one with something `live`
+  **or** `running` in it that `hideIdleHours` does not hide. The idle test matters because a
+  session killed inside a tool call reads as `running` for as long as it is loaded. And
+  `scanProjects` folds the newest mtime
   under each session's `subagents/` into an `activityMs` the repo chip uses instead of the
   transcript's own. The selected repo skips the approximation and sums its real group
-  counts, since its tree is already loaded.
+  counts, since its tree is already loaded. Those counts belong to `loadedRepo`, not to
+  `selectedRepo`: the panel posts a state between a click and the load, and there the new
+  repo would borrow the count of the one it replaces and jump to the front of the row.
 
   The walk is bounded to the newest `ACTIVITY_SAMPLE` (5) sessions per project — liveness
   is a question about recent sessions, and the alternative is restatting every agent
@@ -497,9 +518,13 @@ wide, and how deep the nesting went.
   sees a *writing* agent but cannot see a *blocked* one, because knowing that requires
   parsing the transcript. A blocked agent in an unselected repo therefore still shows no
   dot until you open it.
-- **The repo this window has open is pinned first and marked with a dot.** Recency ordering
-  otherwise buries the one repo you almost always want behind whatever ran last. The mark
-  is a CSS pseudo-element rather than a left border, because the home repo is usually also
+- **Working repos come first, and each half is sorted by name.** Working means the chip
+  carries a count, so the order never disagrees with what the row shows. The row was sorted
+  by last write, which moved a chip whenever another repo wrote, with the repo this window
+  has open pinned first. The pin went too, because a quiet home repo would stand ahead of the working ones.
+  The cost is the limit above: a chip changes half when an unselected repo writes nothing
+  for the live window, or when opening a repo reveals a blocked agent.
+- **The repo this window has open is marked with a dot.** The mark is a CSS pseudo-element rather than a left border, because the home repo is usually also
   the *selected* one and a border is invisible against the selected fill — caught by
   rendering both states rather than only the one being designed. The workspace lookup is
   memoized per path: it costs a `git rev-parse`, and a window's folder does not change.

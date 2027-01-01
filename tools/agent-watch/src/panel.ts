@@ -66,6 +66,7 @@ export class AgentWatchPanel {
     private readonly store: Store,
     private preferredPath: string | undefined,
   ) {
+    this.store.resetWorktree();
     this.panel.iconPath = {
       light: vscode.Uri.joinPath(context.extensionUri, 'media', 'graph-light.svg'),
       dark: vscode.Uri.joinPath(context.extensionUri, 'media', 'graph-dark.svg'),
@@ -150,7 +151,7 @@ export class AgentWatchPanel {
           this.watcher?.stop();
           this.stopHeartbeat();
         }
-        this.postState(false);
+        this.postState(this.queued);
       } while (this.queued);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

@@ -7,7 +7,6 @@ export interface RepoSummary {
   isWorkspace: boolean;
   liveCount: number;
   sessionCount: number;
-  newestMtimeMs: number;
 }
 
 export interface WorktreeSummary {
