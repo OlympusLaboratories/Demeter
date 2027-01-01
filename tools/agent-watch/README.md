@@ -198,13 +198,12 @@ around an apparently blank canvas.
 
 **Every session node carries an `↗` button** at the right end of its bottom row that opens
 that chat, resuming it from its transcript through Claude Code's open command. That command
-cannot report whether the session's tab is already open, so a second tab can appear. A session that ran outside this window's workspace is refused
-rather than resumed — Claude Code would attach it to the folder this window has open, not
-the one it actually ran in — with an offer to open the right folder in a new window
-instead. That includes a session in another worktree of this repo: **this repo** shows it,
-but it still resumes only from its own folder. It also includes a session that started outside
-this repo and moved into it, which is offered the folder it started in: its transcript is filed
-there, and whether Claude Code would find it from here is not proven.
+cannot report whether the session's tab is already open, so a second tab can appear. A chat opens only
+in a window on the folder the session started in, because Claude Code files the transcript there
+and attaches the chat to the folder the window has open. In any other window the button offers to
+open that folder in a new window instead. That includes a session in another worktree of this
+repo, which **this repo** shows, and a session that started outside this repo and moved into it.
+A worktree inside the open folder also opens here when both share one transcript folder.
 
 Each session node is named by the title on its Claude Code tab — the one the model wrote,
 or the one you typed over it — not by its UUID.
@@ -230,7 +229,8 @@ elsewhere are visible without reopening VS Code. Click any node for its full eve
 `~`, let it go into a repo and make a worktree, and it appears under that repo, on that
 worktree's branch, with its agents. It stays there while it works in a folder outside git, such
 as a scratch folder, and moves when it enters another repo. A session that has not entered a
-repo yet is listed under its own folder, in a window that has exactly that folder open.
+repo yet is listed under its own folder, in a window that has exactly that folder open. So is one
+that has written more than 4 MiB since it last worked in a repo, when you open the tab.
 
 **A window opened on a folder of repos, such as `~`, opens on the one with work in it.** Such a
 folder is no repo itself, so no chip gets the dot. While **active only** is on, the view moves to

@@ -1,8 +1,10 @@
+import { realpathSync } from 'node:fs';
 import * as path from 'node:path';
 import { type CodexRun, activityBySession, findCodexRuns } from './codex';
 import type { AgentNode } from './model';
 import { type ProjectDir, type SessionFile, scanProjects, withinDays } from './discovery';
 import { type LoadedSession, loadSession, newestCwd, peekProjectPath } from './loader';
+import { slugForPath } from './paths';
 import { type Place, placeByRepo } from './placement';
 import {
   type RepoState,
@@ -11,7 +13,7 @@ import {
   byName,
   defaultGroup,
   groupByWorktree,
-  partitionSessions,
+  isWorking,
   removalReasonFor,
 } from './repos';
 import { DEFAULT_AUTO_COLLAPSE, layoutForest, spawnedChildren } from './graphLayout';
@@ -20,7 +22,7 @@ import type { NodeDetail, RepoSummary, ViewState, WorktreeSummary } from './prot
 import { FirstChildrenWatch } from './firstChildren';
 import { pruneInactive } from './activeOnly';
 import { pruneStale } from './staleness';
-import { isInAnyFolder, isInWindow, isWithin } from './workspacePaths';
+import { isInWindow, isWithin } from './workspacePaths';
 
 export interface StoreSettings {
   projectsDir: string;
@@ -52,7 +54,7 @@ export class Store {
   private selectedWorktree?: string;
   private worktreePicked = false;
   private repoPicked = false;
-  private readonly workCwds = new Map<string, { size: number; cwd?: string }>();
+  private readonly work = new Map<string, { size: number; end: number; cwd?: string; branch?: string }>();
   private readonly cache = new TranscriptCache();
   private targets: string[] = [];
   private overrides = new Map<string, boolean>();
@@ -64,7 +66,7 @@ export class Store {
   private workspaceFor?: string;
   private emptyRepos = new Map<string, string>();
   private readonly rechecked = new Set<string>();
-  private readonly cleanedUp = new Set<string>();
+  private readonly quietSince = new Map<string, number>();
   private onlyThisWindow = true;
   private activeOnly = true;
 
@@ -76,6 +78,7 @@ export class Store {
 
   invalidateGit(): void {
     this.git.invalidate();
+    for (const seen of this.work.values()) Object.assign(seen, { size: -1, end: 0 });
   }
 
   async discover(preferredPath?: string, hold = false): Promise<void> {
@@ -121,12 +124,13 @@ export class Store {
 
   private async workCwdOf(session: SessionFile): Promise<string | undefined> {
     const { transcriptPath, size } = session;
-    const seen = this.workCwds.get(transcriptPath);
+    const seen = this.work.get(transcriptPath);
     if (seen?.size === size) return seen.cwd;
-    const known = seen && seen.size < size ? seen : { size: 0, cwd: undefined };
+    const known = seen && seen.size < size ? seen : { end: 0, cwd: undefined, branch: undefined };
     const inRepo = async (dir: string): Promise<boolean> => (await this.repoOf(dir)) !== undefined;
-    const cwd = (await newestCwd(session, known.size, inRepo)) ?? known.cwd;
-    this.workCwds.set(transcriptPath, { size, cwd });
+    const found = await newestCwd(session, known.end, inRepo);
+    const { cwd, branch } = found.cwd ? found : known;
+    this.work.set(transcriptPath, { size, end: found.end, cwd, branch });
     return cwd;
   }
 
@@ -141,7 +145,8 @@ export class Store {
   }
 
   private placeKey({ transcriptPath }: Pick<SessionFile, 'transcriptPath'>): string {
-    return `${transcriptPath} ${this.workCwds.get(transcriptPath)?.cwd}`;
+    const { cwd, branch } = this.work.get(transcriptPath) ?? {};
+    return `${transcriptPath} ${cwd} ${branch}`;
   }
 
   private contentsOf({ project }: RepoEntry): string {
@@ -169,7 +174,7 @@ export class Store {
     if (project.slug === this.loadedRepo) return this.groups.reduce((total, group) => total + group.liveCount, 0);
     const liveCutoff = this.liveCutoffMs();
     return project.sessions.filter(
-      (session) => session.activityMs >= liveCutoff && !this.cleanedUp.has(this.placeKey(session)),
+      (session) => session.activityMs >= Math.max(liveCutoff, this.quietSince.get(this.placeKey(session)) ?? 0),
     ).length;
   }
 
@@ -220,8 +225,8 @@ export class Store {
         cache: this.cache,
         codexRuns: this.codexRuns,
       });
-      const cwd = this.workCwds.get(session.transcriptPath)?.cwd ?? loaded.tree.startedIn;
-      sessions.push({ ...loaded, cwd, tree: { ...loaded.tree, cwd } });
+      const { cwd = loaded.tree.startedIn, branch } = this.work.get(session.transcriptPath) ?? {};
+      sessions.push({ ...loaded, cwd, branch });
     }
 
     let state = await this.repoState(repo.path);
@@ -236,12 +241,16 @@ export class Store {
       state = await this.repoState(repo.path);
     }
     const roots = state.knownRoots;
-    const { live: kept, removed } = this.settings.hideDeletedWork
-      ? partitionSessions(sessions, state)
-      : { live: sessions, removed: [] };
-    for (const session of kept) this.cleanedUp.delete(this.placeKey(session));
-    for (const session of removed) this.cleanedUp.add(this.placeKey(session));
+    const kept: LoadedSession[] = [];
+    for (const session of sessions) {
+      if (!(await this.isCleanedUp(session, state))) kept.push(session);
+    }
     const live = this.hidingOtherWindows() ? await this.inWindowOnly(kept) : kept;
+    for (const session of sessions) {
+      const shown = live.includes(session);
+      if (shown && isWorking(session, this.idleCutoffMs())) this.quietSince.delete(this.placeKey(session));
+      else this.quietSince.set(this.placeKey(session), shown ? nowMs : Infinity);
+    }
     if (this.selectedRepo !== repo.project.slug) return;
     const groups = groupByWorktree(live, roots, roots[0], this.idleCutoffMs());
     const nodesById = new Map<string, AgentNode>();
@@ -265,7 +274,7 @@ export class Store {
       }
     }
 
-    this.removedCount = removed.length;
+    this.removedCount = sessions.length - kept.length;
     this.groups = groups;
     this.loadedRepo = repo.project.slug;
     this.nodesById = nodesById;
@@ -292,6 +301,13 @@ export class Store {
       knownRoots: dir ? await this.git.worktreeRoots(dir) : [],
       branches: dir && this.settings.hideDeletedWork ? await this.git.branchNames(dir) : new Set(),
     };
+  }
+
+  private async isCleanedUp(session: LoadedSession, state: RepoState): Promise<boolean> {
+    if (!this.settings.hideDeletedWork) return false;
+    const reason = removalReasonFor(session, state);
+    if (reason !== 'branch' || !session.cwd || !session.branch) return reason !== undefined;
+    return !(await this.git.branchNames(session.cwd)).has(session.branch);
   }
 
   private settleWorktree(): void {
@@ -385,16 +401,24 @@ export class Store {
     return `${this.selectedRepo ?? ''}::${this.selectedWorktree ?? ''}`;
   }
 
-  async sessionTarget(
-    id: string,
-    folders: string[],
-  ): Promise<{ sessionId: string; dir?: string; opensHere: boolean } | undefined> {
-    const node = this.nodesById.get(id);
-    if (!node || node.kind !== 'session') return undefined;
-    const sessionId = node.id.slice('session:'.length);
-    if (!isInAnyFolder(folders, node.cwd)) return { sessionId, dir: node.cwd, opensHere: false };
-    const opensHere = await isInWindow(folders, node.startedIn, (dir) => this.repoOf(dir));
-    return { sessionId, dir: node.startedIn, opensHere };
+  sessionTarget(id: string, folders: string[]): { sessionId: string; dir?: string; opensHere: boolean } | undefined {
+    const session = this.groups.flatMap((group) => group.sessions).find(({ tree }) => tree.id === id);
+    if (!session) return undefined;
+    const { sessionId, transcriptPath } = session;
+    const dir = session.tree.startedIn;
+    const opensHere = folders.some(
+      (folder) => dir && (folder === dir || (isWithin(folder, dir) && this.holdsTranscript(folder, transcriptPath))),
+    );
+    return { sessionId, dir, opensHere };
+  }
+
+  private holdsTranscript(folder: string, transcriptPath: string): boolean {
+    try {
+      const own = realpathSync(path.join(this.settings.projectsDir, slugForPath(folder)));
+      return own === realpathSync(path.dirname(transcriptPath));
+    } catch {
+      return false;
+    }
   }
 
   detail(id: string): NodeDetail | undefined {

@@ -86,10 +86,6 @@ function lastDefined(lines: TranscriptLine[], pick: (line: TranscriptLine) => st
   return undefined;
 }
 
-export function latestCwd(lines: TranscriptLine[]): string | undefined {
-  return lastDefined(lines, (line) => line.cwd);
-}
-
 export function latestBranch(lines: TranscriptLine[]): string | undefined {
   const branch = lastDefined(lines, (line) => line.gitBranch);
   return branch === 'HEAD' ? undefined : branch;

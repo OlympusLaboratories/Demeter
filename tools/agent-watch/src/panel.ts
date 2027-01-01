@@ -215,11 +215,11 @@ export class AgentWatchPanel {
   }
 
   private async openSession(id: string): Promise<void> {
+    const available = await vscode.commands.getCommands(true);
     const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
-    const target = await this.store.sessionTarget(id, folders);
+    const target = this.store.sessionTarget(id, folders);
     if (!target) return;
 
-    const available = await vscode.commands.getCommands(true);
     if (!available.includes(OPEN_SESSION_COMMAND)) {
       void vscode.window.showWarningMessage(
         `Cannot open the chat: the Claude Code extension did not register ${OPEN_SESSION_COMMAND}. Check that it is installed and enabled.`,

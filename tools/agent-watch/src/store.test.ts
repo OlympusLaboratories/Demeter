@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { slugForPath } from './paths';
 import { GitFacts } from './repos';
 import { Store, type StoreSettings } from './store';
 
@@ -62,6 +63,17 @@ async function gitWorktreePair(): Promise<{ projects: string; main: string; sibl
   await run('git', ['init', '-q'], { cwd: main, env });
   await run('git', ['worktree', 'add', '-q', '--orphan', '-b', 'feature', sibling], { cwd: main, env });
   return { projects: path.join(root, 'projects'), main, sibling };
+}
+
+async function gitIn(cwd: string, ...args: string[]): Promise<void> {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  await run('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...args], { cwd, env });
+}
+
+async function outsideGit(): Promise<string> {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'agent-watch-outside-')));
+  temps.push(dir);
+  return dir;
 }
 
 async function sessionIn(projects: string, cwd: string, slug = '-app'): Promise<void> {
@@ -1088,6 +1100,59 @@ describe('a session started in a folder that is not a repo', () => {
     expect(new Set(seen.slice(1)).size).toBe(1);
   });
 
+  it('does not swing between repos whose reviews have just finished, and follows the next write', async () => {
+    const { projects, home, main, open, reload } = await homeFixture();
+    const other = path.join(home, 'other');
+    await gitIn(home, 'init', '-q', other);
+    await stale(path.join(projects, '-home', `${HOME_SESSION}.jsonl`));
+    const transcripts: string[] = [];
+    for (const [slug, repo] of [['-home-app', main], ['-home-other', other]] as const) {
+      transcripts.push(await branchSession(projects, slug, repo));
+      await reviewRun(projects, `wf_codex${slug}`, {
+        sessionId: `${path.basename(repo)}-session`,
+        pid: process.pid,
+        status: 'completed',
+        phases: REVIEW_PHASES,
+        workflowProgress: [reviewer('r1', 'Review', 'done')],
+      });
+    }
+    await stale(...transcripts);
+    const store = await open(home);
+
+    const seen: (string | undefined)[] = [];
+    for (let poll = 0; poll < 5; poll += 1) {
+      await reload(store, home);
+      seen.push(store.view(false).selectedRepo);
+    }
+    expect(new Set(seen.slice(1)).size).toBe(1);
+
+    const quiet = seen[4] === '-home-app' ? 1 : 0;
+    await touch(transcripts[quiet]!);
+    await reload(store, home);
+    expect(chips(store)).toContainEqual([['app', 'other'][quiet], 1]);
+    expect(store.view(false).selectedRepo).toBe(['-home-app', '-home-other'][quiet]);
+  });
+
+  it('is found on refresh in a folder that has become a repo, without losing the places already seen', async () => {
+    const { projects, home, main, move, open, reload } = await homeFixture();
+    const fresh = path.join(home, 'fresh');
+    await fs.mkdir(fresh);
+    await move(fresh, 'HEAD');
+    const long = path.join(projects, '-home', 'long.jsonl');
+    const line = (cwd: string, text: string): string =>
+      `${JSON.stringify({ type: 'user', cwd, message: { content: text } })}\n`;
+    await fs.writeFile(long, line(home, 'hi') + line(main, 'hi'));
+    const store = await open(home);
+    await fs.appendFile(long, line(home, 'x'.repeat(2 ** 20)).repeat(5));
+    await reload(store, home);
+
+    await gitIn(fresh, 'init', '-q');
+    store.invalidateGit();
+    await reload(store, home);
+
+    expect(chips(store)).toEqual([['app', 1], ['fresh', 1]]);
+  });
+
   it('brings back the chip of a repo that was found empty', async () => {
     const { projects, home, main, worktree, move, open, reload } = await homeFixture();
     const gone = path.join(main, '.claude', 'worktrees', 'me', 'gone');
@@ -1171,17 +1236,157 @@ describe('a session started in a folder that is not a repo', () => {
     }
   });
 
-  it('opens its chat from the folder it started in, not from the repo it moved to', async () => {
-    const { projects, home, main, worktree, move, open } = await homeFixture();
+  it('follows a move whose record was only half written when it looked', async () => {
+    const { projects, home, main, worktree, move, open, reload } = await homeFixture();
+    await move(main, 'HEAD', 'é'.repeat(1000));
+    const store = await open(home);
+    const record = `${JSON.stringify({ type: 'user', cwd: worktree, gitBranch: 'feature', message: { content: 'hi' } })}\n`;
+
+    const before = `${JSON.stringify({ type: 'user', cwd: main, gitBranch: 'HEAD', message: { content: 'é' } })}\n`;
+
+    for (const part of [before + record.slice(0, 40), record.slice(40, 60), record.slice(60)]) {
+      await fs.appendFile(path.join(projects, '-home', `${HOME_SESSION}.jsonl`), part);
+      await reload(store, home);
+    }
+
+    expect(store.view(false).worktrees.map((entry) => entry.label)).toEqual(['feature']);
+  });
+
+  it('is looked for in the last 4 MiB only, and keeps the place an open panel has seen', async () => {
+    const { home, main, move, open, reload } = await homeFixture();
+    const elsewhere = await outsideGit();
     await move(main, 'HEAD');
-    await branchSession(projects, '-home-app', main);
+    const watching = await open(home);
+
+    for (let mib = 0; mib < 3; mib += 1) await move(elsewhere, 'HEAD', 'x'.repeat(2 ** 20));
+    expect(chips(await open(home))).toEqual([['app', 1]]);
+
+    for (let mib = 0; mib < 2; mib += 1) await move(elsewhere, 'HEAD', 'x'.repeat(2 ** 20));
+    await reload(watching, home);
+    expect(chips(watching)).toEqual([['app', 1]]);
+    expect(chips(await open(home))).toEqual([[path.basename(home), 1]]);
+  });
+
+  it('is cleaned up with the branch it worked on, although it went on in a folder outside git', async () => {
+    const { home, main, move, open } = await homeFixture();
+    await gitIn(main, 'commit', '-q', '--allow-empty', '-m', 'x');
+    await move(main, 'deleted');
+    await move(await outsideGit(), 'HEAD');
+
+    const view = (await open(home)).view(false);
+    expect(view.graph.nodes).toEqual([]);
+    expect(view.removedCount).toBe(1);
+  });
+
+  it('is not judged by the branch of a repo it enters while the panel reads it', async () => {
+    const { home, main, move, open, reload } = await homeFixture();
+    const other = path.join(home, 'other');
+    await gitIn(home, 'init', '-q', other);
+    await gitIn(main, 'commit', '-q', '--allow-empty', '-m', 'x');
+    await move(main, 'HEAD');
     const store = await open(home);
 
-    expect(await store.sessionTarget(`session:${HOME_SESSION}`, [home])).toMatchObject({ opensHere: true });
-    expect(await store.sessionTarget(`session:${HOME_SESSION}`, [main])).toMatchObject({ opensHere: false, dir: home });
-    expect(await store.sessionTarget('session:app-session', [home])).toMatchObject({ opensHere: true });
-    expect(await store.sessionTarget('session:app-session', [main])).toMatchObject({ opensHere: true });
-    expect(await store.sessionTarget('session:app-session', [worktree])).toMatchObject({ opensHere: false, dir: main });
+    await store.discover(home);
+    await move(other, 'only-in-other');
+    await store.loadSelected();
+    expect(store.view(false).graph.nodes.map((node) => node.id)).toEqual([`session:${HOME_SESSION}`]);
+
+    await reload(store, home);
+    expect(chips(store)).toEqual([['other', 1]]);
+  });
+
+  it('brings back the chip of its repo when it changes from a deleted branch to one that exists', async () => {
+    const { projects, home, main, move, open, reload } = await homeFixture();
+    await stale(await branchSession(projects, '-home', home));
+    await gitIn(main, 'commit', '-q', '--allow-empty', '-m', 'x');
+    await gitIn(main, 'branch', 'kept');
+    await move(main, 'deleted');
+    const store = await open(home);
+    expect(chips(store)).toEqual([[path.basename(home), 0]]);
+
+    await move(main, 'kept');
+    await reload(store, home);
+    expect(chips(store)).toContainEqual(['app', 1]);
+  });
+
+  it('is judged in a submodule by the branches of the submodule', async () => {
+    const { home, main, move, open } = await homeFixture();
+    const lib = path.join(home, 'lib');
+    await gitIn(home, 'init', '-q', lib);
+    for (const repo of [lib, main]) await gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'x');
+    await gitIn(main, 'submodule', '--quiet', 'add', lib, 'lib');
+    await gitIn(path.join(main, 'lib'), 'branch', 'only-in-lib');
+
+    await move(path.join(main, 'lib'), 'only-in-lib');
+    const store = await open(home);
+    expect(chips(store)).toEqual([['app', 1]]);
+    expect(store.view(false).graph.nodes.map((node) => node.id)).toEqual([`session:${HOME_SESSION}`]);
+
+    await move(path.join(main, 'lib'), 'deleted');
+    expect((await open(home)).view(false).removedCount).toBe(1);
+  });
+
+  it('stays apart from a repo whose path differs only in punctuation, whichever worked last', async () => {
+    const { projects, home, move, open, reload } = await homeFixture();
+    const [dash, underscore] = [path.join(home, 'foo-bar'), path.join(home, 'foo_bar')];
+    for (const repo of [dash, underscore]) await gitIn(home, 'init', '-q', repo);
+    const second = await branchSession(projects, '-home', home);
+    await fs.appendFile(second, `${JSON.stringify({ type: 'user', cwd: dash, message: { content: 'hi' } })}\n`);
+    await move(underscore, 'HEAD');
+
+    const store = await open(home);
+    const chipOf = (label: string): string | undefined =>
+      store.view(false).repos.find((entry) => entry.label === label)?.slug;
+    expect(chips(store)).toEqual([['foo_bar', 1], ['foo-bar', 1]]);
+    const before = [chipOf('foo-bar'), chipOf('foo_bar')];
+    expect(new Set(before).size).toBe(2);
+
+    await touch(second);
+    await reload(store, home);
+    expect([chipOf('foo-bar'), chipOf('foo_bar')]).toEqual(before);
+    expect((await open(underscore)).view(false).graph.nodes.map((node) => node.id)).toEqual([`session:${HOME_SESSION}`]);
+  });
+
+  async function chatOf(projects: string, cwds: string[]): Promise<(window: string) => unknown> {
+    const dir = path.join(projects, slugForPath(cwds[0]!));
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, 'chat.jsonl'),
+      cwds.map((cwd) => `${JSON.stringify({ type: 'user', cwd, message: { content: 'hi' } })}\n`).join(''),
+    );
+    const store = new Store({ ...settings(projects), workspaceFolders: [] });
+    await store.discover();
+    const place = store.view(false).repos.find((repo) => repo.sessionCount > 0 && repo.slug !== '-home');
+    store.selectRepo(place!.slug);
+    await store.loadSelected();
+    return (window) => store.sessionTarget('session:chat', [window]);
+  }
+
+  it('opens its chat from the folder it started in, and from no other', async () => {
+    const { projects, home, main, worktree } = await homeFixture();
+    const [launch, scratch] = [await outsideGit(), await outsideGit()];
+
+    for (const [cwds, others] of [
+      [[launch, main], [main, home]],
+      [[worktree, main, scratch], [main, scratch]],
+      [[main, scratch], [scratch, worktree, home]],
+    ] as const) {
+      const from = await chatOf(projects, [...cwds]);
+      expect(await from(cwds[0])).toMatchObject({ opensHere: true });
+      for (const window of others) expect(await from(window)).toMatchObject({ opensHere: false, dir: cwds[0] });
+      await fs.rm(path.join(projects, slugForPath(cwds[0])), { recursive: true });
+    }
+  });
+
+  it('opens the chat of a worktree from the checkout around it only when they share a project folder', async () => {
+    const { projects, main } = await homeFixture();
+    const inside = path.join(main, '.claude', 'worktrees', 'me', 'inside');
+    await gitIn(main, 'worktree', 'add', '-q', '--orphan', '-b', 'me/inside', inside);
+    const from = await chatOf(projects, [inside]);
+    expect(await from(main)).toMatchObject({ opensHere: false, dir: inside });
+
+    await fs.symlink(path.join(projects, slugForPath(inside)), path.join(projects, slugForPath(main)));
+    expect(await from(main)).toMatchObject({ opensHere: true });
   });
 
   it('brings its Codex review along', async () => {

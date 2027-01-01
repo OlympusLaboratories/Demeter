@@ -405,7 +405,24 @@ entry when the repo has none. The rules it depends on:
   A session that never entered a repo takes the folder it started in.
 - **Discovery runs every 2s, so only new bytes are read.** `newestCwd` reads back from the end,
   64KB first and four times more each time, and stops at the first folder in a repo. The store
-  keeps the answer with the file's size, and afterwards reads only what was added.
+  keeps the answer, and afterwards reads only what was added. It continues from the last
+  complete line, since a poll can land while a record is half written.
+- **The search stops 4 MiB from the end.** One huge transcript outside git would otherwise be
+  read and parsed whole. In the sessions of one week started in `~`, the newest repo folder was
+  at most 347KB from the end, and the longest line was 1.2MB. A session that has written more
+  than 4 MiB since it last worked in a repo is listed under its start folder when the tab opens,
+  until it works in a repo again. An open tab keeps the place it has already seen.
+- **Refresh searches every transcript again.** A folder can become a repo after the session
+  entered it, and the lines that name it have been read by then. Refresh resets the read
+  position and keeps the known place for a transcript that has none in its last 4 MiB. It costs
+  about 0.9s instead of 0.5s; the 2s poll still reads only what was added.
+- **Folder and branch come from one record.** A later record from a scratch folder says `HEAD`,
+  and one from the next repo names a branch this repo never had. Taken with the older folder,
+  the first kept finished work on screen and the second hid a live session.
+- **Two repos can have one slug.** `foo-bar` and `foo_bar` both become `-foo-bar`, so an entry is
+  matched by slug only while its own repo is unknown. The slug is also the key of the chip: the
+  first repo by path keeps it, and the other takes its path as key. The order of arrival would
+  swap the two chips whenever the other one worked last.
 - **A removed worktree still names its repo.** Git cannot answer for a folder that is gone, so
   `repoOf` asks again for the part before `/.claude/worktrees/`. The session then reaches its
   repo and is judged there, as cleaned-up work.
@@ -415,7 +432,10 @@ entry when the repo has none. The rules it depends on:
 - **`HEAD` is not a branch.** A session started outside git records `HEAD` until it enters a
   worktree. Read as a name, it is a branch git does not list, which means cleaned up.
 - **A submodule belongs to the repo that holds it.** Its common dir is
-  `<repo>/.git/modules/<name>`, so `repoRootFor` drops everything from `/.git` on.
+  `<repo>/.git/modules/<name>`, so `repoRootFor` drops everything from `/.git` on. Its branches
+  are its own: when the repo does not list a session's branch, `isCleanedUp` asks git again in
+  the session's folder. That is one more command for each folder with such a session, every 15s
+  at most. No repo here needed one when this was measured.
 
 Listing `~` as one more chip was the smaller change and was rejected. A window on the repo itself
 would still miss the session, sessions of different repos would share one `main` chip, and the
@@ -526,8 +546,11 @@ wide, and how deep the nesting went.
   gives way only when it has no work and another repo does. Without that, a session you watch in
   `~` leaves the canvas blank when it enters a repo. Two more rules keep the view still. It does
   not move while a node's detail is open, because the modal closes when its node leaves the
-  graph. And a session found cleaned up on load no longer counts on its repo's chip, or two repos
-  whose last sessions had just ended would swap on every poll for a minute.
+  graph. And a session that a load found cleaned up, or not working, no longer counts on its
+  repo's chip: a cleaned-up one until its folder or branch changes, the other until it writes
+  again. A repo that is not loaded is counted by write times alone, and a finished review or
+  workflow is a recent write. Without this, two repos whose last work had just ended would swap
+  on every poll for a minute.
 - **Clicking a branch chip only scopes the graph.** A click once also opened the branch's
   chat through the same `claude-vscode.editor.open` call as the `↗` button. That was removed. The command gives
   no way to tell whether a session's tab is already open, so a click could not reliably
@@ -648,16 +671,18 @@ wide, and how deep the nesting went.
   `vscode.commands.getCommands(true)` first, since `executeCommand` on a missing id rejects
   with a raw `command 'x' not found`.
 
-  The guard that matters is **cwd**. Claude Code resolves a resumed session's working
-  directory from `workspaceFolders[0]`, not from the transcript, so resuming a session that
-  ran in another repo would attach it to whatever this window has open — and agent-watch
-  deliberately shows every repo on the machine. Those are refused with an offer to open the
-  right folder in a new window. The guard stays a path test while the this-window filter
-  matches by git repo, so a session in a sibling worktree is shown but refused here: resume
-  attaches by folder, not by repo. A second test covers a session that moved here from elsewhere.
-  Its `cwd` is in this window, but its transcript is filed under the folder it started in.
-  Whether Claude Code would find it from here is not proven, so the button opens it only when
-  that folder belongs to this window too. One accepted side effect: any column other than
+  The guard that matters is the folder the session **started in**. Claude Code resolves a
+  resumed session's working directory from `workspaceFolders[0]`, not from the transcript, so
+  resuming a session of another folder would attach it to whatever this window has open — and
+  agent-watch deliberately shows every repo on the machine. It also looks for the transcript
+  only in the project dir of the window's folder and in those of its git worktrees (read from
+  the code of its extension 2.1.358). So the button opens a chat when the window has the start
+  folder open, or a folder around it whose project dir holds the transcript, as with a linked
+  worktree. Every other window is refused, with an offer to open the start folder. The latest
+  `cwd` plays no part: judged by that too, a session that moved was sent from one window to the
+  other and opened in neither. A sibling worktree is shown but refused, since resume attaches by
+  folder. The open folders are read after the last `await`, because one can close while the
+  command list loads. One accepted side effect: any column other than
   `ViewColumn.Active` makes the extension set its own preferred location to `panel`, and
   `Active` would open the chat on top of Agent Watch itself, so the preference is allowed
   to move — which is what asking for a tab means anyway.
@@ -877,7 +902,8 @@ wide, and how deep the nesting went.
   filter — and that is only knowable after loading it. `loadSelected` therefore records
   the slugs it finds empty, hides them, and advances the selection to the next repo not
   known to be empty, bounded by the repo count so it cannot spin. The record holds the repo's
-  sessions and their folders, so a session that joins the repo brings its chip back. The
+  sessions with their folders and branches, so a session that joins the repo or changes branch
+  brings its chip back. The
   selected repo is never hidden while you are on it, so the chip row never silently loses the
   thing it is highlighting.
 - **Pan and zoom**, with a `Fit` control. The viewport refits automatically whenever the

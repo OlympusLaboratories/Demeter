@@ -55,24 +55,11 @@ export function removalReasonFor(
   return undefined;
 }
 
-export function partitionSessions(
-  sessions: LoadedSession[],
-  state: RepoState,
-): { live: LoadedSession[]; removed: LoadedSession[] } {
-  const live: LoadedSession[] = [];
-  const removed: LoadedSession[] = [];
-  for (const session of sessions) {
-    if (removalReasonFor(session, state)) removed.push(session);
-    else live.push(session);
-  }
-  return { live, removed };
-}
-
 export function byName(left: string, right: string): number {
   return left.localeCompare(right, 'en', { numeric: true, sensitivity: 'base' });
 }
 
-function isWorking({ tree }: LoadedSession, workedSinceMs: number): boolean {
+export function isWorking({ tree }: LoadedSession, workedSinceMs = 0): boolean {
   return isActiveStatus(tree.status) && newestActivityMs(tree) >= workedSinceMs;
 }
 

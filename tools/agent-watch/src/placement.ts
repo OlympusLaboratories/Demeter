@@ -25,7 +25,7 @@ export async function placeByRepo(
       let place =
         places.find((entry) => entry.path === root) ??
         places.find((entry) => entry.root === root) ??
-        places.find((entry) => entry.project.slug === slug);
+        places.find((entry) => !entry.root && entry.project.slug === slug);
       if (!place) {
         place = { project: { ...own.project, slug, sessions: [] } };
         places.push(place);
@@ -43,7 +43,16 @@ export async function placeByRepo(
   for (const { project } of places) {
     project.newestMtimeMs = Math.max(0, ...project.sessions.map((session) => session.activityMs));
   }
-  return places
-    .filter(({ project }) => project.sessions.length > 0)
-    .sort((left, right) => right.project.newestMtimeMs - left.project.newestMtimeMs);
+  const listed = places.filter(({ project }) => project.sessions.length > 0);
+  giveEachOwnSlug(listed);
+  return listed.sort((left, right) => right.project.newestMtimeMs - left.project.newestMtimeMs);
+}
+
+function giveEachOwnSlug(places: Place[]): void {
+  const taken = new Set<string>();
+  const byPath = [...places].sort((left, right) => (left.path ?? '').localeCompare(right.path ?? '', 'en'));
+  for (const { project, path } of byPath) {
+    if (path && taken.has(project.slug)) project.slug = path;
+    taken.add(project.slug);
+  }
 }

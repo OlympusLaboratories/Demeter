@@ -357,6 +357,24 @@ describe('opening the source chat', () => {
     expect(stubWindow.warnings[0]).toContain('ran in /tmp,');
   });
 
+  it('decides by the folders that are open once the command list has arrived', async () => {
+    const projects = await fixtureProjects();
+    stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/repo') }];
+    const listing = vi.spyOn(vscode.commands, 'getCommands').mockImplementation(async () => {
+      stubWorkspace.workspaceFolders = [{ uri: StubUri.file('/tmp/somewhere-else') }];
+      return [OPEN];
+    });
+
+    try {
+      await openFirstSession(projects);
+    } finally {
+      listing.mockRestore();
+    }
+
+    expect(executedCommands.some((entry) => entry.command === OPEN)).toBe(false);
+    expect(stubWindow.warnings[0]).toContain('/tmp/repo');
+  });
+
   it('reports a failed open as one error instead of a rejected promise', async () => {
     const projects = await fixtureProjects();
     externalCommands.push(OPEN);

@@ -10,7 +10,6 @@ import {
   defaultGroup,
   groupByWorktree,
   labelForWorktree,
-  partitionSessions,
   removalReasonFor,
   repoRootFor,
   worktreeRootFor,
@@ -86,22 +85,6 @@ describe('removalReasonFor', () => {
 
   it('keeps a session that recorded no branch at all', () => {
     expect(removalReasonFor({ cwd: '/repo/apps/iam', branch: undefined }, state)).toBeUndefined();
-  });
-});
-
-describe('partitionSessions', () => {
-  it('splits the sessions you still have from the ones you cleaned up', () => {
-    const { live, removed } = partitionSessions(
-      [
-        session('keep', '/repo/apps/iam', 'done', 0, 'main'),
-        session('gone-branch', '/repo/apps/iam', 'done', 0, 'dylan/PLAT-9'),
-        session('gone-worktree', '/repo/.claude/worktrees/dylan/PLAT-9', 'done', 0, 'main'),
-      ],
-      { knownRoots: ['/repo'], branches: new Set(['main']) },
-    );
-
-    expect(live.map((entry) => entry.sessionId)).toEqual(['keep']);
-    expect(removed.map((entry) => entry.sessionId)).toEqual(['gone-branch', 'gone-worktree']);
   });
 });
 

@@ -11,7 +11,6 @@ import {
   firstCwd,
   isAgentSpawn,
   latestBranch,
-  latestCwd,
   latestRuntime,
   sessionTitle,
   speakerOf,
@@ -44,7 +43,6 @@ export interface AgentNode {
   children: AgentNode[];
   toolUseId?: string;
   spawnDepth?: number;
-  cwd?: string;
   startedIn?: string;
   branch?: string;
   waiting?: string;
@@ -334,7 +332,6 @@ export function buildSessionTree(input: SessionInput): AgentNode {
     waiting,
     events,
     children: advisor ? [advisor] : [],
-    cwd: latestCwd(input.lines),
     startedIn: firstCwd(input.lines),
     branch,
     activityMs: input.mtimeMs,
