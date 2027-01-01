@@ -39,6 +39,6 @@ Fetch every ticket this run created or changed again, and on a run with a scope 
 
 Then print a final table in merge order: identifier · title · repository · URL · blocked-by. On an initiative run, print the view's URL below it. Follow it with:
 
-> Next: `/fix-linear <ID>`, started in `<owner/name>`.
+> Next: `/fix-linear <ID>`, started in `<owner/name>` or in a folder that holds its checkout.
 
 Name the first ticket that nothing blocks, and never a parent. **On a run with a phase label, print `Next: /next-task <initiative or project>` instead**, because an earlier phase can still be open. Where the plan has a parent, add that the `/fix-linear` run that merges its last subtask closes it. After a last subtask merged by hand, the user closes it, unless the team closes parents automatically.

@@ -32,7 +32,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 | File | Holds | Open it |
 |---|---|---|
-| `start.md` | Step 0: the defaults, the run checklist, the first ping, Check the reviewer | first |
+| `start.md` | Step 0: the repository, the defaults, the run checklist, the first ping, Check the reviewer | first |
 | `request.md` | Steps 1a to 1c: check the request against the code, and name the branch | after Step 0 |
 | `branch.md` | Steps 2 to 2c, and 2e: the escalation checks, the re-seed recipe of check 1, `--branch default`, escalating late | after Step 1, and when a check fires late |
 | `worktree.md` | Step 2d: the worktree, the install, what the isolation guard refuses | on `--branch new`, and when the guard refuses a command |

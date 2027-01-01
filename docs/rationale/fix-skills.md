@@ -40,6 +40,30 @@ The old text also said to spawn a fresh agent "if none answers". A session that 
 
 **The spawn still passes `name` where the tool has the field**, as a label only.
 
+## Why both skills settle the repository before the flags
+
+Until 1 January 2027 `fix-linear` compared the ticket's `Repo:` line with the current repository in Step 1d, after the checklist page and the first ping. On a mismatch it stopped, because "a session can only enter a worktree of the repository it started in". So a run that started in the home folder stopped: OLY-838 and OLY-839 repeated that sentence and never tried. `fix-freeform` had no check at all. The sentence is wrong for a folder that holds the repository. Measured that day on version 2.1.358:
+
+- **With the shell in the home folder, `EnterWorktree` refuses every path**: "Cannot enter worktree: the current directory is not in a git repository."
+- **After `cd ~/Demeter` the same worktree opens**, by a relative path and by an absolute one, with no question. The `cd` lasts between commands because the checkout is inside the folder that the session started in. OLY-842 had started in the home folder and did exactly that, and its implementer worked in the worktree.
+- **From a second repository it does not work.** Three older sessions that started in one place and asked for a worktree of a repository outside it got "is not a registered worktree of" the start folder. With the shell in `~/Iris`, a Demeter worktree became a permission question.
+- **`ExitWorktree` returns to the folder of entry**, `~/Demeter`, and not to the folder that the session started in. `autopilot/reclaim.md` said the opposite in two places. An older session that entered from a subfolder of its repository also returned to that subfolder.
+- **A helper agent works in the folder that the shell stands in**: 4 of 4 past agents that were started after a `cd`.
+
+**The check is the first thing in Step 0, because Step 0 already reads the repository.** `skill-env.sh` takes the forge settings from the remote of the current folder, and the checklist page carries the repository name. A check after them can stop a run that has already published a page and sent a ping.
+
+**The run asks when nothing names the repository, and never guesses.** OLY-842 is in the Gaia project and changes HomeWorkflows, so the project is not proof. In `fix-freeform`, a repository that the request names only as an example is not the one to change.
+
+**The search starts in the folder that the session started in, not in the one the shell stands in.** A second run in one session begins where the first one ended, in the first checkout. A search there finds nothing, although the session can still move.
+
+**The search is one line with no variable, so that the rules for `find` and `grep` cover it.** This was measured in a headless session in the default permission mode, with those rules. The profiles use the `auto` mode, which was not measured. Four other forms were refused: a `while` loop with `${g%/.git}`, `xargs -I{} grep`, `find -exec`, and this same pipeline split over two lines with a backslash. It reads the `origin` section of each `.git/config`, so a fork whose `upstream` is the repository does not match. Alone it took 1.0 seconds in bash and 0.2 in zsh over 28 checkouts. It looks two levels below the start folder and skips `~/Library`.
+
+**Eight headless Haiku sessions followed this one section and did what it says.** Each got a ticket text or a request in its prompt and read nothing from Linear. Six started in the home folder, one in `~/Iris`, and one in the home folder with the shell then moved to `~/Iris`. They ended at the worktree, so the rest of a run from the home folder is not measured.
+
+**The stop is a fixed message.** As instructions, the same content lost a part: 3 of 6 sessions in `~/Iris` did not say that the home folder works too. With the fixed message, every one did.
+
+**A repository that was never opened in Claude Code makes `EnterWorktree` ask once for trust.** That was true of 9 of the 24 checkouts directly in the home folder that day.
+
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 
 **The flag surface is identical to `fix-linear`'s, and so are the defaults on any given machine.** The two skills differ in where the work comes from — a ticket, or a sentence — and in nothing else. A flag that meant one thing in one and something else in the other would be a trap, because the user types them interchangeably.

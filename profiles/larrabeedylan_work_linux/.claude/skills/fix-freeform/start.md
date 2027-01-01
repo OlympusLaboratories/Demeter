@@ -1,5 +1,31 @@
 ## Step 0: Resolve the Defaults
 
+### Stand in the right repository first
+
+**Settle this before any other command.** The flags, the checklist and the first ping read the repository that the shell stands in, and `EnterWorktree` refuses every path while the shell stands in none.
+
+The right repository is the one whose code the request asks to change, by its name or by a path in it. A repository that the request names only as an example is never the one. `git remote get-url origin` shows which one the shell stands in.
+
+- **The shell stands in the right repository, or it stands in a repository and the request names none**: go on to *Resolve the flags*.
+- **The request names none and the shell stands outside every repository, or the choice is not clear**: ask with `AskUserQuestion` which checkout to use, and always offer `Stop`. Never guess from the code.
+- **Anything else**: find the checkout of the right repository. A name with no owner works in the same pattern.
+
+Search the folder that this session started in. When the shell stands in another folder, `cd` back there first.
+
+```bash
+find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?$'
+```
+
+Each line starts with the `.git/config` of one checkout.
+
+- **One checkout printed, or one that the user chose**: run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
+- **Several printed**: ask with `AskUserQuestion` which one to use, and always offer `Stop`.
+- **None printed, or `pwd` shows another folder: stop and create nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in:
+
+  > This session cannot move to a checkout of `<owner/name>`: I searched `<folder>`. I created nothing. Run `/fix-freeform <flags> <request>` in a session started in that checkout, or in your home folder when the checkout is in it.
+
+### Resolve the flags
+
 ```bash
 ~/.claude/scripts/skill-env.sh check
 ```
