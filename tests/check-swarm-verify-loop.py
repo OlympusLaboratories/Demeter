@@ -191,6 +191,16 @@ what it checks, and what each one is written against:
   that an exit returns to the folder of entry.
   NOT caught: a repository that the run read wrongly from the request
 
+  a TICKET THAT NEEDS NO COMMIT keeps its plan and its checks. fix-linear cut a
+  branch for every ticket and had no step that closes one without a commit. so
+  branch.md asks first, plan.md asks again when a plan lists no file, and
+  no-code.md holds the path. the plan stays because nobody reviews a change
+  request there. a failed or unrun check, an open human step of any tag and a
+  check that only the user can do each hold the close, and only the user waives
+  one. a step that needs a file goes back to Step 2 for a branch and a new
+  approval. --autopilot false changes nothing on the ticket. NOT caught: a run
+  that takes a ticket that needs code for one that does not
+
   a HUMAN STEP is read before any code and holds the landing. plan-tasks and
   fix-linear carry the same three template lines, so neither can change the
   form alone. fix-linear ticks a box only on a passed confirmation or the
@@ -504,7 +514,32 @@ PROSE = {
         FIRST % "the ticket's", 'A failed read is never a ticket with no `Repo:` line.', 'Never guess from the Linear project.'),
     'fix-freeform/start.md': FIX_RUN['start.md'] + (
         FIRST % 'the right', 'A repository that the request names only as an example is never the one.', 'Never guess from the code.'),
-    'fix-linear/plan.md': FIX_RUN['plan.md'] + ('escalate by Step 2b before the first edit, which also moves the saved `--spec` file',),
+    'fix-linear/plan.md': FIX_RUN['plan.md'] + (
+        'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
+        '- When the work changes no file in any repository, the plan leaves out `files`, `branch`, `base` and `branch_mode`',
+        '**A plan with no `files` needs no commit.** Open `~/.claude/skills/fix-linear/no-code.md` and switch to that path before you render the plan',
+        'On the path in `no-code.md`, open that file again instead.'),
+    'fix-linear/branch.md': FIX_RUN['branch.md'] + (
+        '**First decide from the ticket whether the work changes a file in any repository, and say which in one line.**',
+        'A `Repo:` line that names no repository is a sign, never proof.', '**In doubt, the ticket needs a commit**',
+        '**When the work changes no file, cut no branch**: do 2a, skip 2b to 2f, and open `~/.claude/skills/fix-linear/no-code.md`.'),
+    'fix-linear/no-code.md': (
+        '**It keeps the plan, the approval and the checks**', '**`--merge false` does not hold the close**', 'Never remove either one: Rule 1 leaves that to the user.',
+        '**Record `--review` as `false`, whatever it was**', '**The checkout is read-only for the whole run**',
+        '**Under `--autopilot false`, the implementer does only the steps that stay on this machine**', 'The ban on stopping any other one stays.',
+        'Here an infrastructure apply counts as a step that cannot be undone, so under `--approve-plan true` it goes in `questions`.',
+        '**Do only the steps that the approved plan names.**', '**Stop at a step that needs a changed file in any repository**',
+        'A check that nobody could run is reported as not checked, never as passed.',
+        '**When a file must change, the main session goes back to Step 2 for a branch.**',
+        'Then get a revised plan that names the steps already done, and its approval by the plan gate, before any more work.',
+        '**the main session repeats each check that only reads, itself**',
+        '**Close the ticket only when no step is open, and every check passed or was waived by the user.**',
+        '**A check that failed, or that nobody ran, keeps the ticket open** and closes no parent.',
+        '**So does an open human step, whatever its tag, and a check that only the user can do.**',
+        '**The user can waive a check or a step in their own words, and you never can.**',
+        '**Then do Step 11 of `~/.claude/skills/autopilot/close.md` in this session**: the rule at its top, then items 1, 4 and 5.',
+        '**Never hand this run to `autopilot`**',
+        '**On `--autopilot false`, skip Step 11 and change nothing on the ticket**'),
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
     'fix-linear/ticket.md': (
         '**Step 0 already read the ticket this way and settled its repository**',
