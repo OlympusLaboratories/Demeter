@@ -270,7 +270,10 @@ FILING_RULES = ("~/.claude/pause-state/<repo>.found.md", "Never write a secret v
                 "it blocks each of those tickets", "do not apply to a blocker",
                 "take both from the one with the lowest phase",
                 "link the subtask that waits, never the parent",
-                "still in Triage, also move it to the backlog")
+                "still in Triage, also move it to the backlog",
+                "a Low problem that blocks no ticket of an initiative",
+                "the evidence shows it happening, not only code that allows it",
+                "In doubt between Medium and Low, it is Low")
 CLOSING = "you can close this session"
 CLOSING_RULES = ("**Do what is left yourself before you report it**",
                  "**Before the last line, list what is left for me**, with every step that an "
