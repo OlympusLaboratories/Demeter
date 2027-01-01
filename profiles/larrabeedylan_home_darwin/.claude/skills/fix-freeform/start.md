@@ -13,7 +13,7 @@ The right repository is the one whose code the request asks to change, by its na
 Search the folder that this session started in. When the shell stands in another folder, `cd` back there first.
 
 ```bash
-find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?$'
+find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?/?$'
 ```
 
 Each line starts with the `.git/config` of one checkout.

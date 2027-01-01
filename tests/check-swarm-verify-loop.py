@@ -440,7 +440,7 @@ UNSENT = 'the message that you could not send'
 PATTERN_KILL = '`pkill`, `killall` or an ID found by name or pattern'
 FIRST = '## Step 0: Resolve the Defaults\n\n### Stand in %s repository first\n\n**Settle this before any other command.**'
 CHECKOUTS = ("find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote \"origin\"]' "
-             "| grep -iE '[:/]<owner/name>(\\.git)?$'\n")
+             "| grep -iE '[:/]<owner/name>(\\.git)?/?$'\n")
 RESTORE_ID = "**Then put the implementer's recorded agent ID back on the items file**"
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
@@ -621,7 +621,7 @@ PROSE = {
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
                          LOAD, 'For any other recorded skill, such as a swarm, load nothing here',
                          'A note from before the last push does not.', 'a directory with an apply note that counts is done',
-                         '**Outside every repository, `cd` to the recorded repo root first, in a command of its own**',
+                         '**When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**',
                          RESTORE_ID, UNSENT, 'send its next message to the agent ID that Step 5 put back, never to a name',
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',
