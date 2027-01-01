@@ -34,7 +34,7 @@ export async function scanProjects(
     const dir = path.join(projectsDir, entry.name);
     const sessions = await scanSessions(dir);
     if (sessions.length === 0) continue;
-    await addAgentActivity(dir, sessions.slice(0, ACTIVITY_SAMPLE));
+    await addAgentActivity(sessions);
     for (const session of sessions) {
       session.activityMs = Math.max(session.activityMs, reviewActivity.get(session.sessionId) ?? 0);
     }
@@ -76,7 +76,7 @@ async function scanSessions(dir: string): Promise<SessionFile[]> {
   return sessions;
 }
 
-export const ACTIVITY_SAMPLE = 5;
+const ACTIVITY_SAMPLE = 5;
 
 async function newestFileMs(dir: string, depth: number): Promise<number> {
   if (depth < 0) return 0;
@@ -103,10 +103,10 @@ async function newestFileMs(dir: string, depth: number): Promise<number> {
   return newest;
 }
 
-export async function addAgentActivity(dir: string, sessions: SessionFile[]): Promise<void> {
-  for (const session of sessions) {
-    const agents = await newestFileMs(path.join(dir, session.sessionId, 'subagents'), 2);
-    session.activityMs = Math.max(session.mtimeMs, agents);
+export async function addAgentActivity(newestFirst: SessionFile[]): Promise<void> {
+  for (const session of newestFirst.slice(0, ACTIVITY_SAMPLE)) {
+    const sessionDir = session.transcriptPath.replace(/\.jsonl$/, '');
+    session.activityMs = Math.max(session.activityMs, await newestFileMs(path.join(sessionDir, 'subagents'), 2));
   }
 }
 

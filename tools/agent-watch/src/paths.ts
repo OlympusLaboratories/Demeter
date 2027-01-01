@@ -16,5 +16,5 @@ export function claudeProjectsDir(override?: string): string {
 }
 
 export function slugForPath(dir: string): string {
-  return dir.replace(/[/.]/g, '-');
+  return dir.replace(/[^a-zA-Z0-9]/g, '-');
 }

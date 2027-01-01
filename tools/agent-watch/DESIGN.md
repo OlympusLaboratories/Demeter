@@ -348,8 +348,8 @@ Four facts from the current machine shape this:
 
 3. **A session's `cwd` changes mid-session.** `EnterWorktree` moves a session from the
    main checkout into a worktree, so the first line's `cwd` is the main checkout and later
-   lines carry the worktree path. Worktree identity is the session's **latest** `cwd`, never
-   its first. `cwd` also goes deeper than the worktree root
+   lines carry the worktree path. Worktree identity is the session's **latest `cwd` inside a
+   repo**, never its first. `cwd` also goes deeper than the worktree root
    (`.../PLAT-3138/apps/portal`), so matching is a **prefix match against known worktree
    roots**, not equality.
 
@@ -366,14 +366,16 @@ what is *visible*.
 ```
 scan ~/.claude/projects/*          → 25 real dirs (74 symlinked aliases skipped)
   newest .jsonl mtime per dir      → activity + liveness, stat only
+newest cwd in a repo, per session  → which repo it is listed under
 group by repo, working first, name → the repo switcher
 workspace folder → git common dir  → which repo is preselected
-within a repo: latest cwd per session → worktree tabs
+within a repo: that same cwd       → worktree tabs
 ```
 
-This costs nothing. A full stat-only scan of all 25 project dirs measures at **1 ms**, so
-it can re-run on every refresh. The expensive part is parsing transcripts, and that stays
-lazy — only the selected repo's visible sessions are read.
+A full stat-only scan of all 25 project dirs measures at **1 ms**, so it can re-run on every
+refresh. The expensive part is parsing transcripts, and that stays lazy — only the selected
+repo's visible sessions are parsed whole. For the others, discovery reads only what it needs to
+find the newest `cwd`.
 
 Being global also removes a failure mode rather than adding one: with workspace-scoped
 discovery, a session that had moved into a worktree via `EnterWorktree` could resolve to a
@@ -381,8 +383,63 @@ project dir the workspace never looked at. Scanning everything and grouping by t
 `cwd` sidesteps that entirely.
 
 Opening the main checkout or any worktree still lands on the same repo, since both resolve
-through `git rev-parse --git-common-dir`. A workspace that is not a git repo at all falls
-back to no preselection — the switcher simply opens on the most recently active repo.
+through `git rev-parse --git-common-dir`. A workspace that is not a git repo but holds some
+gets no preselection: the switcher opens on a repo with work in it.
+
+### A session is filed under the repo it works in
+
+The list above once grouped by `cwd` only *within* a repo. Which repo a session belonged to came
+from its project dir, so from the folder it **started** in. That holds while sessions start in
+their own repo. It broke for an editor window opened on `~`, where a session starts, goes into a
+repo and makes a worktree there. Claude Code keeps the transcript in the project dir of `~`, and
+only the `cwd` field moves. `discover()` found that `~` is no git repo and dropped the whole dir,
+so none of its sessions showed in any window, and the chip of the repo each one worked in did not
+count it.
+
+`placeByRepo` in `placement.ts` now moves each session to the entry of its repo, and makes an
+entry when the repo has none. The rules it depends on:
+
+- **The place is the newest `cwd` that git can put in a repo, not simply the newest.** A session
+  that leaves its worktree and works in its scratchpad records a `cwd` under `/private/tmp`. The
+  plain latest `cwd` sent a live session back to `~`, where the this-window filter then hid it.
+  A session that never entered a repo takes the folder it started in.
+- **Discovery runs every 2s, so only new bytes are read.** `newestCwd` reads back from the end,
+  64KB first and four times more each time, and stops at the first folder in a repo. The store
+  keeps the answer, and afterwards reads only what was added. It continues from the last
+  complete line, since a poll can land while a record is half written.
+- **The search stops 4 MiB from the end.** One huge transcript outside git would otherwise be
+  read and parsed whole. In the sessions of one week started in `~`, the newest repo folder was
+  at most 347KB from the end, and the longest line was 1.2MB. A session that has written more
+  than 4 MiB since it last worked in a repo is listed under its start folder when the tab opens,
+  until it works in a repo again. An open tab keeps the place it has already seen.
+- **Refresh searches every transcript again.** A folder can become a repo after the session
+  entered it, and the lines that name it have been read by then. Refresh resets the read
+  position and keeps the known place for a transcript that has none in its last 4 MiB. It costs
+  about 0.9s instead of 0.5s; the 2s poll still reads only what was added.
+- **Folder and branch come from one record.** A later record from a scratch folder says `HEAD`,
+  and one from the next repo names a branch this repo never had. Taken with the older folder,
+  the first kept finished work on screen and the second hid a live session.
+- **Two repos can have one slug.** `foo-bar` and `foo_bar` both become `-foo-bar`, so an entry is
+  matched by slug only while its own repo is unknown. The slug is also the key of the chip: the
+  first repo by path keeps it, and the other takes its path as key. The order of arrival would
+  swap the two chips whenever the other one worked last.
+- **A removed worktree still names its repo.** Git cannot answer for a folder that is gone, so
+  `repoOf` asks again for the part before `/.claude/worktrees/`. The session then reaches its
+  repo and is judged there, as cleaned-up work.
+- **A project dir whose start folder is gone does not speak for its repo.** Its path comes from
+  its newest sessions, and one of those can have started in a worktree since removed. Its
+  sessions are placed one by one, so a live one is not dropped with it.
+- **`HEAD` is not a branch.** A session started outside git records `HEAD` until it enters a
+  worktree. Read as a name, it is a branch git does not list, which means cleaned up.
+- **A submodule belongs to the repo that holds it.** Its common dir is
+  `<repo>/.git/modules/<name>`, so `repoRootFor` drops everything from `/.git` on. Its branches
+  are its own: when the repo does not list a session's branch, `isCleanedUp` asks git again in
+  the session's folder. That is one more command for each folder with such a session, every 15s
+  at most. No repo here needed one when this was measured.
+
+Listing `~` as one more chip was the smaller change and was rejected. A window on the repo itself
+would still miss the session, sessions of different repos would share one `main` chip, and the
+cleaned-up rules below cannot work on a folder git does not know.
 
 ### Work that has been cleaned up
 
@@ -395,9 +452,16 @@ tickets. Two rules, both answered by git rather than by guessing at path names:
 - the session's worktree must still appear in `git worktree list`;
 - the session's `gitBranch` must still appear in `git branch`.
 
-A project directory is listed only when its path is inside a git work tree at all, which is
-what removes `/private/tmp` and the per-session `…/scratchpad` directories from the repo
-row — they are not repos, so no name-matching on "tmp" is needed.
+A folder is listed only when it is inside a git work tree, which is what removes
+`/private/tmp` and the per-session `…/scratchpad` directories from the repo row — they are not
+repos, so no name-matching on "tmp" is needed. The one exception is a folder this window has
+open, matched exactly: a session that has just started in `~` has to show somewhere. Every
+folder *inside* an open one would be too wide, since a notification helper keeps 1,243 sessions
+in a folder under `~`.
+
+A worktree made seconds ago is missing from the 15s cache, and looked removed. When a session
+written within the live window looks removed, `loadSelected` drops that repo's cached lists and
+asks git again, once for each session, folder and branch.
 
 Finding this exposed a grouping bug underneath. `worktreeRootFor` matched the longest
 *known* root first and only fell back to the worktree path pattern, but the main checkout
@@ -413,9 +477,10 @@ and the status line always reports the count it hid, so the UI never silently sh
 
 The cost had to be paid down before it shipped. `reload()` runs on **every 2s poll**, so
 asking git per repo per tick would have meant ~35 process spawns every two seconds against
-the 1 the panel used before. `GitFacts` memoizes each answer per path for 15s and is
-cleared by the explicit refresh, which takes a real refresh cycle to 7 spawns and the four
-after it to zero.
+the 1 the panel used before. `GitFacts` memoizes the lists for 15s and the repo of each path
+for 5 minutes, and is cleared by the explicit refresh. Filing by repo asks about more paths:
+a first refresh of a window on `~` runs 47 git commands, against 18 before, and the next 11
+refreshes run none.
 
 ---
 
@@ -473,6 +538,19 @@ wide, and how deep the nesting went.
   Otherwise a poll in flight during a click gave the new repo the old one's default, and
   `main` exists in both. The panel posts that pass as still loading, because the queued one
   is what loads the new repo.
+- **A window on a folder of repos follows the work, by the same rule.** `matchRepo` took the
+  longest repo path inside the open folder as the window's own, which is right for a package
+  inside a repo and arbitrary for `~`: it opened on the same quiet repo every time. It now names
+  none for a folder outside git that holds listed repos. `settleRepo` is `settleWorktree` one
+  level up: `repoPicked` records a click, a clicked repo is never swapped, and an unclicked one
+  gives way only when it has no work and another repo does. Without that, a session you watch in
+  `~` leaves the canvas blank when it enters a repo. Two more rules keep the view still. It does
+  not move while a node's detail is open, because the modal closes when its node leaves the
+  graph. And a session that a load found cleaned up, or not working, no longer counts on its
+  repo's chip: a cleaned-up one until its folder or branch changes, the other until it writes
+  again. A repo that is not loaded is counted by write times alone, and a finished review or
+  workflow is a recent write. Without this, two repos whose last work had just ended would swap
+  on every poll for a minute.
 - **Clicking a branch chip only scopes the graph.** A click once also opened the branch's
   chat through the same `claude-vscode.editor.open` call as the `↗` button. That was removed. The command gives
   no way to tell whether a session's tab is already open, so a click could not reliably
@@ -593,13 +671,18 @@ wide, and how deep the nesting went.
   `vscode.commands.getCommands(true)` first, since `executeCommand` on a missing id rejects
   with a raw `command 'x' not found`.
 
-  The guard that matters is **cwd**. Claude Code resolves a resumed session's working
-  directory from `workspaceFolders[0]`, not from the transcript, so resuming a session that
-  ran in another repo would attach it to whatever this window has open — and agent-watch
-  deliberately shows every repo on the machine. Those are refused with an offer to open the
-  right folder in a new window. The guard stays a path test while the this-window filter
-  matches by git repo, so a session in a sibling worktree is shown but refused here: resume
-  attaches by folder, not by repo. One accepted side effect: any column other than
+  The guard that matters is the folder the session **started in**. Claude Code resolves a
+  resumed session's working directory from `workspaceFolders[0]`, not from the transcript, so
+  resuming a session of another folder would attach it to whatever this window has open — and
+  agent-watch deliberately shows every repo on the machine. It also looks for the transcript
+  only in the project dir of the window's folder and in those of its git worktrees (read from
+  the code of its extension 2.1.358). So the button opens a chat when the window has the start
+  folder open, or a folder around it whose project dir holds the transcript, as with a linked
+  worktree. Every other window is refused, with an offer to open the start folder. The latest
+  `cwd` plays no part: judged by that too, a session that moved was sent from one window to the
+  other and opened in neither. A sibling worktree is shown but refused, since resume attaches by
+  folder. The open folders are read after the last `await`, because one can close while the
+  command list loads. One accepted side effect: any column other than
   `ViewColumn.Active` makes the extension set its own preferred location to `panel`, and
   `Active` would open the chat on top of Agent Watch itself, so the preference is allowed
   to move — which is what asking for a tab means anyway.
@@ -818,9 +901,11 @@ wide, and how deep the nesting went.
   by construction, but a *repo* can empty out under `hideDeletedWork` or the this-window
   filter — and that is only knowable after loading it. `loadSelected` therefore records
   the slugs it finds empty, hides them, and advances the selection to the next repo not
-  known to be empty, bounded by the repo count so it cannot spin. The selected repo is
-  never hidden while you are on it, so the chip row never silently loses the thing it is
-  highlighting.
+  known to be empty, bounded by the repo count so it cannot spin. The record holds the repo's
+  sessions with their folders and branches, so a session that joins the repo or changes branch
+  brings its chip back. The
+  selected repo is never hidden while you are on it, so the chip row never silently loses the
+  thing it is highlighting.
 - **Pan and zoom**, with a `Fit` control. The viewport refits automatically whenever the
   graph's *shape* changes — scope key plus node count plus dimensions — because a zoom
   level chosen for a 96-node run leaves a single-node session off-screen on an apparently
@@ -924,7 +1009,8 @@ wide, and how deep the nesting went.
   inside that span interleaves with its meters instead of sitting beside them.
 - **Two levels of scope above the graph**: a repo switcher (all 25 project dirs, sorted by
   recent activity, live counts shown) and, under it, worktree tabs for the selected repo.
-  The current workspace's repo is preselected but never limits what is reachable.
+  The current workspace's repo is preselected but never limits what is reachable. A session
+  counts for the repo it works in (§4).
 - Theme-aware via `var(--vscode-*)` tokens throughout, including the SVG strokes and
   fills. The one literal is the `#d18616` fallback behind `--vscode-charts-orange`. Tints
   and status text are `color-mix()` of two theme tokens, so they follow the theme too. The
@@ -1091,6 +1177,7 @@ src/
   worktrees.ts        git worktree list, cwd → worktree bucket (prefix match)
   codex.ts            Codex review runs → manifest + transcript lines (see §2)
   discovery.ts        enumerate sessions + subagents, de-dup symlinked dirs by inode
+  placement.ts        session → the repo it works in (see §4)
   tail.ts             incremental JSONL reader (byte offset, partial-line carry)
   watch.ts            fs.watch + stat-poll fallback, debounced
   model.ts            transcript lines → Session / Agent / Event tree
@@ -1163,14 +1250,13 @@ answers to that question:
 
 So the panel runs its own heartbeat: a reload every `pollSeconds` while the tab is visible,
 calling `reload()` directly rather than through the debounce, so an event storm can never
-starve it. A full reload — rescan, reload the selected repo, relayout — measures **7 ms
-warm**, and 16 ticks at the real 2s cadence against this machine's projects directory
-measure a **2.2% duty cycle**. `GitFacts` keeps that honest: branch and worktree lists
-expire after 15s, so a deleted branch leaves the UI within 15s, while whether a path is a
-git repo at all is cached for 5 minutes, since it effectively never changes. Measured over
-32s of polling, that is **9 git invocations total** — 5 one-off repo probes, then
-`worktree list` and `branch` twice each. The this-window filter's repo lookup sits on the
-same 5-minute TTL and only runs for paths outside the open folder.
+starve it. A full reload — rescan, reload the selected repo, relayout — measured **7 ms
+warm** when this was written. With 449 sessions from the last week it measures about **80
+ms**, a 4% duty cycle, and the first one over a second. `GitFacts` keeps that honest:
+branch and worktree lists expire after 15s, so a deleted branch leaves the UI within 15s,
+while whether a path is a git repo, and which one, is cached for 5 minutes, since it
+effectively never changes. The this-window filter's repo lookup sits on the same 5-minute
+TTL and only runs for paths outside the open folder.
 
 ### The store never shows an empty world mid-reload
 
