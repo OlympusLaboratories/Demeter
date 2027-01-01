@@ -24,7 +24,7 @@ DEFAULTS = {
     "iac_apply_marker": "",
     "artifact_store": "auto",
     "mnemosyne_host": "piserver",
-    "mnemosyne_user": "jarvis",
+    "mnemosyne_user": "mnemosyne",
     "plan_folder": "PRtifacts/Plans",
     "diagram_folder": "PRtifacts/Diagrams",
     "tasks_folder": "PRtifacts/Tasks",
