@@ -4,19 +4,18 @@ Step 2 or the plan opens this file when the work changes no file in any reposito
 
 ### Switch to this path
 
-1. **Tell the user in one line** that the ticket needs no commit, and why. Name each flag in the invocation that does nothing here: `--branch`, `--quick-description`, `--diagram`, `--review`, `--merge` and `--max-rounds`. **`--merge false` does not hold the close**: there is nothing to merge.
+1. **Tell the user in one line** that the ticket needs no commit, and why. Name each flag in the invocation that does nothing here: `--branch`, `--quick-description`, `--diagram`, `--review` and `--max-rounds`. **`--merge false` holds only an infrastructure apply, never the close of a ticket without one**: there is nothing to merge.
 2. **Record `--review` as `false`, whatever it was**, and note its old value beside it. No later step decides it again, or adds a label for it.
-3. **Skip every item of the page from `commit` to `merge` or `ready`, in one command**, with each item that this page has:
+3. **Skip every open item of the page except `arm`, `plan`, `implement`, `verify` and `close`, in one command.** Take the items from the page, because they differ with the flags:
 
    ```bash
    ~/.claude/scripts/run-checklist.py tick <items>.json \
      'commit=skipped:the ticket needs no commit' \
-     'describe=skipped:the ticket needs no commit' \
-     '<each later item>=skipped:the ticket needs no commit' --publish
+     '<each other item>=skipped:the ticket needs no commit' --publish
    ```
 
 - **When the `Stop` hook says that no checklist tracks the branch of this checkout, end the turn again.** It is not a second run: the page names a branch that this path never cuts.
-- **On a pause, write in `next_action`** that the run is on this path, and has no branch and no worktree by design.
+- **On a pause, write in `next_action`** that the run is on the `no-code.md` path, with no branch by design, and which checkout it works in.
 - **When the run already has a worktree, stay in it**, and name it and its branch in the report as unused. Never remove either one: Rule 1 leaves that to the user.
 
 ### What changes in Steps 3 and 4
@@ -25,27 +24,31 @@ Do both steps as `context.md` and `plan.md` say. A ticket with only its close le
 
 - **The checkout is read-only for the whole run**, and so is a worktree that the run already has. The implementer creates, edits and deletes nothing in it, before or after the approval. Give the checkout's absolute path in place of the worktree's.
 - It reads *Do the work*, below, before its first step, in place of `build.md`.
-- The plan has no `files`, `branch`, `base` or `branch_mode`, and its `after_merge` is `nothing`.
+- The plan has no `branch`, `base` or `branch_mode`, and no `files`, also not in a step. Its `after_merge` is `nothing`.
 - Each step says what changes, on which system, and how to undo it.
+- **A step that changes a live system depends on each open `Before start` and `Before merge` step.** The implementer never starts it before the main session says that the step is done.
 - The implementer may stop a service or a process that the approved plan names. The ban on stopping any other one stays.
 - **Under `--autopilot false`, the implementer does only the steps that stay on this machine**, and the plan names every other step as the user's.
 - `verification` covers each acceptance criterion and each "Done when" line of the ticket, and says which checks only the user can do. It holds 8 entries, so group checks of one kind.
-- Here an infrastructure apply counts as a step that cannot be undone, so under `--approve-plan true` it goes in `questions`.
+- **Under `--merge false`, no infrastructure apply runs**, because an apply is the landing. The plan names it as the user's step, and the ticket stays open until it is done.
+- **Under `--approve-plan true`, two more kinds of step go in `questions`**: an infrastructure apply that this run does, and a step that interrupts other people, such as a restart of a service they use.
 
-**A plan that lists a file ends this path**: go back to Step 2, as below.
+**A plan that lists a file, also in one step, ends this path**: go back to Step 2, as below.
 
-**Put a step or a check that only the user can do on the page after the approval**, with `run-checklist.py add` as `plan.md` shows, `--actor user --after implement --blocks verify`. Never re-seed the page for it: this path has no stage.
+**Put each step or check that only the user can do on the page, right after the approval tick**, with `run-checklist.py add … --actor user` as `plan.md` shows. One that the work needs first takes `--after plan --blocks implement`, and any other takes `--after implement --blocks verify`. Never re-seed the page for it: this path has no stage.
 
 ### Do the work
+
+**An open `Before start` or `Before merge` step holds every step that changes a live system**, because nothing lands later here. The main session prints it, pings at `blocked` unless `--ping off`, and asks by item 4 of Step 1e, before that work and not at the close. Reading and checks go on. When only held work is left and the answer is not `Done` or a waiver, go to *Close the ticket*.
 
 The implementer follows these rules after the approval:
 
 - **Do only the steps that the approved plan names.** Any other step needs a revised plan and a new approval.
-- **Leave each git and forge step to the main session**, such as a tag and its push, and each write to this ticket. Report the exact command when its turn comes.
+- **Leave each git and forge step to the main session**, such as a tag and its push, and each write to this ticket. When its turn comes, report the exact command, then stop and wait. Start no step that depends on it before the main session says that it succeeded.
 - **Stop at a step that needs a changed file in any repository**, and report what is already done.
 - Run every check in `verification`, and report each one with its command, its exit status and its result. A check that nobody could run is reported as not checked, never as passed.
 
-**When a file must change, the main session goes back to Step 2 for a branch.** Set each item that this path skipped, `implement` and `verify` back to `pending`, and restore the old `--review`. Send the implementer the new worktree's path, and say that `build.md` replaces this file. Then get a revised plan that names the steps already done, and its approval by the plan gate, before any more work.
+**When a file must change, the main session goes back to Step 2 for a branch.** Set each item that this path skipped, `implement` and `verify` back to `pending`, and restore the old `--review`. Send the implementer the path of the checkout that Step 2 gives, a worktree or not, and say that `build.md` replaces this file. Then get a revised plan that names the steps already done, and its approval by the plan gate, before any more work.
 
 When the implementer reports the work done, **the main session repeats each check that only reads, itself**. Tick `implement` after that report, and `verify` once every check passed or was waived, with both counts in its note.
 

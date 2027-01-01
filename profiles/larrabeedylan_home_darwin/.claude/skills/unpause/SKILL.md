@@ -27,6 +27,8 @@ State files live in `~/.claude/pause-state/`. Read the one that matches, then **
 - Has the change request already merged, or been closed?
 - Does the recorded worktree path still exist?
 
+**On the `no-code.md` path, a missing branch, change request or worktree is by design**: use the recorded repo root.
+
 **When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**: the worktree cannot be entered from elsewhere.
 
 **If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop. A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
@@ -51,9 +53,9 @@ If the file is older than a few days, say so and confirm before continuing.
 
 ## Step 2: Get Into the Right Place
 
-**Enter the recorded worktree before doing anything else**, with `EnterWorktree` on the recorded path.
+**Enter the recorded worktree, if any, before doing anything else**, with `EnterWorktree` on the recorded path.
 
-This is not housekeeping. The wake may land while the session's working directory is somewhere else entirely, and **subagents inherit the session's working directory** — so a swarm launched from the wrong place reviews the wrong repository and looks entirely plausible doing it. If the worktree is gone, say so and ask; do not re-create it silently, because its uncommitted state is not reproducible.
+The wake may land while the session's working directory is somewhere else entirely, and **subagents inherit the session's working directory** — so a swarm launched from the wrong place reviews the wrong repository and looks entirely plausible doing it. If the worktree is gone, say so and ask; do not re-create it silently, because its uncommitted state is not reproducible.
 
 **Then load the rules of the skill the run is in, before you open any of its step files.** When the state file records a step of `autopilot`, `fix-linear` or `fix-freeform`, invoke that one skill with the `Skill` tool and no arguments. Do this in the recorded session too, because a summary can drop a skill whole. For any other recorded skill, such as a swarm, load nothing here, because the call would start it again. The loaded skill's main file holds the whole-run rules and the step table; a step file holds neither. **The call loads the rules and starts nothing**: take none of its ways in, restart no finished step, and ask for no ticket or problem statement.
 

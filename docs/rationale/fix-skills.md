@@ -74,7 +74,7 @@ Until 1 January 2027 `fix-linear` cut the branch in Step 2 for every ticket, and
 
 **The run decides twice, and in doubt it cuts the branch.** Step 2 has only the ticket's text. The plan is written against the code, so a plan with no `files` is the better proof, but it comes after the branch. A branch that nothing uses costs a worktree to delete. A branch that was needed and not cut costs a second plan and a second approval.
 
-**The plan and its approval stay.** With no merge request, they are the only review that the work gets. The OLY-843 plan asked the user about a restart of the Pi and a last sync, and nothing else in the run would have asked. For the same reason an infrastructure apply becomes a question here under `--approve-plan true`: elsewhere the merge request shows its plan first.
+**The plan and its approval stay.** With no merge request, they are the only review that the work gets. The OLY-843 plan asked the user about a restart of the Pi and a last sync, and nothing else in the run would have asked. For the same reason an infrastructure apply that the run does becomes a question here under `--approve-plan true`: elsewhere the merge request shows its plan first. Under `--merge false` the run does none.
 
 **The run does not go to `autopilot`.** Each of its steps before the last needs a commit, so each would need an exception. Step 11 in `autopilot/close.md` already owns the comment, the close, the parent ticket and the ping, and its one condition is that the change has landed. `no-code.md` reads that as "no step is open, and every check passed or was waived by the user" and points at the items, so there is no second copy of them.
 
