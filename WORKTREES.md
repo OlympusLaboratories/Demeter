@@ -34,11 +34,15 @@ index that matters.
 | `review-code` | In incoming mode only, a **detached** worktree at `~/.claude/review-worktrees/<repo>/<branch>` — the one worktree here that lives **outside** the repository, because the isolation guard refuses a git call aimed at the shared checkout, so an in-repo review worktree cannot be reached from a session already inside one. It never checks somebody else's branch out over yours. |
 | `commit-msg`, `changes-description`, `changes-diagram`, `changes-explain`, `docs-humanize` | None. They read the current directory. |
 
-`--branch default` is the way to not get a worktree: it commits onto the repository's
+`--branch default` is the flag for no worktree: it commits onto the repository's
 default branch, so there is no feature branch to isolate and no change request at the end
 of it. There is no separate in-place flag and no third `--branch` value — a repository
 that cannot host worktrees falls back to a plain checkout of the feature branch on its own,
 which is a capability fallback rather than a mode anybody selects.
+
+A `fix-linear` ticket that changes no file in any repository gets no branch and no worktree
+either, whatever the flag said. A run that finds this out only after it made the worktree
+names both in its report and leaves them for you to remove.
 
 Three conditions force `--branch new` whatever the flag said: the change touches Terraform
 or other infrastructure-as-code, the default branch is protected, or the working tree is

@@ -12,6 +12,7 @@
 - Every human step from Step 1e that is still open. A plan step that depends on an open `Before start` step says so in its `detail` and comes last, and the implementer never starts it before this session says the step is done. An `After merge` step goes in `after_merge`, and a `Before merge` step in `approving`. The plan page is public, so name each step in plain words, with no account name, console address or value.
 - Until the approval message it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with open questions in `questions` and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
+- When the work changes no file in any repository, the plan leaves out `files`, the `files` of every step, `branch`, `base` and `branch_mode`, and `verification` lists every check that must pass before the ticket closes.
 - Whether `--spec` is on. When it is, it returns its draft questions first and the plan after the answers. When it is off, the plan carries no `requirements` field.
 - Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money, apart from the merge and the infrastructure apply.
 - It makes no git write: no commit, push, stage, stash, checkout or merge. `git fetch` is allowed.
@@ -44,6 +45,8 @@ This session keeps the checklist, the plan publish, the gate question, the task 
 **Items 1 and 2 of this step, explore and design, are in `~/.claude/skills/fix-linear/explore.md`.** The implementer does them, and first the check there that the tree is current. Item 3 is yours:
 
 3. **Ask clarifying questions** with `AskUserQuestion` when the ticket is ambiguous or missing details, before finalizing the plan. Under `--spec true` the question round has done this.
+
+**A plan needs no commit only when it has no `files` and none of its steps has `files`.** Then open `~/.claude/skills/fix-linear/no-code.md` and switch to that path before you render the plan, unless the run is on it already.
 
 **Then gate on the plan, in this order and in one turn:**
 
@@ -126,4 +129,4 @@ Then send the approval to the implementer.
 
 ## Next
 
-When the approval is with the implementer, open `~/.claude/skills/fix-linear/build.md` for Step 5.
+When the approval is with the implementer, open `~/.claude/skills/fix-linear/build.md` for Step 5. On the path in `no-code.md`, open that file again instead.

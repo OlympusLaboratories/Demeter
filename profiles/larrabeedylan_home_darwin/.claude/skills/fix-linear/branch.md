@@ -1,5 +1,9 @@
 ## Step 2: Choose the Branch Mode
 
+**First decide from the ticket whether the work changes a file in any repository, and say which in one line.** A setting, a service, a tag, a document elsewhere, a check, or a ticket with only its close left changes none. Stopping, disabling or checking something that a file in a repository sets up changes none, and changing how it is set up does. A `Repo:` line that names no repository is a sign, never proof. **In doubt, the ticket needs a commit**: the plan decides again in Step 4.
+
+**When the work changes no file, cut no branch**: do 2a, skip 2b to 2f, and open `~/.claude/skills/fix-linear/no-code.md`. Otherwise use the branch mode:
+
 - **`new`** — cut `BRANCH_NAME` off the up-to-date `BASE_BRANCH` (2a) in its own **git worktree**. Continue at **2d**.
 - **`default`** — commit straight onto the repository's default branch. Continue at **2c**.
 
@@ -98,4 +102,4 @@ Then go to Step 3. An autopilot run ends at Step 4a in `~/.claude/skills/autopil
 
 ## Next
 
-On `--branch new`, open `~/.claude/skills/fix-linear/worktree.md` for Step 2d. On `--branch default`, open `~/.claude/skills/fix-linear/context.md` for Step 3.
+On `--branch new`, open `~/.claude/skills/fix-linear/worktree.md` for Step 2d. On `--branch default`, open `~/.claude/skills/fix-linear/context.md` for Step 3. When the work changes no file, open `~/.claude/skills/fix-linear/no-code.md`.

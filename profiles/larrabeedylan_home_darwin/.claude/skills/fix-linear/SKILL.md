@@ -13,7 +13,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 ## Important Rules
 
-1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, and 1e ticks a box and removes the `needs human` label. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
+1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, and 1e ticks a box and removes the `needs human` label. **So is the path in `no-code.md`**: there the run does the outside steps that its approved plan names, such as a tag push, comments on the ticket and closes it. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
    <!-- profile-only: home -->
    On this machine Rule 1 has two more exceptions. **Decide `--review` from the ticket**, in `context.md`, adds labels after the plan approval, in the form that adds, and changes no other field. Step 7 files tickets and can move one out of Triage. All it adds to the ticket this run works is a relation.
 
@@ -41,6 +41,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 | `ticket.md` | Steps 1a to 1d: the ticket ID, the branch name, whether the ticket is still open, the move to In Progress | after Step 0 |
 | `human-steps.md` | Step 1e: the steps only a person can take, and how to tick a box | after Step 1d, and each time a human step is due |
 | `branch.md` | Steps 2 to 2c: the escalation checks, the re-seed recipe of check 1, `--branch default` | after Step 1e, and when a check fires late |
+| `no-code.md` | The path for a ticket that changes no file in any repository: no branch, the plan, the work, the checks, the close | when Step 2 or the plan finds that the ticket needs no commit |
 | `worktree.md` | Steps 2d to 2f: the worktree, the install, what the isolation guard refuses | on `--branch new`, and when the guard refuses a command |
 | `fallback.md` | A feature branch without a worktree | when `git worktree list` errors |
 | `context.md` | Steps 3 to 3h: the ticket, its comments, its parent and siblings, its spec and Notion pages, its initiative | after Step 2 |

@@ -64,6 +64,28 @@ Until 1 January 2027 `fix-linear` compared the ticket's `Repo:` line with the cu
 
 **A repository that was never opened in Claude Code makes `EnterWorktree` ask once for trust.** That was true of 9 of the 24 checkouts directly in the home folder that day.
 
+## Why a ticket that needs no commit has its own path
+
+Until 1 January 2027 `fix-linear` cut the branch in Step 2 for every ticket, and only `autopilot` could close one, from a commit. Three runs had nothing to commit, and each made up its own way to the end:
+
+- **OLY-843** stopped jobs on the Pi. The run cut a worktree, changed no file, skipped 11 checklist items by hand, and left the user two commands to remove the worktree and the branch.
+- **OLY-837** was one tag and one ticket comment. The run wrote that "Autopilot has no path for a run with no diff" and did both itself. 13 checks needed the user, and the ticket stayed open until the user waived them.
+- **OLY-643** was a Linear document. Its report named the same gap, and so did OLY-851.
+
+**The run decides twice, and in doubt it cuts the branch.** Step 2 has only the ticket's text. The plan is written against the code, so a plan with no `files` is the better proof, but it comes after the branch. A branch that nothing uses costs a worktree to delete. A branch that was needed and not cut costs a second plan and a second approval.
+
+**The plan and its approval stay.** With no merge request, they are the only review that the work gets. The OLY-843 plan asked the user about a restart of the Pi and a last sync, and nothing else in the run would have asked. For the same reason an infrastructure apply that the run does becomes a question here under `--approve-plan true`: elsewhere the merge request shows its plan first. Under `--merge false` the run does none.
+
+**The run does not go to `autopilot`.** Each of its steps before the last needs a commit, so each would need an exception. Step 11 in `autopilot/close.md` already owns the comment, the close, the parent ticket and the ping, and its one condition is that the change has landed. `no-code.md` reads that as "no step is open, and every check passed or was waived by the user" and points at the items, so there is no second copy of them.
+
+**An open step holds the close, whatever its tag.** After a merge, an `After merge` step stays in the report while the ticket closes, because the change itself is in the default branch. Here the checks are the only sign that the work is done.
+
+**Three agents followed the path on paper before it shipped**, with the texts of OLY-843, OLY-837 and OLY-842, a ticket that changes a workflow file. The first two cut no branch and the third cut one. OLY-837 stayed open while its 13 checks waited, and closed on a waiver. They also found rules that stopped the work: the implementer's brief banned it from stopping a service that the ticket names, a waiver could not meet "every check passed", and `--autopilot false` was stated only at the close, after the work. The file now settles each one. Two more agents then followed a nearly final text and reached the same ends.
+
+**An unused worktree is named and never removed.** A run that finds out at the plan already stands in one. Rule 1 leaves every worktree to the user, and it has no exception for one that the run made.
+
+**The checklist page keeps its commit items, each skipped with the reason.** `run-checklist.py` accepts them in one `tick` before the approval, and accepts them as `pending` again when a file must change after all. A page of its own would be a change to the script for a shorter list. On a checkout that stands on another branch than the default, the `Stop` hook can take the run for a second one and hold it once, because no page tracks that branch.
+
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 
 **The flag surface is identical to `fix-linear`'s, and so are the defaults on any given machine.** The two skills differ in where the work comes from — a ticket, or a sentence — and in nothing else. A flag that meant one thing in one and something else in the other would be a trap, because the user types them interchangeably.
