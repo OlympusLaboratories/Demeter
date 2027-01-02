@@ -16,7 +16,7 @@ The history behind its rules is in Demeter's `docs/rationale/other-skills.md`; r
 | Argument | Effect |
 |---|---|
 | *(none)* | Find the paused run for the current repository, else one saved with the repository `none`. Outside every repository, look at them all. If several, list them and ask. |
-| A branch or repo name | Use that run's state file. |
+| A branch or repo name | Use that run's state file. If several, list them and ask. |
 | A path to a state file | Use it directly. |
 
 ## Step 1: Load, and Check It Is Still Real
@@ -31,7 +31,7 @@ State files live in `~/.claude/pause-state/`. Read the one that matches, then **
 
 **When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**: the worktree cannot be entered from elsewhere.
 
-**If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop. A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
+**If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop.
 <!-- profile-only: home -->
 
 **A superseded run can still hold the merge mutex.** Where the state file says that the run kept it after an apply, settle that before you archive the file, from the recorded repo root:
@@ -90,7 +90,7 @@ If headroom is thin, **downgrade rather than refusing**: do the cheap, high-valu
 
 ## Step 5: Diff the World Against the File
 
-Produce one short block:
+Produce one short block. **With the repository `none`, read only the infrastructure and the run checklist**: every other line needs a repository.
 
 - **Pipeline**: recorded state → actual state now.
 - **Threads**: which are new since the pause, which you had already replied to, which carry a fix that was committed but never pushed. The recorded author class matters here: a finding this run posted and never fixed is not new reviewer feedback, and treating it as such duplicates both the comment and the fix.

@@ -27,6 +27,8 @@ publish-artifact.sh, checked over every profile copy:
   --help                                      exits 0
   artifact_store=claude                       exits 3 (capability absent)
   artifact_store=auto, mnemosyne_host empty   exits 3 (capability absent)
+  ARTIFACT_STORE=claude over auto             exits 3: the page is in the other store
+  ARTIFACT_STORE=auto over claude             publishes: the page is in this store
   publish-artifact on PATH                    runs it locally, forwards every argument
   a missing source file                       exits 1, never 3
   no arguments                                exits 1
@@ -272,6 +274,12 @@ LOCAL
   LOCAL_ARGS="$WORK/args.txt" PATH="$WORK/bin:$PATH" \
     SKILL_ENV="$WORK/reachable/skill-env.sh" "$script" "$page" --folder 'A/B' --expires 7d >/dev/null 2>&1
   check "$profile: local publish-artifact is used" 0 $?
+  LOCAL_ARGS="$WORK/other.txt" PATH="$WORK/bin:$PATH" ARTIFACT_STORE=auto \
+    SKILL_ENV="$WORK/claude/skill-env.sh" "$script" "$page" >/dev/null 2>&1
+  check "$profile: ARTIFACT_STORE=auto over artifact_store=claude" 0 $?
+  LOCAL_ARGS="$WORK/other.txt" PATH="$WORK/bin:$PATH" ARTIFACT_STORE=claude \
+    SKILL_ENV="$WORK/reachable/skill-env.sh" "$script" "$page" >/dev/null 2>&1
+  check "$profile: ARTIFACT_STORE=claude over artifact_store=auto" 3 $?
   if [[ "$(tr '\n' ' ' <"$WORK/args.txt" 2>/dev/null)" != "$page --folder A/B --expires 7d " ]]; then
     printf '  fail — %s: arguments not forwarded verbatim\n      got: %s\n' \
       "$profile" "$(tr '\n' ' ' <"$WORK/args.txt" 2>/dev/null)"

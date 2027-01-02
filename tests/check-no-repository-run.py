@@ -18,25 +18,72 @@ FIX_SKILLS = {'fix-linear': 'ticket', 'fix-freeform': 'request'}
 OTHER_SKILLS = ('autopilot', 'pause', 'unpause')
 LONGEST_CHAIN = 8
 
-FENCE = re.compile(r'^\s*(?:```|~~~)')
+FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
+UNIT_START = re.compile(r'^\s*(?:[-*+] |\d+\. |#{1,6} |\||>|<!--)')
 SENTENCE_END = re.compile(r'(?<=[.?!])\s+(?=[A-Z*`])')
-NEVER_ASKS = re.compile(r'\b(?:never|nothing here) asks?\b', re.I)
-ASKS = re.compile(r'\bask(?:s|ed|ing)?\b|\bAskUserQuestion\b|\bquestion\b', re.I)
+ASKS = re.compile(r'\bask(?:s|ed|ing)?\b|\bAskUserQuestion\b|\bquestions?\b|\?[*`"]*$', re.I)
+BAN = re.compile(r"""(?:\b(?:never|(?:do|does|must|should|may|can)\ not|don't|cannot)\ (?:(?:even|ever)\ )?
+                       (?:ask|(?:use|call|send|open|put|show|raise|pose|add|make|start|print)\ (?:\S+\ ){0,3}?`?(?:AskUserQuestion|questions?))
+                     |\b(?:nothing|none|no\ \w+)(?:\ \w+){0,3}\ asks
+                     |\bask(?:s|ed|ing)?\ no(?:thing|\ questions?)
+                     |\bno\ questions?
+                     |\b(?:AskUserQuestion`?|questions?)\ (?:is|are|must)\ (?:never|not)
+                     )\b(?:(?!\b(?:but|instead|unless|except|ask|asks|asking)\b)[^.,;:])*""", re.I | re.X)
 CHECKOUT_CHOICE = re.compile(r'\bwhich (?:checkout|repository|repo|one to use)\b|\b(?:checkout|repository|repo) to (?:use|work in)\b'
                              r'|\bask(?:s|ed|ing)? (?:the user )?(?:for|about) (?:a|an|the|its|another) (?:checkout|repository|repo)\b', re.I)
 STEP_0_STOP = re.compile(r'\bstop\b[^.]*\b(?:checkout|repository|create nothing)\b|\bcreated? nothing\b|\bcannot move to a checkout\b', re.I)
-TREE_COMMAND = re.compile(r'^\s*git (?:fetch|log|branch|rev-list|ls-remote)\b')
+GIT_COMMAND = re.compile(r'(?<![\w.-])git(?:[ \t]+(?:-[Cc][ \t]+(?:<[^>]*>|\S+)|-\S+))*[ \t]+([a-z][\w-]*)')
+NEEDS_NO_TREE = ('clone', 'config', 'help', 'init', 'version')
 TREE_GUARD = re.compile(r'(?:outside every repository|the shell does not stand in it)\b[^.]*\bskip\b', re.I)
 
-OLD_QUESTIONS = (
+QUESTIONS = (
     '- **The line names no repository**, such as `none, on the Pi`: ask with `AskUserQuestion` which checkout to use, and always offer `Stop`.',
     '- **Several printed**: ask with `AskUserQuestion` which one to use, and always offer `Stop`.',
     'Never ask twice: ask the user for a checkout now.',
+    '- **Several printed**: ask with `AskUserQuestion`\n  which one to use, and always offer `Stop`.',
+    'Ask with\n`AskUserQuestion` which\ncheckout to use.',
+    'Ask the user one thing:\n\n- which checkout to use, or `Stop`.',
+    'Use the dialog. Which checkout is the right one?',
+    'Never guess the repository to use: ask with `AskUserQuestion`.',
+    'When the run does not know it, ask which checkout to use.',
+    'Do not guess but ask the user which checkout to use.',
+    '```bash\n~~~\n```\n\nAsk which checkout to use.',
+    '~~~\n```\n~~~\n\nAsk which checkout to use.',
+    '````\n```\n````\n\nAsk which checkout to use.',
 )
-ONLY_QUESTION = '- **Nothing above gives the repository, or the URLs name different owners**: only now, ask'
+ONLY_QUESTION = '- **Nothing above gives the repository, or several repositories are left**: only now, ask'
 BANS = (
     '**Nothing here asks for a checkout, and nothing here stops for the lack of one.**',
     '**Never ask here which checkout to use**: Step 2 settles that.',
+    'Do not use `AskUserQuestion` to learn which checkout to use.',
+    'Never put a question about\nwhich checkout to use in a dialog.',
+    'Never ask with `AskUserQuestion` which checkout to use.',
+    '`AskUserQuestion` is never the way to learn which checkout to use.',
+    'Ask no question about which checkout to use.',
+    'There is no question here about which checkout to use.',
+    '```\nAsk which checkout to use.\n~~~\nAsk which checkout to use.\n```',
+)
+GUARD = 'Outside every repository, skip this command:\n\n'
+UNGUARDED = (
+    '```bash\ngit fetch origin main\n```',
+    GUARD + '```bash\ngit log -1\n```\n\nThen read the branches:\n\n```bash\ngit branch -r\n```',
+    'Outside every repository, skip both commands. Outside every repository, skip them.\n\nRead on.\n\n```bash\ngit log -1\n```',
+    '```bash\nTZ=UTC git log -1\n```',
+    '```bash\ntrue && git fetch origin main\n```',
+    '```bash\ngit rev-parse HEAD\n```',
+    '```bash\necho HEAD | git log --stdin\n```',
+    '```bash\ngit status --short\n```',
+    '```bash\nhead="$(git symbolic-ref HEAD)"\n```',
+    '```bash\ngit --no-pager -c color.ui=false diff\n```',
+    '```bash\n/usr/bin/git worktree list\n```',
+    '~~~bash\n```\ngit diff\n~~~',
+)
+GUARDED = (
+    GUARD + '```bash\ngit fetch origin main\n```',
+    GUARD + '```bash\ngit log -1\n```\n\n' + GUARD + '```bash\nTZ=UTC git status\n```',
+    '```bash\ngit config user.name || id -un\n```',
+    "```bash\nfind . -path '*/.git/config' -print0 | xargs -0 grep -i url\n```",
+    'Run `git status`.',
 )
 
 SESSION = '11111111-2222-3333-4444-555555555555'
@@ -73,8 +120,10 @@ the prose half, for fix-linear and fix-freeform in every discovered profile
 
   the steps before the decision are derived: start.md, then the file that
   each `## Next` section names, until branch.md. none of them asks for a
-  checkout, and Step 0 does not stop for the lack of one. a sentence that
-  says "never ask" or "nothing here asks" is a ban and not a question.
+  checkout, and Step 0 does not stop for the lack of one. a question can
+  stand on several lines or in a list below its first line. a ban such as
+  "never ask", "do not use AskUserQuestion" or "no question" is not a
+  question, and it covers only its own clause.
 
   in branch.md these stand in this order, each once: the decision whether a
   file changes, "a sign, never proof", the exit for work that changes no
@@ -86,8 +135,15 @@ the prose half, for fix-linear and fix-freeform in every discovered profile
   checkout.
 
   each fenced block with a git command that needs a tree, in a step that runs
-  before the decision or in explore.md, has a sentence in the same file that
-  skips it outside a repository. git exits 128 there.
+  before the decision or in explore.md, has a sentence directly before it that
+  skips it outside a repository. git exits 128 there. every subcommand counts
+  but the few that NEEDS_NO_TREE names, also after a variable, a pipe or &&.
+
+  a fence closes only on its own character, at its own length or longer. a
+  block that never closes is a problem, because it hides the text below it.
+
+  the samples in QUESTIONS, BANS, UNGUARDED and GUARDED go through the same
+  functions on each run, so a pattern that goes blind fails here.
 
 the command half, in every discovered profile
 
@@ -95,43 +151,87 @@ the command half, in every discovered profile
   repository, with a scratch HOME, a stub sender, a stub store and a stub
   opener: the flags, the checklist, the first ping, the plan page and its
   gate, the Stop hook, a user step, the quota, the saved requirements block,
-  the commands of pause and unpause, the close and the silence. then the run moves to a planted checkout: the
-  by_host settings change there and the flags do not, and a re-seed with
-  --carry replaces the repository name `none` and keeps the rest. the two
+  the commands of pause and unpause, the close and the silence. two user steps
+  that the work waits for are added while `implement` is pending. the claim of
+  the pause file is read out of the skill, and a second run with the same name
+  does not get it. the first name comes from the account when git has none.
+
+  then the run moves to a planted checkout: the by_host settings change there
+  and the flags do not, and a re-seed with --carry replaces the repository name
+  `none` and keeps the rest. the settings there name another artifact store,
+  and both pages are still updated in the store that holds them. the two
   search commands are read out of the skills and run from the scratch HOME.
   Step 2a exits 0 outside a repository and prints nothing, so only its output
   shows that it failed.
 
-  NOT caught: a question in words that these patterns do not know, and what
-  the merge queue page does outside a repository, which needs a login.
+  NOT caught: a question in words that these patterns do not know, a question
+  whose two halves are two sentences, and what the merge queue page does
+  outside a repository, which needs a login.
 """
 
 
-def fenced_mask(lines):
-    mask = [False] * len(lines)
-    inside = False
-    for i, line in enumerate(lines):
-        if FENCE.match(line):
-            mask[i] = True
-            inside = not inside
-            continue
-        mask[i] = inside
-    return mask
+def parts(text):
+    found, fence = [], None
+    for line in text.split('\n'):
+        mark = FENCE.match(line)
+        if fence:
+            if mark and mark.group(1).startswith(fence) and not mark.group(2).strip():
+                fence = None
+            else:
+                found[-1][1].append(line)
+        elif mark and '`' not in mark.group(2):
+            fence = mark.group(1)
+            found.append(('block', []))
+        elif not line.strip():
+            found.append(('gap', []))
+        elif found and found[-1][0] == 'prose' and not UNIT_START.match(line) and not found[-1][1][0].startswith('#'):
+            found[-1][1].append(line.strip())
+        else:
+            found.append(('prose', [line.strip()]))
+    if fence:
+        found.append(('unclosed', []))
+    return [(kind, ('\n' if kind == 'block' else ' ').join(lines)) for kind, lines in found if kind != 'gap']
 
 
 def prose(text):
-    lines = text.split('\n')
-    mask = fenced_mask(lines)
-    return '\n'.join('' if hidden else line for line, hidden in zip(lines, mask))
+    return '\n\n'.join(content for kind, content in parts(text) if kind == 'prose')
+
+
+def checkout_questions(text):
+    found = []
+    for sentence in SENTENCE_END.split(text):
+        asking = BAN.sub('', sentence)
+        if ASKS.search(asking) and CHECKOUT_CHOICE.search(asking):
+            found.append(sentence.strip())
+    return found
 
 
 def asks_for_checkout(text):
-    found = []
-    for line in prose(text).split('\n'):
-        for sentence in SENTENCE_END.split(line):
-            asking = NEVER_ASKS.sub('', sentence)
-            if ASKS.search(asking) and CHECKOUT_CHOICE.search(asking):
-                found.append(sentence.strip())
+    found, lead = [], ''
+    for kind, content in parts(text):
+        if kind != 'prose':
+            lead = ''
+            continue
+        listed = re.match(r'[-*+] |\d+\. ', content)
+        alone = checkout_questions(content)
+        found += alone or (checkout_questions(f'{lead} {content}') if lead and listed else [])
+        if content.endswith(':'):
+            lead = content
+        elif not listed:
+            lead = ''
+    return found
+
+
+def needs_tree(block):
+    return any(name not in NEEDS_NO_TREE for name in GIT_COMMAND.findall(block.replace('\\\n', ' ')))
+
+
+def unguarded_blocks(text):
+    found, before = [], ''
+    for kind, content in parts(text):
+        if kind == 'block' and needs_tree(content) and not TREE_GUARD.search(before):
+            found.append(content)
+        before = content if kind == 'prose' else ''
     return found
 
 
@@ -145,17 +245,7 @@ def section(text, heading, end=r'\n#{1,3} '):
 
 
 def fenced_blocks(text):
-    blocks, block = [], None
-    for line in text.split('\n'):
-        if FENCE.match(line):
-            if block is None:
-                block = []
-            else:
-                blocks.append('\n'.join(block))
-                block = None
-        elif block is not None:
-            block.append(line)
-    return blocks
+    return [content for kind, content in parts(text) if kind == 'block']
 
 
 def steps_before_branch(problems, label, files, skill):
@@ -215,6 +305,8 @@ def check_prose(problems, profile):
             continue
         before = steps_before_branch(problems, label, files, skill)
         for name, text in files.items():
+            if parts(text)[-1][0] == 'unclosed':
+                problems.append(f'{label}/{name}: a fenced block never closes, so the text below it was not read')
             for sentence in asks_for_checkout(text) if name != 'branch.md' else ():
                 when = ' before Step 2 has decided that a file must change' if name in before else ''
                 problems.append(f'{label}/{name}: asks for a checkout{when}: {sentence[:160]!r}')
@@ -225,11 +317,8 @@ def check_prose(problems, profile):
             problems.append(f'{label}/start.md: Step 0 stops for the lack of a checkout: {stop[:160]!r}')
         check_order(problems, label, files['branch.md'], source)
         for name in before + [name for name in ('explore.md',) if name in files]:
-            needing = [block for block in fenced_blocks(files[name]) if any(TREE_COMMAND.match(line) for line in block.split('\n'))]
-            guards = TREE_GUARD.findall(prose(files[name]))
-            if len(guards) < len(needing):
-                problems.append(f'{label}/{name}: {len(needing)} block(s) of git commands need a repository and {len(guards)} sentence(s) '
-                                f'skip them outside one')
+            for block in unguarded_blocks(files[name]):
+                problems.append(f'{label}/{name}: no sentence directly before this block skips it outside every repository: {block[:160]!r}')
     for skill in OTHER_SKILLS:
         files = read_skill(profile, skill)
         if not files:
@@ -278,14 +367,14 @@ class Run:
         executable(os.path.join(binaries, 'codex'), '#!/bin/sh\necho "codex-cli 9.9.9"\n')
         write_json(os.path.join(self.claude, 'notify.json'), {'transport': 'stub', 'stub': {'token': 'planted'}, 'summarize': {'enabled': False}})
         write_json(os.path.join(self.claude, 'environment.json'),
-                   {'artifact_store': 'auto', 'by_host': {HOST: {'change_request': 'planted request', 'fix_max_rounds': 99}}})
+                   {'artifact_store': 'auto', 'by_host': {HOST: {'artifact_store': 'claude', 'change_request': 'planted request', 'fix_max_rounds': 99}}})
         write_json(os.path.join(self.claude, 'quota', 'claude.json'),
                    {'snapshot': {'meters': [{'id': 'weekly', 'group': 'weekly', 'label': 'Weekly', 'percent': 12, 'resetsAt': None}],
                                  'fetchedAt': int(time.time() * 1000)}, 'intervalMs': 600000})
         write_json(os.path.join(self.away, 'plan.json'), PLAN)
         self.env = {name: value for name, value in os.environ.items()
                     if not name.startswith('GIT_') and name not in ('CLAUDE_SESSION_ID', 'PUBLISH_ARTIFACT', 'NOTIFY_HOOK', 'SKILL_ENV', 'XDG_CONFIG_HOME')}
-        self.env.update(HOME=home, CLAUDE_CODE_SESSION_ID=SESSION, RUN_CHECKLIST_OPENER='true', GIT_CONFIG_GLOBAL=os.devnull,
+        self.env.update(HOME=home, TMPDIR=home, CLAUDE_CODE_SESSION_ID=SESSION, RUN_CHECKLIST_OPENER='true', GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_CONFIG_NOSYSTEM='1', PATH=binaries + os.pathsep + os.environ['PATH'])
 
     def sh(self, what, command, where=None, stdin='', exits=0, prints=None, silent=False):
@@ -325,11 +414,16 @@ def skill_command(problems, profile, skill, name, needle):
 
 
 def check_searches(run):
-    for skill in FIX_SKILLS:
+    for skill, source in FIX_SKILLS.items():
+        naming = skill_command(run.problems, run.profile, skill, f'{source}.md', 'git config user.name')
+        if naming and not run.sh(f'the first name of {skill}', naming):
+            run.problem(f'the first name of {skill} is empty, so the branch name has no prefix')
         name = f'the Step 0 search of {skill}'
         search = skill_command(run.problems, run.profile, skill, 'start.md', 'xargs -0 grep')
         if search:
-            run.sh(name, search.replace('<owner/name>', 'me/planted'), where=run.home, prints='./planted/.git/config')
+            found = run.sh(name, search.replace('<owner/name>', 'me/planted'), where=run.home, prints='./planted/.git/config')
+            if f'{HOST}:me/planted.git' not in found:
+                run.problem(f'{name} does not print the host of a checkout: {found[:200]!r}')
             run.sh(name, search.replace('<owner/name>', 'me/absent'), where=run.home, exits=None, silent=True)
         listing = skill_command(run.problems, run.profile, skill, 'branch.md', "'*/.git/config' -print 2>")
         if listing:
@@ -378,7 +472,14 @@ def check_run(run):
     plan_page = run.sh('publish-artifact.sh', "~/.claude/scripts/publish-artifact.sh plan.html --purpose plan --expires 7d --title x --description x").split('\n')[-1]
     run.tick('plan=in-flight:approval of the plan', '--run', f'plan_page={plan_page}')
     run.sh('notify.py --gate-clear', '~/.claude/hooks/notify.py --gate-clear')
-    run.tick('plan=done:approved', 'implement=in-flight:the approved plan')
+    run.tick('plan=done:approved')
+    run.checklist('add', f"{run.items} vpn 'Turn on the VPN' --actor user --after plan --blocks implement --publish")
+    run.tick('vpn=in-flight:you turn it on')
+    run.tick('vpn=done', 'implement=in-flight:the approved plan')
+    run.tick('implement=pending')
+    run.checklist('add', f"{run.items} key 'Make the key' --actor user --after plan --blocks implement --publish")
+    run.tick('key=in-flight:you make it')
+    run.tick('key=done', 'implement=in-flight:the approved plan')
     run.checklist('add', f"{run.items} look 'Look at it' --actor user --after implement --blocks verify --publish")
     run.checklist('add', f"{run.items} phone 'Check the phone' --actor user --after plan --blocks verify --publish")
     run.tick('phone=in-flight:you look at the phone')
@@ -391,6 +492,11 @@ def check_run(run):
 
     run.checklist('tick', f'{run.items} implement=in-flight:the-pause --publish --out paused.html')
     run.sh('the pause ping', "~/.claude/hooks/notify.py --ping --level paused --title 'ENG-1 paused' --body -", stdin='Paused.')
+    claim = skill_command(run.problems, run.profile, 'pause', 'SKILL.md', 'ln ~/.claude/pause-state/')
+    for owner, exits in (('first', 0), ('second', 1)) if claim else ():
+        command = claim.replace('<temp file>', owner).replace('<repo>', 'none').replace('<branch>', 'me-ENG-1')
+        run.sh(f'the pause file of the {owner} of two runs with one name', f'echo {owner} > ~/.claude/pause-state/{owner} && {command}', exits=exits)
+        run.sh('the pause file of the first run', 'cat ~/.claude/pause-state/none--me-ENG-1.json', prints='first')
     run.sh('quota.py wait', "~/.claude/scripts/quota.py wait '2020-01-01T00:00:00Z'", prints='RESET')
     run.checklist('items', 'paused.html', prints='"none"')
     run.tick('plan=done:approved', 'implement=in-flight:the approved plan', '--run', 'implementer=abc')
@@ -399,13 +505,16 @@ def check_run(run):
     moved = os.path.join(run.away, 'moved.json')
     run.checklist(template + 'planted', f'--carry {run.items} > {moved}', where=run.planted)
     before, after = read_json(run.items), read_json(moved)
-    for field in ('url', 'hash', 'plan_page', 'branch'):
+    for field in ('url', 'hash', 'store', 'plan_page', 'branch'):
         if not before['run'].get(field) or after['run'].get(field) != before['run'][field]:
             run.problem(f'a re-seed after a move changes `{field}` from {before["run"].get(field)!r} to {after["run"].get(field)!r}')
     states = {item['id']: item['state'] for item in after['items']}
     if before['run']['repo'] != 'none' or after['run']['repo'] != 'planted' or states.get('plan') != 'done':
         run.problem(f'a re-seed after a move gives the repository {after["run"]["repo"]!r} and the plan {states.get("plan")!r}')
-    run.checklist('tick', f"{moved} commit=pending implement=pending", where=run.planted)
+    run.checklist('tick', f"{moved} commit=pending implement=pending --publish", where=run.planted, prints=f'url={url}')
+    run.sh('a new plan page after a move', f'ARTIFACT_STORE={after["run"]["store"]} ~/.claude/scripts/publish-artifact.sh {run.away}/plan.html '
+           f'--purpose plan --update {plan_page.split("/")[-1]}', where=run.planted, prints=plan_page)
+    run.sh('notify.py --gate-clear after the new plan page', '~/.claude/hooks/notify.py --gate-clear')
 
     run.tick('implement=done', 'look=done', 'verify=done:2 of 2 checks', 'close=done', prints='complete')
     run.stop_hook('the Stop hook after the close', run.away, held=False)
@@ -448,8 +557,10 @@ def main():
         print('  %s' % vacuous('skills', 'hooks', 'scripts'))
         return 1
 
-    problems = [f'the patterns no longer see a question: {text!r}' for text in OLD_QUESTIONS if not asks_for_checkout(text)]
+    problems = [f'the patterns no longer see a question: {text!r}' for text in QUESTIONS if not asks_for_checkout(text)]
     problems += [f'the patterns take a ban for a question: {text!r}' for text in BANS if asks_for_checkout(text)]
+    problems += [f'the patterns no longer see a block with no guard of its own: {text!r}' for text in UNGUARDED if len(unguarded_blocks(text)) != 1]
+    problems += [f'the patterns take a guarded block for one with no guard: {text!r}' for text in GUARDED if unguarded_blocks(text)]
     for profile in profiles:
         check_prose(problems, profile)
         try:

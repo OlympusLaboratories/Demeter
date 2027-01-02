@@ -6,7 +6,7 @@
 
 **Nothing here asks for a checkout, and nothing here stops for the lack of one.** A request that changes no file needs no repository, and Step 2 decides whether a file changes. Until then the run works from any folder, also outside every repository.
 
-The right repository is the one whose code the request asks to change, by its name or by a path in it. A repository that the request names only as an example is never the one. `git remote get-url origin` shows which one the shell stands in, and fails outside every repository.
+The right repository is the one whose code the request asks to change, by its name or by a path in it, on the host that the request names, if it names one. A repository that the request names only as an example is never the one. `git remote get-url origin` shows which one the shell stands in, and fails outside every repository.
 
 - **The shell stands in the right repository**: go on to *Resolve the flags*.
 - **The request names none, or the choice is not clear**: go on from where the shell stands. Search for nothing and move nowhere.
@@ -18,10 +18,12 @@ Search the folder that this session started in. When the shell stands in another
 find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?/?$'
 ```
 
-Each line starts with the `.git/config` of one checkout.
+Each line starts with the `.git/config` of one checkout and ends with its URL.
 
-- **Exactly one checkout printed**: run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
-- **None or several printed, or `pwd` shows another folder**: go on from where the shell stands. Say in one line that Step 2 settles the checkout if a file must change.
+**A repository is its forge host and its path together.** `git@host:org/api.git` and `https://host/org/api` are one repository: only the host and the path count, not the user, the port or the form. For a host that is an ssh alias, `ssh -G <alias>` prints the real one after `hostname`. When the request names a host, such as in a pull request link, leave out every checkout of another host.
+
+- **One checkout is left, or several of one repository**: take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
+- **None is left, several repositories are, or `pwd` shows another folder**: go on from where the shell stands. Say in one line that Step 2 settles the checkout if a file must change.
 
 ### Resolve the flags
 

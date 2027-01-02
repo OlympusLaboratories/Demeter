@@ -3,10 +3,10 @@
 ### 1a. Get the user's first name
 
 ```bash
-git config user.name
+git config user.name || id -un
 ```
 
-Extract the **first name** (the first word, lowercased) and store it as `FIRST_NAME`.
+Extract the **first name** (the first word, lowercased) and store it as `FIRST_NAME`. Outside a repository git can have no name, and the account name stands in for it. **Never build a branch name with an empty first name.**
 
 ### 1b. Interrogate the problem statement
 
@@ -46,14 +46,14 @@ State the result in a few lines before moving on: the gap between `HEAD` and `or
 
 Do this under `--branch default` too, because Step 2b can escalate the run.
 
-Derive a slug from the problem statement: lowercase, hyphen-separated, three to five words, naming **the change rather than the symptom** (`cache-sync-timeout`, not `fix-the-slow-thing`). The branch name is `FIRST_NAME/<slug>` — e.g. `dylan/cache-sync-timeout`. Store it as `BRANCH_NAME` and check it is free:
+Derive a slug from the problem statement: lowercase, hyphen-separated, three to five words, naming **the change rather than the symptom** (`cache-sync-timeout`, not `fix-the-slow-thing`). The branch name is `FIRST_NAME/<slug>` — e.g. `dylan/cache-sync-timeout`. Store it as `BRANCH_NAME` and check it is free. Outside every repository skip both commands:
 
 ```bash
 git branch --list <BRANCH_NAME>
 git branch -r --list origin/<BRANCH_NAME>
 ```
 
-If it is taken, append a distinguishing word rather than reusing someone else's branch. Outside every repository skip both commands, and append that word when `~/.claude/pause-state/` already holds a file whose name starts with `none--` and this branch, each `/` written as `-`.
+If it is taken, append a distinguishing word rather than reusing someone else's branch. Outside every repository, append that word when `~/.claude/pause-state/` already holds a file whose name starts with `none--` and this branch, each `/` written as `-`.
 
 **When the name differs from the one on the run checklist, correct the page**, because every saved file name takes the branch from there:
 

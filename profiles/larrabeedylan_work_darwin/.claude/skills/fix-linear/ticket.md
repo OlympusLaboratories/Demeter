@@ -3,10 +3,10 @@
 ### 1a. Get the user's first name
 
 ```bash
-git config user.name
+git config user.name || id -un
 ```
 
-Extract the **first name** (the first word, lowercased) and store it as `FIRST_NAME`.
+Extract the **first name** (the first word, lowercased) and store it as `FIRST_NAME`. Outside a repository git can have no name, and the account name stands in for it. **Never build a branch name with an empty first name.**
 
 ### 1b. Validate the ticket ID
 
@@ -71,7 +71,7 @@ For all three questions, anything short of a clear go-ahead is a stop.
 
 **Any other `statusType` — say so in one line that names the status, and continue to Step 1e.**
 
-**Before Step 1e, move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its `statusType` is `triage`, `backlog` or `unstarted`. Read the states of the ticket's team and set the one whose type is `started`, with the lowest position where there are several. Never go by a state's name. Find the update tool with the search `+Linear update issue` and `max_results: 10`, and change no other field.
+**Before Step 1e, move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its `statusType` is `triage`, `backlog` or `unstarted`. Read the states of the ticket's team and set the one whose type is `started`, with the lowest position where there are several. Never go by a state's name. Write down the state that the ticket had, beside the ten flag values, because a stop in Step 2 puts it back. Find the update tool with the search `+Linear update issue` and `max_results: 10`, and change no other field.
 
 - **Leave a `started` ticket as it is**, and never move a completed or canceled one back, not even on `Work it anyway`.
 - **On `--autopilot false`, move nothing.**

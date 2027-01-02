@@ -64,17 +64,23 @@ Order matters: stop what spends tokens before writing the file, because writing 
 
 ## Step 3: Write the State File
 
-One file, written atomically (write a temp file, then rename), to:
+One file, written atomically (write a temp file, then claim the name as below), to:
 
 ```
 ~/.claude/pause-state/<repo>--<branch>.json
 ```
 
-`<repo>` and `<branch>` are the run's own — `run.repo` and `run.branch` on the checklist — even when the run spans several repositories. `<repo>` is `none` for a run with no repository. The other repositories are recorded inside the file, one record per stage, so there is still exactly one file to find.
+`<repo>` and `<branch>` are the run's own — `run.repo` and `run.branch` on the checklist — even when the run spans several repositories. `<repo>` is `none` for a run with no repository. The other repositories are recorded inside the file, one record per stage.
 
-Outside every repository, deliberately. A file under a repo's `.claude/` shows up in `git status` and can be committed by accident.
+Create `~/.claude/pause-state/` if it does not exist. In `<branch>`, write `-` for each `/`.
 
-Create `~/.claude/pause-state/` if it does not exist.
+**Never replace the file of another run.** Two runs with no repository can have the same two names. Write the temp file in the same folder, then claim the name:
+
+```bash
+ln ~/.claude/pause-state/<temp file> ~/.claude/pause-state/<repo>--<branch>.json && rm ~/.claude/pause-state/<temp file>
+```
+
+Exit `1` means that the name is taken. Read that file. It is this run's own when it holds this run's checklist url, or its session id where one of the two has no url: replace it with `mv -f`. Otherwise leave it, put `-2`, or the next free number, before `.json`, and claim that name the same way. Write to the claimed name for the rest of the run.
 
 ### What it carries
 
@@ -120,7 +126,7 @@ Give that time to the script, as a detached background command (`run_in_backgrou
 ~/.claude/scripts/quota.py wait '<the time after return>'
 ```
 
-A detached command keeps running across turns and re-invokes the session once, when it exits. **Never use a `Monitor` here**: its deadline is capped at 30 minutes, so it would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. The script compares the clock with that time and asks no provider while it waits, so a closed editor or a suspended laptop cannot leave it waiting. It ends on one of two lines, and each wakes the session:
+A detached command keeps running across turns and re-invokes the session once, when it exits. **Never use a `Monitor` here**: its deadline is capped at 30 minutes, so it would need re-arming roughly ten times across a window, each wake spending the budget this exists to protect. It ends on one of two lines, and each wakes the session:
 
 - `RESET …`: the window has reset. Run `/unpause`.
 - `WAIT STOPPED …`: something ended it early, and no return is armed any more. Launch it again with the same time.
@@ -131,15 +137,13 @@ Record in the file whether the return is armed and the time it is waiting for.
 
 Invoke the `ping` skill. Level `paused` when the return is armed, `blocked` when it needs the user. A pause that leaves a Step 1 hazard behind, such as an apply half done or a merge nobody verified, is `blocked` either way. Both levels send at either threshold, so a pause always reaches the phone. Under `--ping off`, send no ping: the run silenced the session at its Step 0, and the run checklist says where the run stopped.
 
-The body says what the run was doing, how far it got, and whether anything is needed. **If a hazard from Step 1 applies — an apply the run abandoned part-way, applied infrastructure with no merge, a merge with no verified deploy — that is the thing the ping leads with.** A ping that says "paused, will resume" while infrastructure sits half-applied has actively misled the user.
+The body says what the run was doing, how far it got, and whether anything is needed. **If a hazard from Step 1 applies — an apply the run abandoned part-way, applied infrastructure with no merge, a merge with no verified deploy — that is the thing the ping leads with.**
 
 Then say in chat, in one line, where the state file is and what `/unpause` will do with it.
 
 ## Keeping the journal — what makes this affordable
 
 Pause is cheap only if the state is already on disk. During a long run, append to the state file at every step boundary — it is one small write, the same way the decision ledger is already appended to as decisions happen. Four fields are enough to keep current: **step and round**, **`next_action`**, the **ledger text**, and the **run checklist's items, url and hash**. Everything else is read from the forge or from `git` at pause time, which is affordable; prose is not.
-
-A run that journals as it goes can pause with one atomic write. A run that does not has to compose the whole file from an almost-empty window, which is the failure this skill exists to prevent.
 
 ## Important Rules
 

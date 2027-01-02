@@ -40,6 +40,8 @@ Do both steps as `context.md` and `plan.md` say. A ticket with only its close le
 
 **Put each step or check that only the user can do on the page, right after the approval tick**, with `run-checklist.py add … --actor user` as `plan.md` shows. One that the work needs first takes `--after plan --blocks implement`, one between two steps takes `--after plan --blocks verify`, and any other takes `--after implement --blocks verify`. Never re-seed the page for it: this path has no stage.
 
+**`implement` stays `pending` while a step that it waits for is open**, or every later tick exits `1`. Leave `implement` out of the approval tick when the plan has such a step, and set it back to `pending` before you `add` one later. Tick it in flight when the step is done.
+
 ### Do the work
 
 **An open `Before start` or `Before merge` step holds every step that changes a live system**, because nothing lands later here. The main session prints it, pings at `blocked` unless `--ping off`, and asks by item 4 of Step 1e, before that work and not at the close. Reading and checks go on. When only held work is left and the answer is not `Done` or a waiver, go to *Close the ticket*.

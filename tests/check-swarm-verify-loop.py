@@ -471,6 +471,8 @@ NO_FILE = (
     '**Under `--approve-plan true`, two more kinds of step go in `questions`**: an infrastructure apply that this run does, '
     'and a step that interrupts other people',
     '**A plan that lists a file, also in one step, ends this path**',
+    '**`implement` stays `pending` while a step that it waits for is open**, or every later tick exits `1`. Leave `implement` out of the approval tick when the plan has such a step, '
+    'and set it back to `pending` before you `add` one later.',
     'One that the work needs first takes `--after plan --blocks implement`, one between two steps takes `--after plan --blocks verify`, and any other takes `--after implement --blocks verify`.',
     'Start no step that depends on it before the main session says that it succeeded.',
     '**Do only the steps that the approved plan names.**', '**Start no step that waits for the user**', '**Stop at a step that needs a changed file in any repository**',
@@ -480,6 +482,8 @@ NO_FILE = (
     '**the main session repeats each check that only reads, itself**',
     '**The user can waive a check or a step in their own words, and you never can.**',
     '**Never hand this run to `autopilot`**')
+ONE_REPOSITORY = '**One checkout is left, or several of one repository**'
+FIRST_NAME = ('\ngit config user.name || id -un\n', '**Never build a branch name with an empty first name.**')
 RESTORE_ID = "**Then put the implementer's recorded agent ID back on the items file**"
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
@@ -488,24 +492,27 @@ FIX_RUN = {
     're-auth.md': ('1. **Print the steps in the chat**', REAUTH_ASK),
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',
                  CHECKOUTS, 'Search the folder that this session started in.',
-                 'run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
+                 '**A repository is its forge host and its path together.** `git@host:org/api.git` and `https://host/org/api` are one repository',
+                 'leave out every checkout of another host.', ONE_REPOSITORY,
+                 'Run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
                  '**Nothing here asks for a checkout, and nothing here stops for the lack of one.**',
                  'go on from where the shell stands. Search for nothing and move nowhere.',
-                 '**None or several printed, or `pwd` shows another folder**: go on from where the shell stands.',
+                 '**None is left, several repositories are, or `pwd` shows another folder**: go on from where the shell stands.',
                  'Pass `none` when '),
     'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',
                   '**In doubt with no repository known, it needs none.**',
                   'A setting that no repository holds, a service, a tag', '**When the work changes no file, cut no branch and look for no checkout**: skip the rest of this file',
                   'A repository counts only when it holds the file that must change, or the folder that a new file goes in.',
-                  'run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
-                  'Ask nothing. Take the one with the shortest path, say in one line which one',
-                  '**Nothing above gives the repository, or the URLs name different owners**: only now, ask with `AskUserQuestion` which checkout to use.',
-                  '**The repository is known and no checkout of it printed, or `pwd` shows another folder: stop and change nothing.** Clone nothing.',
+                  'Leave out the checkouts of another host by the rule there', ONE_REPOSITORY + ': ask nothing.',
+                  'Run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
+                  '**Nothing above gives the repository, or several repositories are left**: only now, ask with `AskUserQuestion` which checkout to use.',
+                  '**The repository is known and no checkout of it is left, or `pwd` shows another folder: stop and change nothing.** Clone nothing.',
                   'I changed no file and cut no branch.',
                   'in a session started in that checkout, or in your home folder when the checkout is in it.\n',
                   '**On that stop, and on the answer `Stop`, close the page**',
                   'Run `~/.claude/scripts/skill-env.sh check` again. Keep the ten flag values, and take every other value from the new output.',
-                  ' Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`'),
+                  ' Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`, `--branch` and `--request-name`',
+                  'put `ARTIFACT_STORE=<run.store>` before the `publish-artifact.sh` that updates it.'),
     'no-code.md': NO_FILE,
     'plan.md': (
         SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID, PATTERN_KILL,
@@ -566,8 +573,9 @@ PROSE = {
     'fix-freeform/branch.md': FIX_RUN['branch.md'] + (
         '**First decide from the request whether the work changes a file in any repository, and say which in one line.**',
         'A request that names no repository is a sign, never proof.', '**In doubt, the work needs a commit when its repository is known**',
-        '2. Do items 1 and 4 of Step 1b, and the check of Step 1c that the branch name is free'),
-    'fix-freeform/request.md': ('Outside every repository there is no tree: skip this item, and Step 2 sends you back to it after a move.',
+        'A checkout that item 4 found counts as one that is left.',
+        '2. Do Step 1a, items 1 and 4 of Step 1b, and Step 1c again, in `~/.claude/skills/fix-freeform/request.md`.'),
+    'fix-freeform/request.md': FIRST_NAME + ('Outside every repository there is no tree: skip this item, and Step 2 sends you back to it after a move.',
                                 '**Never ask here which checkout to use**'),
     'fix-freeform/no-code.md': FIX_RUN['no-code.md'] + (
         '**`--merge false` holds only an infrastructure apply**',
@@ -583,7 +591,10 @@ PROSE = {
     'fix-linear/branch.md': FIX_RUN['branch.md'] + (
         '**First decide from the ticket whether the work changes a file in any repository, and say which in one line.**',
         'A `Repo:` line that names no repository is a sign, never proof.', '**In doubt, the ticket needs a commit when its repository is known**',
-        'Never guess from the Linear project.', 'Do Steps 3 to 3h in `~/.claude/skills/fix-linear/context.md` now, and do not repeat them later.'),
+        'Never guess from the Linear project.', 'Do Steps 3 to 3h in `~/.claude/skills/fix-linear/context.md` now, and do not repeat them later.',
+        'A checkout that item 5 found counts as one that is left.',
+        '2. Do Steps 1a and 1c again, in `~/.claude/skills/fix-linear/ticket.md`',
+        '**When Step 1d moved the ticket, move it back to the state that it had before**', 'leave it where it is when somebody moved it since.'),
     'fix-linear/explore.md': FIX_RUN['explore.md'] + ('Outside every repository, and in a checkout that the work reads nothing from, there is no tree to check, so skip the three commands there:',),
     'fix-linear/no-code.md': FIX_RUN['no-code.md'] + (
         '**`--merge false` holds only an infrastructure apply, never the close of a ticket without one**',
@@ -597,7 +608,8 @@ PROSE = {
         '**Then do Step 11 of `~/.claude/skills/autopilot/close.md` in this session**: the rule at its top, then items 1, 4 and 5.',
         '**On `--autopilot false`, skip Step 11 and change nothing on the ticket**'),
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
-    'fix-linear/ticket.md': (
+    'fix-linear/ticket.md': FIRST_NAME + (
+        'Write down the state that the ticket had, beside the ten flag values',
         '**Step 0 already read the ticket this way**',
         '**When the shell does not stand in it, skip both commands** and say that no landed commit could be confirmed.',
         'move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its '
@@ -711,7 +723,7 @@ PROSE = {
                            '| `--approve-plan false` | after the plan is approved | Too late for this plan.',
                            "with the plan's link when `run.plan_page` holds one",
                            "When the user approves it, tick `'plan=done:approved by the user'`"),
-    'pause/SKILL.md': ('`<repo>` is `none` for a run with no repository.', '- **A run with no repository has none.**',
+    'pause/SKILL.md': ('`<repo>` is `none` for a run with no repository.', '**Never replace the file of another run.**', '- **A run with no repository has none.**',
                        '`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,',
                        "**Record the implementer's agent ID too**, from `run.implementer` in the items file"),
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
@@ -720,6 +732,7 @@ PROSE = {
                          '**When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**',
                          '**On the `no-code.md` path, a missing branch, change request or worktree is by design**: use the recorded repo root.',
                          '**A run saved with the repository `none` has no root and no HEAD either**: resume it from any folder',
+                         '**With the repository `none`, read only the infrastructure and the run checklist**',
                          RESTORE_ID, UNSENT, 'send its next message to the agent ID that Step 5 put back, never to a name',
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',

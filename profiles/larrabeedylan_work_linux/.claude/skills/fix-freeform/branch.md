@@ -31,13 +31,12 @@
 
 Never guess from a name that is only similar.
 
-Then search for it with the command of Step 0 in `~/.claude/skills/fix-freeform/start.md`, unless the shell stands in it already or item 4 found its checkout:
+Then search for it with the command of Step 0 in `~/.claude/skills/fix-freeform/start.md`, unless the shell stands in it already or item 4 found its checkout. A checkout that item 4 found counts as one that is left. Leave out the checkouts of another host by the rule there, because a repository is its forge host and its path together:
 
 - **The shell stands in it**: go on to 2a.
-- **Exactly one checkout printed, or found by item 4**: run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and do *After a move*. Do not `cd` away before the worktree is entered.
-- **Several printed, all with one `owner/name` in their URL**: they are clones of one repository, and the work starts from `origin`, so the choice cannot change the work. Ask nothing. Take the one with the shortest path, say in one line which one, and move to it as above.
-- **Nothing above gives the repository, or the URLs name different owners**: only now, ask with `AskUserQuestion` which checkout to use. Say in the question what must change and why the repository is not clear. Offer at most three checkouts, the most likely first, and `Stop`. Then move to the chosen one as above. When no search printed a checkout, stop as below.
-- **The repository is known and no checkout of it printed, or `pwd` shows another folder: stop and change nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in, with `a repository that nothing names` where you have no name. Add each step of an approved plan that is already done:
+- **One checkout is left, or several of one repository**: ask nothing. Clones of one repository give the same work, because it starts from `origin`, so take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and do *After a move*. Do not `cd` away before the worktree is entered.
+- **Nothing above gives the repository, or several repositories are left**: only now, ask with `AskUserQuestion` which checkout to use. Say in the question what must change and why the repository is not clear, with the host of each checkout when the hosts differ. Offer at most three checkouts, the most likely first, and `Stop`. Then move to the chosen one as above. When no search printed a checkout, stop as below.
+- **The repository is known and no checkout of it is left, or `pwd` shows another folder: stop and change nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in, with `a repository that nothing names` where you have no name. Add each step of an approved plan that is already done:
 
   > A file must change in `<owner/name>`, and this session cannot move to a checkout of it: I searched `<folder>`. I changed no file and cut no branch. Run `/fix-freeform <flags> <request>` in a session started in that checkout, or in your home folder when the checkout is in it.
 
@@ -48,8 +47,8 @@ Then search for it with the command of Step 0 in `~/.claude/skills/fix-freeform/
 Step 0 read its values in another folder. Do these before 2a:
 
 1. Run `~/.claude/scripts/skill-env.sh check` again. Keep the ten flag values, and take every other value from the new output. When `review_provider` changed under a plain `--review true`, do *Check the reviewer* in `start.md` again.
-2. Do items 1 and 4 of Step 1b, and the check of Step 1c that the branch name is free, in `~/.claude/skills/fix-freeform/request.md`. They had no repository to read before the move.
-3. Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`, `--branch` and `--request-name`, and pass `--claim` only when `merge_claim_label` is not empty now.
+2. Do Step 1a, items 1 and 4 of Step 1b, and Step 1c again, in `~/.claude/skills/fix-freeform/request.md`. They had no repository to read before the move, and git can give another name in this checkout.
+3. Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`, `--branch` and `--request-name`, and pass `--claim` only when `merge_claim_label` is not empty now. The page stays in the store that holds it, whatever the settings here say: `run-checklist.py` records that as `run.store`. When a plan page exists already, put `ARTIFACT_STORE=<run.store>` before the `publish-artifact.sh` that updates it.
 4. Rename each file of this run in `~/.claude/pause-state/`, from `<the old repository name>--<the old branch>` to the new names.
 
 ### 2a. Determine the default branch

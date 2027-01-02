@@ -39,6 +39,8 @@ Do the step as `plan.md` says. Add these points to the implementer's brief. When
 
 **Put each step or check that only the user can do on the page, right after the approval tick**, with `run-checklist.py add … --actor user` as `plan.md` shows. One that the work needs first takes `--after plan --blocks implement`, one between two steps takes `--after plan --blocks verify`, and any other takes `--after implement --blocks verify`. Never re-seed the page for it: this path has no stage.
 
+**`implement` stays `pending` while a step that it waits for is open**, or every later tick exits `1`. Leave `implement` out of the approval tick when the plan has such a step, and set it back to `pending` before you `add` one later. Tick it in flight when the step is done.
+
 ### Do the work
 
 The implementer follows these rules after the approval:

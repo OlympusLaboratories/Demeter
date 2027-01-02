@@ -8,7 +8,7 @@
 
 Read the ticket that the invocation names, with the tool and the fields of Step 1d, in `~/.claude/skills/fix-linear/ticket.md`. Step 1d then uses this read. A failed read is never a ticket with no `Repo:` line. When the ticket cannot be read, report that and stop.
 
-Take the first `owner/name` on the `Repo:` line of the description, because other words can follow it. Compare it, ignoring case, with the path of `git remote get-url origin`, which is `org/api` for `git@host:org/api.git`. Outside every repository that command fails, and nothing matches.
+Take the first `owner/name` on the `Repo:` line of the description, because other words can follow it. Compare it, ignoring case, with the path of `git remote get-url origin`, which is `org/api` for `git@host:org/api.git`. When the ticket names a host, that must match too. Outside every repository that command fails, and nothing matches.
 
 - **They match**: go on to *Resolve the flags*.
 - **The line names no repository**, such as `none, on the Pi`, **or there is no line**: go on from where the shell stands. Search for nothing and move nowhere.
@@ -20,10 +20,12 @@ Search the folder that this session started in. When the shell stands in another
 find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?/?$'
 ```
 
-Each line starts with the `.git/config` of one checkout.
+Each line starts with the `.git/config` of one checkout and ends with its URL.
 
-- **Exactly one checkout printed**: run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
-- **None or several printed, or `pwd` shows another folder**: go on from where the shell stands. Say in one line that Step 2 settles the checkout if a file must change.
+**A repository is its forge host and its path together.** `git@host:org/api.git` and `https://host/org/api` are one repository: only the host and the path count, not the user, the port or the form. For a host that is an ssh alias, `ssh -G <alias>` prints the real one after `hostname`. When the ticket names a host, such as in a merge request link, leave out every checkout of another host.
+
+- **One checkout is left, or several of one repository**: take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
+- **None is left, several repositories are, or `pwd` shows another folder**: go on from where the shell stands. Say in one line that Step 2 settles the checkout if a file must change.
 
 ### Resolve the flags
 

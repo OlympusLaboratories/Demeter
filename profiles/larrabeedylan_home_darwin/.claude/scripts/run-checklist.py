@@ -44,7 +44,7 @@ BLOCKER_MERGEABILITY = ("the forge to finish computing mergeability; it cannot y
                         " say whether this conflicts")
 STAGE_FIELDS = ("id", "label", "branch", "change_request", "after", "slug", "path")
 RUN_FIELDS = ("title", "repo", "branch", "ticket", "plan_page", "queue_page",
-              "change_request", "implementer", "url", "hash")
+              "change_request", "implementer", "store", "url", "hash")
 
 BLOCK_ID = "checklist"
 BLOCK_OPEN = '<script type="application/json" id="%s">' % BLOCK_ID
@@ -57,6 +57,8 @@ PUBLISH_SCRIPT = os.environ.get(
 NOTIFY_HOOK = os.environ.get("NOTIFY_HOOK") or os.path.join(
     os.path.expanduser("~"), ".claude", "hooks", "notify.py")
 ABSENT = 3
+SELF_HOSTED = "auto"
+ARTIFACT_TOOL = "claude"
 ARM_NEXT = "next=send the arming ping with %s in its body, passing the run's ping threshold"
 EXPIRES = "30d"
 OPENER = os.environ.get("RUN_CHECKLIST_OPENER")
@@ -244,6 +246,7 @@ def template(options):
             "ticket": options.ticket or "",
             "plan_page": "",
             "change_request": "",
+            "store": "",
             "url": "",
             "hash": "",
         },
@@ -907,9 +910,13 @@ def send(document, page, update, stamp, at=None):
                "--description", "run checklist"]
     if update:
         command += ["--update", update]
+    environment = dict(os.environ)
+    if run["store"]:
+        environment["ARTIFACT_STORE"] = run["store"]
 
     try:
-        finished = subprocess.run(command, capture_output=True, text=True)
+        finished = subprocess.run(command, capture_output=True, text=True,
+                                  env=environment)
     except OSError as error:
         print("cannot run %s: %s" % (PUBLISH_SCRIPT, error), file=sys.stderr)
         return ABSENT, ""
@@ -988,11 +995,11 @@ def publish(document, items_path, update, out, stamp, at=None):
 
     digest = url.rstrip("/").rsplit("/", 1)[-1]
     if run["url"] != url or run["hash"] != digest:
-        run["url"] = url
-        run["hash"] = digest
+        identity = {"url": url, "hash": digest, "store": SELF_HOSTED}
+        run.update(identity)
         if items_path and items_path != "-":
             with editing(items_path) as latest:
-                latest["run"].update(url=url, hash=digest)
+                latest["run"].update(identity)
             document.update(latest)
             print("recorded the page identity in %s" % items_path)
         status, url = send(document, page, digest, stamp, at)
@@ -1028,6 +1035,8 @@ def cmd_record(args):
                              % (args.items, run["url"]))
         first = not run["url"]
         run.update(url=url, hash=digest)
+        if first:
+            run["store"] = ARTIFACT_TOOL
     if first:
         open_in_browser(url)
     print("url=%s" % url)
@@ -1833,6 +1842,13 @@ what it guarantees, and what each one is written against:
   marks the ID as internal, so render blanks it, and `items <page>` returns it
   empty even from a page that carries one. a resumed run puts it back from the
   pause state with --run
+
+  store carries the artifact store that holds the page: auto for the self-hosted
+  one, claude for the Artifact tool. publish and record set it with the url, and
+  every later write passes it to the publisher as ARTIFACT_STORE. the machine
+  settings can name another store for the repository that a run moves into, and
+  an update sent there finds no page. an items file from before this field has it
+  empty, and then the settings decide
 
   reconcile reads the items file again before it writes it, because git is slow
   and a tick can land in between. the older copy would undo that tick, and an
