@@ -2,7 +2,7 @@
 
 The implementer does this part before it writes the plan. The main session does it only when it plans inline.
 
-**Confirm the tree you are about to read is current.** Step 2's fetch does not settle it, so fetch again:
+**Confirm the tree you are about to read is current.** Step 2's fetch does not settle it, so fetch again. Outside every repository, and in a checkout that the work reads nothing from, there is no tree to check, so skip the three commands there:
 
 ```bash
 git fetch origin <DEFAULT_BRANCH> --quiet
@@ -17,7 +17,7 @@ git log -1 --format='%cd' --date=short HEAD
 - **`git show` exits `fatal: path … does not exist in origin/<DEFAULT_BRANCH>`.** That is the answer, not an error: the claim is about a file that no longer exists.
 - **`HEAD` more than 7 days old.** Run the per-path test over every path you touch, not only the ones the ticket names: a symbol that moved is never named at its new path.
 
-**Every additional repository gets the same three commands, fetch included, against its own default branch.**
+**Every additional repository that you read with `git -C <its checkout>` gets the same three commands, fetch included, against its own default branch.**
 
 Then, from the ticket, its comments and the Step 3f, 3g and 3h context:
 

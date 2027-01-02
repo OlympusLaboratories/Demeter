@@ -40,8 +40,8 @@ of it. There is no separate in-place flag and no third `--branch` value — a re
 that cannot host worktrees falls back to a plain checkout of the feature branch on its own,
 which is a capability fallback rather than a mode anybody selects.
 
-A `fix-linear` ticket that changes no file in any repository gets no branch and no worktree
-either, whatever the flag said. A run that finds this out only after it made the worktree
+Work that changes no file in any repository gets no branch and no worktree either, whatever
+the flag said, and it runs from any folder. A run that finds this out only after it made the worktree
 names both in its report and leaves them for you to remove.
 
 Three conditions force `--branch new` whatever the flag said: the change touches Terraform

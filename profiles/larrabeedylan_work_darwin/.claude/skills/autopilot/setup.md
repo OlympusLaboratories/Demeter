@@ -29,6 +29,8 @@ Use `$(~/.claude/scripts/skill-env.sh get api_script)` for the helper path throu
 
 ## Step 0b: Work out how this change reaches production
 
+**On a direct invocation where the shell does not stand in the repository that changes, leave this step until the fix skill hands the run back.** `implement.md` says when. Never ask for a checkout here: a run that changes no file needs none and never comes back.
+
 Merging is not shipping, and the gap between the two is where an unattended run goes quietly wrong: the merge succeeds, the run reports success, and the change is sitting in a pipeline that went red twenty minutes later with nobody watching. So **before** the merge gate, not after it, work out what happens when this lands and what would prove it worked.
 
 Do this **contextually, from the repository in front of you.** There is no list to match against here on purpose: repositories differ, the same repository changes, and a baked-in expectation is worse than none because it keeps passing after it has gone stale. You are establishing three things, and the third is the one that gets skipped.

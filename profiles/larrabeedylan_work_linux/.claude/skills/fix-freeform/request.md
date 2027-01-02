@@ -12,7 +12,7 @@ Extract the **first name** (the first word, lowercased) and store it as `FIRST_N
 
 Nobody reviewed the statement, so before any planning:
 
-1. **Check that the tree you are about to read is current.** A checkout that is behind produces findings that read well and are about code that no longer exists. Resolve the default branch first, as in Step 2a, then:
+1. **Check that the tree you are about to read is current.** Outside every repository there is no tree: skip this item, and Step 2 sends you back to it after a move. A checkout that is behind produces findings that read well and are about code that no longer exists. Resolve the default branch first, as in Step 2a, then:
 
    ```bash
    git fetch origin <DEFAULT_BRANCH> --quiet
@@ -34,11 +34,13 @@ Nobody reviewed the statement, so before any planning:
    - Every path, symbol, function, flag, and config key the statement names: confirm it exists and is spelled that way. Glob or `rg` for it; do not trust the name (`registry.py` for `rule_registry.py`).
    - Every count ("three call sites", "only used by the CLI"): count it yourself.
    - Every behavioural claim ("it retries forever", "the default is 30s"): read the line that sets it.
+   - Every claim about something that is not code, such as a setting or a service: test it on that system, with a command that only reads.
+   - Every claim about code in a repository that the shell does not stand in: leave it until Step 2 has settled the repository.
 
    **Where the statement and the code disagree, implement what the code says and say so** — quote the claim, name the file and line that contradicts it, and state what you are doing instead. Never correct it silently: that gap is sometimes the actual bug. **None of that is authoritative until the tree is known current**: if item 1 reported a gap, read the contradicting line through `origin/<DEFAULT_BRANCH>` before you quote the claim back.
-5. If the request is still ambiguous in a way that changes the implementation, use `AskUserQuestion` before planning. **Under `--spec true`, leave it to the question round in Step 3**, and ask here only when the request is too unclear to investigate at all.
+5. If the request is still ambiguous in a way that changes the implementation, use `AskUserQuestion` before planning. **Never ask here which checkout to use**: Step 2 settles that, and only when a file must change. **Under `--spec true`, leave it to the question round in Step 3**, and ask here only when the request is too unclear to investigate at all.
 
-State the result in a few lines before moving on: the gap between `HEAD` and `origin/<DEFAULT_BRANCH>`, the one-sentence restatement, anything the code contradicted, and anything you asked about.
+State the result in a few lines before moving on: the gap between `HEAD` and `origin/<DEFAULT_BRANCH>` where there is a repository, the one-sentence restatement, anything the code contradicted, and anything you asked about.
 
 ### 1c. Compute the branch name
 
@@ -51,7 +53,14 @@ git branch --list <BRANCH_NAME>
 git branch -r --list origin/<BRANCH_NAME>
 ```
 
-If it is taken, append a distinguishing word rather than reusing someone else's branch.
+If it is taken, append a distinguishing word rather than reusing someone else's branch. Outside every repository skip both commands, and append that word when `~/.claude/pause-state/` already holds a file whose name starts with `none--` and this branch, each `/` written as `-`.
+
+**When the name differs from the one on the run checklist, correct the page**, because every saved file name takes the branch from there:
+
+```bash
+~/.claude/scripts/run-checklist.py tick <items>.json arm=<its present state> \
+  --run branch=<BRANCH_NAME> --publish
+```
 
 ## Next
 

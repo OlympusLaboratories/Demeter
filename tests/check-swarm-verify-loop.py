@@ -179,30 +179,37 @@ what it checks, and what each one is written against:
   skill that handed the run over, which the close-out needs. NOT caught: the
   load moved below a step file that unpause names without its folder
 
-  a FIX RUN STANDS IN ITS REPOSITORY before it reads a flag. fix-linear takes
-  the repository from the ticket, fix-freeform from the request. the check is
-  the first thing in Step 0, because the flags, the checklist and the first
-  ping read the folder the shell stands in, and EnterWorktree refuses every
-  path from outside a repository. both skills carry the same search, on one
-  line and with no variable, because four other forms were refused in a
+  a FIX RUN STANDS IN ITS REPOSITORY when it can, and asks for none at Step 0.
+  fix-linear takes the repository from the ticket, fix-freeform from the
+  request. that is the first thing in Step 0, because the flags, the
+  checklist and the first ping read the folder the shell stands in. one
+  checkout found is a move, and everything else goes on from there. Step 2
+  settles the repository, only when a file must change, because EnterWorktree
+  refuses every path from outside one: from the ticket or the request, the
+  spec and the code, and then by the one question. a late move reads the
+  settings again and re-seeds the page. both skills carry the same search, on
+  one line and with no variable, because four other forms were refused in a
   session whose rules allow `find` and `grep`. the `cd` is proved by a `pwd`
-  in the next call, and a run with no checkout stops before it creates
-  anything. unpause moves to the recorded repo root first, and reclaim.md says
-  that an exit returns to the folder of entry.
+  in the next call. unpause moves to the recorded repo root first, and
+  reclaim.md says that an exit returns to the folder of entry. the order of
+  decision and question is check-no-repository-run.py's.
   NOT caught: a repository that the run read wrongly from the request
 
-  a TICKET THAT NEEDS NO COMMIT keeps its plan and its checks. fix-linear cut a
-  branch for every ticket and had no step that closes one without a commit. so
-  branch.md asks first, plan.md asks again when a plan lists no file, and
-  no-code.md holds the path. the plan stays because nobody reviews a change
+  WORK THAT NEEDS NO COMMIT keeps its plan and its checks. fix-linear cut a
+  branch for every ticket and had no step that closes one without a commit,
+  and fix-freeform had no such path at all. so branch.md decides first,
+  plan.md decides again when a plan lists no file, and no-code.md holds the
+  path in each skill. the plan stays because nobody reviews a change
   request there. a failed or unrun check, an open human step of any tag and a
   check that only the user can do each hold the close, and only the user waives
   one. an open `Before merge` step holds the work itself, because no merge comes
   later to hold, and --merge false holds an infrastructure apply, which is the
   landing. a step that needs a file goes back to Step 2 for a branch and a new
-  approval. --autopilot false changes nothing on the ticket. unpause asks for
-  no branch and no worktree there. NOT caught: a run that takes a ticket that
-  needs code for one that does not
+  approval. --autopilot false changes nothing on the ticket. a fix-freeform run
+  has no ticket, so it ends with its closing ping and its report. unpause asks
+  for no branch and no worktree there, and a run saved with the repository
+  `none` resumes from any folder. NOT caught: a run that takes work that needs
+  code for work that does not
 
   a HUMAN STEP is read before any code and holds the landing. plan-tasks and
   fix-linear carry the same three template lines, so neither can change the
@@ -451,9 +458,28 @@ KEEP_ID = '**Keep the agent ID that the spawn returns, and send every message to
 NAMED_ADDRESS = re.compile(r'`(?:implementer|designer)`|\bto:? ["\']?(?:implementer|designer)\b')
 UNSENT = 'the message that you could not send'
 PATTERN_KILL = '`pkill`, `killall` or an ID found by name or pattern'
-FIRST = '## Step 0: Resolve the Defaults\n\n### Stand in %s repository first\n\n**Settle this before any other command.**'
+FIRST = '## Step 0: Resolve the Defaults\n\n### Stand in %s repository, when %s names one\n\n**Do this before any other command.**'
 CHECKOUTS = ("find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote \"origin\"]' "
              "| grep -iE '[:/]<owner/name>(\\.git)?/?$'\n")
+NO_FILE = (
+    '**It needs no repository, so never ask for a checkout here**',
+    '**It keeps the plan, the approval and the checks**', 'Never remove either one: Rule 1 leaves that to the user.',
+    '**Record `--review` as `false`, whatever it was**', '**Every checkout is read-only for the whole run**',
+    '**Under `--autopilot false`, the implementer does only the steps that stay on this machine**', 'The ban on stopping any other one stays.',
+    '3. **Skip every open item of the page except `arm`, `plan`, `implement`, `verify` and `close`, in one command.**',
+    '**Under `--merge false`, no infrastructure apply runs**, because an apply is the landing.',
+    '**Under `--approve-plan true`, two more kinds of step go in `questions`**: an infrastructure apply that this run does, '
+    'and a step that interrupts other people',
+    '**A plan that lists a file, also in one step, ends this path**',
+    'One that the work needs first takes `--after plan --blocks implement`, one between two steps takes `--after plan --blocks verify`, and any other takes `--after implement --blocks verify`.',
+    'Start no step that depends on it before the main session says that it succeeded.',
+    '**Do only the steps that the approved plan names.**', '**Start no step that waits for the user**', '**Stop at a step that needs a changed file in any repository**',
+    'A check that nobody could run is reported as not checked, never as passed.',
+    '**When a file must change, the main session goes back to Step 2 for the repository and a branch.**',
+    'Then get a revised plan that names the steps already done, and its approval by the plan gate, before any more work.',
+    '**the main session repeats each check that only reads, itself**',
+    '**The user can waive a check or a step in their own words, and you never can.**',
+    '**Never hand this run to `autopilot`**')
 RESTORE_ID = "**Then put the implementer's recorded agent ID back on the items file**"
 FIX_RUN = {
     'SKILL.md': ('| `--approve-plan [true\\|false]` | `fix_approve_plan` | `true` approves the finished plan without asking.',
@@ -463,9 +489,24 @@ FIX_RUN = {
     'start.md': ('`fix_ping`, `fix_spec` and `fix_approve_plan`, lay any flag the user passed over the top',
                  CHECKOUTS, 'Search the folder that this session started in.',
                  'run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
-                 '**None printed, or `pwd` shows another folder: stop and create nothing.**',
-                 'in a session started in that checkout, or in your home folder when the checkout is in it.\n'),
-    'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',),
+                 '**Nothing here asks for a checkout, and nothing here stops for the lack of one.**',
+                 'go on from where the shell stands. Search for nothing and move nowhere.',
+                 '**None or several printed, or `pwd` shows another folder**: go on from where the shell stands.',
+                 'Pass `none` when '),
+    'branch.md': ('mv -f ' + SAVED % 'old branch' + ' \\\n  ' + SAVED % 'new branch' + '\n',
+                  '**In doubt with no repository known, it needs none.**',
+                  'A setting that no repository holds, a service, a tag', '**When the work changes no file, cut no branch and look for no checkout**: skip the rest of this file',
+                  'A repository counts only when it holds the file that must change, or the folder that a new file goes in.',
+                  'run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
+                  'Ask nothing. Take the one with the shortest path, say in one line which one',
+                  '**Nothing above gives the repository, or the URLs name different owners**: only now, ask with `AskUserQuestion` which checkout to use.',
+                  '**The repository is known and no checkout of it printed, or `pwd` shows another folder: stop and change nothing.** Clone nothing.',
+                  'I changed no file and cut no branch.',
+                  'in a session started in that checkout, or in your home folder when the checkout is in it.\n',
+                  '**On that stop, and on the answer `Stop`, close the page**',
+                  'Run `~/.claude/scripts/skill-env.sh check` again. Keep the ten flag values, and take every other value from the new output.',
+                  ' Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`'),
+    'no-code.md': NO_FILE,
     'plan.md': (
         SPAWN, RESTATE, 'carries each such line verbatim', RELAY % "Implementer's", KEEP_ID, PATTERN_KILL,
         "'plan=in-flight:the plan from the implementer' --run implementer=<agent ID>\n", 'at the ID in `run.implementer` of the items file',
@@ -514,9 +555,25 @@ PROSE = {
     'refine-brief/templates.md': ('A phase brief is titled `Phase <n>: <name>`',),
     **{f'{skill}/{file}': needles for skill in ('fix-freeform', 'fix-linear') for file, needles in FIX_RUN.items()},
     'fix-linear/start.md': FIX_RUN['start.md'] + (
-        FIRST % "the ticket's", 'A failed read is never a ticket with no `Repo:` line.', 'Never guess from the Linear project.'),
+        FIRST % ("the ticket's", 'it'), 'A failed read is never a ticket with no `Repo:` line.'),
     'fix-freeform/start.md': FIX_RUN['start.md'] + (
-        FIRST % 'the right', 'A repository that the request names only as an example is never the one.', 'Never guess from the code.'),
+        FIRST % ('the right', 'the request'), 'A repository that the request names only as an example is never the one.'),
+    'fix-freeform/plan.md': FIX_RUN['plan.md'] + (
+        '- When the work changes no file in any repository, the plan leaves out `files`, the `files` of every step, `branch`, `base` and `branch_mode`',
+        '**A plan needs no commit only when it has no `files` and none of its steps has `files`.** Then open '
+        '`~/.claude/skills/fix-freeform/no-code.md` and switch to that path before you render the plan',
+        'On the path in `no-code.md`, open that file again instead.'),
+    'fix-freeform/branch.md': FIX_RUN['branch.md'] + (
+        '**First decide from the request whether the work changes a file in any repository, and say which in one line.**',
+        'A request that names no repository is a sign, never proof.', '**In doubt, the work needs a commit when its repository is known**',
+        '2. Do items 1 and 4 of Step 1b, and the check of Step 1c that the branch name is free'),
+    'fix-freeform/request.md': ('Outside every repository there is no tree: skip this item, and Step 2 sends you back to it after a move.',
+                                '**Never ask here which checkout to use**'),
+    'fix-freeform/no-code.md': FIX_RUN['no-code.md'] + (
+        '**`--merge false` holds only an infrastructure apply**',
+        '**The work is done only when no step is open, and every check passed or was waived by the user.**',
+        '**Then do Step 11 of `~/.claude/skills/autopilot/close.md` in this session**: the rule at its top, then items 4 and 5.',
+        '**On `--autopilot false`, skip Step 11.**'),
     'fix-linear/plan.md': FIX_RUN['plan.md'] + (
         'escalate by Step 2b before the first edit, which also moves the saved `--spec` file',
         '- When the work changes no file in any repository, the plan leaves out `files`, the `files` of every step, `branch`, `base` and `branch_mode`',
@@ -525,38 +582,24 @@ PROSE = {
         'On the path in `no-code.md`, open that file again instead.'),
     'fix-linear/branch.md': FIX_RUN['branch.md'] + (
         '**First decide from the ticket whether the work changes a file in any repository, and say which in one line.**',
-        'A `Repo:` line that names no repository is a sign, never proof.', '**In doubt, the ticket needs a commit**',
-        '**When the work changes no file, cut no branch**: do 2a, skip 2b to 2f, and open `~/.claude/skills/fix-linear/no-code.md`.'),
-    'fix-linear/no-code.md': (
-        '**It keeps the plan, the approval and the checks**', '**`--merge false` holds only an infrastructure apply, never the close of a ticket without one**', 'Never remove either one: Rule 1 leaves that to the user.',
-        '**Record `--review` as `false`, whatever it was**', '**The checkout is read-only for the whole run**',
-        '**Under `--autopilot false`, the implementer does only the steps that stay on this machine**', 'The ban on stopping any other one stays.',
-        '3. **Skip every open item of the page except `arm`, `plan`, `implement`, `verify` and `close`, in one command.**',
-        '**Under `--merge false`, no infrastructure apply runs**, because an apply is the landing.',
-        '**Under `--approve-plan true`, two more kinds of step go in `questions`**: an infrastructure apply that this run does, '
-        'and a step that interrupts other people',
-        '**A plan that lists a file, also in one step, ends this path**',
-        'One that the work needs first takes `--after plan --blocks implement`, and any other takes `--after implement --blocks verify`.',
+        'A `Repo:` line that names no repository is a sign, never proof.', '**In doubt, the ticket needs a commit when its repository is known**',
+        'Never guess from the Linear project.', 'Do Steps 3 to 3h in `~/.claude/skills/fix-linear/context.md` now, and do not repeat them later.'),
+    'fix-linear/explore.md': FIX_RUN['explore.md'] + ('Outside every repository, and in a checkout that the work reads nothing from, there is no tree to check, so skip the three commands there:',),
+    'fix-linear/no-code.md': FIX_RUN['no-code.md'] + (
+        '**`--merge false` holds only an infrastructure apply, never the close of a ticket without one**',
         '**A step that changes a live system depends on each open `Before start` and `Before merge` step.** '
         'The implementer never starts it before the main session says that the step is done.',
         '**An open `Before start` or `Before merge` step holds every step that changes a live system**',
         'asks by item 4 of Step 1e, before that work and not at the close.',
-        'Start no step that depends on it before the main session says that it succeeded.',
-        '**Do only the steps that the approved plan names.**', '**Stop at a step that needs a changed file in any repository**',
-        'A check that nobody could run is reported as not checked, never as passed.',
-        '**When a file must change, the main session goes back to Step 2 for a branch.**',
-        'Then get a revised plan that names the steps already done, and its approval by the plan gate, before any more work.',
-        '**the main session repeats each check that only reads, itself**',
         '**Close the ticket only when no step is open, and every check passed or was waived by the user.**',
         '**A check that failed, or that nobody ran, keeps the ticket open** and closes no parent.',
         '**So does an open human step, whatever its tag, and a check that only the user can do.**',
-        '**The user can waive a check or a step in their own words, and you never can.**',
         '**Then do Step 11 of `~/.claude/skills/autopilot/close.md` in this session**: the rule at its top, then items 1, 4 and 5.',
-        '**Never hand this run to `autopilot`**',
         '**On `--autopilot false`, skip Step 11 and change nothing on the ticket**'),
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
     'fix-linear/ticket.md': (
-        '**Step 0 already read the ticket this way and settled its repository**',
+        '**Step 0 already read the ticket this way**',
+        '**When the shell does not stand in it, skip both commands** and say that no landed commit could be confirmed.',
         'move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its '
         '`statusType` is `triage`, `backlog` or `unstarted`.',
         'set the one whose type is `started`, with the lowest position where there are several',
@@ -613,8 +656,11 @@ PROSE = {
                            'whose predecessor has not merged.**',
                            '**`--merge false` applies to the whole stack, not just its head.**',
                            'and the last push that Step 8 reads, with `git -C <path>` too.'),
-    'autopilot/setup.md': ('`fix_spec`', '`fix_approve_plan`'),
-    'autopilot/implement.md': ('**The one exception is the plan approval under `--approve-plan true`**',),
+    'autopilot/setup.md': ('`fix_spec`', '`fix_approve_plan`',
+                           'leave this step until the fix skill hands the run back.**'),
+    'autopilot/implement.md': ('**A run that changes no file ends in the fix skill**',
+                               'When it moved to another checkout, first do Steps 0 and 0b',
+                               '**The one exception is the plan approval under `--approve-plan true`**',),
     'autopilot/open.md': ('**Read the human steps before the push.**',
                           '**move the commits off the local default branch**',
                           '| `--spec true` |',
@@ -665,13 +711,15 @@ PROSE = {
                            '| `--approve-plan false` | after the plan is approved | Too late for this plan.',
                            "with the plan's link when `run.plan_page` holds one",
                            "When the user approves it, tick `'plan=done:approved by the user'`"),
-    'pause/SKILL.md': ('`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,',
+    'pause/SKILL.md': ('`<repo>` is `none` for a run with no repository.', '- **A run with no repository has none.**',
+                       '`--ping` and `--approve-plan` among them', 'Skill, the fix skill that handed the run to it, step,',
                        "**Record the implementer's agent ID too**, from `run.implementer` in the items file"),
     'unpause/SKILL.md': ('A recorded `--approve-plan true` still approves a plan that was not approved before the pause',
                          LOAD, 'For any other recorded skill, such as a swarm, load nothing here',
                          'A note from before the last push does not.', 'a directory with an apply note that counts is done',
                          '**When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**',
                          '**On the `no-code.md` path, a missing branch, change request or worktree is by design**: use the recorded repo root.',
+                         '**A run saved with the repository `none` has no root and no HEAD either**: resume it from any folder',
                          RESTORE_ID, UNSENT, 'send its next message to the agent ID that Step 5 put back, never to a name',
                          '**The call loads the rules and starts nothing**',
                          'When Step 2 loaded a skill, first open the file that its table gives for the step you resume in.',

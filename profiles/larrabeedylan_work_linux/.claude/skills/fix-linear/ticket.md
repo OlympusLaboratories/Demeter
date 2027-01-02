@@ -24,7 +24,7 @@ The identifier must survive into the branch name literally: the forge integratio
 
 A completed or canceled ticket is not a change to implement, so settle this before Step 2 spends a branch and a worktree.
 
-**Step 0 already read the ticket this way and settled its repository**, so use that read here.
+**Step 0 already read the ticket this way**, so use that read here.
 
 **Find every Linear tool by keyword, never by a remembered name**, because the connector has renamed its tools before. Put the verb in the `ToolSearch` query: a noun alone, such as `+Linear issue`, returns only tools that create and change. `+Linear retrieve entities` finds the one that reads a ticket or a document. Its own schema wins over any field name in this skill.
 
@@ -43,7 +43,7 @@ Read `TICKET_ID` with it, and select the fields by name in `selectByType`, becau
 
 **`statusType` of `completed`, `canceled` or `duplicate` — do not proceed to Step 2.**
 
-Verify the claim from the repository. A squash merge leaves `git merge-base --is-ancestor` false, so grep the log for the identifier, with `DEFAULT_BRANCH` from Step 2a:
+Verify the claim from the repository that the `Repo:` line names, or from the one that the shell stands in when there is no such line. **When the shell does not stand in it, skip both commands** and say that no landed commit could be confirmed. A squash merge leaves `git merge-base --is-ancestor` false, so grep the log for the identifier, with `DEFAULT_BRANCH` from Step 2a:
 
 ```bash
 git fetch origin <DEFAULT_BRANCH> --quiet
@@ -64,7 +64,7 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway`. **A com
 
 **An open ticket that blocks this one decides where the work starts.** Its own `Repo:` line says which repository it is in, and no line means this one.
 
-- **In this repository, with a branch on `origin`:** that branch is `BASE_BRANCH` in Step 2. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`.
+- **In this repository, with a branch on `origin`:** that branch is `BASE_BRANCH` in Step 2. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`. Run that only in this repository. When both tickets name it and the shell does not stand in it yet, do this check after the move in Step 2, or take the blocker as *Anything else* when Step 2 finds that no file changes.
 - **Anything else:** name the blocking ticket and its repository, and ask with `AskUserQuestion` — options `Stop` and `Start anyway`. Skip the question when this ticket says `Safe to start now: yes`.
 
 For all three questions, anything short of a clear go-ahead is a stop.

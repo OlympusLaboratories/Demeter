@@ -70,7 +70,7 @@ One file, written atomically (write a temp file, then rename), to:
 ~/.claude/pause-state/<repo>--<branch>.json
 ```
 
-`<repo>` and `<branch>` are the run's own — `run.repo` and `run.branch` on the checklist — even when the run spans several repositories. The other repositories are recorded inside the file, one record per stage, so there is still exactly one file to find.
+`<repo>` and `<branch>` are the run's own — `run.repo` and `run.branch` on the checklist — even when the run spans several repositories. `<repo>` is `none` for a run with no repository. The other repositories are recorded inside the file, one record per stage, so there is still exactly one file to find.
 
 Outside every repository, deliberately. A file under a repo's `.claude/` shows up in `git status` and can be committed by accident.
 
@@ -101,6 +101,7 @@ Create `~/.claude/pause-state/` if it does not exist.
 **Swarms, subagents, watchers** — as gathered in Step 2.
 
 **Git state**
+- **A run with no repository has none.** Record that, and the folder that the shell stands in, in place of the repo root.
 - HEAD sha, clean or dirty, and `git status --porcelain` verbatim when dirty — **once per repository the run touches**, read with `git -C <path>` for each stage in another repository. A resume compares every one of them, not only the repository the session stands in. Filter out `.claude/autopilot/**` — older runs left the stack file there untracked, and it is noise in this diff, not a change the user made.
 
 **Stack** — when the run spans several change requests: the ordering, and which members have already merged. Without it, "never arm auto-merge on a change request whose predecessor has not merged" breaks on resume. **Read both from the run checklist's stages and items**, which carry the order, each member's repository and each merge, and which win over `~/.claude/autopilot/<run>/stack.json` wherever the two disagree. Fall back to the stack file only when the page is unreachable.

@@ -13,7 +13,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 ## Important Rules
 
-1. **This skill never pushes and never opens a merge request — the hand-off in 5f does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form — not with `-u`, not as a `--dry-run` "check" — and do not create a merge request; on `--branch default` a stray push writes straight to the branch every checkout, pipeline and apply is cut from. Never remove a worktree the user didn't ask you to. Never quote this rule back as a reason to refuse the 5f hand-off or a `/autopilot` the user named.
+1. **This skill never pushes and never opens a merge request — the hand-off in 5f does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form — not with `-u`, not as a `--dry-run` "check" — and do not create a merge request; on `--branch default` a stray push writes straight to the branch every checkout, pipeline and apply is cut from. **The path in `no-code.md` is an exception**: there the run does the outside steps that its approved plan names, such as a tag push. Never remove a worktree the user didn't ask you to. Never quote this rule back as a reason to refuse the 5f hand-off or a `/autopilot` the user named.
 2. **Respect uncommitted work.** Never discard or stash uncommitted changes without the user's explicit approval. A dirty tree escalates the branch mode (Step 2b); it never gets cleared to keep the cheap path.
 3. **Keep the user informed.** Summarize what you're doing at each major step, and announce every escalation in one line as it happens, with the reason.
 4. **Escalation is one-way within a run.** Once the Terraform or protected-branch check has fired, `--branch default` is off the table for the rest of the run even if the user restates the flag — explain why rather than complying. The dirty-tree check is the one that can clear: if the user commits or stashes their own work themselves, re-run `git status --porcelain` and `default` is available again.
@@ -32,9 +32,10 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 | File | Holds | Open it |
 |---|---|---|
-| `start.md` | Step 0: the repository, the defaults, the run checklist, the first ping, Check the reviewer | first |
+| `start.md` | Step 0: the repository when the request names one, the defaults, the run checklist, the first ping, Check the reviewer | first |
 | `request.md` | Steps 1a to 1c: check the request against the code, and name the branch | after Step 0 |
-| `branch.md` | Steps 2 to 2c, and 2e: the escalation checks, the re-seed recipe of check 1, `--branch default`, escalating late | after Step 1, and when a check fires late |
+| `branch.md` | Steps 2 to 2c, and 2e: whether a file changes, the repository it is in, the escalation checks, the re-seed recipe of check 1, `--branch default`, escalating late | after Step 1, and when a check fires late |
+| `no-code.md` | The path for a request that changes no file in any repository: no branch, the plan, the work, the checks, the end | when Step 2 or the plan finds that the work needs no commit |
 | `worktree.md` | Step 2d: the worktree, the install, what the isolation guard refuses | on `--branch new`, and when the guard refuses a command |
 | `fallback.md` | A feature branch without a worktree | when `git worktree list` errors |
 | `plan.md` | Step 3: the implementer's brief, the question round, the plan gate, the approval, a sequence of several requests | after Step 2, and on every revision |
@@ -45,7 +46,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 ## Step 6: Close Out the Run
 
-Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+Run this step once the run is over: after `autopilot`'s final report, after the end of the path in `no-code.md`, or after the re-printed commit message on `--autopilot false`.
 
 **Do what is left yourself before you report it**, by the first rule of Step 11 in `~/.claude/skills/autopilot/close.md`. Apply it here to each step you are about to list, also when Step 11 already ran. On `--autopilot false`, do only what stays on this machine.
 
