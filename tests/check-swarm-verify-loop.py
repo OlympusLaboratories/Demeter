@@ -503,6 +503,7 @@ FIX_RUN = {
                   '**In doubt with no repository known, it needs none.**',
                   'A setting that no repository holds, a service, a tag', '**When the work changes no file, cut no branch and look for no checkout**: skip the rest of this file',
                   'A repository counts only when it holds the file that must change, or the folder that a new file goes in.',
+                  '- **The shell stands in it**: do *After a move* when `run.repo` in the items file, a name without its owner, is another one, such as `none`. Then go on to 2a.',
                   'Leave out the checkouts of another host by the rule there', ONE_REPOSITORY + ': ask nothing.',
                   'Run `cd <checkout>` in a command of its own, then `pwd` in the next call.',
                   '**Nothing above gives the repository, or several repositories are left**: only now, ask with `AskUserQuestion` which checkout to use.',
@@ -610,6 +611,7 @@ PROSE = {
     'fix-linear/context.md': ('Under `--approve-plan true`, say the same: there is no plan to approve.',),
     'fix-linear/ticket.md': FIRST_NAME + (
         'Write down the state that the ticket had, beside the ten flag values',
+        'Run that only while the shell stands in this repository. In any other folder, and outside every repository, do this check after Step 2 has settled the repository,',
         '**Step 0 already read the ticket this way**',
         '**When the shell does not stand in it, skip both commands** and say that no landed commit could be confirmed.',
         'move the ticket to In Progress, so that no other session picks it.** Do this when the ticket is work to do and its '

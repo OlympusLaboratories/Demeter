@@ -64,7 +64,7 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway`. **A com
 
 **An open ticket that blocks this one decides where the work starts.** Its own `Repo:` line says which repository it is in, and no line means this one.
 
-- **In this repository, with a branch on `origin`:** that branch is `BASE_BRANCH` in Step 2. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`. Run that only in this repository. When both tickets name it and the shell does not stand in it yet, do this check after the move in Step 2, or take the blocker as *Anything else* when Step 2 finds that no file changes.
+- **In this repository, with a branch on `origin`:** that branch is `BASE_BRANCH` in Step 2. Say so and carry on. Find it with `git ls-remote --heads origin '*<BLOCKING_TICKET_ID>'`. Run that only while the shell stands in this repository. In any other folder, and outside every repository, do this check after Step 2 has settled the repository, or take the blocker as *Anything else* when Step 2 finds that no file changes.
 - **Anything else:** name the blocking ticket and its repository, and ask with `AskUserQuestion` — options `Stop` and `Start anyway`. Skip the question when this ticket says `Safe to start now: yes`.
 
 For all three questions, anything short of a clear go-ahead is a stop.

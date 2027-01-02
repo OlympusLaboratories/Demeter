@@ -140,7 +140,8 @@ the prose half, for fix-linear and fix-freeform in every discovered profile
   but the few that NEEDS_NO_TREE names, also after a variable, a pipe or &&.
 
   a fence closes only on its own character, at its own length or longer. a
-  block that never closes is a problem, because it hides the text below it.
+  block that never closes is a problem in every file read here, because it
+  hides the text below it. an empty file has nothing to check.
 
   the samples in QUESTIONS, BANS, UNGUARDED and GUARDED go through the same
   functions on each run, so a pattern that goes blind fails here.
@@ -296,6 +297,12 @@ def read_skill(profile, skill):
     return files
 
 
+def check_fences(problems, label, files):
+    for name, text in files.items():
+        if any(kind == 'unclosed' for kind, _ in parts(text)):
+            problems.append(f'{label}/{name}: a fenced block never closes, so the text below it was not read')
+
+
 def check_prose(problems, profile):
     for skill, source in FIX_SKILLS.items():
         label = f'{profile}/{skill}'
@@ -303,10 +310,9 @@ def check_prose(problems, profile):
         if 'start.md' not in files or 'branch.md' not in files:
             problems.append(f'{label}: no start.md or no branch.md, so nothing here was checked')
             continue
+        check_fences(problems, label, files)
         before = steps_before_branch(problems, label, files, skill)
         for name, text in files.items():
-            if parts(text)[-1][0] == 'unclosed':
-                problems.append(f'{label}/{name}: a fenced block never closes, so the text below it was not read')
             for sentence in asks_for_checkout(text) if name != 'branch.md' else ():
                 when = ' before Step 2 has decided that a file must change' if name in before else ''
                 problems.append(f'{label}/{name}: asks for a checkout{when}: {sentence[:160]!r}')
@@ -323,6 +329,7 @@ def check_prose(problems, profile):
         files = read_skill(profile, skill)
         if not files:
             problems.append(f'{profile}/{skill}: no .md file to read')
+        check_fences(problems, f'{profile}/{skill}', files)
         for name, text in files.items():
             for sentence in asks_for_checkout(text):
                 problems.append(f'{profile}/{skill}/{name}: asks for a checkout: {sentence[:160]!r}')

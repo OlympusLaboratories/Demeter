@@ -33,7 +33,7 @@ Never guess from a name that is only similar.
 
 Then search for it with the command of Step 0 in `~/.claude/skills/fix-freeform/start.md`, unless the shell stands in it already or item 4 found its checkout. A checkout that item 4 found counts as one that is left. Leave out the checkouts of another host by the rule there, because a repository is its forge host and its path together:
 
-- **The shell stands in it**: go on to 2a.
+- **The shell stands in it**: do *After a move* when `run.repo` in the items file, a name without its owner, is another one, such as `none`. Then go on to 2a.
 - **One checkout is left, or several of one repository**: ask nothing. Clones of one repository give the same work, because it starts from `origin`, so take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and do *After a move*. Do not `cd` away before the worktree is entered.
 - **Nothing above gives the repository, or several repositories are left**: only now, ask with `AskUserQuestion` which checkout to use. Say in the question what must change and why the repository is not clear, with the host of each checkout when the hosts differ. Offer at most three checkouts, the most likely first, and `Stop`. Then move to the chosen one as above. When no search printed a checkout, stop as below.
 - **The repository is known and no checkout of it is left, or `pwd` shows another folder: stop and change nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in, with `a repository that nothing names` where you have no name. Add each step of an approved plan that is already done:
@@ -44,7 +44,7 @@ Then search for it with the command of Step 0 in `~/.claude/skills/fix-freeform/
 
 ### After a move
 
-Step 0 read its values in another folder. Do these before 2a:
+Step 0 read its values in another folder, or recorded another repository name. Do these before 2a:
 
 1. Run `~/.claude/scripts/skill-env.sh check` again. Keep the ten flag values, and take every other value from the new output. When `review_provider` changed under a plain `--review true`, do *Check the reviewer* in `start.md` again.
 2. Do Step 1a, items 1 and 4 of Step 1b, and Step 1c again, in `~/.claude/skills/fix-freeform/request.md`. They had no repository to read before the move, and git can give another name in this checkout.

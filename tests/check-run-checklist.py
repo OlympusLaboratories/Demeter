@@ -199,7 +199,8 @@ run-checklist.py, checked over every profile copy:
                                               names the arming ping, and leaves one marker
                                               record for the page, keyed by its hash
   record of the same url again                exits 0 and opens nothing
-  run.store                                   auto after publish, claude after record, and
+  run.store                                   auto after publish, claude after a record
+                                              that finds it empty, also a second one, and
                                               every later write hands it to the publisher
                                               as ARTIFACT_STORE. an empty one hands nothing
   record of another url, or not http(s)       exits non-zero and keeps the recorded url
@@ -2116,6 +2117,10 @@ def check_record(suite, tag, script, work, environment, no_store, opened):
             env=dict(environment, PUBLISH_ARTIFACT=teller, ARTIFACT_STORE="unset"))
         suite.ok("%s a later write names the store %r to the publisher" % (tag, store),
                  open(asked, encoding="utf-8").read().strip() == (store or "unset"))
+        run(script, "record", copy, artifact, env=environment)
+        named = json.loads(open(copy, encoding="utf-8").read())["run"]["store"]
+        suite.ok("%s a second record over the store %r names the Artifact tool only when it is empty"
+                 % (tag, store), named == (store or "claude"), named)
     shown = opened()
     suite.ok("%s the first record opens the page once" % tag, shown == [artifact],
              "got %s" % shown)

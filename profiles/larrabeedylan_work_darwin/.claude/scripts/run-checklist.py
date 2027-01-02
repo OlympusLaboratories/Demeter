@@ -1034,9 +1034,7 @@ def cmd_record(args):
             raise ValueError("%s already records %s; every later write goes to that url"
                              % (args.items, run["url"]))
         first = not run["url"]
-        run.update(url=url, hash=digest)
-        if first:
-            run["store"] = ARTIFACT_TOOL
+        run.update(url=url, hash=digest, store=run["store"] or ARTIFACT_TOOL)
     if first:
         open_in_browser(url)
     print("url=%s" % url)
