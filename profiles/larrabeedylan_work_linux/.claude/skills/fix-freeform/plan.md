@@ -9,6 +9,7 @@
 - The worktree's absolute path, and the problem statement with Step 1b's findings.
 - Until the approval message it creates, edits and deletes nothing under that worktree. Give it a scratch directory under the session scratchpad, and tell it to clean up.
 - It explores, then returns the plan as one JSON document in the shape `~/.claude/scripts/render-plan.py schema` prints, with open questions in `questions` and every default it took for the user in `decisions`. It never publishes, asks the user, ticks the checklist or pings.
+- When the work changes no file in any repository, the plan leaves out `files`, the `files` of every step, `branch`, `base` and `branch_mode`, and `verification` lists every check that shows the work is done.
 - Whether `--spec` is on. When it is, it returns its draft questions first and the plan after the answers. When it is off, the plan carries no `requirements` field.
 - Whether `--approve-plan` is on. When it is, nobody reads the plan before the work starts, so `questions` also names every step that cannot be undone or that costs money, apart from the merge and the infrastructure apply.
 - It makes no git write: no commit, push, stage, stash, checkout or merge. `git fetch` is allowed.
@@ -42,6 +43,8 @@ This session keeps the checklist, the plan publish, the gate question, the task 
 
 3. **Confirm the branch mode still holds.** If exploration shows the change reaches a `*.tf` file, or any other Step 2b condition, say so in the plan and escalate before implementing (Step 2e).
 4. **Ask clarifying questions** with `AskUserQuestion` when the statement is ambiguous or missing details, before finalizing the plan. Under `--spec true` the question round has done this.
+
+**A plan needs no commit only when it has no `files` and none of its steps has `files`.** Then open `~/.claude/skills/fix-freeform/no-code.md` and switch to that path before you render the plan, unless the run is on it already.
 
 **Then gate on the plan, in this order and in one turn:**
 
@@ -124,4 +127,4 @@ Then send the approval to the implementer.
 
 ## Next
 
-When the approval is with the implementer, open `~/.claude/skills/fix-freeform/build.md` for Step 4.
+When the approval is with the implementer, open `~/.claude/skills/fix-freeform/build.md` for Step 4. On the path in `no-code.md`, open that file again instead.

@@ -4,6 +4,8 @@
 
 On a direct invocation, invoke `fix-linear` (ticket id) or `fix-freeform` (anything else) with the `Skill` tool, forwarding every flag from the invocation. That skill resolves the defaults, sets up the branch, plans, implements, produces the commit message and the description, and hands the run back here. You do not re-do any of it.
 
+**A run that changes no file ends in the fix skill**, by that skill's `no-code.md`, and hands nothing back. Then none of the steps below is owed.
+
 **Its interactive gates stay open, and that is deliberate.** The automation starts after the code is written, so a vague ticket gets a question, an ambiguous requirement gets `AskUserQuestion`, and the plan gets shown — because the user who typed `/autopilot` is, at that moment, still at the keyboard. What they asked not to be interrupted for is the pipeline, the review and the merge, which is hours of waiting they should not have to sit through. Suppressing the questions as well would buy nothing and cost a whole implementation when a reading was wrong. **The one exception is the plan approval under `--approve-plan true`**: the user gave it in advance, so the plan is shown and not asked about. Its open questions are still asked.
 
 Two things hold on every route:
@@ -17,4 +19,4 @@ Two things hold on every route:
 
 ## Next
 
-The fix skill hands the run back at Step 2. Open `~/.claude/skills/autopilot/commit.md`, and `~/.claude/skills/autopilot/stack.md` first when the work is several requests.
+The fix skill hands the run back at Step 2. When it moved to another checkout, first do Steps 0 and 0b in `~/.claude/skills/autopilot/setup.md` from there, and keep the flag values that it passed. Then open `~/.claude/skills/autopilot/commit.md`, and `~/.claude/skills/autopilot/stack.md` first when the work is several requests.

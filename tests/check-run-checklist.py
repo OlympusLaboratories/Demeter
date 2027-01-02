@@ -199,6 +199,10 @@ run-checklist.py, checked over every profile copy:
                                               names the arming ping, and leaves one marker
                                               record for the page, keyed by its hash
   record of the same url again                exits 0 and opens nothing
+  run.store                                   auto after publish, claude after a record
+                                              that finds it empty, also a second one, and
+                                              every later write hands it to the publisher
+                                              as ARTIFACT_STORE. an empty one hands nothing
   record of another url, or not http(s)       exits non-zero and keeps the recorded url
   tick --run plan_page=<new url>, plan open   calls notify.py --gate-pending once with it;
                                               the same url, or plan=done in the same
@@ -2007,6 +2011,8 @@ def check_publish(suite, tag, script, work, seed):
     identity = json.loads(embedded.stdout)["run"]
     suite.ok("%s the published page embeds its own url" % tag,
              identity["url"] == "https://store.invalid/abc123", identity)
+    suite.ok("%s the published page names the store that holds it" % tag,
+             identity["store"] == "auto", identity)
     suite.ok("%s the published page embeds its own hash" % tag,
              identity["hash"] == "abc123", identity)
 
@@ -2097,6 +2103,24 @@ def check_record(suite, tag, script, work, environment, no_store, opened):
     recorded = json.loads(open(items, encoding="utf-8").read())["run"]
     suite.ok("%s record writes the url and hash into the items file" % tag,
              recorded["url"] == artifact and recorded["hash"] == "r3c0rd", str(recorded))
+    suite.ok("%s record names the Artifact tool as the store of the page" % tag,
+             recorded["store"] == "claude", str(recorded))
+    asked = os.path.join(work, "asked-store.txt")
+    teller = write(os.path.join(work, "teller.sh"),
+                   '#!/bin/sh\necho "$ARTIFACT_STORE" >"%s"\nexit 3\n' % asked)
+    os.chmod(teller, 0o755)
+    for store in ("claude", "auto", ""):
+        held = json.loads(open(items, encoding="utf-8").read())
+        held["run"]["store"] = store
+        copy = write(os.path.join(work, "held-store.json"), json.dumps(held))
+        run(script, "tick", copy, "plan=in-flight:the user", "--publish",
+            env=dict(environment, PUBLISH_ARTIFACT=teller, ARTIFACT_STORE="unset"))
+        suite.ok("%s a later write names the store %r to the publisher" % (tag, store),
+                 open(asked, encoding="utf-8").read().strip() == (store or "unset"))
+        run(script, "record", copy, artifact, env=environment)
+        named = json.loads(open(copy, encoding="utf-8").read())["run"]["store"]
+        suite.ok("%s a second record over the store %r names the Artifact tool only when it is empty"
+                 % (tag, store), named == (store or "claude"), named)
     shown = opened()
     suite.ok("%s the first record opens the page once" % tag, shown == [artifact],
              "got %s" % shown)

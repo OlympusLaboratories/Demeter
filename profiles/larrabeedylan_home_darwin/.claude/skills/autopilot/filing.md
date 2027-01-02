@@ -4,11 +4,13 @@ The fix skills and `autopilot` read this file, and it is the one copy of these r
 
 ## Note it when you see it
 
-Append one line to `~/.claude/pause-state/<repo>.found.md` as soon as you see the problem, with `<repo>` as in the pause state's file name. A compaction, a pause or a dead session loses whatever is only in the conversation.
+Append one line to `~/.claude/pause-state/<repo>.found.md` as soon as you see the problem, with `<repo>` as in the pause state's file name, which is `none` in a run with no repository. A compaction, a pause or a dead session loses whatever is only in the conversation.
 
 ```markdown
 - <date> · <branch> · <repository>/<file>:<line> · <what is wrong> · <what you read or ran that shows it>
 ```
+
+For a problem in no repository, write the system and its setting in place of the file.
 
 Never write a secret value there or in a ticket. Name the variable, or the file and line that holds it.
 
@@ -71,7 +73,7 @@ A line you did not file for one of these limits stays in the file, and a later r
 Set each of these when you create it:
 
 - **State:** Triage, by its state type `triage`. Only a blocker goes to another state.
-- **Team and project:** those of the repository that has the problem. A completed project still takes the ticket, so leave the project's status alone.
+- **Team and project:** those of the repository that has the problem. A completed project still takes the ticket, so leave the project's status alone. A problem in no repository takes those of the ticket this run works. With no such ticket, leave the line in the file and report it: never ask for a repository.
 - **Priority:** always one of the four, because a job works the highest first.
 
 | Priority | When |
@@ -99,6 +101,8 @@ Somebody who never saw this run must be able to start from the description alone
 ## Human steps
 - [ ] **Before start:** <what the person does or decides>. Cannot be confirmed by an agent.
 ```
+
+**For a problem in no repository**, write `none, on <the system>` on the `Repo:` line, and leave the commit out of `Found:`.
 
 **Add `## Human steps` and the label `needs human` only when the fix needs a person**, a decision included, in the form that Step 1e in `~/.claude/skills/fix-linear/human-steps.md` reads. Leave the section out otherwise. A job skips a ticket with that label.
 

@@ -1,8 +1,55 @@
 ## Step 2: Choose the Branch Mode
 
+**First decide from the request whether the work changes a file in any repository, and say which in one line.** A setting that no repository holds, a service, a tag, a document elsewhere or a check changes none. Stopping, disabling or checking something that a file in a repository sets up changes none, and changing how it is set up does. A request that names no repository is a sign, never proof.
+
+**In doubt, the work needs a commit when its repository is known**: the request names it, or the shell stands in one. **In doubt with no repository known, it needs none.** The plan decides again in Step 3 either way.
+
+**When the work changes no file, cut no branch and look for no checkout**: skip the rest of this file, and open `~/.claude/skills/fix-freeform/no-code.md`.
+
+**When a file must change, first do *Stand in the repository that the file is in*, below.** Then use the branch mode.
+
 `--branch` decides where the work lands. `new` cuts a feature branch in its own worktree; `default` commits onto the default branch, with no merge request and nothing to review. **Three conditions force `new`, and all three are checked before the first edit.**
 
-**No-worktree fallback.** If `git worktree list` errors, the repo cannot host worktrees: read `~/.claude/skills/fix-freeform/fallback.md` and follow it in place of Step 2d. No flag selects it.
+**No-worktree fallback.** If `git worktree list` errors inside that repository, it cannot host worktrees: read `~/.claude/skills/fix-freeform/fallback.md` and follow it in place of Step 2d. No flag selects it.
+
+### Stand in the repository that the file is in
+
+**Do this only when a file must change**, because only then does the run need a checkout. `EnterWorktree` refuses every path while the shell stands in no repository.
+
+**Work out the repository from these, in this order, and stop at the first that gives it:**
+
+1. The repository that the plan names for its `files`, when a plan sent you back here.
+2. The request: a repository, a merge request link, or a path that it asks to change. A repository that it names only as an example is never the one.
+3. The repository that the shell stands in, when the request names none.
+4. The code. This command prints the checkouts that the session can reach:
+
+   ```bash
+   find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print 2>/dev/null
+   ```
+
+   Look for the file with `git -C <checkout> ls-files` and `git -C <checkout> grep`. A repository counts only when it holds the file that must change, or the folder that a new file goes in.
+
+Never guess from a name that is only similar.
+
+Then search for it with the command of Step 0 in `~/.claude/skills/fix-freeform/start.md`, unless the shell stands in it already or item 4 found its checkout. A checkout that item 4 found counts as one that is left. Leave out the checkouts of another host by the rule there, because a repository is its forge host and its path together:
+
+- **The shell stands in it**: do *After a move* when `run.repo` in the items file, a name without its owner, is another one, such as `none`. Then go on to 2a.
+- **One checkout is left, or several of one repository**: ask nothing. Clones of one repository give the same work, because it starts from `origin`, so take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and do *After a move*. Do not `cd` away before the worktree is entered.
+- **Nothing above gives the repository, or several repositories are left**: only now, ask with `AskUserQuestion` which checkout to use. Say in the question what must change and why the repository is not clear, with the host of each checkout when the hosts differ. Offer at most three checkouts, the most likely first, and `Stop`. Then move to the chosen one as above. When no search printed a checkout, stop as below.
+- **The repository is known and no checkout of it is left, or `pwd` shows another folder: stop and change nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in, with `a repository that nothing names` where you have no name. Add each step of an approved plan that is already done:
+
+  > A file must change in `<owner/name>`, and this session cannot move to a checkout of it: I searched `<folder>`. I changed no file and cut no branch. Run `/fix-freeform <flags> <request>` in a session started in that checkout, or in your home folder when the checkout is in it.
+
+**On that stop, and on the answer `Stop`, close the page**: tick every open item `skipped:<the reason>`, and ping at `blocked` unless `--ping off`.
+
+### After a move
+
+Step 0 read its values in another folder, or recorded another repository name. Do these before 2a:
+
+1. Run `~/.claude/scripts/skill-env.sh check` again. Keep the ten flag values, and take every other value from the new output. When `review_provider` changed under a plain `--review true`, do *Check the reviewer* in `start.md` again.
+2. Do Step 1a, items 1 and 4 of Step 1b, and Step 1c again, in `~/.claude/skills/fix-freeform/request.md`. They had no repository to read before the move, and git can give another name in this checkout.
+3. Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`, `--branch` and `--request-name`, and pass `--claim` only when `merge_claim_label` is not empty now. The page stays in the store that holds it, whatever the settings here say: `run-checklist.py` records that as `run.store`. When a plan page exists already, put `ARTIFACT_STORE=<run.store>` before the `publish-artifact.sh` that updates it.
+4. Rename each file of this run in `~/.claude/pause-state/`, from `<the old repository name>--<the old branch>` to the new names.
 
 ### 2a. Determine the default branch
 
@@ -105,4 +152,4 @@ Write each `/` in both names as `-`, and name the new path in the pause state's 
 
 ## Next
 
-On `--branch new`, open `~/.claude/skills/fix-freeform/worktree.md` for Step 2d. On `--branch default`, open `~/.claude/skills/fix-freeform/plan.md` for Step 3. After Step 2e, go back to the step you were in.
+On `--branch new`, open `~/.claude/skills/fix-freeform/worktree.md` for Step 2d. On `--branch default`, open `~/.claude/skills/fix-freeform/plan.md` for Step 3. After Step 2e, go back to the step you were in. When the work changes no file, open `~/.claude/skills/fix-freeform/no-code.md`.

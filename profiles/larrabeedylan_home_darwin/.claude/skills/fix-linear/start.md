@@ -1,16 +1,18 @@
 ## Step 0: Resolve the Defaults
 
-### Stand in the ticket's repository first
+### Stand in the ticket's repository, when it names one
 
-**Settle this before any other command.** The flags, the checklist and the first ping read the repository that the shell stands in, and `EnterWorktree` refuses every path while the shell stands in none.
+**Do this before any other command.** The flags, the checklist and the first ping read the folder that the shell stands in.
+
+**Nothing here asks for a checkout, and nothing here stops for the lack of one.** A ticket that changes no file needs no repository, and Step 2 decides whether a file changes. Until then the run works from any folder, also outside every repository.
 
 Read the ticket that the invocation names, with the tool and the fields of Step 1d, in `~/.claude/skills/fix-linear/ticket.md`. Step 1d then uses this read. A failed read is never a ticket with no `Repo:` line. When the ticket cannot be read, report that and stop.
 
-Take the first `owner/name` on the `Repo:` line of the description, because other words can follow it. Compare it, ignoring case, with the path of `git remote get-url origin`, which is `org/api` for `git@host:org/api.git`.
+Take the first `owner/name` on the `Repo:` line of the description, because other words can follow it. Compare it, ignoring case, with the path of `git remote get-url origin`, which is `org/api` for `git@host:org/api.git`. When the ticket names a host, that must match too. Outside every repository that command fails, and nothing matches.
 
-- **They match, or the shell stands in a repository and the ticket has no `Repo:` line**: go on to *Resolve the flags*.
-- **The line names no repository**, such as `none, on the Pi`, **or there is no line and the shell stands outside every repository**: ask with `AskUserQuestion` which checkout to use, and always offer `Stop`. Never guess from the Linear project.
-- **Anything else**: find the checkout of the ticket's repository.
+- **They match**: go on to *Resolve the flags*.
+- **The line names no repository**, such as `none, on the Pi`, **or there is no line**: go on from where the shell stands. Search for nothing and move nowhere.
+- **The line names a repository that the shell does not stand in**: find its checkout.
 
 Search the folder that this session started in. When the shell stands in another folder, `cd` back there first.
 
@@ -18,13 +20,12 @@ Search the folder that this session started in. When the shell stands in another
 find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?/?$'
 ```
 
-Each line starts with the `.git/config` of one checkout.
+Each line starts with the `.git/config` of one checkout and ends with its URL.
 
-- **One checkout printed, or one that the user chose**: run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
-- **Several printed**: ask with `AskUserQuestion` which one to use, and always offer `Stop`.
-- **None printed, or `pwd` shows another folder: stop and create nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in:
+**A repository is its forge host and its path together.** `git@host:org/api.git` and `https://host/org/api` are one repository: only the host and the path count, not the user, the port or the form. For a host that is an ssh alias, `ssh -G <alias>` prints the real one after `hostname`. When the ticket names a host, such as in a pull request link, leave out every checkout of another host.
 
-  > This session cannot move to a checkout of `<owner/name>`: I searched `<folder>`. I created nothing. Run `/fix-linear <TICKET_ID> <flags>` in a session started in that checkout, or in your home folder when the checkout is in it.
+- **One checkout is left, or several of one repository**: take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
+- **None is left, several repositories are, or `pwd` shows another folder**: go on from where the shell stands. Say in one line that Step 2 settles the checkout if a file must change.
 
 ### Resolve the flags
 
@@ -65,6 +66,8 @@ The checklist is the record of what this run still owes: **one published page, s
 
 Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**, because the run then owes an item for its place in the merge queue. `publish` prints `url=`, `hash=` and `page=`.
 
+**`<repository name>` is the repository on the `Repo:` line, or with no such line the one that the shell stands in**, without its owner. Pass `none` when the line names no repository, or when there is no line and the shell stands outside every repository. A later `<repo>` in a file name is this same value.
+
 **Record the url and the hash beside the ten flag values.** Every later write is an `--update` against that hash. Never publish plainly a second time: it mints a new link and leaves the one the user is holding frozen, and nothing reports it.
 
 **Exit `3` means this machine has no self-hosted store.** Publish the rendered `page=` file with the **Artifact** tool instead, and make every later write a publish with the url it returns. Then run `~/.claude/scripts/run-checklist.py record <items>.json <url>`: it records the url, opens the page once and prints `url=`. The checklist is the one page a run opens; the plan and the diagram stay links on it. If neither store works, keep the local file, say so in one line, and carry on.
@@ -78,7 +81,7 @@ Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved
 
 **Never tick in a batch at the end**: a page caught up only at the finish was wrong for the whole run.
 
-**Two later signals change what the page owes: a branch-mode escalation at Step 2b, and `--iac`**, which only its check 1 can resolve. Re-seed for either by that check's recipe, as an update against the recorded hash and never as a second plain publish. Never guess at a flag this step cannot know.
+**Three later signals change what the page owes: a move to another checkout at Step 2, a branch-mode escalation at Step 2b, and `--iac`**, which only its check 1 can resolve. Re-seed for each by that check's recipe, as an update against the recorded hash and never as a second plain publish. Never guess at a flag this step cannot know.
 
 **A second branch in the same session is a second run, and owes a checklist of its own — unless it is a planned member of a stack or of a cross-repo sequence.** Those are one page with one stage per member, which the plan approval step seeds. For an unplanned branch, seed a new items file, publish it, and write to both pages from then on. The `Stop` hook holds the first turn end where the session stands on a branch that **no** tracked page claims.
 

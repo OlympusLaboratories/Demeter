@@ -15,8 +15,8 @@ The history behind its rules is in Demeter's `docs/rationale/other-skills.md`; r
 
 | Argument | Effect |
 |---|---|
-| *(none)* | Find the paused run for the current repository. If several, list them and ask. |
-| A branch or repo name | Use that run's state file. |
+| *(none)* | Find the paused run for the current repository, else one saved with the repository `none`. Outside every repository, look at them all. If several, list them and ask. |
+| A branch or repo name | Use that run's state file. If several, list them and ask. |
 | A path to a state file | Use it directly. |
 
 ## Step 1: Load, and Check It Is Still Real
@@ -27,11 +27,11 @@ State files live in `~/.claude/pause-state/`. Read the one that matches, then **
 - Has the change request already merged, or been closed?
 - Does the recorded worktree path still exist?
 
-**On the `no-code.md` path, a missing branch, change request or worktree is by design**: use the recorded repo root.
+**On the `no-code.md` path, a missing branch, change request or worktree is by design**: use the recorded repo root. **A run saved with the repository `none` has no root and no HEAD either**: resume it from any folder, and never call it superseded for that.
 
 **When the shell stands outside the recorded repo root, `cd` there first, in a command of its own**: the worktree cannot be entered from elsewhere.
 
-**If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop. A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
+**If the run was superseded — merged by someone else, branch deleted, HEAD unreachable — do not act on it.** Say what happened, archive the state file rather than deleting it, and stop.
 
 **If the file records `--ping off` and this session is not the one it records, silence this session now**, before any step below can ask a question:
 
@@ -74,7 +74,7 @@ A state file that names no provider means `claude`, plus `codex` when one of its
 **A reset window is necessary, not sufficient.** Check all of it:
 
 - The **window** meter the pause recorded — the one whose `group` is `session` or `weekly` — which is the one that reset. The percentage is quota **used**. **Read it by `group` rather than by the id `session`**: this account's cache exposes no `session` meter at all, so a resume keyed on that id has nothing to confirm a reset against and the two halves of the pause disagree about which window mattered. Where the pause recorded no window meter, there was no return to arm and nothing reset — this wake is a hand-invoked `/unpause`, so say so and judge the budget on what the reading does carry.
-- `weekly`, of each provider — **re-read it now, not at pause time**, whether or not it was the window that reset. It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause, which is a net loss.
+- `weekly`, of each provider — **re-read it now, not at pause time**, whether or not it was the window that reset. It may have been at 70% when the watcher was armed and 99% by the time it fired, spent by other sessions. Resuming into a dead weekly quota buys one round and a second pause.
 - `scoped:<Model>` — a session at 40% with a model-scoped meter at 100% fails every agent while the headline number looks healthy.
 - `spend` — same reasoning.
 
@@ -82,7 +82,7 @@ If headroom is thin, **downgrade rather than refusing**: do the cheap, high-valu
 
 ## Step 5: Diff the World Against the File
 
-Produce one short block — this is the most useful thing the whole skill outputs:
+Produce one short block. **With the repository `none`, read only the infrastructure and the run checklist**: every other line needs a repository.
 
 - **Pipeline**: recorded state → actual state now.
 - **Threads**: which are new since the pause, which you had already replied to, which carry a fix that was committed but never pushed. The recorded author class matters here: a finding this run posted and never fixed is not new reviewer feedback, and treating it as such duplicates both the comment and the fix.
@@ -100,7 +100,7 @@ Then say what changed in plain terms before acting on any of it.
 
 **Read it, do not re-publish it.** On a machine using the **Artifact** tool, a publish to an artifact the conversation has not read or published is **refused** — and a fresh session after `/unpause` is exactly that case, every time. So `action: "read"` on the recorded url comes first, and the page's embedded items are what the resumed run works from. On a self-hosted store the read is cheaper still: `run-checklist.py items` on the fetched page.
 
-Then make every write an update against the recorded hash or url. The link is already in the change request description and the user may still have it open, so a resumed run that publishes afresh has silently orphaned the page they are watching — which looks, from their side, like a run that stopped at the pause.
+Then make every write an update against the recorded hash or url. The link is already in the change request description and the user may still have it open, so a resumed run that publishes afresh has silently orphaned the page they are watching.
 
 If the page is unreachable, fall back to the items in the state file, say in one line that the published checklist is stale, and carry on. The run is not contingent on the page; the user's reading of it is.
 
@@ -120,7 +120,7 @@ What this skill is responsible for handing it:
 
 ### HEAD unchanged — the ordinary case
 
-Nothing happened while you were paused, so the diff is byte-identical and the cache is fully valid. Every finished agent replays for free and only the agents that never ran are launched. This is the common case and it is cheap.
+Nothing happened while you were paused, so the diff is byte-identical and the cache is fully valid. Every finished agent replays for free and only the agents that never ran are launched.
 
 ### HEAD moved — the cache is void
 
@@ -151,7 +151,7 @@ Three things a resumed run must not do twice:
 - **Re-publish the diagram, or mint a second decision fold.** The file records whether each already happened. A second apply is the expensive version of this mistake. The decision fold is the safe one: a refresh finds the existing `<details>` by its summary and replaces it, so a resumed run that writes the record again updates it rather than duplicating it — which is what makes carrying on with the ledger from the state file the right move rather than a risk.
 - **Mint a second run checklist.** The page is updated in place against the recorded identity, and the description already carries its link. Re-publishing mints a second link and freezes the one the user is holding, which is the worst of these because nothing reports it.
 
-The decision ledger continues from the text in the state file. Decisions made before the pause are already in it.
+The decision ledger continues from the text in the state file.
 
 ## Step 9: Clean Up and Say So
 

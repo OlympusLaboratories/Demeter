@@ -28,6 +28,10 @@ options:
   --update HASH        revise an existing artifact in place, keeping its URL
   --list-folders       print the folder tree, one path per line, and exit
 
+environment:
+  ARTIFACT_STORE       the store to use in place of this machine's
+                       artifact_store, for a page that another store holds
+
 exit status:
   0   published, URL on stdout
   3   this machine has no self-hosted store - use the Artifact tool instead
@@ -173,7 +177,7 @@ case "$PURPOSE" in
     ;;
 esac
 
-STORE=$(env_get artifact_store)
+STORE="${ARTIFACT_STORE:-$(env_get artifact_store)}"
 case "$STORE" in
   mnemosyne | auto) ;;
   *)

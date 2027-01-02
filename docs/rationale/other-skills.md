@@ -108,9 +108,21 @@ After resolving one thread, offer to address the next unresolved thread. Loop ba
 
 Outside every repository, deliberately. In-repo state is the wrong place — `git/ignore` covers only `**/.claude/settings.local.json`, so a file under a repo's `.claude/` shows up in `git status` and can be committed by accident.
 
+**A name is claimed, not written over.** Two runs outside every repository both have `none` for the repository. With one branch name they would share one file, and the second pause would remove the record of the first run. `ln` fails when the name exists, and the check and the claim are one operation, so two sessions that pause together cannot both win. `mv -n` was not used, because its exit status for a name that exists differs between systems. A resumed run has another session id but keeps its checklist url, so the url decides first.
+
 ## pause: Step 4: Arm the Return, If It Should Be Armed
 
 **Any other window is the user's call: ping and stop, and say which window it was.** A `weekly`-group window can be days from its reset — measured at six on this plan — so a return armed there is an abandonment with a timer on it rather than a pause, and whether to park work that long belongs to the user. The same goes for a pause taken with **no** window meter in the cache at all, which is the ordinary state on a plan exposing no session window: there is no `resetsAt` to wait on, so there is nothing to arm and the ping is the whole of the hand-over. Key this on the meter's `group` rather than on an id, so a plan that renames or adds a window does not leave this step reading a meter that is not there — the defect `autopilot` Step 0c carried for six filings.
+
+`quota.py wait` compares the clock with the reset time and asks no provider while it waits, so a closed editor or a suspended laptop cannot leave it waiting.
+
+## pause: Step 5: Ping and Report
+
+A ping that says "paused, will resume" while infrastructure sits half-applied has actively misled the user.
+
+## pause: Keeping the journal
+
+A run that journals as it goes can pause with one atomic write. A run that does not has to compose the whole file from an almost-empty window, which is the failure this skill exists to prevent.
 
 ## pause: Important Rules
 
@@ -124,6 +136,10 @@ Outside every repository, deliberately. In-repo state is the wrong place — `gi
 8. **Never discard or stash the user's uncommitted work** to make the tree tidy for a pause. Record it instead.
 9. **The ping leads with the hazard**, if there is one.
 10. **Release the merge queue before parking.** A parked run holding a place blocks every change request behind it, and its own change request stays open, which is the one state a prune cannot clear on a signal. Releasing twice is safe. After an infrastructure apply a run that holds the mutex keeps it instead, for the reason in [the merge claim section](agents-skills-1.md#the-merge-claim-was-an-eventually-consistent-label-and-five-tickets-were-one-wrong-primitive).
+
+## unpause: Step 1: Load, and Check It Is Still Real
+
+A state file nothing expires is a loaded gun: it describes a run that was real once, and acting on it does damage that looks like diligence.
 
 ## unpause: Step 2: Get Into the Right Place
 

@@ -1,15 +1,60 @@
 ## Step 2: Choose the Branch Mode
 
-**First decide from the ticket whether the work changes a file in any repository, and say which in one line.** A setting, a service, a tag, a document elsewhere, a check, or a ticket with only its close left changes none. Stopping, disabling or checking something that a file in a repository sets up changes none, and changing how it is set up does. A `Repo:` line that names no repository is a sign, never proof. **In doubt, the ticket needs a commit**: the plan decides again in Step 4.
+**First decide from the ticket whether the work changes a file in any repository, and say which in one line.** A setting that no repository holds, a service, a tag, a document elsewhere, a check, or a ticket with only its close left changes none. Stopping, disabling or checking something that a file in a repository sets up changes none, and changing how it is set up does. A `Repo:` line that names no repository is a sign, never proof.
 
-**When the work changes no file, cut no branch**: do 2a, skip 2b to 2f, and open `~/.claude/skills/fix-linear/no-code.md`. Otherwise use the branch mode:
+**In doubt, the ticket needs a commit when its repository is known**: the `Repo:` line names it, or there is no such line and the shell stands in one. **In doubt with no repository known, it needs none.** The plan decides again in Step 4 either way.
+
+**When the work changes no file, cut no branch and look for no checkout**: skip the rest of this file, and open `~/.claude/skills/fix-linear/no-code.md`.
+
+**When a file must change, first do *Stand in the repository that the file is in*, below.** Then use the branch mode:
 
 - **`new`** — cut `BRANCH_NAME` off the up-to-date `BASE_BRANCH` (2a) in its own **git worktree**. Continue at **2d**.
 - **`default`** — commit straight onto the repository's default branch. Continue at **2c**.
 
 **Nothing here runs until Step 1d has found the ticket open.** If a `completed` or `canceled` ticket surfaces after a worktree exists, stop as 1d directs and **name the worktree path so the user can remove it**. Never remove it yourself.
 
-**No-worktree fallback.** If `git worktree list` errors, the repo cannot host worktrees: read `~/.claude/skills/fix-linear/fallback.md` and follow it in place of Steps 2d and 2e. No flag selects it.
+**No-worktree fallback.** If `git worktree list` errors inside that repository, it cannot host worktrees: read `~/.claude/skills/fix-linear/fallback.md` and follow it in place of Steps 2d and 2e. No flag selects it.
+
+### Stand in the repository that the file is in
+
+**Do this only when a file must change**, because only then does the run need a checkout. `EnterWorktree` refuses every path while the shell stands in no repository.
+
+**Work out the repository from these, in this order, and stop at the first that gives it:**
+
+1. The repository that the plan names for its `files`, when a plan sent you back here.
+2. The ticket: its `Repo:` line, a merge request link, or a path that it asks to change. A repository that it names only as an example is never the one.
+3. The repository that the shell stands in, when the ticket has no `Repo:` line.
+4. The spec, the parent, the related tickets and the initiative. Do Steps 3 to 3h in `~/.claude/skills/fix-linear/context.md` now, and do not repeat them later.
+5. The code. This command prints the checkouts that the session can reach:
+
+   ```bash
+   find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print 2>/dev/null
+   ```
+
+   Look for the file with `git -C <checkout> ls-files` and `git -C <checkout> grep`. A repository counts only when it holds the file that must change, or the folder that a new file goes in.
+
+Never guess from the Linear project.
+
+Then search for it with the command of Step 0 in `~/.claude/skills/fix-linear/start.md`, unless the shell stands in it already or item 5 found its checkout. A checkout that item 5 found counts as one that is left. Leave out the checkouts of another host by the rule there, because a repository is its forge host and its path together:
+
+- **The shell stands in it**: do *After a move* when `run.repo` in the items file, a name without its owner, is another one, such as `none`. Then go on to 2a.
+- **One checkout is left, or several of one repository**: ask nothing. Clones of one repository give the same work, because it starts from `origin`, so take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and do *After a move*. Do not `cd` away before the worktree is entered.
+- **Nothing above gives the repository, or several repositories are left**: only now, ask with `AskUserQuestion` which checkout to use. Say in the question what must change and why the repository is not clear, with the host of each checkout when the hosts differ. Offer at most three checkouts, the most likely first, and `Stop`. Then move to the chosen one as above. When no search printed a checkout, stop as below.
+- **The repository is known and no checkout of it is left, or `pwd` shows another folder: stop and change nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in, with `a repository that nothing names` where you have no name. Add each step of an approved plan that is already done:
+
+  > A file must change in `<owner/name>`, and this session cannot move to a checkout of it: I searched `<folder>`. I changed no file and cut no branch. Run `/fix-linear <TICKET_ID> <flags>` in a session started in that checkout, or in your home folder when the checkout is in it.
+
+**On that stop, and on the answer `Stop`, close the page**: tick every open item `skipped:<the reason>`, and ping at `blocked` unless `--ping off`. **When Step 1d moved the ticket, move it back to the state that it had before**, with the same tool, so that `/next-task` offers it again. Read its state first, and leave it where it is when somebody moved it since. A move that fails never stops this: say so in one line.
+
+### After a move
+
+Step 0 read its values in another folder, or recorded another repository name. Do these before 2a:
+
+1. Run `~/.claude/scripts/skill-env.sh check` again. Keep the ten flag values, and take every other value from the new output. When `review_provider` changed under a plain `--review true`, do *Check the reviewer* in `start.md` again.
+2. Do Steps 1a and 1c again, in `~/.claude/skills/fix-linear/ticket.md`, because git can give another name in this checkout.
+3. Re-seed the page by the recipe of 2b check 1, without `--iac`. Pass the new `--repo`, `--branch` and `--request-name`, and pass `--claim` only when `merge_claim_label` is not empty now. The page stays in the store that holds it, whatever the settings here say: `run-checklist.py` records that as `run.store`. When a plan page exists already, put `ARTIFACT_STORE=<run.store>` before the `publish-artifact.sh` that updates it.
+4. Rename each file of this run in `~/.claude/pause-state/`, from `<the old repository name>--<the old branch>` to the new names.
+5. When Step 1d left the branch of a blocking ticket for this move, look for it now.
 
 ### 2a. Determine the default branch
 
@@ -102,4 +147,4 @@ Then go to Step 3. An autopilot run ends at Step 4a in `~/.claude/skills/autopil
 
 ## Next
 
-On `--branch new`, open `~/.claude/skills/fix-linear/worktree.md` for Step 2d. On `--branch default`, open `~/.claude/skills/fix-linear/context.md` for Step 3. When the work changes no file, open `~/.claude/skills/fix-linear/no-code.md`.
+On `--branch new`, open `~/.claude/skills/fix-linear/worktree.md` for Step 2d. On `--branch default`, open `~/.claude/skills/fix-linear/context.md` for Step 3. When you did Steps 3 to 3h in this step, open `~/.claude/skills/fix-linear/plan.md` wherever a later file says `context.md`. When the work changes no file, open `~/.claude/skills/fix-linear/no-code.md`.

@@ -40,7 +40,37 @@ The old text also said to spawn a fresh agent "if none answers". A session that 
 
 **The spawn still passes `name` where the tool has the field**, as a label only.
 
-## Why both skills settle the repository before the flags
+## Why a fix run asks for a checkout only when a file must change
+
+On 1 January 2027 `/fix-linear OLY-845` started in the home folder. The ticket said "Repo: none, on the Pi". Step 0 stopped and asked which checkout to use. Every answer gave the same result, because Step 2 sends a ticket that changes no file down `no-code.md`. The user had to leave other work to answer. `fix-freeform` had the same question and no such path.
+
+**So Step 0 moves when it can and never asks, and Step 2 settles the repository after it has decided that a file must change.** The sources are the ticket or the request, then the spec and the related tickets, then the code. A checkout counts only when it holds the file that must change, so a similar name is no proof. The question is left for a repository that none of them names, or a bare name that fits two owners. Several checkouts of one repository are no question: the branch is cut from `origin`, so each of them gives the same work, and the run takes the shortest path. Step 0 does the same, because the page, the first ping and the `by_host` settings come right after it.
+
+**One repository is one host and one path.** The search compares only `owner/name`, so `org/api` on GitHub and `org/api` on a company server both print. The first form of this rule called them clones and took the shortest path, so a run could change the wrong one and say nothing. A pull request link names the host. An ssh alias in a URL is not a host, and `ssh -G` prints the real one.
+
+**In doubt, a known repository decides.** A branch that nothing uses costs a worktree to delete. Without a repository, doubt would need a checkout that the work may not need, so the run goes on without one, and a plan that lists a file sends it back before the approval.
+
+**Every script of a run works outside a repository, and only plain `git` does not.** Measured that day in a scratch home folder, with a stub sender and a stub store, on a home and a work profile. `skill-env.sh`, `run-checklist.py`, `render-plan.py`, `publish-artifact.sh`, `quota.py` and each call of `notify.py` exited 0. These did not:
+
+- `git fetch`, `git branch`, `git worktree list` and `git ls-remote` exit 128. So the steps before the decision say when to skip them.
+- **Step 2a exits 0 and prints nothing**, because its pipe ends in `sed`. Only the empty output shows the failure.
+- `merge-claim.sh release` exits 1, and `pause` used to call it "whether or not you are sure". A run with no repository is in no queue.
+
+**A late move keeps the store of the page.** The `by_host` block can name another `artifact_store`, and an update sent there has no page to update. `run-checklist.py` writes the store into `run.store` at the first publish and passes it to `publish-artifact.sh` as `ARTIFACT_STORE` on each later one.
+
+**A late move makes the branch name again.** A checkout can set its own `user.name`, and outside every repository git can have none. The branch name would then be `/<slug>`, so the account name stands in for it.
+
+**The stop puts the ticket back.** Step 1d moves it to In Progress before Step 2 can find that no checkout is in reach. Without this, `/next-task` lists a ticket that nobody works on as one in progress.
+
+**A late move reads the settings again.** `skill-env.sh` applies its `by_host` block only inside a repository of that host, so the reviewer, the merge queue and the name of a change request can differ after the move. The ten `fix_*` flags cannot. A re-seed with `--carry` replaces the repository name on the page and keeps the ticks, the link and the plan page.
+
+**The name is `none` where there is no repository.** An empty name gives files that start with two dashes, and the name of a folder can look like a repository. The branch in the file name keeps two such runs apart, and where the branches are the same too, `pause` claims the next free name.
+
+**One agent followed both skills on paper before this shipped**, with the text of OLY-845 as an open ticket and a request to restart a timer on the Pi. It had only the skill files. It listed no checkout question in either. It also found rules that would have gone wrong: nothing held the step before which that ticket says "an agent asks you", a retry limit in code read as "a setting", a checkout found in the code was searched for again by its `origin`, and the branch name was checked only after the page carried it. The files now settle each one.
+
+`tests/check-no-repository-run.py` holds the order of the decision and the question, and runs these commands.
+
+### What the search is built on
 
 Until 1 January 2027 `fix-linear` compared the ticket's `Repo:` line with the current repository in Step 1d, after the checklist page and the first ping. On a mismatch it stopped, because "a session can only enter a worktree of the repository it started in". So a run that started in the home folder stopped: OLY-838 and OLY-839 repeated that sentence and never tried. `fix-freeform` had no check at all. The sentence is wrong for a folder that holds the repository. Measured that day on version 2.1.358:
 
@@ -50,21 +80,21 @@ Until 1 January 2027 `fix-linear` compared the ticket's `Repo:` line with the cu
 - **`ExitWorktree` returns to the folder of entry**, `~/Demeter`, and not to the folder that the session started in. `autopilot/reclaim.md` said the opposite in two places. An older session that entered from a subfolder of its repository also returned to that subfolder.
 - **A helper agent works in the folder that the shell stands in**: 4 of 4 past agents that were started after a `cd`.
 
-**The check is the first thing in Step 0, because Step 0 already reads the repository.** `skill-env.sh` takes the forge settings from the remote of the current folder, and the checklist page carries the repository name. A check after them can stop a run that has already published a page and sent a ping.
+**The search is still the first thing in Step 0, because Step 0 already reads the repository.** `skill-env.sh` takes the forge settings from the remote of the current folder, and the checklist page carries the repository name. A run that finds its checkout there has nothing to read twice. The price is that a run with no checkout in reach stops after it has published a page and sent a ping, so that stop closes the page and says so.
 
-**The run asks when nothing names the repository, and never guesses.** OLY-842 is in the Gaia project and changes HomeWorkflows, so the project is not proof. In `fix-freeform`, a repository that the request names only as an example is not the one to change.
+**The run never takes the repository from the Linear project.** OLY-842 is in the Gaia project and changes HomeWorkflows, so the project is not proof. In `fix-freeform`, a repository that the request names only as an example is not the one to change.
 
 **The search starts in the folder that the session started in, not in the one the shell stands in.** A second run in one session begins where the first one ended, in the first checkout. A search there finds nothing, although the session can still move.
 
 **The search is one line with no variable, so that the rules for `find` and `grep` cover it.** This was measured in a headless session in the default permission mode, with those rules. The profiles use the `auto` mode, which was not measured. Four other forms were refused: a `while` loop with `${g%/.git}`, `xargs -I{} grep`, `find -exec`, and this same pipeline split over two lines with a backslash. It reads the `origin` section of each `.git/config`, so a fork whose `upstream` is the repository does not match. Alone it took 1.0 seconds in bash and 0.2 in zsh over 28 checkouts. It looks two levels below the start folder and skips `~/Library`.
 
-**Eight headless Haiku sessions followed this one section and did what it says.** Each got a ticket text or a request in its prompt and read nothing from Linear. Six started in the home folder, one in `~/Iris`, and one in the home folder with the shell then moved to `~/Iris`. They ended at the worktree, so the rest of a run from the home folder is not measured.
+**Eight headless Haiku sessions followed the first form of this section, which still asked at Step 0, and did what it said.** Each got a ticket text or a request in its prompt and read nothing from Linear. Six started in the home folder, one in `~/Iris`, and one in the home folder with the shell then moved to `~/Iris`. They ended at the worktree, so the rest of a run from the home folder is not measured.
 
 **The stop is a fixed message.** As instructions, the same content lost a part: 3 of 6 sessions in `~/Iris` did not say that the home folder works too. With the fixed message, every one did.
 
 **A repository that was never opened in Claude Code makes `EnterWorktree` ask once for trust.** That was true of 9 of the 24 checkouts directly in the home folder that day.
 
-## Why a ticket that needs no commit has its own path
+## Why work that needs no commit has its own path
 
 Until 1 January 2027 `fix-linear` cut the branch in Step 2 for every ticket, and only `autopilot` could close one, from a commit. Three runs had nothing to commit, and each made up its own way to the end:
 
@@ -72,7 +102,7 @@ Until 1 January 2027 `fix-linear` cut the branch in Step 2 for every ticket, and
 - **OLY-837** was one tag and one ticket comment. The run wrote that "Autopilot has no path for a run with no diff" and did both itself. 13 checks needed the user, and the ticket stayed open until the user waived them.
 - **OLY-643** was a Linear document. Its report named the same gap, and so did OLY-851.
 
-**The run decides twice, and in doubt it cuts the branch.** Step 2 has only the ticket's text. The plan is written against the code, so a plan with no `files` is the better proof, but it comes after the branch. A branch that nothing uses costs a worktree to delete. A branch that was needed and not cut costs a second plan and a second approval.
+**The run decides twice, and in doubt it cuts the branch when the repository is known.** Step 2 has only the ticket's text. The plan is written against the code, so a plan with no `files` is the better proof, but it comes after the branch. A branch that nothing uses costs a worktree to delete. A branch that was needed and not cut costs a second plan and a second approval.
 
 **The plan and its approval stay.** With no merge request, they are the only review that the work gets. The OLY-843 plan asked the user about a restart of the Pi and a last sync, and nothing else in the run would have asked. For the same reason an infrastructure apply that the run does becomes a question here under `--approve-plan true`: elsewhere the merge request shows its plan first. Under `--merge false` the run does none.
 
@@ -84,7 +114,9 @@ Until 1 January 2027 `fix-linear` cut the branch in Step 2 for every ticket, and
 
 **An unused worktree is named and never removed.** A run that finds out at the plan already stands in one. Rule 1 leaves every worktree to the user, and it has no exception for one that the run made.
 
-**The checklist page keeps its commit items, each skipped with the reason.** `run-checklist.py` accepts them in one `tick` before the approval, and accepts them as `pending` again when a file must change after all. A page of its own would be a change to the script for a shorter list. On a checkout that stands on another branch than the default, the `Stop` hook can take the run for a second one and hold it once, because no page tracks that branch.
+**`fix-freeform` has its own copy of the path, and not a pointer to this one.** The ticket is in most of `fix-linear`'s file: the comment, the close, the human steps and the parent. Its step numbers differ too, so a run would have to translate each line while it works. With no ticket, the closing ping and the report are the record, and the run creates no ticket for work that is finished. `tests/check-swarm-verify-loop.py` pins the rules that both files share from one list.
+
+**The checklist page keeps its commit items, each skipped with the reason.** `run-checklist.py` accepts them in one `tick` before the approval, and accepts them as `pending` again when a file must change after all. A page of its own would be a change to the script for a shorter list. An `implement` in flight with an open blocker is an error on the page, so a step that the work waits for is added while `implement` is `pending`. On a checkout that stands on another branch than the default, the `Stop` hook can take the run for a second one and hold it once, because no page tracks that branch.
 
 ## fix-freeform: Fix Freeform — Implement a Change From a Problem Statement
 
@@ -425,7 +457,7 @@ Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and 
 
 Then ask with `AskUserQuestion` — options `Stop` and `Work it anyway` — and treat anything short of a clear "work it anyway" as a stop. A follow-up, a revert, or a deliberately unmet criterion are legitimate reasons to work a closed ticket. **A completed ticket whose implementation deviated from its acceptance criteria reads, to a fresh run, exactly like an unfinished ticket**, so the state field is the only signal, and a run that re-implements merged work would "fix" the deviation back.
 
-**The ticket moves to In Progress here, and not when the pull request opens.** Linear's forge integration makes that move only when it attaches the pull request, so through the whole plan and build an open ticket looked free: on 2026-12-26 a live session had OLY-418 in its worktree while Linear still showed Backlog. `/next-task` matches the sessions of its own machine, but a session on another machine shows it only a name, so the state is the one sign that both can read. The move waits for the end of Step 1d, because a ticket that is closed, blocked or in another repository can still stop the run there. It picks the state by its type and position, because teams rename their states and can have several of the type `started`, such as a review state. `--autopilot false` promises that nothing leaves the machine, so it moves nothing. The cost is an abandoned run, which leaves its ticket In Progress until somebody moves it back: `/next-task` lists such a ticket apart instead of suggesting it.
+**The ticket moves to In Progress here, and not when the pull request opens.** Linear's forge integration makes that move only when it attaches the pull request, so through the whole plan and build an open ticket looked free: on 2026-12-26 a live session had OLY-418 in its worktree while Linear still showed Backlog. `/next-task` matches the sessions of its own machine, but a session on another machine shows it only a name, so the state is the one sign that both can read. The move waits for the end of Step 1d, because a ticket that is closed, blocked or in another repository can still stop the run there. It picks the state by its type and position, because teams rename their states and can have several of the type `started`, such as a review state. `--autopilot false` promises that nothing leaves the machine, so it moves nothing. A stop in Step 2 moves the ticket back. The cost is an abandoned run, which leaves its ticket In Progress until somebody moves it back: `/next-task` lists such a ticket apart instead of suggesting it.
 
 ## fix-linear: Step 2: Choose the Branch Mode
 

@@ -13,7 +13,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 ## Important Rules
 
-1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, and 1e ticks a box and removes the `needs human` label. **So is the path in `no-code.md`**: there the run does the outside steps that its approved plan names, such as a tag push, comments on the ticket and closes it. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
+1. **This skill never pushes and never writes to Linear — the hand-off in Step 6 does.** Local git is yours: a branch, a worktree, and a commit on `--autopilot false` or when the user asks. Do not run `git push` in any form, open a PR, or update a Linear ticket. **Steps 1d and 1e are exceptions**: 1d moves the ticket to In Progress, a stop in Step 2 moves it back, and 1e ticks a box and removes the `needs human` label. **So is the path in `no-code.md`**: there the run does the outside steps that its approved plan names, such as a tag push, comments on the ticket and closes it. Never remove a worktree the user did not ask you to. Never quote this rule back as a reason to refuse the hand-off or a `/autopilot` the user named.
    <!-- profile-only: home -->
    On this machine Rule 1 has one more exception: Step 7 files tickets and can move one out of Triage. All it adds to the ticket this run works is a relation.
 
@@ -37,10 +37,10 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 | File | Holds | Open it |
 |---|---|---|
-| `start.md` | Step 0: the ticket's repository, the defaults, the run checklist, the first ping, Check the reviewer | first |
+| `start.md` | Step 0: the ticket's repository when it names one, the defaults, the run checklist, the first ping, Check the reviewer | first |
 | `ticket.md` | Steps 1a to 1d: the ticket ID, the branch name, whether the ticket is still open, the move to In Progress | after Step 0 |
 | `human-steps.md` | Step 1e: the steps only a person can take, and how to tick a box | after Step 1d, and each time a human step is due |
-| `branch.md` | Steps 2 to 2c: the escalation checks, the re-seed recipe of check 1, `--branch default` | after Step 1e, and when a check fires late |
+| `branch.md` | Steps 2 to 2c: whether a file changes, the repository it is in, the escalation checks, the re-seed recipe of check 1, `--branch default` | after Step 1e, and when a check fires late |
 | `no-code.md` | The path for a ticket that changes no file in any repository: no branch, the plan, the work, the checks, the close | when Step 2 or the plan finds that the ticket needs no commit |
 | `worktree.md` | Steps 2d to 2f: the worktree, the install, what the isolation guard refuses | on `--branch new`, and when the guard refuses a command |
 | `fallback.md` | A feature branch without a worktree | when `git worktree list` errors |
@@ -53,7 +53,7 @@ This file holds the whole-run rules, the index, the last step and the flags. **E
 
 ## Step 7: Close Out the Run
 
-Run this step once the run is over: after `autopilot`'s final report, or after the re-printed commit message on `--autopilot false`.
+Run this step once the run is over: after `autopilot`'s final report, after the end of the path in `no-code.md`, or after the re-printed commit message on `--autopilot false`.
 
 **Do what is left yourself before you report it**, by the first rule of Step 11 in `~/.claude/skills/autopilot/close.md`. Apply it here to each step you are about to list, also when Step 11 already ran. On `--autopilot false`, do only what stays on this machine.
 

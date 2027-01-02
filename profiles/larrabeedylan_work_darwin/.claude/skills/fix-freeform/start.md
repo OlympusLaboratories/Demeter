@@ -1,14 +1,16 @@
 ## Step 0: Resolve the Defaults
 
-### Stand in the right repository first
+### Stand in the right repository, when the request names one
 
-**Settle this before any other command.** The flags, the checklist and the first ping read the repository that the shell stands in, and `EnterWorktree` refuses every path while the shell stands in none.
+**Do this before any other command.** The flags, the checklist and the first ping read the folder that the shell stands in.
 
-The right repository is the one whose code the request asks to change, by its name or by a path in it. A repository that the request names only as an example is never the one. `git remote get-url origin` shows which one the shell stands in.
+**Nothing here asks for a checkout, and nothing here stops for the lack of one.** A request that changes no file needs no repository, and Step 2 decides whether a file changes. Until then the run works from any folder, also outside every repository.
 
-- **The shell stands in the right repository, or it stands in a repository and the request names none**: go on to *Resolve the flags*.
-- **The request names none and the shell stands outside every repository, or the choice is not clear**: ask with `AskUserQuestion` which checkout to use, and always offer `Stop`. Never guess from the code.
-- **Anything else**: find the checkout of the right repository. A name with no owner works in the same pattern.
+The right repository is the one whose code the request asks to change, by its name or by a path in it, on the host that the request names, if it names one. A repository that the request names only as an example is never the one. `git remote get-url origin` shows which one the shell stands in, and fails outside every repository.
+
+- **The shell stands in the right repository**: go on to *Resolve the flags*.
+- **The request names none, or the choice is not clear**: go on from where the shell stands. Search for nothing and move nowhere.
+- **The request names a repository that the shell does not stand in**: find its checkout. A name with no owner works in the same pattern.
 
 Search the folder that this session started in. When the shell stands in another folder, `cd` back there first.
 
@@ -16,13 +18,12 @@ Search the folder that this session started in. When the shell stands in another
 find . -maxdepth 4 -path ./Library -prune -o -path '*/.git/config' -print0 2>/dev/null | xargs -0 grep -HA2 -F '[remote "origin"]' | grep -iE '[:/]<owner/name>(\.git)?/?$'
 ```
 
-Each line starts with the `.git/config` of one checkout.
+Each line starts with the `.git/config` of one checkout and ends with its URL.
 
-- **One checkout printed, or one that the user chose**: run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
-- **Several printed**: ask with `AskUserQuestion` which one to use, and always offer `Stop`.
-- **None printed, or `pwd` shows another folder: stop and create nothing.** Clone nothing. A session that started in one repository cannot enter a worktree of another, so print this message with its blanks filled in:
+**A repository is its forge host and its path together.** `git@host:org/api.git` and `https://host/org/api` are one repository: only the host and the path count, not the user, the port or the form. For a host that is an ssh alias, `ssh -G <alias>` prints the real one after `hostname`. When the request names a host, such as in a merge request link, leave out every checkout of another host.
 
-  > This session cannot move to a checkout of `<owner/name>`: I searched `<folder>`. I created nothing. Run `/fix-freeform <flags> <request>` in a session started in that checkout, or in your home folder when the checkout is in it.
+- **One checkout is left, or several of one repository**: take the one with the shortest path. Run `cd <checkout>` in a command of its own, then `pwd` in the next call. When `pwd` shows that checkout, tell the user in one line where the run moved, and go on. Do not `cd` away before the worktree is entered.
+- **None is left, several repositories are, or `pwd` shows another folder**: go on from where the shell stands. Say in one line that Step 2 settles the checkout if a file must change.
 
 ### Resolve the flags
 
@@ -63,6 +64,8 @@ The checklist is the record of what this run still owes: **one published page, s
 
 Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved true, and `--branch-mode default` on a `--branch default` run. **Pass `--claim` as well when `merge_claim_label` came back non-empty**, because the run then owes an item for its place in the merge queue. `publish` prints `url=`, `hash=` and `page=`.
 
+**`<repository name>` is the repository that the request names, or else the one that the shell stands in**, without its owner. Pass `none` when the request names none and the shell stands outside every repository. A later `<repo>` in a file name is this same value.
+
 **Record the url and the hash beside the ten flag values.** Every later write is an `--update` against that hash. Never publish plainly a second time: it mints a new link and leaves the one the user is holding frozen, and nothing reports it.
 
 **Exit `3` means this machine has no self-hosted store.** Publish the rendered `page=` file with the **Artifact** tool instead, and make every later write a publish with the url it returns. Then run `~/.claude/scripts/run-checklist.py record <items>.json <url>`: it records the url, opens the page once and prints `url=`. The checklist is the one page a run opens; the plan and the diagram stay links on it. If neither store works, keep the local file, say so in one line, and carry on.
@@ -76,7 +79,7 @@ Pass `--review`, `--diagram` and `--merge` for each of those flags that resolved
 
 **Never tick in a batch at the end**: a page caught up only at the finish was wrong for the whole run.
 
-**Two signals arrive after this publish and change what the page owes: a branch-mode escalation**, at Step 2b or Step 2e, **and `--iac`**, which only Step 2b check 1 can resolve. Re-seed for either by that check's recipe, as an update against the recorded hash and never as a second plain publish. Never guess at a flag this step cannot know.
+**Three signals arrive after this publish and change what the page owes: a move to another checkout**, at Step 2, **a branch-mode escalation**, at Step 2b or Step 2e, **and `--iac`**, which only Step 2b check 1 can resolve. Re-seed for each by that check's recipe, as an update against the recorded hash and never as a second plain publish. Never guess at a flag this step cannot know.
 
 **A second branch in the same session is a second run, and owes a checklist of its own — unless it is a planned member of a stack or of a cross-repo sequence.** Those are one page with one stage per member, which the plan approval step seeds. For an unplanned branch, seed a new items file, publish it, and write to both pages from then on. The `Stop` hook holds the first turn end where the session stands on a branch that **no** tracked page claims.
 
